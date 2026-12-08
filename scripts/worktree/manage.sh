@@ -182,13 +182,53 @@ resolve_worktree_schema() {
   fi
 }
 
+read_env_key() {
+  local env_file="$1"
+  local key="$2"
+  [[ -f "$env_file" ]] || return 1
+  local raw
+  raw="$(grep -E "^${key}=" "$env_file" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"' " || true)"
+  [[ -n "$raw" ]] || return 1
+  printf '%s\n' "$raw"
+}
+
+resolve_worktree_db_url() {
+  local wt_path="${1:-}"
+  local candidate=""
+  local port=""
+  local primary=""
+
+  if [[ -n "${DATABASE_URL:-}" ]]; then
+    candidate="${DATABASE_URL%%\?*}"
+  elif [[ -n "$wt_path" ]] && candidate="$(read_env_key "$wt_path/.env" "DATABASE_URL")"; then
+    candidate="${candidate%%\?*}"
+  elif [[ -n "$wt_path" ]] && port="$(read_env_key "$wt_path/.env" "POSTGRES_PORT")" && [[ "$port" =~ ^[0-9]+$ ]]; then
+    candidate="postgresql://postgres:postgres@localhost:${port}/tx_agent_kit"
+  else
+    primary="$(primary_root)"
+    if candidate="$(read_env_key "$primary/.env" "DATABASE_URL")"; then
+      candidate="${candidate%%\?*}"
+    elif port="$(read_env_key "$primary/.env" "POSTGRES_PORT")" && [[ "$port" =~ ^[0-9]+$ ]]; then
+      candidate="postgresql://postgres:postgres@localhost:${port}/tx_agent_kit"
+    else
+      candidate="$DB_URL"
+    fi
+  fi
+
+  if ! require_local_postgres_url "$candidate"; then
+    return 1
+  fi
+  printf '%s\n' "$candidate"
+}
+
 schema_exists() {
   local schema="$1"
+  local db_url="${2:-$DB_URL}"
   local escaped_schema query output
   escaped_schema="${schema//\'/\'\'}"
   query="SELECT 1 FROM information_schema.schemata WHERE schema_name = '${escaped_schema}'"
 
-  if ! output=$(PGCONNECT_TIMEOUT="$PSQL_CONNECT_TIMEOUT" psql "$DB_URL" -X -A -t -c "$query" 2>/dev/null); then
+  if ! output=$(PGCONNECT_TIMEOUT="$PSQL_CONNECT_TIMEOUT" psql "$db_url" -X -A -t -c "$query" 2>/dev/null); then
     return 2
   fi
 
@@ -237,14 +277,16 @@ list_worktrees() {
     fi
 
     name=$(basename "$path")
-    schema=$(generate_schema_name "$name")
+    schema=$(resolve_worktree_schema "$path" "$name")
+    local db_url
+    db_url="$(resolve_worktree_db_url "$path" 2>/dev/null || echo "$DB_URL")"
 
     printf '\n%s%s%s\n' "$GREEN" "$name" "$NC"
     printf '  Path: %s\n' "$path"
     printf '  Branch: %s\n' "$branch"
     printf '  Schema: %s\n' "$schema"
 
-    if schema_exists "$schema"; then
+    if schema_exists "$schema" "$db_url"; then
       printf '  Schema status: %sready%s\n' "$GREEN" "$NC"
     else
       case $? in
@@ -278,7 +320,7 @@ verify_worktree() {
 
   local path="$RESOLVED_WORKTREE_PATH"
   local name="$RESOLVED_WORKTREE_NAME"
-  local schema env_file
+  local schema env_file db_url
   schema="$(resolve_worktree_schema "$path" "$name")"
   env_file="$path/.env"
 
@@ -295,7 +337,11 @@ verify_worktree() {
     log_warn "Env file missing: $env_file"
   fi
 
-  if schema_exists "$schema"; then
+  if ! db_url="$(resolve_worktree_db_url "$path")"; then
+    exit 1
+  fi
+
+  if schema_exists "$schema" "$db_url"; then
     log_success "Schema exists: $schema"
   else
     case $? in
@@ -317,15 +363,18 @@ teardown_worktree() {
 
   local path="$RESOLVED_WORKTREE_PATH"
   local name="$RESOLVED_WORKTREE_NAME"
-  local schema quoted_schema
+  local schema quoted_schema db_url
   schema="$(resolve_worktree_schema "$path" "$name")"
+  if ! db_url="$(resolve_worktree_db_url "$path")"; then
+    exit 1
+  fi
 
   if [[ -d "$path" ]]; then
     reap_worktree_processes "$path"
   fi
 
   quoted_schema=$(quote_identifier "$schema")
-  if ! psql "$DB_URL" -c "DROP SCHEMA IF EXISTS $quoted_schema CASCADE;" >/dev/null 2>&1; then
+  if ! psql "$db_url" -c "DROP SCHEMA IF EXISTS $quoted_schema CASCADE;" >/dev/null 2>&1; then
     log_warn "Failed to drop schema '$schema' (database may be unreachable)."
   fi
 
@@ -347,9 +396,12 @@ remove_worktree() {
 
   local path="$RESOLVED_WORKTREE_PATH"
   local name="$RESOLVED_WORKTREE_NAME"
-  local schema primary
+  local schema primary db_url
   primary="$(primary_root)"
   schema="$(resolve_worktree_schema "$path" "$name")"
+  if ! db_url="$(resolve_worktree_db_url "$path")"; then
+    exit 1
+  fi
 
   if [[ ! -d "$path" ]]; then
     log_error "Worktree not found: $path"
@@ -372,7 +424,7 @@ remove_worktree() {
 
   local quoted_schema
   quoted_schema=$(quote_identifier "$schema")
-  if ! psql "$DB_URL" -c "DROP SCHEMA IF EXISTS $quoted_schema CASCADE;" >/dev/null 2>&1; then
+  if ! psql "$db_url" -c "DROP SCHEMA IF EXISTS $quoted_schema CASCADE;" >/dev/null 2>&1; then
     log_warn "Failed to drop schema '$schema' (database may be unreachable)."
   fi
 
