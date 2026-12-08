@@ -112,12 +112,23 @@ const getNewestDbMtimeMs = (): number => {
   return cachedNewestDbMtimeMs
 }
 
+const isLinkedGitWorktree = (root: string): boolean => {
+  try {
+    return statSync(resolve(root, '.git')).isFile()
+  } catch {
+    return false
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 1. Load dotenv
 // ---------------------------------------------------------------------------
 const dotenvPath = resolve(projectRoot, '.env')
 if (!existsSync(dotenvPath)) {
-  const isWorktree = projectRoot.includes('.worktrees') || existsSync(resolve(projectRoot, '..', '..', '.git'))
+  const isWorktree =
+    isLinkedGitWorktree(projectRoot) ||
+    projectRoot.includes('.worktrees') ||
+    existsSync(resolve(projectRoot, '..', '..', '.git'))
   if (isWorktree) {
     throw new Error(
       `Missing .env in worktree: ${projectRoot}\nRun: ./scripts/worktree/setup.sh ${projectRoot}`
@@ -163,7 +174,10 @@ const hydrateRedisIntegrationEnv = (): void => {
 }
 
 // Worktree invariant: ensure required keys exist
-const isWorktreeRoot = projectRoot.includes('.worktrees') || existsSync(resolve(projectRoot, '..', '..', '.git'))
+const isWorktreeRoot =
+  isLinkedGitWorktree(projectRoot) ||
+  projectRoot.includes('.worktrees') ||
+  existsSync(resolve(projectRoot, '..', '..', '.git'))
 if (isWorktreeRoot) {
   const requiredKeys = ['DATABASE_SCHEMA', 'API_PORT', 'WEB_PORT', 'WORKTREE_PORT_OFFSET'] as const
   const missing = requiredKeys.filter(k => !process.env[k])

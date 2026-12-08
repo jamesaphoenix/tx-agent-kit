@@ -67,18 +67,119 @@ show_help() {
 Usage: $0 <command> [options]
 
 Commands:
-  create <branch-name>         Create a git worktree
-  list                         List worktrees + schema + deterministic ports
-  setup <name>                 Run worktree schema/env setup
-  verify <name>                Verify worktree path, env, and schema
-  remove <name> [--yes]        Remove worktree and drop schema
-  help                         Show this help
+  create <branch-name>           Create a git worktree
+  list                           List worktrees + schema + deterministic ports
+  setup [name-or-path]           Run worktree schema/env setup (defaults to current worktree)
+  verify [name-or-path]          Verify worktree path, env, and schema
+  teardown [name-or-path]        Stop dev servers and drop schema (keep directory; for T3 settle)
+  remove <name-or-path> [--yes]  Remove worktree and drop schema
+  help                           Show this help
 HELP
+}
+
+primary_root() {
+  local primary
+  primary="$(git -C "$ROOT_DIR" worktree list --porcelain 2>/dev/null | awk '/^worktree /{print $2; exit}')"
+  if [[ -n "$primary" && -d "$primary" ]]; then
+    (cd "$primary" && pwd -P)
+  else
+    (cd "$ROOT_DIR" && pwd -P)
+  fi
+}
+
+is_registered_linked_worktree() {
+  local candidate="$1"
+  local primary resolved wt_path wt_resolved
+  [[ -d "$candidate" ]] || return 1
+  primary="$(primary_root)"
+  resolved="$(cd "$candidate" && pwd -P)"
+  [[ "$resolved" != "$primary" ]] || return 1
+
+  while IFS= read -r wt_path; do
+    [[ -n "$wt_path" && -d "$wt_path" ]] || continue
+    wt_resolved="$(cd "$wt_path" && pwd -P)"
+    if [[ "$wt_resolved" == "$resolved" ]]; then
+      return 0
+    fi
+  done < <(git -C "$primary" worktree list --porcelain 2>/dev/null | awk '/^worktree /{print $2}')
+
+  return 1
 }
 
 worktree_path_from_name() {
   local name="$1"
-  echo "$ROOT_DIR/.worktrees/$name"
+  local primary wt_path wt_resolved
+  primary="$(primary_root)"
+
+  while IFS= read -r wt_path; do
+    [[ -n "$wt_path" ]] || continue
+    if [[ -d "$wt_path" ]]; then
+      wt_resolved="$(cd "$wt_path" && pwd -P)"
+      [[ "$wt_resolved" == "$primary" ]] && continue
+    elif [[ "$wt_path" == "$primary" ]]; then
+      continue
+    fi
+    if [[ "$(basename "$wt_path")" == "$name" ]]; then
+      echo "$wt_path"
+      return
+    fi
+  done < <(git -C "$primary" worktree list --porcelain 2>/dev/null | awk '/^worktree /{print $2}')
+
+  echo "$primary/.worktrees/$name"
+}
+
+resolve_worktree_target() {
+  local arg="${1:-}"
+  local primary current_top
+  primary="$(primary_root)"
+  RESOLVED_WORKTREE_PATH=""
+  RESOLVED_WORKTREE_NAME=""
+
+  if [[ -z "$arg" ]]; then
+    current_top="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null || true)"
+    if [[ -n "$current_top" ]] && is_registered_linked_worktree "$current_top"; then
+      RESOLVED_WORKTREE_PATH="$(cd "$current_top" && pwd -P)"
+      RESOLVED_WORKTREE_NAME="$(basename "$RESOLVED_WORKTREE_PATH")"
+      return 0
+    fi
+    log_error "Worktree name or path required (or run from inside a linked worktree)."
+    return 1
+  fi
+
+  if [[ "$arg" == */* || "$arg" == "." || "$arg" == ".." ]]; then
+    if [[ ! -d "$arg" ]]; then
+      log_error "Worktree path not found: $arg"
+      return 1
+    fi
+    if ! is_registered_linked_worktree "$arg"; then
+      log_error "Refusing path that is not a registered linked worktree of this repo: $arg"
+      return 1
+    fi
+    RESOLVED_WORKTREE_PATH="$(cd "$arg" && pwd -P)"
+    RESOLVED_WORKTREE_NAME="$(basename "$RESOLVED_WORKTREE_PATH")"
+    return 0
+  fi
+
+  if ! validate_name "$arg" "worktree name"; then
+    return 1
+  fi
+
+  RESOLVED_WORKTREE_NAME="$arg"
+  RESOLVED_WORKTREE_PATH="$(worktree_path_from_name "$arg")"
+}
+
+resolve_worktree_schema() {
+  local wt_path="$1"
+  local wt_name="$2"
+  local env_schema=""
+  if [[ -f "$wt_path/.env" ]]; then
+    env_schema="$(grep -E '^DATABASE_SCHEMA=' "$wt_path/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"'\r " || true)"
+  fi
+  if [[ -n "$env_schema" ]]; then
+    echo "$env_schema"
+  else
+    generate_schema_name "$wt_name"
+  fi
 }
 
 schema_exists() {
@@ -163,23 +264,22 @@ list_worktrees() {
 }
 
 setup_worktree() {
-  local name="${1:-}"
-  if ! validate_name "$name" "worktree name"; then
+  if ! resolve_worktree_target "${1:-}"; then
     exit 1
   fi
 
-  "$SCRIPT_DIR/setup.sh" "$(worktree_path_from_name "$name")"
+  "$SCRIPT_DIR/setup.sh" "$RESOLVED_WORKTREE_PATH"
 }
 
 verify_worktree() {
-  local name="${1:-}"
-  if ! validate_name "$name" "worktree name"; then
+  if ! resolve_worktree_target "${1:-}"; then
     exit 1
   fi
 
-  local path schema env_file
-  path="$(worktree_path_from_name "$name")"
-  schema=$(generate_schema_name "$name")
+  local path="$RESOLVED_WORKTREE_PATH"
+  local name="$RESOLVED_WORKTREE_NAME"
+  local schema env_file
+  schema="$(resolve_worktree_schema "$path" "$name")"
   env_file="$path/.env"
 
   if [[ ! -d "$path" ]]; then
@@ -210,17 +310,46 @@ verify_worktree() {
   fi
 }
 
-remove_worktree() {
-  local name="${1:-}"
-  local confirmation="${2:-}"
-
-  if ! validate_name "$name" "worktree name"; then
+teardown_worktree() {
+  if ! resolve_worktree_target "${1:-}"; then
     exit 1
   fi
 
-  local path schema
-  path="$(worktree_path_from_name "$name")"
-  schema=$(generate_schema_name "$name")
+  local path="$RESOLVED_WORKTREE_PATH"
+  local name="$RESOLVED_WORKTREE_NAME"
+  local schema quoted_schema
+  schema="$(resolve_worktree_schema "$path" "$name")"
+
+  if [[ -d "$path" ]]; then
+    reap_worktree_processes "$path"
+  fi
+
+  quoted_schema=$(quote_identifier "$schema")
+  if ! psql "$DB_URL" -c "DROP SCHEMA IF EXISTS $quoted_schema CASCADE;" >/dev/null 2>&1; then
+    log_warn "Failed to drop schema '$schema' (database may be unreachable)."
+  fi
+
+  log_success "Tore down dev servers and schema '$schema' for worktree '$name'."
+}
+
+remove_worktree() {
+  local target="${1:-}"
+  local confirmation="${2:-}"
+
+  if [[ -z "$target" ]]; then
+    log_error "Worktree name or path required for remove."
+    exit 1
+  fi
+
+  if ! resolve_worktree_target "$target"; then
+    exit 1
+  fi
+
+  local path="$RESOLVED_WORKTREE_PATH"
+  local name="$RESOLVED_WORKTREE_NAME"
+  local schema primary
+  primary="$(primary_root)"
+  schema="$(resolve_worktree_schema "$path" "$name")"
 
   if [[ ! -d "$path" ]]; then
     log_error "Worktree not found: $path"
@@ -228,7 +357,7 @@ remove_worktree() {
   fi
 
   if [[ "$confirmation" != "--yes" ]]; then
-    log_warn "This will remove worktree '$name' and drop schema '$schema'."
+    log_warn "This will remove worktree '$name' ($path) and drop schema '$schema'."
     read -r -p "Continue? [y/N] " answer
     if [[ ! "$answer" =~ ^[Yy]$ ]]; then
       log_info "Cancelled"
@@ -236,7 +365,7 @@ remove_worktree() {
     fi
   fi
 
-  cd "$ROOT_DIR"
+  cd "$primary"
   reap_worktree_processes "$path"
   git worktree remove "$path" --force || true
   rm -rf "$path"
@@ -266,6 +395,9 @@ main() {
       ;;
     verify)
       verify_worktree "$@"
+      ;;
+    teardown)
+      teardown_worktree "$@"
       ;;
     remove)
       remove_worktree "$@"

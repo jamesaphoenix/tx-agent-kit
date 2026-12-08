@@ -27,9 +27,9 @@ while IFS= read -r line; do
     p*) current_pid="${line#p}" ;;
     n*)
       cwd="${line#n}"
-      # Only worktree checkouts (.worktrees or .claude/worktrees).
+      # Only worktree checkouts (.worktrees, .claude/worktrees, or .t3/worktrees).
       case "$cwd" in
-        */.worktrees/*|*/.claude/worktrees/*) ;;
+        */.worktrees/*|*/.claude/worktrees/*|*/.t3/worktrees/*) ;;
         *) continue ;;
       esac
       # An orphan is one whose worktree directory is gone. A live worktree's cwd
