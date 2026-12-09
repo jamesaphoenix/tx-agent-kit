@@ -78,7 +78,15 @@ __source_env_one() {
 
   local op_err=""
   local op_status=0
-  op_err="$(op inject -i "$env_file" -o "$resolved" -f 2>&1 >/dev/null)" || op_status=$?
+  local op_token="${OP_SERVICE_ACCOUNT_TOKEN:-}"
+  if [[ -z "$op_token" && "$(uname -s)" == "Darwin" ]] && command -v security >/dev/null 2>&1; then
+    op_token="$(security find-generic-password -s op_service_account_token_cli_automation -w 2>/dev/null || true)"
+  fi
+  if [[ -n "$op_token" ]]; then
+    op_err="$(OP_SERVICE_ACCOUNT_TOKEN="$op_token" op inject -i "$env_file" -o "$resolved" -f 2>&1 >/dev/null)" || op_status=$?
+  else
+    op_err="$(op inject -i "$env_file" -o "$resolved" -f 2>&1 >/dev/null)" || op_status=$?
+  fi
   if [[ "$op_status" -ne 0 ]]; then
     echo "source-env: op inject failed for $env_file (${op_err:-no stderr})." >&2
     echo "source-env: resolve the 1Password reference or set SOURCE_ENV_ALLOW_LITERAL_OP=1 for an explicit literal fallback." >&2
