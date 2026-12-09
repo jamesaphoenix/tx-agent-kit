@@ -187,7 +187,8 @@ read_env_key() {
   local key="$2"
   [[ -f "$env_file" ]] || return 1
   local raw
-  raw="$(grep -E "^${key}=" "$env_file" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"' " || true)"
+  raw="$(grep -E "^${key}=" "$env_file" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"'
+ " || true)"
   [[ -n "$raw" ]] || return 1
   printf '%s\n' "$raw"
 }
@@ -262,8 +263,14 @@ create_worktree() {
 }
 
 list_worktrees() {
-  cd "$ROOT_DIR"
-  mapfile -t active_worktree_names < <(collect_active_worktree_names)
+  local primary
+  primary="$(primary_root)"
+  cd "$primary"
+  local active_worktree_names=()
+  local _wt_name
+  while IFS= read -r _wt_name; do
+    [[ -n "$_wt_name" ]] && active_worktree_names+=("$_wt_name")
+  done < <(collect_active_worktree_names)
 
   log_info "Active worktrees:"
   git worktree list | while IFS= read -r line; do
@@ -272,7 +279,11 @@ list_worktrees() {
     path=$(echo "$line" | awk '{print $1}')
     branch=$(echo "$line" | awk '{print $3}' | tr -d '[]')
 
-    if [[ "$path" == "$ROOT_DIR" ]]; then
+    local resolved_path="$path"
+    if [[ -d "$path" ]]; then
+      resolved_path="$(cd "$path" && pwd -P)"
+    fi
+    if [[ "$resolved_path" == "$primary" ]]; then
       continue
     fi
 
@@ -299,7 +310,7 @@ list_worktrees() {
       esac
     fi
 
-    get_port_summary "$name" "${active_worktree_names[@]}" | while IFS= read -r summary; do
+    get_port_summary "$name" ${active_worktree_names[@]+"${active_worktree_names[@]}"} | while IFS= read -r summary; do
       printf '  %s\n' "$summary"
     done
   done
