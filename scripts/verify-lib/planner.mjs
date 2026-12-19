@@ -224,10 +224,7 @@ export function documentationOnly(filePath) {
   const normalized = normalizePath(filePath);
   if (normalized.startsWith("docs/generated/")) return false;
   if (normalized.startsWith("apps/web/")) return false;
-  if (
-    normalized === ".agents/skills/project-operations/SKILL.md" ||
-    normalized === ".claude/skills/project-operations/SKILL.md"
-  ) {
+  if (normalized === ".agents/skills/project-operations/SKILL.md") {
     return false;
   }
   if (

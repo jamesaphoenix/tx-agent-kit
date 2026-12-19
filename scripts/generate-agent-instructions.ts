@@ -79,7 +79,6 @@ for (const [path, text] of [
     JSON.stringify(definitions, null, 2) + "\n",
   ],
   [".agents/skills/project-operations/SKILL.md", skill],
-  [".claude/skills/project-operations/SKILL.md", skill],
 ]) {
   if (process.argv.includes("--check")) {
     if ((await readFile(path, "utf8").catch(() => "")) !== text)

@@ -41,8 +41,7 @@ const triggersAgentsCheck = (filePath) =>
   filePath === "scripts/generate-agent-instructions.ts" ||
   filePath === "scripts/operation-examples.ts" ||
   filePath.startsWith("docs/generated/") ||
-  filePath === ".agents/skills/project-operations/SKILL.md" ||
-  filePath === ".claude/skills/project-operations/SKILL.md";
+  filePath === ".agents/skills/project-operations/SKILL.md";
 
 /**
  * @param {string} filePath

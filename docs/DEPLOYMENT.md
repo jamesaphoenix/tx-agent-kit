@@ -48,4 +48,4 @@ op run --env-file=.env.staging -- pnpm db:migrate staging
 op run --env-file=.env.prod -- pnpm db:migrate prod
 ```
 
-Local Langfuse (`docker compose --profile langfuse up -d`) stays local-only and is excluded from staging/production releases.
+Local Arize Phoenix (`docker-compose.phoenix.yml`, `pnpm phoenix:up`, UI + OTLP HTTP at `http://127.0.0.1:6006`) stays local-only and is excluded from staging/production releases.

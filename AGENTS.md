@@ -38,7 +38,7 @@ Node.js, Postgres, Temporal, and Effect 4.2.1 SaaS starter with Effect UI (`shad
 - `apps/mcp` exposes authenticated MCP stdio and HTTP servers derived directly from `EdgeApi`.
 - Resolve tenant placement from the directory. Every tenant query includes `tenantId`. Missing placement fails closed.
 - Use Postgres serializable transactions for atomic writes. Credit ledger and usage records are immutable audit trails and never pruned.
-- Langfuse is optional and local-only. Optional production telemetry goes through an own-hardware Collector to GCP. Follow `docs/OBSERVABILITY.md`; preserve W3C context across durable events and keep metrics bounded.
+- Arize Phoenix (`docker-compose.phoenix.yml`, `pnpm phoenix:up`) is optional and local-only (UI + OTLP HTTP at `http://127.0.0.1:6006`). Optional production telemetry goes through an own-hardware Collector to GCP. Follow `docs/OBSERVABILITY.md`; preserve W3C context across durable events and keep metrics bounded.
 - TDD. Run focused tests while iterating; lint and type-check at the final gate.
 - Root `tsconfig.json` enables `strict`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax`, plus pinned `@effect/language-service` Effect v4 correctness and anti-pattern diagnostics. `pnpm lint` runs `pnpm lint:oxlint` (`--deny-warnings`), `pnpm lint:project`, and `pnpm lint:effect`.
 - Lint lives in `packages/tooling/lint`: source rules run through Oxlint, project checks cover table ownership, tenant columns, factory coverage, package cycles, hardcoded secrets, and internal table leaks. Add co-located regressions there, not new root boundary scripts.

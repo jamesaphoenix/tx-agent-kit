@@ -234,7 +234,7 @@ export async function runCli(argv) {
     ...process.env,
     NODE_ENV: "test",
     OTEL_EXPORT_ENABLED: "false",
-    LANGFUSE_ENABLED: "false",
+    PHOENIX_COLLECTOR_ENDPOINT: "",
   };
   for (const secretKey of [
     "ANTHROPIC_API_KEY",

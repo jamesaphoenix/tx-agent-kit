@@ -45,8 +45,8 @@
     "hooks:install": "git config core.hooksPath scripts/git-hooks",
     "check": "tsx scripts/check.ts",
     "agents:check": "tsx scripts/generate-agent-instructions.ts --check",
-    "langfuse:up": "docker compose --profile langfuse up -d",
-    "langfuse:stop": "docker compose --profile langfuse stop",
+    "phoenix:up": "docker compose -f docker-compose.phoenix.yml --profile phoenix up -d",
+    "phoenix:stop": "docker compose -f docker-compose.phoenix.yml stop",
     "test:hermetic": "vitest run --project hermetic",
     "observability:canary": "tsx scripts/observability-canary.ts"
   },

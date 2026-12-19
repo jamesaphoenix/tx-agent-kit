@@ -69,6 +69,8 @@ pnpm db:generate         # generate Postgres migrations via drizzle-kit
 pnpm db:migrate:local    # apply Postgres migrations to current worktree schemas
 pnpm factories:sync      # verify/sync test factory coverage across all tables
 pnpm agents:check        # verify docs/generated/agent-operations.{md,json}
+pnpm phoenix:up          # optional local Arize Phoenix UI + OTLP HTTP (:6006)
+pnpm phoenix:stop        # stop local Arize Phoenix container
 ```
 
 ## Documentation
