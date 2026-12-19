@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook: block raw `git worktree add` so agents are forced through
 # scripts/worktree/create.sh. That script runs port allocation, .env secret
-# seeding from the primary checkout, and Postgres schema creation — skipping
+# seeding from the primary checkout, and Postgres schema creation - skipping
 # them leaves the worktree broken for `pnpm dev` and `pnpm test:integration`.
 #
 # Other `git worktree` subcommands (list, remove, prune, lock, unlock, move,
@@ -9,7 +9,7 @@
 #
 # Escape hatch: set ALLOW_RAW_GIT_WORKTREE_ADD=1 in the environment of the
 # hook invocation (or in shell state Claude Code will inherit) to bypass the
-# block. Use sparingly — intended only for recovery from a broken state.
+# block. Use sparingly - intended only for recovery from a broken state.
 
 set -euo pipefail
 
@@ -69,7 +69,7 @@ fi
 # Match `git worktree add` at a command boundary (start of string, after `;`,
 # after `&&`, after `|`, after a newline, etc.). We also allow common global
 # git options before the `worktree` subcommand so `git -C <repo> worktree add`
-# is blocked too. We only block `add` — every other worktree subcommand (list,
+# is blocked too. We only block `add` - every other worktree subcommand (list,
 # remove, prune, lock, unlock, move, repair) passes through.
 #
 # The regex allows arbitrary whitespace between tokens and covers common git

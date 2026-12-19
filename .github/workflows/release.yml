@@ -1,0 +1,345 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - staging
+      - main
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target deployment environment"
+        type: choice
+        required: true
+        default: staging
+        options:
+          - staging
+          - prod
+
+permissions:
+  contents: read
+  actions: read
+  packages: write
+
+# Never cancel an in-flight release deployment.
+concurrency:
+  group: release-${{ github.event.inputs.environment || (github.ref == 'refs/heads/main' && 'prod' || 'staging') }}
+  cancel-in-progress: false
+
+jobs:
+  guard_ref:
+    name: Guard Release Ref
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      environment: ${{ steps.guard.outputs.environment }}
+      expected_ref: ${{ steps.guard.outputs.expected_ref }}
+      commit_sha: ${{ steps.guard.outputs.commit_sha }}
+      short_sha: ${{ steps.guard.outputs.short_sha }}
+    steps:
+      - name: Enforce environment to branch mapping
+        id: guard
+        env:
+          INPUT_ENV: ${{ github.event.inputs.environment || '' }}
+          CURRENT_REF: ${{ github.ref }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$INPUT_ENV" ]]; then
+            target_env="$INPUT_ENV"
+          elif [[ "$CURRENT_REF" == "refs/heads/main" ]]; then
+            target_env="prod"
+          elif [[ "$CURRENT_REF" == "refs/heads/staging" ]]; then
+            target_env="staging"
+          else
+            echo "Release refused: unsupported ref '$CURRENT_REF'." >&2
+            exit 1
+          fi
+
+          if [[ "$target_env" == "prod" ]]; then
+            expected_ref="refs/heads/main"
+          elif [[ "$target_env" == "staging" ]]; then
+            expected_ref="refs/heads/staging"
+          else
+            echo "Release refused: invalid environment '$target_env'." >&2
+            exit 1
+          fi
+
+          if [[ "$CURRENT_REF" != "$expected_ref" ]]; then
+            echo "Release refused: environment '$target_env' requires '$expected_ref' (got '$CURRENT_REF')." >&2
+            exit 1
+          fi
+
+          {
+            echo "environment=$target_env"
+            echo "expected_ref=$expected_ref"
+            echo "commit_sha=$CURRENT_SHA"
+            echo "short_sha=${CURRENT_SHA:0:12}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release guard passed: environment=$target_env ref=$CURRENT_REF sha=$CURRENT_SHA"
+
+  evidence:
+    name: Check Tree Evidence
+    needs: [guard_ref]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      reuse: ${{ steps.lookup.outputs.reuse }}
+      evidence_run_id: ${{ steps.lookup.outputs.evidence_run_id }}
+      tree_sha: ${{ steps.lookup.outputs.tree_sha }}
+      verification_key: ${{ steps.lookup.outputs.verification_key }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Lookup passing full-tier tree evidence
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          node scripts/deploy/ci/find-tree-evidence.mjs
+          --repo "${{ github.repository }}"
+          --run-id "${{ github.run_id }}"
+
+  full_ci:
+    name: Full Verification
+    needs: [guard_ref, evidence]
+    if: needs.evidence.outputs.reuse != 'true'
+    uses: ./.github/workflows/quality.yml
+    with:
+      tier: full
+      caller_found_no_evidence: true
+
+  image_inputs:
+    name: Compute Image Inputs
+    needs: [guard_ref, evidence, full_ci]
+    if: >-
+      always() &&
+      needs.guard_ref.result == 'success' &&
+      needs.evidence.result == 'success' &&
+      (needs.evidence.outputs.reuse == 'true' || needs.full_ci.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      api_image_tag: ${{ steps.api_hash.outputs.image_tag }}
+      worker_image_tag: ${{ steps.worker_hash.outputs.image_tag }}
+      api_hash: ${{ steps.api_hash.outputs.hash }}
+      worker_hash: ${{ steps.worker_hash.outputs.hash }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Compute API image inputs hash
+        id: api_hash
+        run: node scripts/deploy/compute-image-inputs.mjs --target api
+
+      - name: Compute Worker image inputs hash
+        id: worker_hash
+        run: node scripts/deploy/compute-image-inputs.mjs --target worker
+
+  publish_images:
+    name: Build & Push Images
+    needs: [guard_ref, image_inputs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      api_image: ${{ steps.refs.outputs.api_image }}
+      worker_image: ${{ steps.refs.outputs.worker_image }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Normalize lowercase repository name
+        id: meta
+        run: |
+          set -euo pipefail
+          repo_lower="$(printf '%s' '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          echo "repo_lower=${repo_lower}" >> "$GITHUB_OUTPUT"
+
+      - name: Check existing immutable API image tag
+        id: check_api
+        env:
+          IMAGE_REPO: ghcr.io/${{ steps.meta.outputs.repo_lower }}/api
+          IMAGE_TAG: ${{ needs.image_inputs.outputs.api_image_tag }}
+          SHA_TAG: sha-${{ needs.guard_ref.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          digest="$(docker buildx imagetools inspect "${IMAGE_REPO}:${IMAGE_TAG}" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"' || true)"
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Reusing existing content-addressed API image ${IMAGE_REPO}:${IMAGE_TAG} (${digest})"
+            docker buildx imagetools create --tag "${IMAGE_REPO}:${SHA_TAG}" "${IMAGE_REPO}@${digest}"
+            {
+              echo "exists=true"
+              echo "digest=${digest}"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and push content-addressed API image
+        id: build_api
+        if: steps.check_api.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          push: true
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.repo_lower }}/api:${{ needs.image_inputs.outputs.api_image_tag }}
+            ghcr.io/${{ steps.meta.outputs.repo_lower }}/api:sha-${{ needs.guard_ref.outputs.short_sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Check existing immutable Worker image tag
+        id: check_worker
+        env:
+          IMAGE_REPO: ghcr.io/${{ steps.meta.outputs.repo_lower }}/worker
+          IMAGE_TAG: ${{ needs.image_inputs.outputs.worker_image_tag }}
+          SHA_TAG: sha-${{ needs.guard_ref.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          digest="$(docker buildx imagetools inspect "${IMAGE_REPO}:${IMAGE_TAG}" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"' || true)"
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Reusing existing content-addressed Worker image ${IMAGE_REPO}:${IMAGE_TAG} (${digest})"
+            docker buildx imagetools create --tag "${IMAGE_REPO}:${SHA_TAG}" "${IMAGE_REPO}@${digest}"
+            {
+              echo "exists=true"
+              echo "digest=${digest}"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and push content-addressed Worker image
+        id: build_worker
+        if: steps.check_worker.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: worker
+          push: true
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.repo_lower }}/worker:${{ needs.image_inputs.outputs.worker_image_tag }}
+            ghcr.io/${{ steps.meta.outputs.repo_lower }}/worker:sha-${{ needs.guard_ref.outputs.short_sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Emit pinned digest image references
+        id: refs
+        env:
+          API_DIGEST: ${{ steps.check_api.outputs.exists == 'true' && steps.check_api.outputs.digest || steps.build_api.outputs.digest }}
+          WORKER_DIGEST: ${{ steps.check_worker.outputs.exists == 'true' && steps.check_worker.outputs.digest || steps.build_worker.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$API_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Invalid API image digest: '${API_DIGEST}'" >&2
+            exit 1
+          fi
+          if [[ ! "$WORKER_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Invalid Worker image digest: '${WORKER_DIGEST}'" >&2
+            exit 1
+          fi
+          {
+            echo "api_image=ghcr.io/${{ steps.meta.outputs.repo_lower }}/api@${API_DIGEST}"
+            echo "worker_image=ghcr.io/${{ steps.meta.outputs.repo_lower }}/worker@${WORKER_DIGEST}"
+          } >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy & Verify Release
+    needs: [guard_ref, publish_images]
+    environment: ${{ needs.guard_ref.outputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy Compose stack
+        env:
+          TARGET_ENV: ${{ needs.guard_ref.outputs.environment }}
+          RELEASE_COMMIT: ${{ needs.guard_ref.outputs.commit_sha }}
+          API_IMAGE: ${{ needs.publish_images.outputs.api_image }}
+          WORKER_IMAGE: ${{ needs.publish_images.outputs.worker_image }}
+          DEPLOY_COMMAND: ${{ vars.DEPLOY_COMMAND || '' }}
+        run: |
+          set -euo pipefail
+          echo "Release images ready for ${TARGET_ENV} (commit=${RELEASE_COMMIT}):"
+          echo "  API_IMAGE=${API_IMAGE}"
+          echo "  WORKER_IMAGE=${WORKER_IMAGE}"
+          if [[ -n "$DEPLOY_COMMAND" ]]; then
+            bash -c "$DEPLOY_COMMAND"
+          else
+            echo "No DEPLOY_COMMAND repository/environment variable configured; skipping remote Compose rollout."
+          fi
+
+      - name: Verify served release health
+        if: vars.DEPLOY_HEALTH_URL != ''
+        env:
+          DEPLOY_HEALTH_URL: ${{ vars.DEPLOY_HEALTH_URL }}
+          EXPECTED_COMMIT: ${{ needs.guard_ref.outputs.commit_sha }}
+        run: >-
+          bash scripts/deploy/verify-served-release.sh
+          "$DEPLOY_HEALTH_URL"
+          "$EXPECTED_COMMIT"
+
+  release-gate:
+    name: Release Gate
+    needs: [guard_ref, evidence, full_ci, image_inputs, publish_images, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Enforce positive-success release gate
+        env:
+          GUARD_RESULT: ${{ needs.guard_ref.result }}
+          EVIDENCE_RESULT: ${{ needs.evidence.result }}
+          EVIDENCE_REUSED: ${{ needs.evidence.outputs.reuse }}
+          FULL_CI_RESULT: ${{ needs.full_ci.result }}
+          IMAGE_INPUTS_RESULT: ${{ needs.image_inputs.result }}
+          PUBLISH_RESULT: ${{ needs.publish_images.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$GUARD_RESULT" != "success" ]]; then
+            echo "Release Gate FAILED: guard_ref concluded '$GUARD_RESULT'" >&2
+            exit 1
+          fi
+          if [[ "$EVIDENCE_RESULT" != "success" ]]; then
+            echo "Release Gate FAILED: evidence concluded '$EVIDENCE_RESULT'" >&2
+            exit 1
+          fi
+          if [[ "$EVIDENCE_REUSED" != "true" && "$FULL_CI_RESULT" != "success" ]]; then
+            echo "Release Gate FAILED: full_ci concluded '$FULL_CI_RESULT' with no reusable tree evidence" >&2
+            exit 1
+          fi
+          for step in "image_inputs:$IMAGE_INPUTS_RESULT" "publish_images:$PUBLISH_RESULT" "deploy:$DEPLOY_RESULT"; do
+            name="${step%%:*}"
+            result="${step#*:}"
+            if [[ "$result" != "success" ]]; then
+              echo "Release Gate FAILED: '$name' concluded '$result'" >&2
+              exit 1
+            fi
+          done
+          echo "Release Gate PASSED."

@@ -1,0 +1,15 @@
+#!/usr/bin/env node
+import { runCli } from "./verify-lib/cli.mjs";
+
+// Verification never requires paid provider API keys.
+delete process.env.ANTHROPIC_API_KEY;
+delete process.env.OPENAI_API_KEY;
+delete process.env.CODEX_API_KEY;
+
+try {
+  await runCli(process.argv.slice(2));
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  process.stderr.write(`verify: ${message}\n`);
+  process.exit(1);
+}

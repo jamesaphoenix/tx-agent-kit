@@ -5,9 +5,9 @@ Colour palette, typography, spacing, and visual language for this repository web
 ## Brand Identity
 
 this repository is an **agent-first execution platform**. The visual language should communicate:
-- **Precision** — clean lines, deliberate spacing, sharp typography
-- **Trust** — subdued, confident palette; no gimmicks
-- **Depth** — layered surfaces, soft shadows, subtle gradients that create visual hierarchy
+- **Precision** - clean lines, deliberate spacing, sharp typography
+- **Trust** - subdued, confident palette; no gimmicks
+- **Depth** - layered surfaces, soft shadows, subtle gradients that create visual hierarchy
 
 ## Colour Palette
 
@@ -18,21 +18,21 @@ this repository is an **agent-first execution platform**. The visual language sh
   color-scheme: light;
 
   /* ── Background tiers ─────────────────────────── */
-  --bg:            #f5f7fb;    /* page canvas — warm neutral grey */
+  --bg:            #f5f7fb;    /* page canvas - warm neutral grey */
   --surface:       #ffffff;    /* cards, modals, panels */
   --surface-2:     #f0f2f7;    /* inset/secondary surfaces */
-  --surface-3:     #e8ebf2;    /* tertiary — table rows, hover states */
+  --surface-3:     #e8ebf2;    /* tertiary - table rows, hover states */
 
   /* ── Text hierarchy ───────────────────────────── */
-  --text:          #111827;    /* primary body text — near-black */
+  --text:          #111827;    /* primary body text - near-black */
   --text-secondary:#4b5563;    /* descriptions, helper text */
   --muted:         #6b7280;    /* labels, placeholders, captions */
   --text-inverse:  #ffffff;    /* text on dark/primary backgrounds */
 
   /* ── Accent / Brand ───────────────────────────── */
-  --primary:        #4f46e5;   /* indigo-600 — primary actions */
-  --primary-hover:  #4338ca;   /* indigo-700 — hover/active */
-  --primary-subtle: #eef2ff;   /* indigo-50  — badges, highlights */
+  --primary:        #4f46e5;   /* indigo-600 - primary actions */
+  --primary-hover:  #4338ca;   /* indigo-700 - hover/active */
+  --primary-subtle: #eef2ff;   /* indigo-50  - badges, highlights */
   --primary-ring:   rgba(79, 70, 229, 0.25); /* focus ring */
 
   /* ── Semantic states ──────────────────────────── */
@@ -46,9 +46,9 @@ this repository is an **agent-first execution platform**. The visual language sh
   --info-subtle:    #eff6ff;   /* blue-50 */
 
   /* ── Borders & dividers ───────────────────────── */
-  --border:         #e5e7eb;   /* grey-200 — default border */
-  --border-strong:  #d1d5db;   /* grey-300 — emphasis border */
-  --divider:        #f3f4f6;   /* grey-100 — subtle dividers */
+  --border:         #e5e7eb;   /* grey-200 - default border */
+  --border-strong:  #d1d5db;   /* grey-300 - emphasis border */
+  --divider:        #f3f4f6;   /* grey-100 - subtle dividers */
 
   /* ── Shadows ──────────────────────────────────── */
   --shadow-sm:   0 1px 2px rgba(0,0,0,0.04);
@@ -71,7 +71,7 @@ this repository is an **agent-first execution platform**. The visual language sh
 }
 ```
 
-### Dark Mode (future — define tokens, do not ship yet)
+### Dark Mode (future - define tokens, do not ship yet)
 
 ```css
 @media (prefers-color-scheme: dark) {
@@ -147,8 +147,8 @@ Use an 4px base unit: `4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96`.
 
 ## Principles
 
-1. **Consistency over novelty** — reuse tokens; do not inline one-off colours.
-2. **Semantic naming** — use `--danger` not `--red`; the palette can shift without renaming.
-3. **Accessible contrast** — all text/background combos must meet WCAG 2.1 AA (4.5:1 body, 3:1 large text).
-4. **Progressive enhancement** — the page must be fully usable without JS-driven animations.
-5. **Mobile-first** — design at 360px, then expand; never the other way around.
+1. **Consistency over novelty** - reuse tokens; do not inline one-off colours.
+2. **Semantic naming** - use `--danger` not `--red`; the palette can shift without renaming.
+3. **Accessible contrast** - all text/background combos must meet WCAG 2.1 AA (4.5:1 body, 3:1 large text).
+4. **Progressive enhancement** - the page must be fully usable without JS-driven animations.
+5. **Mobile-first** - design at 360px, then expand; never the other way around.

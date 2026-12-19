@@ -1,0 +1,39 @@
+{
+  "name": "@tx-agent-kit/application",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./api": "./src/api.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "@tx-agent-kit/organization": "workspace:*",
+    "@tx-agent-kit/outbox": "workspace:*",
+    "@tx-agent-kit/auth": "workspace:*",
+    "@tx-agent-kit/feature-board": "workspace:*",
+    "@tx-agent-kit/tenancy": "workspace:*",
+    "@tx-agent-kit/audit": "workspace:*",
+    "@tx-agent-kit/credits": "workspace:*",
+    "@tx-agent-kit/email": "workspace:*",
+    "@tx-agent-kit/billing": "workspace:*",
+    "@tx-agent-kit/runtime": "workspace:*",
+    "@tx-agent-kit/config": "workspace:*",
+    "effect": "catalog:",
+    "drizzle-orm": "catalog:",
+    "better-auth": "1.7.6",
+    "@better-auth/drizzle-adapter": "1.7.6",
+    "stripe": "catalog:",
+    "@tx-agent-kit/feedback": "workspace:*",
+    "@tx-agent-kit/automation": "workspace:*",
+    "@better-auth/api-key": "1.7.6",
+    "@better-auth/oauth-provider": "1.7.6",
+    "@better-auth/core": "1.7.6",
+    "@tx-agent-kit/native-jobs": "workspace:*"
+  },
+  "scripts": {
+    "cli": "pnpm -w cli"
+  }
+}

@@ -1,5 +1,30 @@
 packages:
   - apps/*
-  - packages/*
-  - packages/infra/*
+  - packages/application
+  - packages/config
+  - packages/db
+  - packages/local-runtime
+  - packages/query
+  - packages/runtime
+  - packages/testing
+  - packages/domains/*
   - packages/tooling/*
+
+catalog:
+  effect: 4.2.1
+  "@effect/platform-node": 4.2.1
+  "@effect/vitest": 4.2.1
+  "@effect/ui-devtools": 4.2.1
+  "@effect/language-service": 0.87.5
+  drizzle-orm: 1.0.0-rc.4
+  drizzle-kit: 1.0.0-rc.4
+  vitest: ^5.1.1
+  oxlint: 1.86.0
+  typescript: ^5.9.3
+  tsx: ^4.21.0
+  pg: ^8.23.1
+  "@types/pg": ^8.23.1
+  stripe: ^22.0.0
+
+onlyBuiltDependencies:
+  - esbuild

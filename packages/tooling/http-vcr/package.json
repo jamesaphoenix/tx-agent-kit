@@ -1,25 +1,13 @@
 {
   "name": "@tx-agent-kit/http-vcr",
-  "version": "0.1.0",
   "private": true,
+  "version": "0.1.0",
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    },
-    "./package.json": "./package.json"
+    ".": "./src/http-vcr.ts"
   },
-  "scripts": {
-    "build": "tsc -b",
-    "type-check": "tsc -b --pretty false",
-    "lint": "eslint src --max-warnings=0",
-    "test": "vitest run -c vitest.config.ts"
-  },
-  "dependencies": {},
-  "devDependencies": {
-    "@tx-agent-kit/vitest-config": "workspace:*"
+  "dependencies": {
+    "effect": "catalog:",
+    "@tx-agent-kit/runtime": "workspace:*"
   }
 }

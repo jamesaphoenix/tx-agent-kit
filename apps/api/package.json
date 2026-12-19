@@ -3,39 +3,30 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
-  "scripts": {
-    "dev": "bash -lc 'source ../../scripts/lib/source-env.sh; source_env_if_allowed ../../.env; ../../scripts/dev/kill-stale-service.sh api; exec tsx watch src/server.ts'",
-    "build": "tsc -b",
-    "openapi:generate": "tsx src/openapi.ts",
-    "type-check": "tsc -b --pretty false",
-    "lint": "eslint src --max-warnings=0",
-    "test": "vitest run -c vitest.config.ts",
-    "test:integration": "vitest run -c vitest.integration.config.ts"
-  },
   "dependencies": {
-    "@effect/platform": "^0.96.0",
-    "@effect/platform-node": "^0.106.0",
-    "@temporalio/client": "^1.16.0",
+    "@tx-agent-kit/runtime": "workspace:*",
     "@tx-agent-kit/auth": "workspace:*",
-    "@tx-agent-kit/contracts": "workspace:*",
-    "@tx-agent-kit/core": "workspace:*",
-    "@tx-agent-kit/db": "workspace:*",
+    "@tx-agent-kit/organization": "workspace:*",
+    "@tx-agent-kit/tenancy": "workspace:*",
+    "@tx-agent-kit/credits": "workspace:*",
+    "@tx-agent-kit/feature-board": "workspace:*",
+    "@tx-agent-kit/outbox": "workspace:*",
+    "@tx-agent-kit/audit": "workspace:*",
     "@tx-agent-kit/email": "workspace:*",
-    "@tx-agent-kit/logging": "workspace:*",
-    "@tx-agent-kit/observability": "workspace:*",
-    "@tx-agent-kit/redis": "workspace:*",
-    "@tx-agent-kit/storage": "workspace:*",
-    "@tx-agent-kit/stripe": "workspace:*",
-    "effect": "^3.21.2",
-    "openid-client": "^6.8.3",
-    "@opentelemetry/api": "^1.9.1"
+    "@tx-agent-kit/billing": "workspace:*",
+    "effect": "catalog:",
+    "drizzle-orm": "catalog:",
+    "stripe": "catalog:",
+    "@tx-agent-kit/application": "workspace:*",
+    "@better-auth/oauth-provider": "1.7.6",
+    "@tx-agent-kit/config": "workspace:*",
+    "@effect/platform-node": "catalog:",
+    "@tx-agent-kit/mcp": "workspace:*"
   },
   "devDependencies": {
-    "@opentelemetry/sdk-metrics": "^2.6.1",
-    "@tx-agent-kit/testkit": "workspace:*",
-    "@tx-agent-kit/vitest-config": "workspace:*",
-    "jose": "^6.2.2"
+    "@tx-agent-kit/native-jobs": "workspace:*"
+  },
+  "scripts": {
+    "cli": "pnpm -w cli"
   }
 }

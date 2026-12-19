@@ -1,9 +1,9 @@
 {
-  "displayName": "[CRITICAL] tx-agent-kit - Outbox Unprocessed Age > 600s",
+  "displayName": "[CRITICAL] tx-agent-kit - Outbox Event Processing Latency > 30s",
   "documentation": {
-    "content": "## Outbox Unprocessed Age Critical Alert\n\n**Severity:** CRITICAL\n\nThe oldest unprocessed outbox event has been waiting more than 600 seconds (10 minutes). This means at least one event is stuck and the publishing pipeline may have stalled.\n\n### Triage\n1. Check `tx_agent_kit_outbox_unprocessed_count` - is the backlog also growing?\n2. Check `tx_agent_kit_outbox_batch_dispatched_total` - is the dispatcher running at all?\n3. Check Temporal worker health: `temporal_workflow_completed`, `temporal_activity_execution_failed`.\n4. Check Postgres connectivity (outbox table lives in DB).\n5. Check the `outbox-dispatcher-stale` / `outbox-wedged` alerts for a dead or wedged dispatcher.\n\n### Runbook\nSee `docs/RUNBOOKS.md` -> Outbox Stall section.",
+    "content": "## Outbox Event Processing Latency Critical Alert\n\n**Severity:** CRITICAL\n\nThe p95 duration of outbox event processing (`application_duration_bucket{operation=~\"worker\\\\.event|application\\\\.event\"}`) has exceeded 30000ms (30 seconds), indicating stalled or severely degraded event delivery.\n\n### Triage\n1. Check `application_failures_total{operation=~\"worker\\\\.event|application\\\\.event\"}` for failing deliveries.\n2. Check `application_invocations_total{operation=\"worker.event\"}` to verify the worker is actively draining.\n3. Check Postgres connectivity on control and tenant shard databases.\n4. Inspect Cloud Trace spans for `worker.event` to locate the slow downstream call.\n\n### Reference\nSee `docs/OBSERVABILITY.md` and `docs/DEPLOYMENT.md`.",
     "mimeType": "text/markdown",
-    "subject": "[CRITICAL] Outbox unprocessed age exceeded 600s"
+    "subject": "[CRITICAL] Outbox event processing p95 duration exceeded 30s"
   },
   "userLabels": {
     "severity": "critical",
@@ -12,9 +12,9 @@
   },
   "conditions": [
     {
-      "displayName": "Outbox oldest unprocessed event age > 600s for 5m",
+      "displayName": "Outbox event p95 processing duration > 30000ms for 5m",
       "conditionPrometheusQueryLanguage": {
-        "query": "max(tx_agent_kit_outbox_unprocessed_age_seconds) > 600",
+        "query": "histogram_quantile(0.95, sum(rate(application_duration_bucket{operation=~\"worker\\\\.event|application\\\\.event\"}[5m])) by (le)) > 30000",
         "duration": "300s",
         "evaluationInterval": "60s",
         "alertRule": "outbox_age_critical",

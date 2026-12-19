@@ -1,41 +1,29 @@
 {
   "name": "@tx-agent-kit/worker",
-  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
-  "scripts": {
-    "dev": "bash -lc 'source ../../scripts/lib/source-env.sh; source_env_if_allowed ../../.env; ../../scripts/dev/kill-stale-service.sh worker; exec node --inspect=${WORKER_INSPECT_PORT:-9229} ../../node_modules/tsx/dist/cli.mjs watch src/index.ts'",
-    "build": "tsc -b",
-    "type-check": "tsc -b --pretty false",
-    "lint": "eslint src --max-warnings=0",
-    "test": "vitest run -c vitest.config.ts",
-    "test:integration": "vitest run -c vitest.integration.config.ts",
-    "test:integration:temporal": "vitest run -c vitest.temporal.integration.config.ts"
-  },
+  "version": "0.1.0",
   "dependencies": {
-    "@temporalio/activity": "^1.16.0",
-    "@temporalio/client": "^1.16.0",
-    "@temporalio/common": "^1.16.0",
-    "@temporalio/worker": "^1.16.0",
-    "@temporalio/workflow": "^1.16.0",
-    "@tx-agent-kit/contracts": "workspace:*",
-    "@tx-agent-kit/core": "workspace:*",
-    "@tx-agent-kit/db": "workspace:*",
-    "@tx-agent-kit/email": "workspace:*",
-    "@tx-agent-kit/logging": "workspace:*",
-    "@tx-agent-kit/observability": "workspace:*",
-    "@tx-agent-kit/redis": "workspace:*",
-    "@tx-agent-kit/storage": "workspace:*",
-    "@tx-agent-kit/stripe": "workspace:*",
-    "effect": "^3.21.2",
-    "pg": "^8.20.0",
-    "sharp": "^0.34.5"
+    "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.57.2",
+    "@opentelemetry/resources": "1.30.1",
+    "@opentelemetry/sdk-node": "0.57.2",
+    "@opentelemetry/sdk-trace-base": "1.30.1",
+    "@temporalio/activity": "1.24.0",
+    "@temporalio/client": "1.24.0",
+    "@temporalio/common": "1.24.0",
+    "@temporalio/interceptors-opentelemetry": "1.24.0",
+    "@temporalio/worker": "1.24.0",
+    "@temporalio/workflow": "1.24.0",
+    "@tx-agent-kit/application": "workspace:*",
+    "@tx-agent-kit/native-jobs": "workspace:*",
+    "@tx-agent-kit/runtime": "workspace:*",
+    "pg": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/testkit": "workspace:*",
-    "@tx-agent-kit/vitest-config": "workspace:*",
-    "@types/pg": "^8.20.0"
+    "@temporalio/testing": "1.24.0",
+    "@tx-agent-kit/credits": "workspace:*"
   }
 }

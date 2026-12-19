@@ -1,0 +1,28 @@
+{
+  "name": "@tx-agent-kit/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "effect": "catalog:",
+    "drizzle-orm": "catalog:",
+    "@tx-agent-kit/auth": "workspace:*",
+    "@tx-agent-kit/organization": "workspace:*",
+    "@tx-agent-kit/tenancy": "workspace:*",
+    "@tx-agent-kit/billing": "workspace:*",
+    "@tx-agent-kit/credits": "workspace:*",
+    "@tx-agent-kit/feature-board": "workspace:*",
+    "@tx-agent-kit/outbox": "workspace:*",
+    "@tx-agent-kit/audit": "workspace:*",
+    "@tx-agent-kit/email": "workspace:*",
+    "@tx-agent-kit/feedback": "workspace:*",
+    "@tx-agent-kit/automation": "workspace:*",
+    "@tx-agent-kit/native-jobs": "workspace:*"
+  },
+  "scripts": {
+    "cli": "pnpm -w cli"
+  }
+}

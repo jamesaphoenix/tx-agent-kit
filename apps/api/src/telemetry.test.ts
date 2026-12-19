@@ -1,0 +1,141 @@
+import { expect, it } from "vitest";
+import { httpRoute, observeHttp } from "./telemetry";
+const traceId = "1234567890abcdef1234567890abcdef";
+it("correlates early client errors and forwards the HTTP span as the application parent", async () => {
+  let forwarded = "";
+  const response = await observeHttp(
+    new Request("https://test/api/modules", {
+      headers: { traceparent: `00-${traceId}-1234567890abcdef-01` },
+    }),
+    {},
+    async (request) => {
+      forwarded = request.headers.get("traceparent") ?? "";
+      return Response.json({ error: "Invalid input" }, { status: 400 });
+    },
+  );
+  expect(response.status).toBe(400);
+  expect(response.headers.get("x-request-id")).toBe(traceId);
+  expect(response.headers.get("traceparent")).toBe(forwarded);
+  expect(forwarded).not.toBe(`00-${traceId}-1234567890abcdef-01`);
+});
+it("creates safe context for malformed parents and keeps raw IDs out of route labels", async () => {
+  expect(
+    httpRoute(
+      new Request("https://test/api/organizations/private-tenant/workspaces"),
+    ),
+  ).toBe("/api/organizations/:tenantId/workspaces");
+  expect(
+    httpRoute(
+      new Request("https://test/api/private-input-sentinel?token=secret"),
+    ),
+  ).toBe("unmatched");
+  const response = await observeHttp(
+    new Request("https://test/api/modules", {
+      headers: { traceparent: "malformed" },
+    }),
+    {},
+    async () => new Response("OK"),
+  );
+  expect(response.headers.get("traceparent")).toMatch(
+    /^00-[a-f0-9]{32}-[a-f0-9]{16}-01$/,
+  );
+});
+it("turns unexpected handler exceptions and unsafe 5xx bodies into correlated safe responses", async () => {
+  for (const handler of [
+    async () => {
+      throw new Error("private-infrastructure-sentinel");
+    },
+    async () =>
+      new Response("password=private-infrastructure-sentinel", { status: 500 }),
+  ]) {
+    const response = await observeHttp(
+      new Request("https://test/api/modules"),
+      {},
+      handler,
+    );
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(response.headers.get("x-request-id")).toMatch(/^[a-f0-9]{32}$/);
+    expect(await response.text()).not.toContain(
+      "private-infrastructure-sentinel",
+    );
+  }
+});
+
+it("cancels replaced 5xx response bodies and strips stale headers like content-encoding and set-cookie", async () => {
+  let cancelled = false;
+  const response = await observeHttp(
+    new Request("https://test/api/modules"),
+    {},
+    async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          cancel() {
+            cancelled = true;
+          },
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("secret-stack-trace"));
+          },
+        }),
+        {
+          status: 502,
+          headers: {
+            "content-encoding": "gzip",
+            "transfer-encoding": "chunked",
+            "set-cookie": "session=leaked",
+            "x-custom": "drop-me",
+          },
+        },
+      ),
+  );
+  expect(response.status).toBe(502);
+  expect(cancelled).toBe(true);
+  expect(response.headers.get("content-type")).toBe("application/json");
+  expect(response.headers.get("content-encoding")).toBeNull();
+  expect(response.headers.get("transfer-encoding")).toBeNull();
+  expect(response.headers.get("set-cookie")).toBeNull();
+  expect(response.headers.get("x-custom")).toBeNull();
+  expect(response.headers.get("traceparent")).toMatch(
+    /^00-[a-f0-9]{32}-[a-f0-9]{16}-01$/,
+  );
+  expect(response.headers.get("x-request-id")).toMatch(/^[a-f0-9]{32}$/);
+  expect(await response.json()).toEqual({
+    code: "unavailable",
+    message: "The service is temporarily unavailable.",
+  });
+});
+it("sends health probes straight to the handler without trace context or span headers", async () => {
+  const incoming = `00-${traceId}-1234567890abcdef-01`;
+  for (const [method, path] of [
+    ["GET", "/api/health"],
+    ["GET", "/api/health/"],
+    ["HEAD", "/api/health"],
+  ]) {
+    let seen: Request | undefined;
+    const request = new Request(`https://test${path}`, {
+      method,
+      headers: { traceparent: incoming, tracestate: "vendor=kept" },
+    });
+    const response = await observeHttp(request, {}, async (forwarded) => {
+      seen = forwarded;
+      return new Response("OK");
+    });
+    expect(seen).toBe(request);
+    expect(response.headers.get("traceparent")).toBeNull();
+    expect(response.headers.get("x-request-id")).toBeNull();
+  }
+});
+it("keeps tracing near-miss health paths and other methods", async () => {
+  for (const [method, path] of [
+    ["POST", "/api/health"],
+    ["GET", "/api/health/extra"],
+    ["GET", "/api/healthz"],
+    ["GET", "/api/internal/native/health"],
+  ]) {
+    const response = await observeHttp(
+      new Request(`https://test${path}`, { method }),
+      {},
+      async () => new Response("OK"),
+    );
+    expect(response.headers.get("x-request-id")).toMatch(/^[a-f0-9]{32}$/);
+  }
+});

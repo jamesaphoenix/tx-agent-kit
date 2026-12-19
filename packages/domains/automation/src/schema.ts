@@ -1,0 +1,4 @@
+import { index,integer,table,text } from '@tx-agent-kit/runtime/schema';
+export const automations = table('automations', { id: text('id').primaryKey(), tenantId: text('tenant_id').notNull(), name: text('name').notNull(), action: text('action', { enum: ['notification'] }).notNull(), intervalMs: integer('interval_ms').notNull(), nextRunAt: integer('next_run_at').notNull(), enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true), createdAt: integer('created_at').notNull() }, t => [index('automation_due').on(t.tenantId,t.enabled,t.nextRunAt)]);
+export const automationRuns = table('automation_runs', { id: text('id').primaryKey(), tenantId: text('tenant_id').notNull(), automationId: text('automation_id').notNull(), status: text('status').notNull(), createdAt: integer('created_at').notNull() });
+export const tenantTables = { automations, automationRuns };

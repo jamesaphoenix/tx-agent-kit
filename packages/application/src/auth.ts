@@ -1,0 +1,196 @@
+import type { DatabaseBinding } from "@tx-agent-kit/runtime";
+import { apiKey } from "@better-auth/api-key";
+import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { oauthProvider } from "@better-auth/oauth-provider";
+import { authAdapterSchema } from "@tx-agent-kit/auth";
+import { Organizations } from "@tx-agent-kit/organization";
+import {
+  authDatabaseProvider,
+  connect,
+  controlDbLayer,
+  provideScoped,
+  run,
+  type DomainError,
+} from "@tx-agent-kit/runtime";
+import { createAccessControl } from "better-auth/plugins/access";
+import { defaultStatements, adminAc, ownerAc, memberAc } from "better-auth/plugins/organization/access";
+import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
+import {
+  bearer,
+  deviceAuthorization,
+  organization as organizationPlugin,
+} from "better-auth/plugins";
+import type { Table } from "drizzle-orm";
+import { Effect, Layer } from "effect";
+import { AuthGuards } from "./auth-guards";
+import { hashPassword, verifyPassword } from "./auth-password";
+export interface AuthConfig {
+  schemaOnly?: boolean;
+  cookiePrefix?: string;
+  operationScopes?: readonly string[];
+  secret: string;
+  baseURL: string;
+  control: DatabaseBinding;
+  organizationSchema: Record<string, Table>;
+  google?: {
+    clientId: string;
+    clientSecret: string;
+  };
+  sendEmail?: (
+    to: string,
+    subject: string,
+    text: string,
+    key: string,
+  ) => Promise<void>;
+}
+const baseOAuthOptions = (operationScopes: readonly string[] = []) => ({
+  loginPage: "/sign-in",
+  consentPage: "/authorize",
+  disableJwtPlugin: true as const,
+  scopes: [
+    "openid",
+    "profile",
+    "email",
+    "offline_access",
+    "api:read",
+    "api:write",
+    ...operationScopes,
+  ],
+  allowDynamicClientRegistration: true,
+  allowUnauthenticatedClientRegistration: true,
+});
+export const oauthOptions = (
+  baseURL: string,
+  operationScopes: readonly string[] = [],
+) => ({
+  ...baseOAuthOptions(operationScopes),
+  resources: [baseURL + "/api", baseURL + "/mcp"],
+  clientRegistrationDefaultResources: [baseURL + "/api", baseURL + "/mcp"],
+});
+type OAuthPluginRaw = ReturnType<typeof oauthProvider>;
+type OAuthAuthorizeRaw = OAuthPluginRaw["endpoints"]["oauth2Authorize"];
+type OAuthPlugin = Omit<OAuthPluginRaw, "endpoints"> & {
+  endpoints: Omit<OAuthPluginRaw["endpoints"], "oauth2Authorize"> & {
+    oauth2Authorize: ((
+      ...args: Parameters<OAuthAuthorizeRaw>
+    ) => ReturnType<OAuthAuthorizeRaw>) &
+      Omit<OAuthAuthorizeRaw, "options"> & {
+        options: Omit<OAuthAuthorizeRaw["options"], "metadata">;
+      };
+  };
+};
+const organizationAccess = createAccessControl({...defaultStatements,apiKey:["create","read","update","delete"] as const});
+const keyAdministrator = ["create","read","update","delete"] as const;
+const organizationRoles = {
+  owner:organizationAccess.newRole({...ownerAc.statements,apiKey:keyAdministrator}),
+  admin:organizationAccess.newRole({...adminAc.statements,apiKey:keyAdministrator}),
+  member:organizationAccess.newRole({...memberAc.statements,apiKey:[]}),
+};
+export const createAuth = (config: AuthConfig) => {
+  const guards = config.schemaOnly
+    ? undefined
+    : Layer.fresh(
+        AuthGuards.Live.pipe(
+          Layer.provide(Organizations.Live),
+          Layer.provide(controlDbLayer(config.control)),
+        ),
+      );
+  const guarded = <A>(program: Effect.Effect<A, DomainError, AuthGuards>) =>
+    run(
+      provideScoped(program, guards!).pipe(
+        Effect.mapError(
+          (error) =>
+            new APIError(
+              error.code === "conflict" ? "CONFLICT" : "INTERNAL_SERVER_ERROR",
+              { message: error.message },
+            ),
+        ),
+      ),
+    );
+  return betterAuth({
+    secret: config.secret,
+    ...(config.cookiePrefix ? { advanced: { cookiePrefix: config.cookiePrefix } } : {}),
+    baseURL: config.baseURL,
+    basePath: "/api/auth",
+    database: drizzleAdapter(config.schemaOnly ? {} : connect(config.control), {
+      provider: authDatabaseProvider,
+      schema: {
+        ...authAdapterSchema,
+        ...config.organizationSchema,
+      },
+      transaction: false,
+    }),
+    emailAndPassword: {
+      enabled: true,
+      autoSignIn: true,
+      requireEmailVerification: false,
+      minPasswordLength: 12,
+      password: {
+        hash: hashPassword,
+        verify: (input) => run(verifyPassword(input)),
+      },
+      sendResetPassword: async ({ user, url, token }) => {
+        if (!config.sendEmail)
+          throw new APIError("INTERNAL_SERVER_ERROR", {
+            message: "Email delivery is not configured",
+          });
+        await config.sendEmail(
+          user.email,
+          "Reset your password",
+          url,
+          `reset:${token}`,
+        );
+      },
+    },
+    socialProviders: config.google ? { google: config.google } : {},
+    plugins: [
+      bearer(),
+      apiKey({
+        configId: "organization",
+        defaultPrefix: "org_",
+        references: "organization",
+        enableMetadata: true,
+        rateLimit: { enabled: true, maxRequests: 1000, timeWindow: 60000 },
+      }),
+      deviceAuthorization({
+        verificationUri: "/device",
+        validateClient: (id) => id === "tx-agent-kit-cli",
+      }),
+      ((): OAuthPlugin =>
+        oauthProvider(
+          config.schemaOnly
+            ? baseOAuthOptions(config.operationScopes)
+            : oauthOptions(config.baseURL, config.operationScopes),
+        ))(),
+      organizationPlugin({
+        ac: organizationAccess,
+        roles: organizationRoles,
+        teams: { enabled: true },
+        organizationHooks: {
+          beforeDeleteOrganization: ({ organization: current, user }) =>
+            guarded(
+              AuthGuards.use((s) => s.deleteOrganization(current.id, user.id)),
+            ),
+          beforeRemoveMember: ({ member: current }) =>
+            guarded(AuthGuards.use((s) => s.removeMember(current))),
+          beforeUpdateMemberRole: ({ member: current, newRole }) =>
+            guarded(AuthGuards.use((s) => s.updateRole(current.role, newRole))),
+        },
+        sendInvitationEmail: async (data) => {
+          if (!config.sendEmail)
+            throw new APIError("INTERNAL_SERVER_ERROR", {
+              message: "Email delivery is not configured",
+            });
+          await config.sendEmail(
+            data.email,
+            `Join ${data.organization.name}`,
+            `${config.baseURL}/invite/${data.id}`,
+            `invite:${data.id}`,
+          );
+        },
+      }),
+    ],
+  });
+};
+export type Auth = ReturnType<typeof createAuth>;

@@ -1,0 +1,42 @@
+import type { Effects, Access, Surface } from "@tx-agent-kit/application";
+export interface PolicyDeclaration {
+  readonly id: string;
+  readonly command: string;
+  readonly method: string;
+  readonly path: string;
+  readonly effects: Effects;
+  readonly access: Access;
+  readonly protocol?: string;
+  readonly surfaces?: Partial<Record<Surface, string>>;
+}
+export function checkOperationPolicies(catalog: readonly PolicyDeclaration[]) {
+  const failures: string[] = [],
+    ids = new Set<string>(),
+    commands = new Set<string>(),
+    routes = new Set<string>();
+  for (const operation of catalog) {
+    if (ids.has(operation.id))
+      failures.push(`Duplicate operation id: ${operation.id}`);
+    ids.add(operation.id);
+    if (commands.has(operation.command))
+      failures.push(`Duplicate operation command: ${operation.command}`);
+    commands.add(operation.command);
+    const route = `${operation.method} ${operation.path}`;
+    if (routes.has(route)) failures.push(`Duplicate operation route: ${route}`);
+    routes.add(route);
+    if (!/^[A-Za-z][A-Za-z0-9_.-]*$/.test(operation.id))
+      failures.push(`Operation id is not scope-safe: ${operation.id}`);
+    if (operation.effects.readOnly && operation.effects.destructive)
+      failures.push(
+        `Read-only operation cannot be destructive: ${operation.id}`,
+      );
+    if (operation.access === "public" && operation.effects.billable)
+      failures.push(
+        `Billable operations require an authenticated actor: ${operation.id}`,
+      );
+    for (const reason of Object.values(operation.surfaces ?? {}))
+      if (!reason?.trim())
+        failures.push(`Surface exclusion needs a reason: ${operation.id}`);
+  }
+  return failures;
+}

@@ -1,0 +1,328 @@
+name: Quality
+
+on:
+  pull_request:
+    branches:
+      - main
+      - staging
+  push:
+    branches:
+      - main
+      - staging
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "Verification tier override"
+        type: choice
+        default: auto
+        options:
+          - auto
+          - merge
+          - full
+  workflow_call:
+    inputs:
+      tier:
+        description: "Verification tier requested by caller"
+        type: string
+        default: full
+      caller_found_no_evidence:
+        description: "Skip duplicate tree-evidence lookup when caller already confirmed none exists"
+        type: boolean
+        default: false
+    outputs:
+      effective_tier:
+        description: "Resolved effective verification tier"
+        value: ${{ jobs.plan.outputs.effective_tier }}
+      evidence_reused:
+        description: "Whether prior full-tier tree evidence was reused"
+        value: ${{ jobs.plan.outputs.evidence_reused }}
+
+permissions:
+  contents: read
+  actions: read
+
+# Asymmetric concurrency: cancel superseded PR runs, never cancel full/merge evidence runs.
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CI: "true"
+  NODE_ENV: test
+  OTEL_EXPORT_ENABLED: "false"
+  LANGFUSE_ENABLED: "false"
+  PNPM_STORE_DIR: ~/.cache/tx-agent-kit-ci/pnpm-store
+
+jobs:
+  plan:
+    name: Resolve Verification Tier
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tier: ${{ steps.tier.outputs.tier }}
+      effective_tier: ${{ steps.tier.outputs.effective_tier }}
+      run_full: ${{ steps.tier.outputs.run_full }}
+      run_merge: ${{ steps.tier.outputs.run_merge }}
+      run_pr: ${{ steps.tier.outputs.run_pr }}
+      docs_only: ${{ steps.tier.outputs.docs_only }}
+      evidence_reused: ${{ steps.tier.outputs.evidence_reused }}
+      evidence_run_id: ${{ steps.tier.outputs.evidence_run_id }}
+      should_run_checks: ${{ steps.tier.outputs.should_run_checks }}
+      base_ref: ${{ steps.tier.outputs.base_ref }}
+      selection: ${{ steps.tier.outputs.selection }}
+      affected_packages: ${{ steps.tier.outputs.affected_packages }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Choose verification tier
+        id: tier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          REQUESTED_TIER: ${{ inputs.tier == 'auto' && '' || inputs.tier }}
+          CALLER_FOUND_NO_EVIDENCE: ${{ inputs.caller_found_no_evidence && 'true' || 'false' }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          PUSH_BEFORE_SHA: ${{ github.event.before || '' }}
+        run: node scripts/deploy/ci/choose-verification-tier.mjs
+
+  static:
+    name: Static Checks
+    needs: [plan]
+    if: needs.plan.outputs.should_run_checks == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Disk guard
+        run: bash scripts/deploy/ci/runner-disk-guard.sh
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack pnpm
+        run: corepack enable && corepack prepare pnpm@10.28.0 --activate
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/tx-agent-kit-ci/pnpm-store
+          key: pnpm-store-${{ runner.os }}-node24-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-node24-
+
+      - name: Configure store and install dependencies
+        run: bash scripts/deploy/ci/setup-pnpm-store.sh
+
+      - name: Type-check
+        run: pnpm type-check
+
+      - name: Lint (oxlint + project + effect)
+        run: pnpm lint
+
+      - name: Verify generated agent instructions
+        run: pnpm agents:check
+
+      - name: Verify test factory registry sync
+        run: pnpm exec tsx packages/tooling/lint/sync-factories.ts
+
+  unit:
+    name: Unit & Web Tests
+    needs: [plan]
+    if: needs.plan.outputs.should_run_checks == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Disk guard
+        run: bash scripts/deploy/ci/runner-disk-guard.sh
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack pnpm
+        run: corepack enable && corepack prepare pnpm@10.28.0 --activate
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/tx-agent-kit-ci/pnpm-store
+          key: pnpm-store-${{ runner.os }}-node24-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-node24-
+
+      - name: Configure store and install dependencies
+        run: bash scripts/deploy/ci/setup-pnpm-store.sh
+
+      - name: Run unit, lint, and Effect UI test suites
+        run: pnpm test
+
+  build:
+    name: Build & Docker Check
+    needs: [plan]
+    if: needs.plan.outputs.should_run_checks == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Disk guard
+        run: bash scripts/deploy/ci/runner-disk-guard.sh
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack pnpm
+        run: corepack enable && corepack prepare pnpm@10.28.0 --activate
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/tx-agent-kit-ci/pnpm-store
+          key: pnpm-store-${{ runner.os }}-node24-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-node24-
+
+      - name: Configure store and install dependencies
+        run: bash scripts/deploy/ci/setup-pnpm-store.sh
+
+      - name: Build web frontend
+        run: pnpm build
+
+      - name: Compute Docker image input hash
+        run: node scripts/deploy/compute-image-inputs.mjs --target all --json
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Verify production Docker image builds cleanly
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          push: false
+          load: false
+          build-args: |
+            RELEASE_COMMIT=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'type=gha,mode=max' || '' }}
+
+  integration:
+    name: Integration (postgres)
+    needs: [plan]
+    if: needs.plan.outputs.should_run_checks == 'true' && (needs.plan.outputs.run_full == 'true' || needs.plan.outputs.run_merge == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Disk guard
+        run: bash scripts/deploy/ci/runner-disk-guard.sh
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack pnpm
+        run: corepack enable && corepack prepare pnpm@10.28.0 --activate
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/tx-agent-kit-ci/pnpm-store
+          key: pnpm-store-${{ runner.os }}-node24-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-node24-
+
+      - name: Configure store and install dependencies
+        run: bash scripts/deploy/ci/setup-pnpm-store.sh
+
+      - name: Run Node Postgres integration tests
+        env:
+          TEST_POSTGRES_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+        run: pnpm test:integration
+
+  quality-gate:
+    name: Quality Gate
+    needs: [plan, static, unit, build, integration]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Enforce positive-success quality gate
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          DOCS_ONLY: ${{ needs.plan.outputs.docs_only }}
+          EVIDENCE_REUSED: ${{ needs.plan.outputs.evidence_reused }}
+          RUN_FULL: ${{ needs.plan.outputs.run_full }}
+          RUN_MERGE: ${{ needs.plan.outputs.run_merge }}
+          STATIC_RESULT: ${{ needs.static.result }}
+          UNIT_RESULT: ${{ needs.unit.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          INTEGRATION_RESULT: ${{ needs.integration.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$PLAN_RESULT" != "success" ]]; then
+            echo "Quality Gate FAILED: plan job concluded '$PLAN_RESULT'" >&2
+            exit 1
+          fi
+          if [[ "$DOCS_ONLY" == "true" ]]; then
+            echo "Quality Gate PASSED: docs-only diff verified."
+            exit 0
+          fi
+          if [[ "$EVIDENCE_REUSED" == "true" ]]; then
+            echo "Quality Gate PASSED: reused verified full-tier tree evidence."
+            exit 0
+          fi
+          for job_check in "static:$STATIC_RESULT" "unit:$UNIT_RESULT" "build:$BUILD_RESULT"; do
+            name="${job_check%%:*}"
+            result="${job_check#*:}"
+            if [[ "$result" != "success" ]]; then
+              echo "Quality Gate FAILED: required job '$name' concluded '$result'" >&2
+              exit 1
+            fi
+          done
+          if [[ "$RUN_FULL" == "true" || "$RUN_MERGE" == "true" ]]; then
+            if [[ "$INTEGRATION_RESULT" != "success" ]]; then
+              echo "Quality Gate FAILED: required job 'integration' concluded '$INTEGRATION_RESULT'" >&2
+              exit 1
+            fi
+          fi
+          echo "Quality Gate PASSED."

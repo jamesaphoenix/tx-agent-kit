@@ -101,15 +101,15 @@ gcloud alpha monitoring policies update projects/my-gcp-project/alertPolicies/xy
 
 ## Metric namespace (GMP / PromQL)
 
-All custom metrics are scraped by the OTEL Collector and forwarded to
+All custom metrics are exported via OTLP/HTTP to the OTel Collector and forwarded to
 **Google Managed Service for Prometheus (GMP)**. When queried via PromQL in Cloud
 Monitoring dashboards or alert conditions, the metrics are referenced by their **bare
-instrument names** (e.g. `tx_agent_kit_api_request_total`). GMP resolves these
+instrument names** (e.g. `http_server_requests_total`, `application_invocations_total`). GMP resolves these
 automatically when PromQL mode is active.
 
 > **Important:** In the Cloud Monitoring metric browser or MQL, these same metrics
 > appear under the `prometheus.googleapis.com/` prefix
-> (e.g. `prometheus.googleapis.com/tx_agent_kit_api_request_total/counter`).
+> (e.g. `prometheus.googleapis.com/http_server_requests_total/counter`).
 > In PromQL queries (dashboards, alert policies using `conditionPrometheusQueryLanguage`),
 > use the **bare name without prefix**.
 
@@ -119,19 +119,18 @@ The OTEL/Prometheus exporter transforms instrument names. Apply these rules when
 
 | Instrument type | Rule | Example |
 |----------------|------|---------|
-| Counter | Keep `_total` suffix | `tx_agent_kit_api_request_total` |
-| Histogram (ms) | Add `_milliseconds_{bucket,count,sum}` | `tx_agent_kit_api_request_duration_milliseconds_bucket` |
-| Histogram (s) | Add `_seconds_{bucket,count,sum}` | `..._seconds_bucket` |
-| Gauge | Name as-is | `tx_agent_kit_outbox_unprocessed_count` |
+| Counter | Keep `_total` suffix | `http_server_requests_total`, `application_invocations_total`, `application_failures_total` |
+| Histogram (ms) | Add `_bucket`, `_count`, `_sum` | `http_server_duration_bucket`, `application_duration_bucket` |
+| Gauge | Name as-is | `container_memory_percent_ratio` |
 
-> Run `curl -s 'http://localhost:9090/api/v1/label/__name__/values' | tr ',' '\n' | grep tx_agent_kit`
+> Run `curl -s 'http://localhost:9090/api/v1/label/__name__/values' | tr ',' '\n' | grep -E 'http_server|application_'`
 > to validate the rendered names locally once traffic flows.
 
 ### Verify metric ingestion
 
 ```bash
 gcloud monitoring metrics list \
-  --filter='metric.type=~prometheus.googleapis.com.*tx_agent_kit.*' \
+  --filter='metric.type=~"prometheus.googleapis.com/(http_server|application)_.*"' \
   --project=my-gcp-project
 ```
 
@@ -150,7 +149,7 @@ on any matching time series across the project. If you need per-environment aler
 policies, duplicate the alert JSON and add a label selector to the PromQL query, e.g.:
 
 ```promql
-sum(rate(tx_agent_kit_api_request_total{deployment_environment_name="prod"}[5m]))
+sum(rate(http_server_requests_total{deployment_environment_name="prod"}[5m]))
 ```
 
 ## Validation

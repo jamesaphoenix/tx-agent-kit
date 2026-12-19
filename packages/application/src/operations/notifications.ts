@@ -1,0 +1,30 @@
+import { Audit } from "@tx-agent-kit/audit";
+import { Schema } from "effect";
+import { inTenant } from "../context";
+import { op } from "../operation";
+import { actor, ID, Ok } from "./shared";
+export const notificationsOperations = [
+  op(
+    "readNotification",
+    "notifications read",
+    "PATCH",
+    "/api/organizations/:tenantId/notifications/:id",
+    Schema.Struct({ tenantId: ID, id: ID, read: Schema.Boolean }),
+    Ok,
+    (c, i) =>
+      inTenant(
+        c.env,
+        i.tenantId,
+        Audit.use((s) => s.read(actor(c).userId, i.id, i.read)),
+        Audit.Live,
+      ),
+    {
+      effects: {
+        readOnly: false,
+        billable: false,
+        destructive: false,
+        idempotent: false,
+      },
+    },
+  ),
+];

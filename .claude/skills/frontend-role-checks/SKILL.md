@@ -10,7 +10,7 @@ Guide for implementing permission-based UI gating in the web app.
 
 ## Components
 
-### PermissionsGate — hide elements based on permission
+### PermissionsGate - hide elements based on permission
 ```tsx
 import { PermissionsGate } from '@/components/PermissionsGate'
 
@@ -24,7 +24,7 @@ import { PermissionsGate } from '@/components/PermissionsGate'
 </PermissionsGate>
 ```
 
-### RequireRole — gate pages by role
+### RequireRole - gate pages by role
 ```tsx
 import { RequireRole } from '@/components/RequireRole'
 

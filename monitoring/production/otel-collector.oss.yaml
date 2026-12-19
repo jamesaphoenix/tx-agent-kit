@@ -8,7 +8,7 @@ receivers:
 
   # Per-container CPU/RAM usage. Reads the host Docker socket (mounted read-only).
   # `container_labels_sanitization` rewrites Docker label keys into valid
-  # Prometheus/OTel attribute names. Usage-only metrics — no memory limits.
+  # Prometheus/OTel attribute names. Usage-only metrics (no memory limits).
   docker_stats:
     endpoint: unix:///var/run/docker.sock
     container_labels_sanitization: true
@@ -62,7 +62,7 @@ processors:
         value: ${OTEL_SERVICE_NAMESPACE}
         action: upsert
       - key: deployment.environment.name
-        value: ${NODE_ENV}
+        value: ${ENVIRONMENT}
         action: upsert
   # Promote docker_stats' `container.name` resource attribute to a datapoint
   # attribute so per-container breakdowns get a real `container_name` label.

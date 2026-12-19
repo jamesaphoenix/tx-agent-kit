@@ -27,7 +27,7 @@ Phase 5: Prevention          →  Surface ESLint rules + test strategies
 
 **Merge is NOT part of this pipeline.** Merging is a human-initiated action. This skill
 produces worktrees with clean, reviewed code. The human (or a separate `/merge` command)
-decides when and where to merge. This keeps the skill safe for `/loop` usage — it will
+decides when and where to merge. This keeps the skill safe for `/loop` usage - it will
 never auto-merge into any branch.
 
 Each phase is independently runnable via the `--phase` argument. Without `--phase`, run all
@@ -58,19 +58,19 @@ each investigating a different dimension of the spec.
 
 ### Standard Agent Roles
 
-1. **DB Schema Agent** — Compare spec data model tables/columns/constraints against
+1. **DB Schema Agent** - Compare spec data model tables/columns/constraints against
    `packages/infra/db/src/schema.ts`. Check FKs, cascades, indexes, unique constraints.
-2. **Domain Layer Agent** — Compare spec interfaces (ports, services, middleware) against
+2. **Domain Layer Agent** - Compare spec interfaces (ports, services, middleware) against
    `packages/core/src/domains/`. Check method signatures, missing ports, missing services.
-3. **API Routes Agent** — Compare spec API routes against `apps/api/src/api.ts` and
+3. **API Routes Agent** - Compare spec API routes against `apps/api/src/api.ts` and
    `apps/api/src/routes/`. Check endpoints, HTTP methods, status codes, request/response schemas.
-4. **Contracts Agent** — Compare spec types/enums against `packages/contracts/src/`.
+4. **Contracts Agent** - Compare spec types/enums against `packages/contracts/src/`.
    Check schemas, literals, missing types.
-5. **Tests Agent** — Compare spec verification requirements against test files. Check
+5. **Tests Agent** - Compare spec verification requirements against test files. Check
    which REQ/INV IDs have tests, which are missing, test quality.
-6. **Web Pages Agent** (if spec has UI) — Check `apps/web/` for pages/components required
+6. **Web Pages Agent** (if spec has UI) - Check `apps/web/` for pages/components required
    by the spec.
-7. **Permissions Agent** (if spec has RBAC) — Check permission definitions, role assignments,
+7. **Permissions Agent** (if spec has RBAC) - Check permission definitions, role assignments,
    middleware wiring.
 
 ### Output
@@ -82,7 +82,7 @@ Produce a **gap table**:
 
 ---
 
-## Phase 2: TDD — Write Failing Tests
+## Phase 2: TDD - Write Failing Tests
 
 For each gap identified in Phase 1, write **failing integration tests first**.
 
@@ -168,7 +168,7 @@ The core hardening phase. For each worktree, launch **10-15 adversarial reviewer
 
 Scale to 15 reviewers for large worktrees (> 10 files changed) by adding:
 - Performance Reviewer (N+1 queries, missing indexes, unbounded queries)
-- Accessibility Reviewer (for web pages — aria labels, semantic HTML)
+- Accessibility Reviewer (for web pages - aria labels, semantic HTML)
 - Observability Reviewer (missing logging, tracing, error reporting)
 - Backward Compat Reviewer (breaking changes to existing APIs/schemas)
 - Config/Env Reviewer (hardcoded values, missing env vars, secret leaks)
@@ -207,19 +207,19 @@ caught the bugs earlier.
 
 ### What to Surface
 
-1. **ESLint rules** — Should a new rule in `packages/tooling/eslint-config/` catch this class
+1. **ESLint rules** - Should a new rule in `packages/tooling/eslint-config/` catch this class
    of bug? (e.g., `enforce-tenant-scope`, `no-swallowed-errors`, `enforce-auth-principal-usage`)
-2. **Structural lint scripts** — Should a new script in `scripts/lint/enforce-*.mjs` prevent
+2. **Structural lint scripts** - Should a new script in `scripts/lint/enforce-*.mjs` prevent
    this? (e.g., `enforce-auth-on-mutations.mjs`)
-3. **pgTAP tests** — Should DB-level constraints be tested in `packages/infra/db/pgtap/`?
-4. **Test patterns** — Should a new test helper or factory be added to `packages/testkit/`?
+3. **pgTAP tests** - Should DB-level constraints be tested in `packages/infra/db/pgtap/`?
+4. **Test patterns** - Should a new test helper or factory be added to `packages/testkit/`?
    (e.g., `createTeamWithMembers`, `expectForbidden`)
-5. **Architecture guards** — Should the `/worktree` or `/new-integration-test` skill be
+5. **Architecture guards** - Should the `/worktree` or `/new-integration-test` skill be
    updated?
 
 ### Prevention must be actionable
 
-Don't just list recommendations — **implement them** as part of this phase:
+Don't just list recommendations - **implement them** as part of this phase:
 - Write the ESLint rule + test
 - Write the testkit factory
 - Add the pgTAP test
@@ -229,7 +229,7 @@ Don't just list recommendations — **implement them** as part of this phase:
 
 ## Loop Behavior (Claude Code + Codex)
 
-This skill is designed to run in `/loop`. Each invocation is **idempotent** — it checks
+This skill is designed to run in `/loop`. Each invocation is **idempotent** - it checks
 current state, identifies remaining gaps/bugs, fixes them, and reports. It never merges.
 
 ### Auto-Stop Condition
@@ -275,7 +275,7 @@ a high-confidence result.
 # Decompose spec into task graph
 tx decompose specs/design/tenancy-model-design.md
 
-# Run Ralph — each task gets spec context injected
+# Run Ralph - each task gets spec context injected
 ./scripts/ralph.sh --design-doc tenancy-model-design --runtime codex
 
 # Multi-pass: run Ralph again after first pass completes

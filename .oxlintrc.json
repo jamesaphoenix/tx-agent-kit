@@ -1,0 +1,56 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "jsPlugins": [
+    "./packages/tooling/lint/plugin.mjs"
+  ],
+  "rules": {
+    "agent-kit/import-boundaries": "error",
+    "agent-kit/effect-core": "error",
+    "agent-kit/domain-schema": "error",
+    "agent-kit/domain-layout": "error",
+    "agent-kit/validated-input": "error",
+    "agent-kit/financial-writes": "error",
+    "agent-kit/observed-callback": "error",
+    "agent-kit/operation-policy": "error",
+    "agent-kit/api-surface": "error",
+    "agent-kit/no-per-request-router-build": "error",
+    "agent-kit/workspace-escape": "error",
+    "agent-kit/enforce-drizzle-list-query": "error",
+    "agent-kit/no-raw-db-outside-domains": "error",
+    "agent-kit/effect-ui": "error",
+    "agent-kit/effect-platform-io": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "packages/domains/*/src/**/*.{ts,tsx,mts,cts}",
+        "packages/application/src/**/*.{ts,tsx,mts,cts}"
+      ],
+      "excludeFiles": [
+        "**/*.test.{ts,tsx,mts,cts}",
+        "packages/application/src/auth.ts"
+      ],
+      "rules": {
+        "typescript/no-explicit-any": "error"
+      }
+    },
+    {
+      "files": [
+        "apps/mcp/src/index.integration.test.ts",
+        "apps/worker/src/config.ts",
+        "apps/worker/src/dispatcher.ts",
+        "apps/worker/src/ownership.ts",
+        "apps/worker/src/telemetry.ts",
+        "apps/worker/src/worker.ts",
+        "apps/worker/src/worktree-executions.ts",
+        "apps/worker/src/*.native.test.ts",
+        "apps/worker/src/*.hermetic.test.ts",
+        "scripts/setup.ts",
+        "scripts/worktree/lifecycle.ts"
+      ],
+      "rules": {
+        "agent-kit/workspace-escape": "off"
+      }
+    }
+  ]
+}

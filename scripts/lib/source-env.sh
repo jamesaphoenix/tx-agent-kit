@@ -1,131 +1,221 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Source a .env file into the current shell with `set -a` semantics, resolving
+# 1Password `op://` references through a content-hashed 8h TTL local cache and
+# automatic macOS Keychain token fallback.
+#
+# Cache settings:
+#   TX_SOURCE_ENV_CACHE_DIR          default ${XDG_CACHE_HOME:-$HOME/.cache}/txak-node-env
+#   TX_SOURCE_ENV_CACHE_TTL_SECONDS  default 28800 (8h); 0 disables caching
+#   TX_SOURCE_ENV_NO_CACHE=1         bypass cache and resolve fresh
+#   SOURCE_ENV_ALLOW_LITERAL_OP=1    source literal op:// strings without calling op
+#
+# Security guarantees:
+#   - Cache directory is mode 700; cached files are mode 600.
+#   - Cache writes use mktemp + chmod 600 + atomic mv inside the cache dir.
+#   - Never `source`s or `eval`s raw env/op-inject output; parses KEY=VALUE safely.
+#   - Cache digest includes OP_VAULT and OP_ENV so vault/env changes never poison cache.
+#   - `op` executes with an isolated HOME directory so macOS TCC prompts never wedge headless runs.
+#   - Never mutates sourcing caller shell options (no top-level `set -euo pipefail`, no EXIT trap).
 
-# Source a .env file into the current shell with set -a semantics, resolving
-# 1Password op:// references on the fly when the op CLI is available.
-
-# Tunnel-mode support: every source_env call re-applies the overlay env file
-# AFTER the requested file. Without this, per-app dev scripts that re-source
-# .env (apps/api, apps/web, ...) would clobber the overlay values - turbo's
-# strict env mode strips ad-hoc vars from task environments, so the overlay must
-# be rediscovered on each source. The overlay is discovered from (in order):
-#   1. TX_DEV_ENV_OVERLAY - explicit, for ad-hoc shells
-#   2. .data/dev-env-overlay next to the sourced env file - written by
-#      `scripts/dev.sh --tunnel`, survives turbo strict env mode.
-source_env() {
-  local env_file="${1:-}"
-
-  __source_env_one "$env_file"
-
-  local overlay="${TX_DEV_ENV_OVERLAY:-}"
-  if [[ -z "$overlay" && -n "$env_file" && -f "$env_file" ]]; then
-    # Resolve to an absolute path first: per-app dev scripts pass relative
-    # paths like ../../.env, and the marker must be found regardless of the
-    # caller's working directory (and never found in worktrees, which have
-    # their own checkout root without a marker).
-    local env_dir marker
-    env_dir="$(cd "$(dirname "$env_file")" 2>/dev/null && pwd)"
-    if [[ -n "$env_dir" ]]; then
-      marker="${env_dir}/.data/dev-env-overlay"
-      if [[ -f "$marker" ]]; then
-        overlay="$(head -n 1 "$marker")"
-      fi
-    fi
+ensure_op_service_account_token() {
+  if [[ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]]; then
+    return 0
   fi
 
-  if [[ -n "$overlay" && -f "$overlay" && "$overlay" != "$env_file" ]]; then
-    __source_env_one "$overlay"
+  local keychain_service="${TX_OP_KEYCHAIN_SERVICE:-op_service_account_token_cli_automation}"
+  if command -v security >/dev/null 2>&1; then
+    local token=""
+    token="$(security find-generic-password -s "$keychain_service" -w 2>/dev/null || true)"
+    if [[ -n "$token" ]]; then
+      export OP_SERVICE_ACCOUNT_TOKEN="$token"
+    fi
   fi
 }
 
-__source_env_one() {
+__source_env_cache_file() {
+  local env_file="$1"
+  local ttl="${TX_SOURCE_ENV_CACHE_TTL_SECONDS:-28800}"
+
+  if [[ "${TX_SOURCE_ENV_NO_CACHE:-0}" == "1" || ! "$ttl" =~ ^[0-9]+$ || "$ttl" -eq 0 ]]; then
+    return 0
+  fi
+
+  local dir="${TX_SOURCE_ENV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/txak-node-env}"
+  (umask 077 && mkdir -p "$dir") >/dev/null 2>&1 || return 0
+  chmod 700 "$dir" >/dev/null 2>&1 || return 0
+
+  local hash_cmd=""
+  if command -v shasum >/dev/null 2>&1; then
+    hash_cmd="shasum -a 256"
+  elif command -v sha256sum >/dev/null 2>&1; then
+    hash_cmd="sha256sum"
+  else
+    return 0
+  fi
+
+  local digest=""
+  digest="$({ printf '%s\n%s\n' "${OP_VAULT:-}" "${OP_ENV:-}"; cat "$env_file"; } | $hash_cmd 2>/dev/null | cut -c1-64)" || true
+  [[ -n "$digest" ]] || return 0
+
+  local file="${dir}/${digest}.env"
+  if [[ -f "$file" ]]; then
+    local mtime now
+    mtime="$(stat -f %m "$file" 2>/dev/null || stat -c %Y "$file" 2>/dev/null || echo 0)"
+    now="$(date +%s)"
+    if (( now - mtime >= ttl )); then
+      rm -f "$file" >/dev/null 2>&1 || true
+    fi
+  fi
+
+  printf '%s\n' "$file"
+}
+
+__load_env_file_safely() {
+  local target_file="$1"
+  local line=""
+  local trimmed=""
+  local key=""
+  local val=""
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    trimmed="${line#"${line%%[![:space:]]*}"}"
+    if [[ -z "$trimmed" || "$trimmed" == \#* ]]; then
+      continue
+    fi
+    if [[ "$trimmed" =~ ^export[[:space:]]+(.+)$ ]]; then
+      trimmed="${BASH_REMATCH[1]}"
+      trimmed="${trimmed#"${trimmed%%[![:space:]]*}"}"
+    fi
+    if [[ "$trimmed" != *=* ]]; then
+      echo "source-env: invalid line in $target_file (expected KEY=VALUE)." >&2
+      return 1
+    fi
+    key="${trimmed%%=*}"
+    val="${trimmed#*=}"
+    if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      echo "source-env: invalid variable name in $target_file." >&2
+      return 1
+    fi
+    if [[ "$val" == \"* ]]; then
+      if [[ "${#val}" -lt 2 || "$val" != *\" ]]; then
+        echo "source-env: unterminated double-quoted value for $key in $target_file." >&2
+        return 1
+      fi
+      val="${val:1:${#val}-2}"
+    elif [[ "$val" == \'* ]]; then
+      if [[ "${#val}" -lt 2 || "$val" != *\' ]]; then
+        echo "source-env: unterminated single-quoted value for $key in $target_file." >&2
+        return 1
+      fi
+      val="${val:1:${#val}-2}"
+    fi
+    export -- "$key=$val"
+  done < "$target_file"
+}
+
+source_env() {
   local env_file="${1:-}"
 
   if [[ -z "$env_file" || ! -f "$env_file" ]]; then
     return 0
   fi
 
-  if ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=op://' "$env_file"; then
-    set -a
-    # shellcheck disable=SC1090
-    source "$env_file"
-    set +a
-    return 0
+  local op_ref_pattern="^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=.*op://"
+  if ! grep -Eq "$op_ref_pattern" "$env_file"; then
+    __load_env_file_safely "$env_file"
+    return $?
   fi
 
-  if [[ "${SOURCE_ENV_ALLOW_LITERAL_OP:-}" == "1" ]]; then
-    echo "source-env: $env_file contains op:// references; SOURCE_ENV_ALLOW_LITERAL_OP=1 so sourcing literal values." >&2
-    set -a
-    # shellcheck disable=SC1090
-    source "$env_file"
-    set +a
-    return 0
+  if [[ "${SOURCE_ENV_ALLOW_LITERAL_OP:-0}" == "1" ]]; then
+    echo "source-env: $env_file contains op:// references; SOURCE_ENV_ALLOW_LITERAL_OP=1 so loading literal values." >&2
+    __load_env_file_safely "$env_file"
+    return $?
+  fi
+
+  local cache_file=""
+  cache_file="$(__source_env_cache_file "$env_file")"
+  if [[ -n "$cache_file" && -f "$cache_file" ]]; then
+    __load_env_file_safely "$cache_file"
+    return $?
   fi
 
   if ! command -v op >/dev/null 2>&1; then
     echo "source-env: $env_file contains op:// references but op is not on PATH." >&2
-    echo "source-env: install/sign in to 1Password CLI, or set SOURCE_ENV_ALLOW_LITERAL_OP=1 for an explicit literal fallback." >&2
+    echo "source-env: install 1Password CLI or set SOURCE_ENV_ALLOW_LITERAL_OP=1 for an explicit literal fallback." >&2
     return 1
   fi
 
-  local resolved
-  resolved="$(mktemp -t txak-env.XXXXXX)" || {
+  ensure_op_service_account_token
+
+  local resolved=""
+  resolved="$(umask 077 && mktemp "${TMPDIR:-/tmp}/txak-node-env.XXXXXX")" || {
     echo "source-env: failed to create tempfile for op injection." >&2
     return 1
   }
+  chmod 600 "$resolved" >/dev/null 2>&1 || true
 
-  trap 'rm -f "'"$resolved"'" >/dev/null 2>&1 || true' EXIT
+  local isolated_home=""
+  isolated_home="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/op-cli-home.XXXXXX")" || {
+    rm -f "$resolved" >/dev/null 2>&1 || true
+    echo "source-env: failed to create isolated HOME for op CLI." >&2
+    return 1
+  }
+  chmod 700 "$isolated_home" >/dev/null 2>&1 || true
 
   local op_err=""
   local op_status=0
-  local op_token="${OP_SERVICE_ACCOUNT_TOKEN:-}"
-  if [[ -z "$op_token" && "$(uname -s)" == "Darwin" ]] && command -v security >/dev/null 2>&1; then
-    op_token="$(security find-generic-password -s op_service_account_token_cli_automation -w 2>/dev/null || true)"
-  fi
-  if [[ -n "$op_token" ]]; then
-    op_err="$(OP_SERVICE_ACCOUNT_TOKEN="$op_token" op inject -i "$env_file" -o "$resolved" -f 2>&1 >/dev/null)" || op_status=$?
-  else
-    op_err="$(op inject -i "$env_file" -o "$resolved" -f 2>&1 >/dev/null)" || op_status=$?
-  fi
+  op_err="$(HOME="$isolated_home" op inject -i "$env_file" -o "$resolved" -f 2>&1 >/dev/null)" || op_status=$?
+  rm -rf "$isolated_home" >/dev/null 2>&1 || true
+
   if [[ "$op_status" -ne 0 ]]; then
     echo "source-env: op inject failed for $env_file (${op_err:-no stderr})." >&2
-    echo "source-env: resolve the 1Password reference or set SOURCE_ENV_ALLOW_LITERAL_OP=1 for an explicit literal fallback." >&2
     rm -f "$resolved" >/dev/null 2>&1 || true
     return 1
   fi
 
-  set -a
-  # shellcheck disable=SC1090
-  source "$resolved"
-  set +a
+  local source_status=0
+  __load_env_file_safely "$resolved" || source_status=$?
+
+  if [[ "$source_status" -eq 0 && -n "$cache_file" ]]; then
+    local staged=""
+    staged="$(umask 077 && mktemp "$(dirname "$cache_file")/.staging.XXXXXX" 2>/dev/null || true)"
+    if [[ -n "$staged" ]]; then
+      if chmod 600 "$staged" && cat "$resolved" >"$staged" && mv -f "$staged" "$cache_file"; then
+        :
+      else
+        rm -f "$staged" >/dev/null 2>&1 || true
+      fi
+    fi
+  fi
 
   rm -f "$resolved" >/dev/null 2>&1 || true
+  return "$source_status"
 }
 
-# Decide whether a local .env should be sourced. In CI the environment is
-# provided by the workflow directly, and a committed/op:// .env would fail the
-# strict resolver (op is not on PATH on the runner), so skip it unless explicitly
-# opted in via TX_SOURCE_ENV_IN_CI=1.
 should_source_env_file() {
   local env_file="${1:-}"
-
   if [[ -z "$env_file" || ! -f "$env_file" ]]; then
     return 1
   fi
-
   if [[ "${CI:-}" == "true" && "${TX_SOURCE_ENV_IN_CI:-0}" != "1" ]]; then
     echo "source-env: skipping local .env sourcing in CI (set TX_SOURCE_ENV_IN_CI=1 to opt in)." >&2
     return 1
   fi
-
   return 0
 }
 
-# CI-safe wrapper: source the env file locally, no-op in CI.
 source_env_if_allowed() {
   local env_file="${1:-}"
-
   if should_source_env_file "$env_file"; then
     source_env "$env_file"
   fi
 }
+
+# Allow direct CLI invocation for standalone testing or verification.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  set -euo pipefail
+  if [[ $# -ge 1 ]]; then
+    source_env "$1"
+  fi
+fi

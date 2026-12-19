@@ -55,7 +55,7 @@ This document is a high-fidelity subsystem design source for tx-agent-kit's cont
 ## 1. Purpose
 
 An adaptive experimentation and decisioning engine for content-generation configs. It sits
-between candidate generation and reward attribution — choosing which prompt/config variant to
+between candidate generation and reward attribution - choosing which prompt/config variant to
 run, observing outcomes, and continuously updating beliefs about which variants work best for
 which contexts.
 
@@ -86,7 +86,7 @@ which contexts.
 
 | Object | What it is | Hashed? |
 |--------|-----------|---------|
-| Variant Config | The arm — what the policy chooses | Yes |
+| Variant Config | The arm - what the policy chooses | Yes |
 | Experiment Policy Config | How the bandit behaves | No |
 | Decision Context | Observed before choice | No |
 | Outcome | Observed after choice | No |

@@ -1,6 +1,6 @@
 {
   "displayName": "tx-agent-kit - API SLO",
-  "description": "API request rate, latency SLOs (p50/p95/p99 by route), and 5xx error rate. Filter by deployment_environment_name to scope to staging or prod.",
+  "description": "API request rate, latency SLOs (p50/p95/p99 by route), 5xx error rate, and Effect 4 application operation metrics. Filter by deployment_environment_name to scope to staging or prod.",
   "labels": {
     "component": "api-slo"
   },
@@ -14,7 +14,7 @@
         "height": 3,
         "widget": {
           "text": {
-            "content": "## API SLO Dashboard\n\nMeasures the three golden signals for the API: **request rate**, **latency** (p50/p95/p99 by route), and **error rate** (5xx %). Set the `deployment_environment_name` filter above to the staging or prod environment.",
+            "content": "## API SLO Dashboard\n\nMeasures the golden signals emitted by Effect 4 OTLP (`http_server_requests_total`, `http_server_duration_bucket`, `application_invocations_total`, `application_failures_total`, `application_duration_bucket`). Set the `deployment_environment_name` filter above to `staging` or `prod`.",
             "format": "MARKDOWN"
           },
           "title": "Dashboard Info"
@@ -38,14 +38,14 @@
         "width": 24,
         "height": 8,
         "widget": {
-          "title": "Total Request Rate (req/min) by route",
+          "title": "Total Request Rate (req/min) by http_route",
           "xyChart": {
             "dataSets": [
               {
                 "plotType": "LINE",
                 "targetAxis": "Y1",
                 "timeSeriesQuery": {
-                  "prometheusQuery": "sum(rate(tx_agent_kit_api_request_total[5m])) by (route) * 60"
+                  "prometheusQuery": "sum(rate(http_server_requests_total[5m])) by (http_route) * 60"
                 }
               }
             ],
@@ -65,14 +65,14 @@
         "width": 24,
         "height": 8,
         "widget": {
-          "title": "Total Request Rate (req/min) by method",
+          "title": "Total Request Rate (req/min) by http_request_method",
           "xyChart": {
             "dataSets": [
               {
                 "plotType": "STACKED_AREA",
                 "targetAxis": "Y1",
                 "timeSeriesQuery": {
-                  "prometheusQuery": "sum(rate(tx_agent_kit_api_request_total[5m])) by (method) * 60"
+                  "prometheusQuery": "sum(rate(http_server_requests_total[5m])) by (http_request_method) * 60"
                 }
               }
             ],
@@ -111,7 +111,7 @@
                 "plotType": "LINE",
                 "targetAxis": "Y1",
                 "timeSeriesQuery": {
-                  "prometheusQuery": "100 * sum(rate(tx_agent_kit_api_request_total{status_class=\"5xx\"}[5m])) / sum(rate(tx_agent_kit_api_request_total[5m]))"
+                  "prometheusQuery": "100 * sum(rate(http_server_requests_total{http_response_status_code=~\"5..\"}[5m])) / sum(rate(http_server_requests_total[5m]))"
                 }
               }
             ],
@@ -143,14 +143,14 @@
         "width": 24,
         "height": 8,
         "widget": {
-          "title": "5xx Error Rate (%) by route",
+          "title": "5xx Error Rate (%) by http_route",
           "xyChart": {
             "dataSets": [
               {
                 "plotType": "LINE",
                 "targetAxis": "Y1",
                 "timeSeriesQuery": {
-                  "prometheusQuery": "100 * sum(rate(tx_agent_kit_api_request_total{status_class=\"5xx\"}[5m])) by (route) / sum(rate(tx_agent_kit_api_request_total[5m])) by (route)"
+                  "prometheusQuery": "100 * sum(rate(http_server_requests_total{http_response_status_code=~\"5..\"}[5m])) by (http_route) / sum(rate(http_server_requests_total[5m])) by (http_route)"
                 }
               }
             ],
@@ -170,14 +170,14 @@
         "width": 24,
         "height": 8,
         "widget": {
-          "title": "4xx Rate (%) - client errors by route",
+          "title": "4xx Rate (%) - client errors by http_route",
           "xyChart": {
             "dataSets": [
               {
                 "plotType": "LINE",
                 "targetAxis": "Y1",
                 "timeSeriesQuery": {
-                  "prometheusQuery": "100 * sum(rate(tx_agent_kit_api_request_total{status_class=\"4xx\"}[5m])) by (route) / sum(rate(tx_agent_kit_api_request_total[5m])) by (route)"
+                  "prometheusQuery": "100 * sum(rate(http_server_requests_total{http_response_status_code=~\"4..\"}[5m])) by (http_route) / sum(rate(http_server_requests_total[5m])) by (http_route)"
                 }
               }
             ],
@@ -197,14 +197,14 @@
         "width": 24,
         "height": 8,
         "widget": {
-          "title": "Request Volume by status_class (stacked)",
+          "title": "Request Volume by http_response_status_code (stacked)",
           "xyChart": {
             "dataSets": [
               {
                 "plotType": "STACKED_BAR",
                 "targetAxis": "Y1",
                 "timeSeriesQuery": {
-                  "prometheusQuery": "sum(rate(tx_agent_kit_api_request_total[5m])) by (status_class) * 60"
+                  "prometheusQuery": "sum(rate(http_server_requests_total[5m])) by (http_response_status_code) * 60"
                 }
               }
             ],
@@ -244,7 +244,7 @@
                 "targetAxis": "Y1",
                 "legendTemplate": "p50",
                 "timeSeriesQuery": {
-                  "prometheusQuery": "histogram_quantile(0.50, sum(rate(tx_agent_kit_api_request_duration_milliseconds_bucket[5m])) by (le))"
+                  "prometheusQuery": "histogram_quantile(0.50, sum(rate(http_server_duration_bucket[5m])) by (le))"
                 }
               },
               {
@@ -252,7 +252,7 @@
                 "targetAxis": "Y1",
                 "legendTemplate": "p95",
                 "timeSeriesQuery": {
-                  "prometheusQuery": "histogram_quantile(0.95, sum(rate(tx_agent_kit_api_request_duration_milliseconds_bucket[5m])) by (le))"
+                  "prometheusQuery": "histogram_quantile(0.95, sum(rate(http_server_duration_bucket[5m])) by (le))"
                 }
               },
               {
@@ -260,7 +260,7 @@
                 "targetAxis": "Y1",
                 "legendTemplate": "p99",
                 "timeSeriesQuery": {
-                  "prometheusQuery": "histogram_quantile(0.99, sum(rate(tx_agent_kit_api_request_duration_milliseconds_bucket[5m])) by (le))"
+                  "prometheusQuery": "histogram_quantile(0.99, sum(rate(http_server_duration_bucket[5m])) by (le))"
                 }
               }
             ],
@@ -292,14 +292,14 @@
         "width": 24,
         "height": 8,
         "widget": {
-          "title": "API Request Duration p95 by route (ms)",
+          "title": "API Request Duration p95 by http_route (ms)",
           "xyChart": {
             "dataSets": [
               {
                 "plotType": "LINE",
                 "targetAxis": "Y1",
                 "timeSeriesQuery": {
-                  "prometheusQuery": "histogram_quantile(0.95, sum(rate(tx_agent_kit_api_request_duration_milliseconds_bucket[5m])) by (le, route))"
+                  "prometheusQuery": "histogram_quantile(0.95, sum(rate(http_server_duration_bucket[5m])) by (le, http_route))"
                 }
               }
             ],
@@ -326,14 +326,14 @@
         "width": 24,
         "height": 8,
         "widget": {
-          "title": "API Request Duration p50 by route (ms)",
+          "title": "API Request Duration p50 by http_route (ms)",
           "xyChart": {
             "dataSets": [
               {
                 "plotType": "LINE",
                 "targetAxis": "Y1",
                 "timeSeriesQuery": {
-                  "prometheusQuery": "histogram_quantile(0.50, sum(rate(tx_agent_kit_api_request_duration_milliseconds_bucket[5m])) by (le, route))"
+                  "prometheusQuery": "histogram_quantile(0.50, sum(rate(http_server_duration_bucket[5m])) by (le, http_route))"
                 }
               }
             ],
@@ -353,14 +353,107 @@
         "width": 24,
         "height": 8,
         "widget": {
-          "title": "API Request Duration p99 by route (ms)",
+          "title": "API Request Duration p99 by http_route (ms)",
           "xyChart": {
             "dataSets": [
               {
                 "plotType": "LINE",
                 "targetAxis": "Y1",
                 "timeSeriesQuery": {
-                  "prometheusQuery": "histogram_quantile(0.99, sum(rate(tx_agent_kit_api_request_duration_milliseconds_bucket[5m])) by (le, route))"
+                  "prometheusQuery": "histogram_quantile(0.99, sum(rate(http_server_duration_bucket[5m])) by (le, http_route))"
+                }
+              }
+            ],
+            "yAxis": {
+              "label": "ms",
+              "scale": "LINEAR"
+            },
+            "chartOptions": {
+              "mode": "COLOR"
+            }
+          }
+        }
+      },
+      {
+        "xPos": 0,
+        "yPos": 49,
+        "width": 48,
+        "height": 2,
+        "widget": {
+          "collapsibleGroup": {
+            "collapsed": false
+          },
+          "title": "Application Operations"
+        }
+      },
+      {
+        "xPos": 0,
+        "yPos": 51,
+        "width": 24,
+        "height": 8,
+        "widget": {
+          "title": "Application Invocations (ops/min) by operation",
+          "xyChart": {
+            "dataSets": [
+              {
+                "plotType": "LINE",
+                "targetAxis": "Y1",
+                "timeSeriesQuery": {
+                  "prometheusQuery": "sum(rate(application_invocations_total[5m])) by (operation) * 60"
+                }
+              }
+            ],
+            "yAxis": {
+              "label": "ops/min",
+              "scale": "LINEAR"
+            },
+            "chartOptions": {
+              "mode": "COLOR"
+            }
+          }
+        }
+      },
+      {
+        "xPos": 24,
+        "yPos": 51,
+        "width": 24,
+        "height": 8,
+        "widget": {
+          "title": "Application Failures (err/min) by operation and error_code",
+          "xyChart": {
+            "dataSets": [
+              {
+                "plotType": "LINE",
+                "targetAxis": "Y1",
+                "timeSeriesQuery": {
+                  "prometheusQuery": "sum(rate(application_failures_total[5m])) by (operation, error_code) * 60"
+                }
+              }
+            ],
+            "yAxis": {
+              "label": "err/min",
+              "scale": "LINEAR"
+            },
+            "chartOptions": {
+              "mode": "COLOR"
+            }
+          }
+        }
+      },
+      {
+        "xPos": 0,
+        "yPos": 59,
+        "width": 48,
+        "height": 8,
+        "widget": {
+          "title": "Application Duration p95 by operation (ms)",
+          "xyChart": {
+            "dataSets": [
+              {
+                "plotType": "LINE",
+                "targetAxis": "Y1",
+                "timeSeriesQuery": {
+                  "prometheusQuery": "histogram_quantile(0.95, sum(rate(application_duration_bucket[5m])) by (le, operation))"
                 }
               }
             ],

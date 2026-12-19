@@ -1,0 +1,24 @@
+{
+  "name": "@tx-agent-kit/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./errors": "./src/errors.ts",
+    "./json": "./src/json.ts",
+    "./url": "./src/url.ts",
+    "./schema": "./src/schema.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "drizzle-orm": "catalog:",
+    "effect": "catalog:",
+    "pg": "catalog:",
+    "@tx-agent-kit/query": "workspace:*"
+  },
+  "scripts": {
+    "cli": "pnpm -w cli"
+  }
+}

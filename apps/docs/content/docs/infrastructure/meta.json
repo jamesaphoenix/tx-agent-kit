@@ -1,4 +1,0 @@
-{
-  "title": "Infrastructure",
-  "pages": ["index", "docker-stack", "local-development", "worktrees", "secrets-management"]
-}

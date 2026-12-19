@@ -18,13 +18,13 @@ Guide for implementing domain entities, services, and ports following the projec
 ## Domain Record Pattern
 Domain records extend their DB row shape:
 ```typescript
-// CORRECT — extends row shape
+// CORRECT - extends row shape
 import type { TeamMediaAssetRowShape } from '@tx-agent-kit/db'
 export interface MediaAssetRecord extends Omit<TeamMediaAssetRowShape, 'assetTypeData'> {
   readonly assetTypeData: AssetTypeData | null
 }
 
-// WRONG — standalone interface (ESLint will block this)
+// WRONG - standalone interface (ESLint will block this)
 export interface MediaAssetRecord {
   id: string
   teamId: string
@@ -36,7 +36,7 @@ export interface MediaAssetRecord {
 - Use `Either` for validation with typed errors
 - Use `Option` for computed values that might not exist
 - Use plain returns for boolean guards and string transforms
-- Never `throw` — failures are values
+- Never `throw` - failures are values
 
 ## New Entity Checklist
 1. Add table to `packages/infra/db/src/schema.ts`
@@ -55,9 +55,9 @@ export interface MediaAssetRecord {
 14. Run `pnpm type-check && pnpm lint:quiet && pnpm test:quiet`
 
 ## Aggregates (multi-table records)
-- **Extends + extra fields** — one primary table with optional joined fields (`OrgMemberRecord extends OrgMemberRowShape { userName?: string }`)
-- **Composition** — multiple records wrapped in a container type (`TeamDashboard { team: TeamRecord; assetCount: number }`)
-- **Intersection** — flat union of multiple row shapes (`AssetWithOwner = MediaAssetRecord & { ownerName: string }`)
+- **Extends + extra fields** - one primary table with optional joined fields (`OrgMemberRecord extends OrgMemberRowShape { userName?: string }`)
+- **Composition** - multiple records wrapped in a container type (`TeamDashboard { team: TeamRecord; assetCount: number }`)
+- **Intersection** - flat union of multiple row shapes (`AssetWithOwner = MediaAssetRecord & { ownerName: string }`)
 - Use suffixes: `Aggregate`, `View`, `Dashboard` (allowed by ESLint for standalone interfaces)
 - The repository writes the SQL joins; the service receives the assembled aggregate
 
@@ -70,19 +70,19 @@ export interface MediaAssetRecord {
 - This is the **ONLY** file other domains may import from a sibling domain
 - Contains: event type discriminants, typed payload shapes, version constants
 - Internal payload definitions stay in `domain/*-events.ts`; `events.ts` re-exports them
-- ESLint + structural lint enforce this — all other cross-domain imports are blocked
+- ESLint + structural lint enforce this - all other cross-domain imports are blocked
 
 ### Error architecture
 - Rich typed ADT errors inside a domain (use `Either`): **yes**
 - Cross-domain import of another domain's errors: **no**
-- Translate errors at seams — ports define their own consumer-facing error types
+- Translate errors at seams - ports define their own consumer-facing error types
 - Application layer composes domain errors into `CoreError`
 
 ```typescript
-// BAD — cross-domain error coupling:
+// BAD - cross-domain error coupling:
 import { OrganizationNotFoundError } from '../../organization/domain/organization-errors.js'
 
-// GOOD — translated at the port seam:
+// GOOD - translated at the port seam:
 type LoadOrganizationForAssetError =
   | { _tag: 'OrganizationMissing' }
   | { _tag: 'OrganizationUnavailable' }
@@ -90,7 +90,7 @@ type LoadOrganizationForAssetError =
 
 ## Constants
 Centralized in `packages/contracts/src/constants.ts` (import from `@tx-agent-kit/contracts`).
-Never hardcode magic numbers in services — import from contracts.
+Never hardcode magic numbers in services - import from contracts.
 
 ## Full domain layer guide
 See `packages/core/CLAUDE.md` for detailed rules, examples, and patterns.

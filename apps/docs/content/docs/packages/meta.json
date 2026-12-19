@@ -1,4 +1,0 @@
-{
-  "title": "Packages",
-  "pages": ["core", "db", "contracts", "auth", "logging", "observability", "storage", "testkit", "tooling"]
-}

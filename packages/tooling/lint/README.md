@@ -1,0 +1,54 @@
+# Lint tooling
+
+`pnpm lint` runs Oxlint, project invariants and the official Effect 4 semantic diagnostics. There are no separate root boundary scripts.
+
+```sh
+pnpm lint
+pnpm lint:oxlint
+pnpm lint:project
+pnpm exec tsx packages/tooling/lint/sync-factories.ts --fix
+pnpm exec vitest run packages/tooling/lint
+```
+
+## Source rules
+
+The root `.oxlintrc.json` loads `plugin.mjs`. Custom rules visit the AST already parsed by Oxlint and report named diagnostics with source locations. They also work through Oxlint's editor integration. They do not need a build, TypeScript loader, database, Worker or running server.
+
+| Rule                                    | Severity                        | Invariant                                                                                                                                                              |
+| --------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent-kit/import-boundaries`           | `error`                         | Public package APIs, `/api` and `/schema` subpaths, domain-relative imports, inert database registry and client-only browser imports                                   |
+| `agent-kit/effect-core`                 | `error`                         | Typed failures rather than throws, no `new Promise(...)`, Effect orchestration rather than async functions, and Effect/runtime `run` only at platform boundaries       |
+| `agent-kit/domain-schema`               | `error`                         | Literal-named Drizzle tables declared only in their domain's `src/schema.ts` or `src/schema.internal.ts`                                                               |
+| `agent-kit/domain-layout`               | `error`                         | Flat domain layout under `packages/domains/<owner>/src/`; no speculative ports/adapters/repositories/application/use-cases/infrastructure/controllers/dtos folders     |
+| `agent-kit/validated-input`             | `error`                         | `unknown` only in registered user/API decoder input declarations verified by AST; bans internal `unknown`, `Schema.Unknown` and `Schema.Any`                           |
+| `agent-kit/financial-writes`            | `error`                         | Credits domain write ownership and immutability across all 7 financial/metering tables, including interpolated SQL template literals                                   |
+| `agent-kit/observed-callback`           | `error`                         | Preserve Effect trace context by never nesting Effect runners inside `observedCallback`                                                                                |
+| `agent-kit/operation-policy`            | `error`                         | Require explicit literal policy booleans and non-empty surface exclusion reasons on every operation                                                                    |
+| `agent-kit/api-surface`                 | `error`                         | Keep `packages/domains/*/src/api.ts` and `packages/application/src/api.ts` browser-safe without `schema.internal`, services, DB drivers, `node:*`, `pg`, or `stripe`   |
+| `agent-kit/no-per-request-router-build` | `error`                         | Build Effect `HttpApiBuilder.toWebHandler` / `HttpRouter` at module scope rather than inside per-request `fetch()` handlers                                            |
+| `agent-kit/workspace-escape`            | `error`                         | Block deep relative imports (`../../../`) crossing workspace package or `scripts/` boundaries across `apps/{api,worker,cli,mcp,web}`, `packages/*`, and `scripts/`     |
+| `agent-kit/no-raw-db-outside-domains`   | `error`                         | Ban raw Drizzle `.select`/`.insert`/`.update`/`.delete` calls inside `packages/application` and `apps` outside owning domain services                                  |
+| `agent-kit/effect-platform-io`          | `error`                         | Prefer `@effect/platform-node` (`FileSystem`, `Command`, `Path`) over raw `node:fs` / `node:child_process` in `apps/cli/src` and `packages/local-runtime/src`          |
+| `agent-kit/effect-ui`                   | `error`                         | Enforce Effect UI discipline in `apps/web/src`: ban legacy React/MSW/Faker imports and raw `fetch()` outside `EdgeClient`/`AuthClient`                                 |
+| `agent-kit/enforce-drizzle-list-query`  | `error`                         | Require `@tx-agent-kit/query/drizzle` `runListQuery` instead of manual `.offset()` pagination in domain list endpoints                                                 |
+| `typescript/no-explicit-any`            | `error` (domain/app core)       | Native Oxlint rule scoped to domain/application core, excluding tests and the vendor auth callback boundary                                                            |
+
+Each custom rule has a co-located `*.test.ts` using Oxlint's native RuleTester. `plugin.test.ts` also invokes the real CLI with the real configuration against disposable files, proving registration, diagnostics, native-rule scope and nested-directory execution. Preserve these assertions when changing enforcement.
+
+JavaScript plugins remain an upstream alpha API. Oxlint is pinned to **1.86.0**, including the tooling package, and upgrades must pass the rule and CLI tests. The `.mjs` implementations use checked JSDoc types from the installed RuleTester API; the repository type check includes them.
+
+## Project invariants
+
+`check-project.ts` runs once after Oxlint. It reconciles domain table declarations across both `src/schema.ts` and `src/schema.internal.ts` against the actual Drizzle control/tenant registries, requires non-null `tenantId` (`notNull === true`) on every tenant table, verifies test factory coverage, checks declared workspace dependencies for cycles, scans for hardcoded Cloudflare account IDs / live secrets, and verifies no `schema.internal.ts` export leaks into `/api` or `apps/web/src`.
+
+Use `pnpm exec tsx packages/tooling/lint/sync-factories.ts --fix` to automatically scaffold missing `makeTableFactory(...)` entries in domain `src/testing.ts` files (inferring non-null FK and ownership required columns with no database default).
+
+Domain directories are discovered at invocation time and memoized per repo root. Newly scaffolded domains receive the same rules and ownership checks without editing a domain-name allowlist. Root configuration and tooling are copied into newly scaffolded projects.
+
+Input decoder exceptions live in `rules/validated-input.mjs`. Each requires a direct raw-input parameter or local JSON variable, an immediate leading `unknown-input:` comment, and an AST-verified decoder call or type-predicate narrowing check in its enclosing function. They never exempt a whole file or its outputs. Add positive and negative regressions when introducing a decoder.
+
+## Effect semantic diagnostics
+
+`pnpm lint:effect` invokes the pinned official language-service CLI against the root TypeScript configuration with errors and warnings enforced. The editor plugin uses that same configuration. Compiler patching is unnecessary; `pnpm type-check` and Effect semantic checking remain separate required gates.
+
+All configured correctness and anti-pattern diagnostics support Effect 4. V3-only checks stay disabled. Ordinary style suggestions do not fail CI. See [Effect configuration](../../../docs/EFFECT.md#effect-4-editor-and-ci-diagnostics) for the policy and editor setup. The co-located regression exercises both the real CLI and tsserver, including a negative fixture ordinary TypeScript accepts. Fixtures use disposable ignored state and are removed after testing.

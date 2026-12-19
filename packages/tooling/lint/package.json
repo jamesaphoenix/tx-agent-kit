@@ -1,0 +1,20 @@
+{
+  "name": "@tx-agent-kit/lint",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:project": "tsx check-project.ts",
+    "cli": "pnpm -w cli"
+  },
+  "dependencies": {
+    "@tx-agent-kit/db": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "@tx-agent-kit/application": "workspace:*"
+  },
+  "devDependencies": {
+    "oxlint": "catalog:",
+    "typescript": "catalog:",
+    "tsx": "catalog:"
+  }
+}

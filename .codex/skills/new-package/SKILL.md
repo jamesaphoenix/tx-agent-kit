@@ -15,10 +15,10 @@ Scaffold a new package in the monorepo. The argument format is `<category>/<name
 | Category | Directory | When to use |
 |----------|-----------|-------------|
 | `packages` | `packages/<name>` | Shared domain or cross-cutting packages (e.g. `contracts`, `core`, `testkit`) |
-| `infra` | `packages/infra/<name>` | Infrastructure adapters — DB, auth, messaging, observability |
-| `tooling` | `packages/tooling/<name>` | Dev tooling — linting, config, scaffolding |
+| `infra` | `packages/infra/<name>` | Infrastructure adapters - DB, auth, messaging, observability |
+| `tooling` | `packages/tooling/<name>` | Dev tooling - linting, config, scaffolding |
 
-All three globs are already declared in `pnpm-workspace.yaml` — no workspace config changes needed.
+All three globs are already declared in `pnpm-workspace.yaml` - no workspace config changes needed.
 
 ## Steps
 
@@ -107,7 +107,7 @@ export default unitConfig
 // @tx-agent-kit/<name>
 ```
 
-Empty barrel export — add real exports as the package develops.
+Empty barrel export - add real exports as the package develops.
 
 ### 6. Add path alias to `tsconfig.base.json`
 
@@ -143,11 +143,11 @@ pnpm type-check && pnpm lint && pnpm test
 
 After creating the package, verify these commonly forgotten steps:
 
-- [ ] `tsconfig.base.json` — path alias added for `@tx-agent-kit/<name>`
-- [ ] `tsconfig.json` — `extends` path correct for category depth
-- [ ] `tsconfig.json` — `references` added in consuming packages that depend on this one
-- [ ] `pnpm install` — run after adding any `workspace:*` dependencies
-- [ ] Barrel export — `src/index.ts` exists and re-exports public API
+- [ ] `tsconfig.base.json` - path alias added for `@tx-agent-kit/<name>`
+- [ ] `tsconfig.json` - `extends` path correct for category depth
+- [ ] `tsconfig.json` - `references` added in consuming packages that depend on this one
+- [ ] `pnpm install` - run after adding any `workspace:*` dependencies
+- [ ] Barrel export - `src/index.ts` exists and re-exports public API
 
 ## Reference Files
 

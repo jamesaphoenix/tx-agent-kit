@@ -1,0 +1,176 @@
+import { expect, it } from "vitest";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve, dirname, join } from "node:path";
+import { createRequire } from "node:module";
+import { spawnSync } from "node:child_process";
+
+it("loads the configured plugin in real Oxlint and reports named rules at source locations", async () => {
+  const root = resolve(import.meta.dirname, "../../..");
+  const config = JSON.parse(
+    await readFile(join(root, ".oxlintrc.json"), "utf8"),
+  ) as {
+    jsPlugins: string[];
+    rules: Record<string, string>;
+  };
+  const fixture = await mkdtemp(join(tmpdir(), "agent-kit-lint-"));
+  try {
+    await mkdir(join(fixture, "packages/domains/notes/src"), {
+      recursive: true,
+    });
+    await mkdir(join(fixture, "apps/web/src"), { recursive: true });
+    await mkdir(join(fixture, "apps/api/src"), { recursive: true });
+    await mkdir(join(fixture, "packages/application/src"), { recursive: true });
+    await writeFile(
+      join(fixture, "pnpm-workspace.yaml"),
+      "packages:\n  - packages/domains/*\n",
+    );
+    await writeFile(
+      join(fixture, ".oxlintrc.json"),
+      JSON.stringify({
+        ...config,
+        jsPlugins: config.jsPlugins.map((path) => resolve(root, path)),
+      }),
+    );
+    await writeFile(
+      join(fixture, "packages/domains/notes/src/service.ts"),
+      "// Boundary fixture\nthrow new Error('bad');\nexport type Handler = () => Promise<any>;\nexport const list = (db: { select: () => { from: (t: object) => { offset: (n: number) => object } } }, t: object) => db.select().from(t).offset(10);\n",
+    );
+    await writeFile(
+      join(fixture, "packages/domains/notes/src/api.ts"),
+      "import { secrets } from './schema.internal'; export { secrets };\n",
+    );
+    await writeFile(
+      join(fixture, "apps/api/src/index.ts"),
+      "import { HttpApiBuilder } from 'effect/http-api';\nexport default { async fetch(req: Request) { return HttpApiBuilder.toWebHandler(ApiLive).handler(req); } };\n",
+    );
+    await writeFile(
+      join(fixture, "apps/web/src/page.tsx"),
+      "import { drizzle } from 'drizzle-orm/node-postgres'; export { drizzle };\n",
+    );
+    await writeFile(
+      join(fixture, "packages/application/src/operation.ts"),
+      "export type Handler = () => Promise<any>;\nexport const raw = (db: { select: () => { from: (t: object) => object } }, t: object) => db.select().from(t);\n",
+    );
+    // Tests and the vendor callback boundary keep their deliberate exceptions.
+    await writeFile(
+      join(fixture, "packages/application/src/auth.ts"),
+      "export type VendorInput = any;\n",
+    );
+    await writeFile(
+      join(fixture, "packages/domains/notes/src/service.integration.test.ts"),
+      "export type FixtureInput = any;\n",
+    );
+    const require = createRequire(import.meta.url);
+    const binary = resolve(
+      dirname(require.resolve("oxlint/package.json")),
+      "bin/oxlint",
+    );
+    const result = spawnSync(
+      process.execPath,
+      [
+        binary,
+        "apps",
+        "packages",
+        "--format",
+        "json",
+        "--quiet",
+        "--threads",
+        "1",
+      ],
+      { cwd: fixture, encoding: "utf8", timeout: 20_000 },
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr || result.stdout).toBe(1);
+    const output = JSON.parse(result.stdout) as {
+      diagnostics: {
+        code: string;
+        filename: string;
+        labels: { span: { line: number } }[];
+      }[];
+    };
+    expect(output.diagnostics).toHaveLength(8);
+    expect(
+      output.diagnostics.filter((diagnostic) =>
+        diagnostic.code.includes("no-explicit-any"),
+      ),
+    ).toHaveLength(2);
+    expect(
+      output.diagnostics.some((diagnostic) =>
+        diagnostic.code.includes("enforce-drizzle-list-query"),
+      ),
+    ).toBe(true);
+    expect(
+      output.diagnostics.some((diagnostic) =>
+        diagnostic.code.includes("no-raw-db-outside-domains"),
+      ),
+    ).toBe(true);
+    const core = output.diagnostics.find((diagnostic) =>
+      diagnostic.code.includes("effect-core"),
+    );
+    expect(core?.filename.replaceAll("\\", "/")).toContain(
+      "packages/domains/notes/src/service.ts",
+    );
+    expect(core?.labels[0].span.line).toBe(2);
+    expect(
+      output.diagnostics.some((diagnostic) =>
+        diagnostic.code.includes("import-boundaries"),
+      ),
+    ).toBe(true);
+    expect(
+      output.diagnostics.some((diagnostic) =>
+        diagnostic.code.includes("api-surface"),
+      ),
+    ).toBe(true);
+    expect(
+      output.diagnostics.some((diagnostic) =>
+        diagnostic.code.includes("no-per-request-router-build"),
+      ),
+    ).toBe(true);
+    const nested = spawnSync(
+      process.execPath,
+      [
+        binary,
+        "src/page.tsx",
+        "--config",
+        join(fixture, ".oxlintrc.json"),
+        "--format",
+        "json",
+        "--quiet",
+      ],
+      { cwd: join(fixture, "apps/web"), encoding: "utf8", timeout: 20_000 },
+    );
+    expect(nested.status, nested.stderr || nested.stdout).toBe(1);
+    expect(JSON.parse(nested.stdout).diagnostics[0].code).toContain(
+      "import-boundaries",
+    );
+    await writeFile(
+      join(fixture, "packages/domains/notes/src/service.ts"),
+      "export const name = 'safe';\n",
+    );
+    await writeFile(
+      join(fixture, "packages/domains/notes/src/api.ts"),
+      "export const apiName = 'safe';\n",
+    );
+    await writeFile(
+      join(fixture, "apps/api/src/index.ts"),
+      "export const ok = true;\n",
+    );
+    await writeFile(
+      join(fixture, "apps/web/src/page.tsx"),
+      "import { Effect } from 'effect'; export const name = Effect.succeed('safe');\n",
+    );
+    await writeFile(
+      join(fixture, "packages/application/src/operation.ts"),
+      "export type Handler = () => Promise<{ id: string }>;\n",
+    );
+    const valid = spawnSync(
+      process.execPath,
+      [binary, "apps", "packages", "--deny-warnings"],
+      { cwd: fixture, encoding: "utf8", timeout: 20_000 },
+    );
+    expect(valid.status, valid.stderr || valid.stdout).toBe(0);
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});

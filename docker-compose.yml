@@ -4,12 +4,12 @@ services:
       context: .
       dockerfile: monitoring/local/postgres/Dockerfile
     # Dev-only tuning: sized for parallel integration test workers with unsafe
-    # durability settings. NOT for production — production uses PgBouncer and
+    # durability settings. NOT for production - production uses PgBouncer and
     # default durability.
     #
     # Sized for concurrent *stress* integration tests. Multiple billing stress
     # tests (100-parallel reclaim, 25-parallel suspended-at) can run in the
-    # same vitest slot simultaneously — combined they exceed 125 in-flight DB
+    # same vitest slot simultaneously; combined they exceed 125 in-flight DB
     # calls per slot. With 4 slots that's up to 760 concurrent connections.
     # max_connections=1000 leaves headroom for psql/admin and bursts. The
     # earlier 500 ceiling was observed causing transient flakes in createUser
@@ -22,7 +22,7 @@ services:
     # fsync=off                 +
     # synchronous_commit=off    ~3–5× write throughput in exchange for "last few
     # full_page_writes=off      seconds lost on crash". Safe locally because test
-    #                           schemas are ephemeral — reset-test-db.sh recreates
+    #                           schemas are ephemeral - reset-test-db.sh recreates
     #                           them, and a mid-test crash just restarts the suite.
     command: >
       postgres
@@ -100,7 +100,7 @@ services:
     ports:
       # Host port overridable via LOKI_HOST_PORT for environments where
       # port 3100 is taken by another process (e.g. a Next.js dev server
-      # on a neighbouring project — 3100 is a common default). The
+      # on a neighbouring project (3100 is a common default). The
       # container port stays 3100 because Loki's internal config is
       # hard-coded to it.
       - '${LOKI_HOST_PORT:-3100}:3100'
@@ -165,7 +165,7 @@ services:
       - loki
     profiles: ['infra']
 
-  # Sentry Spotlight sidecar — local dev observability (errors, traces, logs).
+  # Sentry Spotlight sidecar - local dev observability (errors, traces, logs).
   # Uses port 8969. Starts automatically with `pnpm infra:ensure`.
   # If you run the native Spotlight desktop app instead, stop this container
   # first to avoid port conflicts.
@@ -211,7 +211,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-    profiles: ['infra']
+    profiles: ['infra', 'langfuse']
 
   langfuse-clickhouse:
     image: clickhouse/clickhouse-server:25.11
@@ -231,7 +231,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-    profiles: ['infra']
+    profiles: ['infra', 'langfuse']
 
   langfuse-minio:
     image: cgr.dev/chainguard/minio:latest
@@ -250,7 +250,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-    profiles: ['infra']
+    profiles: ['infra', 'langfuse']
 
   langfuse-redis:
     image: redis:8.6.0-alpine3.23
@@ -273,7 +273,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-    profiles: ['infra']
+    profiles: ['infra', 'langfuse']
 
   langfuse-worker:
     image: langfuse/langfuse-worker:3
@@ -331,7 +331,7 @@ services:
       REDIS_TLS_ENABLED: 'false'
       EMAIL_FROM_ADDRESS: ''
       SMTP_CONNECTION_URL: ''
-    profiles: ['infra']
+    profiles: ['infra', 'langfuse']
 
   langfuse-web:
     image: langfuse/langfuse:3
@@ -350,7 +350,7 @@ services:
       LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL:-dev@tx-agent-kit.local}
       LANGFUSE_INIT_USER_NAME: tx-agent-kit Dev
       LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:-tx-agent-kit-local-langfuse}
-    profiles: ['infra']
+    profiles: ['infra', 'langfuse']
 
 volumes:
   postgres_data:

@@ -3,7 +3,7 @@ services:
     image: otel/opentelemetry-collector-contrib:0.146.1
     restart: unless-stopped
     # The contrib image runs as a non-root user (UID 10001), which gets
-    # "permission denied" on the root-owned Docker socket — the docker_stats
+    # "permission denied" on the root-owned Docker socket, so the docker_stats
     # receiver then fails to start and crash-loops the whole collector. Run as
     # root so docker_stats can read /var/run/docker.sock and hostmetrics can
     # read /hostfs. All host mounts are read-only; the collector only emits.
@@ -11,6 +11,7 @@ services:
     env_file:
       - ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE must point to rendered env}
     environment:
+      ENVIRONMENT: staging
       # docker_stats sees every container on the host (Colima VM). The
       # collector's filter/container_noise keeps only this compose project's
       # containers so a staging+prod host never double-counts and the dashboard
@@ -25,7 +26,7 @@ services:
       - "${OTEL_COLLECTOR_GCLOUD_CONFIG_DIR:-./deploy/gcloud-empty}:/root/.config/gcloud:ro"
       # Read-only host/docker mounts for the docker_stats + hostmetrics receivers.
       # docker.sock -> per-container stats; /proc, /sys and / under /hostfs ->
-      # host (Colima VM) CPU/RAM/load/filesystem. All :ro — observability only.
+      # host (Colima VM) CPU/RAM/load/filesystem. All :ro (observability only).
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /proc:/hostfs/proc:ro
       - /sys:/hostfs/sys:ro
@@ -54,9 +55,15 @@ services:
     env_file:
       - ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE must point to rendered env}
     environment:
-      API_PORT: '4000'
-      API_HOST: 0.0.0.0
+      ENVIRONMENT: staging
+      PORT: '4000'
+      HOST: 0.0.0.0
+      TRUST_PROXY: 'true'
+      RELEASE_COMMIT: ${RELEASE_COMMIT:-dev}
+      OTEL_SERVICE_NAME: tx-agent-kit-staging-api
+      OTEL_SERVICE_VERSION: ${RELEASE_COMMIT:-dev}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+      OTEL_ALLOW_INSECURE_INTERNAL: 'true'
       OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-otlp}
     ports:
       - '${API_PORT:-4000}:4000'
@@ -80,7 +87,12 @@ services:
     env_file:
       - ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE must point to rendered env}
     environment:
+      ENVIRONMENT: staging
+      RELEASE_COMMIT: ${RELEASE_COMMIT:-dev}
+      OTEL_SERVICE_NAME: tx-agent-kit-staging-worker
+      OTEL_SERVICE_VERSION: ${RELEASE_COMMIT:-dev}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+      OTEL_ALLOW_INSECURE_INTERNAL: 'true'
       OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-otlp}
     depends_on:
       api:

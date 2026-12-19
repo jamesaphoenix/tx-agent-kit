@@ -77,22 +77,22 @@ spawn the agent with a working directory from `create.sh` instead.
 # Re-applies port allocations and pulls fresh secrets from the primary
 ./scripts/worktree/setup.sh .worktrees/team-members-api
 ```
-`setup.sh` refuses to run against the primary checkout — that path uses
+`setup.sh` refuses to run against the primary checkout - that path uses
 base ports and sources its `.env` via `cp .env.example .env`.
 
 ### 2. Work
-- Run `pnpm type-check` freely — no shared state conflicts.
-- **`pnpm dev` works** after running `setup.sh` — unique ports prevent conflicts with other worktrees.
+- Run `pnpm type-check` freely - no shared state conflicts.
+- **`pnpm dev` works** after running `setup.sh` - unique ports prevent conflicts with other worktrees.
 - **`pnpm test:integration` works in parallel across worktrees.** The
   shared API server in `scripts/test/vitest-global-setup.ts` binds to
   `4100 + WORKTREE_PORT_OFFSET`, and each worktree gets its own Postgres
   schema, so multiple worktrees can run integration tests at the same
   time without stepping on each other. No lock file is involved.
-- **Do NOT modify Docker infrastructure** — shared across all worktrees via the `tx-agent-kit` project name.
+- **Do NOT modify Docker infrastructure** - shared across all worktrees via the `tx-agent-kit` project name.
 
 ### 3. Quality gate before signaling done
 ```bash
-pnpm type-check:quiet   # must pass — zero errors
+pnpm type-check:quiet   # must pass - zero errors
 ```
 
 ### 4. Merge back
@@ -125,12 +125,12 @@ offset is derived deterministically from the worktree name by
 
 | Service | Base (primary) | Worktree | Shared? |
 |---------|----------------|----------|---------|
-| Postgres | 5432 | 5432 | Yes — all worktrees share (separate schemas) |
+| Postgres | 5432 | 5432 | Yes - all worktrees share (separate schemas) |
 | Redis | 6379 | 6379 | Yes |
-| API dev server | 4000 | `4000 + offset` | No — unique per worktree |
-| Web dev server | 3000 | `3000 + offset` | No — unique per worktree |
-| Worker inspect | 9229 | `9229 + offset` | No — unique per worktree |
-| Shared integration API | 4100 | `4100 + offset` | No — unique per worktree |
+| API dev server | 4000 | `4000 + offset` | No - unique per worktree |
+| Web dev server | 3000 | `3000 + offset` | No - unique per worktree |
+| Worker inspect | 9229 | `9229 + offset` | No - unique per worktree |
+| Shared integration API | 4100 | `4100 + offset` | No - unique per worktree |
 
 ## Worktree `.env` variables set by `setup.sh`
 
@@ -149,7 +149,7 @@ When an orchestrator launches multiple agents in parallel worktrees:
 
 1. Each agent gets a unique worktree + branch with a descriptive name
 2. Agents run `pnpm type-check`, `pnpm lint`, `pnpm test`, and
-   `pnpm test:integration` freely in parallel — the `WORKTREE_PORT_OFFSET`
+   `pnpm test:integration` freely in parallel - the `WORKTREE_PORT_OFFSET`
    mechanism isolates each worktree's shared API server and Postgres schema
 3. Orchestrator merges branches sequentially, resolving conflicts
 4. Orchestrator re-runs `pnpm test:integration` on the merged result as a

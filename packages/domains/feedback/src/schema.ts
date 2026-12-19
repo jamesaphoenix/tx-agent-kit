@@ -1,0 +1,6 @@
+import { sql } from 'drizzle-orm';
+import { check,integer,table,text,uniqueIndex } from '@tx-agent-kit/runtime/schema';
+export const feedbackRequests = table('feedback_requests', { id: text('id').primaryKey(), userId: text('user_id').notNull(), title: text('title').notNull(), description: text('description').notNull().default(''), status: text('status', { enum: ['open','planned','in_progress','done','declined'] }).notNull().default('open'), createdAt: integer('created_at').notNull() }, t => [check('feedback_title', sql`length(trim(${t.title})) between 1 and 200`)]);
+export const feedbackVotes = table('feedback_votes', { id: text('id').primaryKey(), requestId: text('request_id').notNull().references(() => feedbackRequests.id, { onDelete: 'cascade' }), userId: text('user_id').notNull(), createdAt: integer('created_at').notNull() }, t => [uniqueIndex('feedback_vote_once').on(t.requestId, t.userId)]);
+export const feedbackComments = table('feedback_comments', { id: text('id').primaryKey(), requestId: text('request_id').notNull().references(() => feedbackRequests.id, { onDelete: 'cascade' }), userId: text('user_id').notNull(), body: text('body').notNull(), createdAt: integer('created_at').notNull() });
+export const controlTables = { feedbackRequests, feedbackVotes, feedbackComments };

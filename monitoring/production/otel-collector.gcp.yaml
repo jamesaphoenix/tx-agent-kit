@@ -68,7 +68,7 @@ processors:
         value: ${OTEL_SERVICE_NAMESPACE}
         action: upsert
       - key: deployment.environment.name
-        value: ${NODE_ENV}
+        value: ${ENVIRONMENT}
         action: upsert
       # Google Managed Prometheus requires a valid `prometheus_target` (location,
       # cluster, namespace). Off-GCP (Colima/Mac Studio) resourcedetection leaves

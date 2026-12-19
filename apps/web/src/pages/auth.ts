@@ -1,0 +1,378 @@
+import { Schema } from "effect";
+import { Command, Head, Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import {
+  CommandFormView,
+  validateFormInput,
+} from "@/components/app/command-form";
+import { AuthLayout } from "@/components/app/page-shell";
+import { buttonVariants } from "@/components/ui/button";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { localReturnTo } from "@/lib/auth-redirect";
+import {
+  RequestPasswordResetCommand,
+  ResetPasswordCommand,
+  SignInCommand,
+  SignUpCommand,
+} from "@/queries";
+import { AppNavigation, AppRoute } from "@/routes";
+
+const SignInSchema = Schema.Struct({
+  email: Schema.String.pipe(
+    Schema.check(Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)),
+  ),
+  password: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
+});
+
+const SignUpSchema = Schema.Struct({
+  name: Schema.String.pipe(
+    Schema.check(Schema.isMinLength(1)),
+    Schema.check(Schema.isMaxLength(200)),
+  ),
+  email: Schema.String.pipe(
+    Schema.check(Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)),
+  ),
+  password: Schema.String.pipe(Schema.check(Schema.isMinLength(12))),
+});
+
+const AuthMessage = UiSchema.TaggedEnum({
+  UpdatedName: { value: Schema.String },
+  UpdatedEmail: { value: Schema.String },
+  UpdatedPassword: { value: Schema.String },
+  Submitted: {},
+  Succeeded: { url: Schema.optional(Schema.String) },
+  Failed: { message: Schema.String },
+});
+
+export const AuthPage = Html.component({
+  name: "AuthPage",
+  props: Schema.Struct({
+    mode: Schema.Literals(["sign-in", "sign-up"]),
+    returnTo: Schema.optional(Schema.String),
+  }),
+  model: Schema.Struct({
+    name: Schema.String,
+    email: Schema.String,
+    password: Schema.String,
+    error: Schema.String,
+    submitting: Schema.Boolean,
+  }),
+  message: AuthMessage,
+}).make({
+  init: () => ({
+    name: "",
+    email: "",
+    password: "",
+    error: "",
+    submitting: false,
+  }),
+  head: ({ props }) => [
+    Head.title(props.mode === "sign-up" ? "Create an account" : "Sign in"),
+  ],
+  update: ($, message) =>
+    AuthMessage.match(message, {
+      UpdatedName: ({ value }) => $.evolve({ name: value, error: "" }),
+      UpdatedEmail: ({ value }) => $.evolve({ email: value, error: "" }),
+      UpdatedPassword: ({ value }) => $.evolve({ password: value, error: "" }),
+      Submitted: () => {
+        if ($.props.mode === "sign-up") {
+          const check = validateFormInput(SignUpSchema, {
+            name: $.model.name.trim(),
+            email: $.model.email.trim(),
+            password: $.model.password,
+          });
+          if (!check.ok) {
+            return $.evolve({
+              error:
+                $.model.name.trim().length === 0
+                  ? "Full name is required."
+                  : $.model.password.length < 12
+                    ? "Password must be at least 12 characters."
+                    : "Please enter a valid email address and password.",
+            });
+          }
+          return $.evolve({ submitting: true, error: "" }).run(
+            SignUpCommand.make(check.value).pipe(
+              Command.match({
+                onSuccess: (res) => AuthMessage.Succeeded({ url: res.url }),
+                onFailure: (err) => AuthMessage.Failed({ message: err.message }),
+              }),
+            ),
+          );
+        }
+
+        const check = validateFormInput(SignInSchema, {
+          email: $.model.email.trim(),
+          password: $.model.password,
+        });
+        if (!check.ok) {
+          return $.evolve({
+            error: "Please enter a valid email address and password.",
+          });
+        }
+        return $.evolve({ submitting: true, error: "" }).run(
+          SignInCommand.make(check.value).pipe(
+            Command.match({
+              onSuccess: (res) => AuthMessage.Succeeded({ url: res.url }),
+              onFailure: (err) => AuthMessage.Failed({ message: err.message }),
+            }),
+          ),
+        );
+      },
+      Succeeded: ({ url }) => {
+        if (url && (url.startsWith("http://") || url.startsWith("https://"))) {
+          return $.evolve({ submitting: false }).run(
+            Router.Load.make({ href: url }).pipe(Command.asNoop),
+          );
+        }
+        const origin =
+          typeof window !== "undefined" && window.location?.origin
+            ? window.location.origin
+            : "http://localhost:3310";
+        const safePath = localReturnTo($.props.returnTo ?? null, origin);
+        const targetPath = safePath === "/org" ? "/dashboard" : safePath;
+        const parsed = AppRoute.parse(targetPath);
+        return $.evolve({ submitting: false }).run(
+          parsed._tag === "Some"
+            ? Router.Retry.make({
+                attempt: {
+                  _tag: "Navigate",
+                  href: targetPath,
+                  replace: true,
+                },
+              }).pipe(Command.asNoop)
+            : AppNavigation.Dashboard.replace().pipe(Command.asNoop),
+        );
+      },
+      Failed: ({ message: error }) =>
+        $.evolve({ submitting: false, error }),
+    }),
+  view: (h, model) => {
+    const signup = h.props.mode === "sign-up";
+    return AuthLayout(
+      h,
+      {
+        title: signup ? "Create an account" : "Sign in",
+        description: signup
+          ? "Enter your details to create your account."
+          : "Enter your email and password to access your account.",
+        footer: h.span.children(
+          signup ? "Already have an account? " : "Do not have an account? ",
+          h.a
+            .class(
+              "font-medium text-foreground underline underline-offset-4 hover:text-primary",
+            )
+            .attr(
+              "href",
+              signup
+                ? AppRoute.SignIn.href({ search: { returnTo: h.props.returnTo } })
+                : AppRoute.SignUp.href({ search: { returnTo: h.props.returnTo } }),
+            )
+            .children(signup ? "Sign in" : "Create an account"),
+        ),
+      },
+      CommandFormView(
+        h,
+        {
+          submitting: model.submitting,
+          submitLabel: signup ? "Create account" : "Sign in",
+          submittingLabel: signup ? "Creating account..." : "Signing in...",
+          submitSize: "lg",
+          submitClass: "w-full",
+          error: model.error,
+          onSubmit: AuthMessage.Submitted(),
+        },
+        signup
+          ? Field(h).children(
+              FieldLabel(h).attr("for", "auth-name").children("Full name"),
+              Input(h, {
+                props: { value: model.name, disabled: model.submitting },
+                onUpdate: ({ value }) => AuthMessage.UpdatedName({ value }),
+              }).attrs({
+                id: "auth-name",
+                name: "name",
+                autocomplete: "name",
+                placeholder: "Your name",
+              }),
+            )
+          : undefined,
+        Field(h).children(
+          FieldLabel(h).attr("for", "auth-email").children("Email address"),
+          Input(h, {
+            props: { value: model.email, disabled: model.submitting },
+            onUpdate: ({ value }) => AuthMessage.UpdatedEmail({ value }),
+          }).attrs({
+            id: "auth-email",
+            name: "email",
+            type: "email",
+            autocomplete: "email",
+            placeholder: "you@example.com",
+          }),
+        ),
+        Field(h).children(
+          h.div.class("flex items-center justify-between gap-3").children(
+            FieldLabel(h).attr("for", "auth-password").children("Password"),
+            !signup
+              ? h.a
+                  .class(
+                    "text-xs font-medium text-muted-foreground hover:text-primary",
+                  )
+                  .attr("href", AppRoute.ForgotPassword.href())
+                  .children("Forgot password?")
+              : undefined,
+          ),
+          Input(h, {
+            props: { value: model.password, disabled: model.submitting },
+            onUpdate: ({ value }) => AuthMessage.UpdatedPassword({ value }),
+          }).attrs({
+            id: "auth-password",
+            name: "password",
+            type: "password",
+            autocomplete: signup ? "new-password" : "current-password",
+          }),
+          signup
+            ? FieldDescription(h).children("Use at least 12 characters.")
+            : undefined,
+        ),
+      ),
+    );
+  },
+});
+
+const RecoveryMessage = UiSchema.TaggedEnum({
+  UpdatedValue: { value: Schema.String },
+  Submitted: {},
+  Succeeded: {},
+  Failed: { message: Schema.String },
+});
+
+export const PasswordRecoveryPage = Html.component({
+  name: "PasswordRecoveryPage",
+  props: Schema.Struct({
+    mode: Schema.Literals(["forgot", "reset"]),
+    token: Schema.optional(Schema.String),
+  }),
+  model: Schema.Struct({
+    value: Schema.String,
+    submitting: Schema.Boolean,
+    done: Schema.Boolean,
+    error: Schema.String,
+  }),
+  message: RecoveryMessage,
+}).make({
+  init: () => ({ value: "", submitting: false, done: false, error: "" }),
+  head: ({ props }) => [
+    Head.title(
+      props.mode === "reset" ? "Set a new password" : "Reset your password",
+    ),
+  ],
+  update: ($, message) =>
+    RecoveryMessage.match(message, {
+      UpdatedValue: ({ value }) => $.evolve({ value, error: "" }),
+      Submitted: () => {
+        if ($.props.mode === "reset") {
+          if ($.model.value.length < 12) {
+            return $.evolve({
+              error: "New password must be at least 12 characters.",
+            });
+          }
+          return $.evolve({ submitting: true, error: "" }).run(
+            ResetPasswordCommand.make({
+              token: $.props.token ?? "",
+              newPassword: $.model.value,
+            }).pipe(
+              Command.match({
+                onSuccess: () => RecoveryMessage.Succeeded(),
+                onFailure: (err) => RecoveryMessage.Failed({ message: err.message }),
+              }),
+            ),
+          );
+        }
+
+        const email = $.model.value.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return $.evolve({ error: "Enter a valid email address." });
+        }
+        const origin =
+          typeof window !== "undefined" && window.location?.origin
+            ? window.location.origin
+            : "http://localhost:3310";
+        return $.evolve({ submitting: true, error: "" }).run(
+          RequestPasswordResetCommand.make({
+            email,
+            redirectTo: `${origin}${AppRoute.ResetPassword.href()}`,
+          }).pipe(
+            Command.match({
+              onSuccess: () => RecoveryMessage.Succeeded(),
+              onFailure: (err) => RecoveryMessage.Failed({ message: err.message }),
+            }),
+          ),
+        );
+      },
+      Succeeded: () => $.evolve({ submitting: false, done: true, error: "" }),
+      Failed: ({ message: error }) =>
+        $.evolve({ submitting: false, error }),
+    }),
+  view: (h, model) => {
+    const reset = h.props.mode === "reset";
+    return AuthLayout(
+      h,
+      {
+        title: reset ? "Set a new password" : "Reset your password",
+        description: reset
+          ? "Choose a password with at least 12 characters."
+          : "Enter your email and we will send you a reset link.",
+        footer: h.a
+          .class("font-medium text-foreground hover:text-primary")
+          .attr("href", AppRoute.SignIn.href())
+          .children("Back to sign in"),
+      },
+      model.done
+        ? h.div.class("space-y-5").children(
+            h.p
+              .class(
+                "rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm leading-6",
+              )
+              .children(
+                reset
+                  ? "Your password has been updated."
+                  : "If an account uses this email, you will receive a password reset link.",
+              ),
+            reset
+              ? h.a
+                  .class(buttonVariants({ size: "lg", className: "w-full" }))
+                  .attr("href", AppRoute.SignIn.href())
+                  .children("Sign in")
+              : undefined,
+          )
+        : CommandFormView(
+            h,
+            {
+              submitting: model.submitting,
+              submitLabel: reset ? "Update password" : "Send reset link",
+              submittingLabel: "Sending...",
+              submitSize: "lg",
+              submitClass: "w-full",
+              error: model.error,
+              onSubmit: RecoveryMessage.Submitted(),
+            },
+            Field(h).children(
+              FieldLabel(h)
+                .attr("for", "recovery-field")
+                .children(reset ? "New password" : "Email address"),
+              Input(h, {
+                props: { value: model.value, disabled: model.submitting },
+                onUpdate: ({ value }) => RecoveryMessage.UpdatedValue({ value }),
+              }).attrs({
+                id: "recovery-field",
+                type: reset ? "password" : "email",
+                placeholder: reset ? undefined : "you@example.com",
+              }),
+            ),
+          ),
+    );
+  },
+});
+
+export { AppNavigation };

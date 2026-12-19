@@ -1,0 +1,4443 @@
+[
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "id": "RESOURCE_ID"
+    },
+    "id": "acceptInvitation",
+    "command": "invites accept",
+    "method": "POST",
+    "path": "/api/invitations/:id/accept",
+    "access": "user",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "not": {
+        "type": "null"
+      }
+    },
+    "example": {},
+    "id": "adminOrganizations",
+    "command": "admin organizations",
+    "method": "GET",
+    "path": "/api/admin/organizations",
+    "access": "systemAdmin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "module": "admin",
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "newBudgetCredits": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "requestId",
+        "expectedRevision",
+        "newBudgetCredits"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "requestId": "example",
+      "expectedRevision": 1,
+      "newBudgetCredits": 1
+    },
+    "id": "approveNativeBudget",
+    "command": "native approve",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/native-jobs/:id/budget/approve",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "userId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "userId": "example"
+    },
+    "id": "assignWorkspaceMember",
+    "command": "workspace assign",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/workspaces/:id/members",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "automationHistory",
+    "command": "automations history",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/automations/:id/runs",
+    "access": "admin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "module": "automations",
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "billingHistory",
+    "command": "billing history",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/billing/history",
+    "access": "admin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "bootstrapOrganization",
+    "command": "org bootstrap",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/bootstrap",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "cancelCampaign",
+    "command": "campaigns cancel",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/campaigns/:id/cancel",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "module": "campaigns",
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "cancelNativeJob",
+    "command": "native cancel",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/native-jobs/:id/cancel",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "checkout",
+    "command": "billing checkout",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/billing/checkout",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        }
+      },
+      "required": [
+        "id",
+        "body"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "id": "RESOURCE_ID",
+      "body": "example"
+    },
+    "id": "commentFeedback",
+    "command": "feedback comment",
+    "method": "POST",
+    "path": "/api/feedback/:id/comments",
+    "access": "user",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "amount"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "amount": 1
+    },
+    "id": "commitCredits",
+    "command": "credits commit",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/credits/reservations/:id/commit",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": true,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "expiresIn": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 86400,
+              "maximum": 31536000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "tenantId",
+        "name",
+        "operations"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "name": "example",
+      "operations": [
+        "example"
+      ]
+    },
+    "id": "createApiKey",
+    "command": "keys create",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/api-keys",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "notification"
+          ]
+        },
+        "intervalMs": {
+          "type": "integer",
+          "minimum": 60000,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "tenantId",
+        "name",
+        "action",
+        "intervalMs"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "name": "example",
+      "action": "notification",
+      "intervalMs": 60000
+    },
+    "id": "createAutomation",
+    "command": "automations create",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/automations",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "module": "automations",
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "trigger": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "delayMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "subject": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "body": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "delayMs",
+              "subject",
+              "body"
+            ],
+            "additionalProperties": true
+          },
+          "minItems": 1,
+          "maxItems": 20
+        }
+      },
+      "required": [
+        "tenantId",
+        "name",
+        "trigger",
+        "steps"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "name": "example",
+      "trigger": "example",
+      "steps": [
+        {
+          "delayMs": 1,
+          "subject": "example",
+          "body": "example"
+        }
+      ]
+    },
+    "id": "createCampaign",
+    "command": "campaigns create",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/campaigns",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "module": "campaigns",
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "title": {
+          "type": "string",
+          "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 10000
+        }
+      },
+      "required": [
+        "tenantId",
+        "title",
+        "description"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "title": "example",
+      "description": "example"
+    },
+    "id": "createFeature",
+    "command": "features create",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/features",
+    "access": "member",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 10000
+        }
+      },
+      "required": [
+        "title",
+        "description"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "title": "example",
+      "description": "example"
+    },
+    "id": "createFeedback",
+    "command": "feedback create",
+    "method": "POST",
+    "path": "/api/feedback",
+    "access": "user",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "email": {
+          "type": "string"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "member",
+                "admin"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workspaceId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resend": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId",
+        "email"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "email": "example@example.test"
+    },
+    "id": "createInvitation",
+    "command": "members invite",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/invitations",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "name",
+        "slug"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "name": "example",
+      "slug": "example"
+    },
+    "id": "createOrganization",
+    "command": "org create",
+    "method": "POST",
+    "path": "/api/organizations",
+    "access": "user",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "name"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "name": "example"
+    },
+    "id": "createWorkspace",
+    "command": "workspace create",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/workspaces",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "deleteOrganization",
+    "command": "org delete",
+    "method": "DELETE",
+    "path": "/api/organizations/:tenantId",
+    "access": "owner",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": true,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "deleteWorkspace",
+    "command": "workspace delete",
+    "method": "DELETE",
+    "path": "/api/organizations/:tenantId/workspaces/:id",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": true,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "drainJobs",
+    "command": "jobs drain",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/jobs/drain",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "emailPreferences",
+    "command": "email preferences",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/email/preferences",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "emailPreviews",
+    "command": "email previews",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/email/previews",
+    "access": "admin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "email": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "email"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "email": "example@example.test"
+    },
+    "id": "enrollCampaign",
+    "command": "campaigns enroll",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/campaigns/:id/enroll",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "module": "campaigns",
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "planned",
+            "in_progress",
+            "done",
+            "declined"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "status"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "id": "RESOURCE_ID",
+      "status": "open"
+    },
+    "id": "feedbackStatus",
+    "command": "feedback status",
+    "method": "PATCH",
+    "path": "/api/feedback/:id",
+    "access": "systemAdmin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "getBillingCapabilities",
+    "command": "billing capabilities",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/billing/capabilities",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "getCreditAccount",
+    "command": "credits balance",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/credits",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "getCreditLedger",
+    "command": "credits ledger",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/credits/ledger",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "getEmailDeliveryStatus",
+    "command": "email status",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/email/delivery",
+    "access": "admin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "not": {
+        "type": "null"
+      }
+    },
+    "example": {},
+    "id": "getFeedbackAccess",
+    "command": "feedback access",
+    "method": "GET",
+    "path": "/api/feedback/access",
+    "access": "user",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "not": {
+        "type": "null"
+      }
+    },
+    "example": {},
+    "id": "getModules",
+    "command": "modules list",
+    "method": "GET",
+    "path": "/api/modules",
+    "access": "public",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "getNativeJob",
+    "command": "native status",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/native-jobs/:id",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "getPermissions",
+    "command": "permissions get",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/permissions",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "getRecharge",
+    "command": "billing recharge",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/billing/recharge",
+    "access": "admin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "getStripePublicKey",
+    "command": "billing public-key",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/billing/public-key",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "getSubscription",
+    "command": "billing subscription",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/subscription",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "getUsage",
+    "command": "credits usage",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/usage",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "getWorkspace",
+    "command": "workspace get",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/workspaces/:id",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "listApiKeys",
+    "command": "keys list",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/api-keys",
+    "access": "admin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "listAuditLog",
+    "command": "audit list",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/audit",
+    "access": "admin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "listAutomations",
+    "command": "automations list",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/automations",
+    "access": "admin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "module": "automations",
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "listCampaigns",
+    "command": "campaigns list",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/campaigns",
+    "access": "admin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "module": "campaigns",
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "listFeatures",
+    "command": "features list",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/features",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "example": {},
+    "id": "listFeedback",
+    "command": "feedback list",
+    "method": "GET",
+    "path": "/api/feedback",
+    "access": "public",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "id": "RESOURCE_ID"
+    },
+    "id": "listFeedbackComments",
+    "command": "feedback comments",
+    "method": "GET",
+    "path": "/api/feedback/:id/comments",
+    "access": "public",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "listInvitations",
+    "command": "invites list",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/invitations",
+    "access": "admin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "listJobs",
+    "command": "jobs list",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/jobs",
+    "access": "admin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "listMembers",
+    "command": "members list",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/members",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "listNativeJobs",
+    "command": "native list",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/native-jobs",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "listNotifications",
+    "command": "notifications list",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/notifications",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "example": {},
+    "id": "listOrganizations",
+    "command": "org list",
+    "method": "GET",
+    "path": "/api/organizations",
+    "access": "user",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "workspaceId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "workspaceId": "WORKSPACE_ID"
+    },
+    "id": "listWorkspaceMembers",
+    "command": "workspace members",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/workspaces/:workspaceId/members",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "listWorkspaces",
+    "command": "workspace list",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/workspaces",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "nativeBudget",
+    "command": "native budget",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/native-jobs/:id/budget",
+    "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "nativeDeliveries",
+    "command": "native deliveries",
+    "method": "GET",
+    "path": "/api/organizations/:tenantId/native-deliveries",
+    "access": "admin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "enabled"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "enabled": false
+    },
+    "id": "pauseAutomation",
+    "command": "automations pause",
+    "method": "PATCH",
+    "path": "/api/organizations/:tenantId/automations/:id",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "module": "automations",
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "portal",
+    "command": "billing portal",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/billing/portal",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "read": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "read"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "read": false
+    },
+    "id": "readNotification",
+    "command": "notifications read",
+    "method": "PATCH",
+    "path": "/api/organizations/:tenantId/notifications/:id",
+    "access": "member",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "actionId": {
+          "type": "string"
+        },
+        "actualCredits": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "evidence": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "actionId",
+        "actualCredits",
+        "evidence"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "actionId": "example",
+      "actualCredits": 1,
+      "evidence": "example"
+    },
+    "id": "reconcileNativeUsage",
+    "command": "native reconcile",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/native-jobs/:id/budget/reconcile",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "requestId",
+        "expectedRevision"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "requestId": "example",
+      "expectedRevision": 1
+    },
+    "id": "rejectNativeBudget",
+    "command": "native reject",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/native-jobs/:id/budget/reject",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "releaseCredits",
+    "command": "credits release",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/credits/reservations/:id/release",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "removeMember",
+    "command": "members remove",
+    "method": "DELETE",
+    "path": "/api/organizations/:tenantId/members/:id",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": true,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "replayNativeDelivery",
+    "command": "native replay",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/native-deliveries/:id/replay",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string",
+          "enum": [
+            "rendering",
+            "agent-runtime"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "input": {
+          "type": "object"
+        },
+        "deadlineAt": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "credits": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "billing": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "metered"
+                  ]
+                },
+                "budgetCredits": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "pricingPolicyId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode",
+                "budgetCredits",
+                "pricingPolicyId"
+              ],
+              "additionalProperties": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "target",
+        "kind",
+        "input",
+        "deadlineAt"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "target": "rendering",
+      "kind": "example",
+      "input": {},
+      "deadlineAt": 1
+    },
+    "id": "requestNativeJob",
+    "command": "native request",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/native-jobs",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": true,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string"
+        },
+        "amount": {
+          "type": "integer",
+          "maximum": 9007199254740991,
+          "exclusiveMinimum": 0
+        },
+        "operation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "amount",
+        "operation"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "amount": 1,
+      "operation": "example"
+    },
+    "id": "reserveCredits",
+    "command": "credits reserve",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/credits/reservations",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "revokeApiKey",
+    "command": "keys revoke",
+    "method": "DELETE",
+    "path": "/api/organizations/:tenantId/api-keys/:id",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": true,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "revokeInvitation",
+    "command": "invites revoke",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/invitations/:id/revoke",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "subscribed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tenantId",
+        "subscribed"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "subscribed": false
+    },
+    "id": "setEmailPreferences",
+    "command": "email subscribe",
+    "method": "PATCH",
+    "path": "/api/organizations/:tenantId/email/preferences",
+    "access": "member",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "planned",
+            "in_progress",
+            "done",
+            "open"
+          ]
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "status"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "status": "planned"
+    },
+    "id": "setFeatureStatus",
+    "command": "features status",
+    "method": "PATCH",
+    "path": "/api/organizations/:tenantId/features/:id",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "amount": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tenantId",
+        "amount"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "amount": 1
+    },
+    "id": "setSpendCap",
+    "command": "credits cap",
+    "method": "PATCH",
+    "path": "/api/organizations/:tenantId/credits/cap",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID"
+    },
+    "id": "topup",
+    "command": "billing topup",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/billing/topup",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "transferOwnership",
+    "command": "org transfer",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/transfer",
+    "access": "owner",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "userId"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "userId": "example"
+    },
+    "id": "unassignWorkspaceMember",
+    "command": "workspace unassign",
+    "method": "DELETE",
+    "path": "/api/organizations/:tenantId/workspaces/:id/members/:userId",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": true,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "id": "RESOURCE_ID"
+    },
+    "id": "unvoteFeedback",
+    "command": "feedback unvote",
+    "method": "DELETE",
+    "path": "/api/feedback/:id/vote",
+    "access": "user",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": true,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "member",
+            "admin"
+          ]
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "role"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "role": "member"
+    },
+    "id": "updateMember",
+    "command": "members role",
+    "method": "PATCH",
+    "path": "/api/organizations/:tenantId/members/:id",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "name"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "name": "example"
+    },
+    "id": "updateOrganization",
+    "command": "org update",
+    "method": "PATCH",
+    "path": "/api/organizations/:tenantId",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "threshold": {
+          "type": "integer",
+          "maximum": 9007199254740991,
+          "exclusiveMinimum": 0
+        },
+        "monthlyLimitCents": {
+          "type": "integer",
+          "maximum": 100000000,
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "tenantId",
+        "enabled",
+        "threshold",
+        "monthlyLimitCents"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "enabled": false,
+      "threshold": 1,
+      "monthlyLimitCents": 1
+    },
+    "id": "updateRecharge",
+    "command": "billing recharge-settings",
+    "method": "PATCH",
+    "path": "/api/organizations/:tenantId/billing/recharge",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id",
+        "name"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID",
+      "name": "example"
+    },
+    "id": "updateWorkspace",
+    "command": "workspace update",
+    "method": "PATCH",
+    "path": "/api/organizations/:tenantId/workspaces/:id",
+    "access": "admin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "tenantId",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "tenantId": "ORG_ID",
+      "id": "RESOURCE_ID"
+    },
+    "id": "voteFeature",
+    "command": "features vote",
+    "method": "POST",
+    "path": "/api/organizations/:tenantId/features/:id/vote",
+    "access": "member",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "id": "RESOURCE_ID"
+    },
+    "id": "voteFeedback",
+    "command": "feedback vote",
+    "method": "POST",
+    "path": "/api/feedback/:id/vote",
+    "access": "user",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  }
+]

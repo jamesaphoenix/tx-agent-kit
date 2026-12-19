@@ -3,7 +3,7 @@
 #
 # This file is created by `tx init` and lives at .tx/config.toml.
 # Edit any value below to override the default. Commented-out lines
-# show optional settings — uncomment them to enable.
+# show optional settings; uncomment them to enable.
 
 # ─── Docs ───────────────────────────────────────────────────────────
 # Structured documentation primitives for PRDs, design docs, and specs.
@@ -105,7 +105,7 @@ cycle_start_day = "monday"
 carry_statuses = ["planning", "active", "blocked", "review", "needs_review"]
 
 # ─── Pins ───────────────────────────────────────────────────────────
-# Context pins — persistent named content blocks that are injected
+# Context pins: persistent named content blocks that are injected
 # into agent context files as <tx-pin id="...">...</tx-pin> XML sections.
 # This enables programmatic CRUD of agent memory across sessions.
 # Commands: tx pin set, tx pin get, tx pin rm, tx pin list, tx pin sync
@@ -123,7 +123,7 @@ target_files = "CLAUDE.md, AGENTS.md"
 block_agent_done_when_task_id_present = true
 
 # ─── Guard ─────────────────────────────────────────────────────────
-# Task creation guards — lightweight limits checked at `tx add` time.
+# Task creation guards: lightweight limits checked at `tx add` time.
 # Prevents unbounded task proliferation in agent loops.
 # Commands: tx auto guard set, tx auto guard show, tx auto guard clear
 [guard]
@@ -153,7 +153,7 @@ timeout = 300
 # default_schema = "verify-schema.json"
 
 # ─── Reflect ───────────────────────────────────────────────────────
-# Macro-level session retrospective — look at recent sessions,
+# Macro-level session retrospective: look at recent sessions,
 # assess what is working, and surface machine-readable signals.
 # Commands: tx auto reflect
 [reflect]

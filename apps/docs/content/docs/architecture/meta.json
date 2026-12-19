@@ -1,4 +1,0 @@
-{
-  "title": "Architecture",
-  "pages": ["index", "monorepo-structure", "ddd-pattern", "dependency-flow", "data-flow"]
-}

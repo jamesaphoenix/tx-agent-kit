@@ -12,8 +12,8 @@ Cache expensive AI/LLM calls as deterministic cassettes so integration tests run
 
 The VCR system has two layers:
 
-1. **Custom VCR** (`packages/testkit/src/vcr/`) — Operation-level caching. Cache key is `sha256(operationType + model + input + tools)`. Works for any expensive async operation: LLM completions, image generation, video renders, evals, embeddings. This is NOT HTTP-level interception — it wraps the operation function directly.
-2. **MSW** (Mock Service Worker) — HTTP-level interception for precision testing: error scenarios (429, 500), rate limits, malformed responses, streaming edge cases, partial failures. Also powers `withOpenRouterVcr()` for HTTP-level recording when you need to capture raw request/response pairs.
+1. **Custom VCR** (`packages/testkit/src/vcr/`) - Operation-level caching. Cache key is `sha256(operationType + model + input + tools)`. Works for any expensive async operation: LLM completions, image generation, video renders, evals, embeddings. This is NOT HTTP-level interception - it wraps the operation function directly.
+2. **MSW** (Mock Service Worker) - HTTP-level interception for precision testing: error scenarios (429, 500), rate limits, malformed responses, streaming edge cases, partial failures. Also powers `withOpenRouterVcr()` for HTTP-level recording when you need to capture raw request/response pairs.
 
 ### VCR Modes
 
@@ -68,13 +68,13 @@ Configurable via `ScrubRule[]` passed to VCR options.
 
 ```
 packages/testkit/src/vcr/
-  index.ts           — re-exports all public API
-  types.ts           — CassetteEntry<T>, VcrMode, VcrOptions, ScrubRule
-  hasher.ts          — deterministic sha256(stableJsonStringify(input))
-  cassette-store.ts  — read/write cassettes as JSON to __cassettes__/
-  scrubber.ts        — strip API keys/secrets from recorded responses
-  with-vcr.ts        — core withVcr<T>() helper
-  cli.ts             — cache manager CLI (vcr:clear, vcr:list)
+  index.ts           - re-exports all public API
+  types.ts           - CassetteEntry<T>, VcrMode, VcrOptions, ScrubRule
+  hasher.ts          - deterministic sha256(stableJsonStringify(input))
+  cassette-store.ts  - read/write cassettes as JSON to __cassettes__/
+  scrubber.ts        - strip API keys/secrets from recorded responses
+  with-vcr.ts        - core withVcr<T>() helper
+  cli.ts             - cache manager CLI (vcr:clear, vcr:list)
 ```
 
 ### Type Definitions (`types.ts`)
@@ -318,7 +318,7 @@ export type { CassetteEntry, VcrMode, VcrOptions, ScrubRule } from './types.js'
 
 ### Pattern 1: Generic `withVcr()` for Any Async Operation
 
-Use `withVcr()` to cache any expensive async call — LLM, eval, embedding, image gen, or composite pipeline.
+Use `withVcr()` to cache any expensive async call - LLM, eval, embedding, image gen, or composite pipeline.
 
 ```typescript
 import { withVcr } from '@tx-agent-kit/testkit/vcr'
@@ -378,7 +378,7 @@ describe('AI planner', () => {
 })
 ```
 
-### Pattern 3: `withOpenRouterVcr()` — MSW-Powered HTTP Recording
+### Pattern 3: `withOpenRouterVcr()` - MSW-Powered HTTP Recording
 
 For tests that need to capture the raw HTTP request/response (e.g. verifying headers, streaming chunks), combine MSW with VCR:
 
@@ -473,7 +473,7 @@ describe('OpenRouter HTTP', () => {
 
 ### Pattern 4: MSW-Only for Error Paths (No VCR)
 
-For testing error handling, use MSW directly — no need to cache errors:
+For testing error handling, use MSW directly - no need to cache errors:
 
 ```typescript
 import { http, HttpResponse } from 'msw'
@@ -605,7 +605,7 @@ describe('my AI feature', () => {
 })
 ```
 
-## Steps — Converting an Existing `RUN_LIVE_INTEGRATION` Test
+## Steps - Converting an Existing `RUN_LIVE_INTEGRATION` Test
 
 This converts tests that currently require a live API key and `RUN_LIVE_INTEGRATION=1`.
 
@@ -693,7 +693,7 @@ git add packages/infra/ai/src/__tests__/__cassettes__/
 git commit -m "test: add VCR cassettes for AI integration tests"
 ```
 
-## Steps — Adding a New Scrub Rule
+## Steps - Adding a New Scrub Rule
 
 ### 1. Define the rule
 
@@ -715,7 +715,7 @@ const result = await withVcr('suite', 'name', inputKey, fn, {
 })
 ```
 
-## Steps — Re-Recording Cassettes
+## Steps - Re-Recording Cassettes
 
 When prompts, models, or schemas change, cassettes become stale.
 
@@ -882,7 +882,7 @@ pnpm vcr:list --stale 30                     # show cassettes > 30 days old
 | Variable | Values | Default | Purpose |
 |----------|--------|---------|---------|
 | `VCR_MODE` | `replay`, `record`, `record-missing`, `passthrough` | `record-missing` | Controls VCR behavior |
-| `OPENROUTER_API_KEY` | API key string | — | Required for `record` / `record-missing` modes |
+| `OPENROUTER_API_KEY` | API key string | - | Required for `record` / `record-missing` modes |
 
 CI should set `VCR_MODE=replay` to ensure tests never hit real APIs.
 

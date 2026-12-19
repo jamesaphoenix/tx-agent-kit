@@ -1,0 +1,219 @@
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const sourceEnvScript = join(repoRoot, "scripts/lib/source-env.sh");
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("source-env.sh safe KEY=VALUE loading and vault-scoped caching", () => {
+  it("preserves query ampersands in Postgres URLs and never executes command substitution or shell metacharacters", () => {
+    const work = makeTempDir("tx-source-env-safe-");
+    const envFile = join(work, ".env.safe");
+    const pwnMarker = join(work, "pwned-marker");
+    const backtickMarker = join(work, "backtick-marker");
+    const semicolonMarker = join(work, "semicolon-marker");
+
+    const pgUrl =
+      "postgres://u:p@h:5432/db?sslmode=require&options=-c%20search_path%3Dcontrol";
+    const subshellVal = `$(touch ${pwnMarker})`;
+    const backtickVal = `\`touch ${backtickMarker}\``;
+    const semicolonVal = `foo; touch ${semicolonMarker}`;
+
+    writeFileSync(
+      envFile,
+      [
+        "# Comment line with op://vault/ignored",
+        "",
+        `POSTGRES_CONTROL_DB_URL=${pgUrl}`,
+        `SECRET=${subshellVal}`,
+        `BACKTICK_SECRET="${backtickVal}"`,
+        `SEMICOLON_SECRET='${semicolonVal}'`,
+        `export EXPORTED_KEY="quoted value with $HOME literal"`,
+        "EMPTY_VALUE=",
+        'EMPTY_DOUBLE=""',
+        "EMPTY_SINGLE=''",
+      ].join("\n") + "\n",
+    );
+
+    const out = execFileSync(
+      "bash",
+      [
+        "-c",
+        `source "${sourceEnvScript}"
+__load_env_file_safely "${envFile}"
+printf '%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s' \\
+  "$POSTGRES_CONTROL_DB_URL" \\
+  "$SECRET" \\
+  "$BACKTICK_SECRET" \\
+  "$SEMICOLON_SECRET" \\
+  "$EXPORTED_KEY" \\
+  "[$EMPTY_VALUE]" \\
+  "[$EMPTY_DOUBLE]" \\
+  "[$EMPTY_SINGLE]"`,
+      ],
+      { encoding: "utf8" },
+    );
+
+    expect(out.split("\n")).toEqual([
+      pgUrl,
+      subshellVal,
+      backtickVal,
+      semicolonVal,
+      "quoted value with $HOME literal",
+      "[]",
+      "[]",
+      "[]",
+    ]);
+    expect(existsSync(pwnMarker)).toBe(false);
+    expect(existsSync(backtickMarker)).toBe(false);
+    expect(existsSync(semicolonMarker)).toBe(false);
+  });
+
+  it("rejects invalid variable names, lines missing '=', and unterminated quotes", () => {
+    const work = makeTempDir("tx-source-env-invalid-");
+    const cases = [
+      { name: "bad-key", content: "123INVALID=value\n" },
+      { name: "missing-eq", content: "NOT_AN_ASSIGNMENT\n" },
+      { name: "unterminated-double", content: 'SECRET="unterminated\n' },
+      { name: "unterminated-single", content: "SECRET='unterminated\n" },
+    ];
+
+    for (const tc of cases) {
+      const file = join(work, tc.name);
+      writeFileSync(file, tc.content);
+      expect(() =>
+        execFileSync(
+          "bash",
+          [
+            "-c",
+            `source "${sourceEnvScript}" && __load_env_file_safely "${file}"`,
+          ],
+          { stdio: "pipe" },
+        ),
+      ).toThrow();
+    }
+  });
+
+  it("scopes the 8h cache digest by OP_VAULT and OP_ENV so changing either forces fresh op inject", () => {
+    const work = makeTempDir("tx-source-env-vault-cache-");
+    const cacheDir = join(work, "cache");
+    const fakeBin = join(work, "bin");
+    const countFile = join(work, "op-count.txt");
+    const envFile = join(work, ".env.template");
+
+    mkdirSync(fakeBin, { recursive: true });
+    writeFileSync(countFile, "0");
+    writeFileSync(
+      envFile,
+      "POSTGRES_CONTROL_DB_URL=op://${OP_VAULT}/${OP_ENV}/POSTGRES_CONTROL_DB_URL\n",
+    );
+
+    const fakeOp = join(fakeBin, "op");
+    writeFileSync(
+      fakeOp,
+      `#!/usr/bin/env bash
+set -euo pipefail
+count="$(cat "${countFile}")"
+echo "$((count + 1))" > "${countFile}"
+out=""
+while [[ $# -gt 0 ]]; do
+  if [[ "$1" == "-o" ]]; then
+    out="$2"
+    shift 2
+  else
+    shift
+  fi
+done
+printf 'POSTGRES_CONTROL_DB_URL=postgres://u:pw@db:5432/%s_%s?sslmode=require&options=-c%%20search_path%%3Dcontrol\\n' "\${OP_VAULT:-none}" "\${OP_ENV:-none}" > "$out"
+`,
+    );
+    chmodSync(fakeOp, 0o755);
+
+    const runWith = (vault: string, opEnv: string) =>
+      execFileSync(
+        "bash",
+        [
+          "-c",
+          `source "${sourceEnvScript}" && source_env "${envFile}" && printf '%s' "$POSTGRES_CONTROL_DB_URL"`,
+        ],
+        {
+          env: {
+            ...process.env,
+            PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+            OP_SERVICE_ACCOUNT_TOKEN: "test-token",
+            OP_VAULT: vault,
+            OP_ENV: opEnv,
+            TX_SOURCE_ENV_CACHE_DIR: cacheDir,
+            TX_SOURCE_ENV_CACHE_TTL_SECONDS: "28800",
+          },
+          encoding: "utf8",
+        },
+      );
+
+    expect(runWith("vault-a", "staging")).toBe(
+      "postgres://u:pw@db:5432/vault-a_staging?sslmode=require&options=-c%20search_path%3Dcontrol",
+    );
+    expect(readFileSync(countFile, "utf8").trim()).toBe("1");
+
+    // Same vault + env hits cache.
+    expect(runWith("vault-a", "staging")).toBe(
+      "postgres://u:pw@db:5432/vault-a_staging?sslmode=require&options=-c%20search_path%3Dcontrol",
+    );
+    expect(readFileSync(countFile, "utf8").trim()).toBe("1");
+
+    // Changing OP_VAULT invalidates cache and runs op inject.
+    expect(runWith("vault-b", "staging")).toBe(
+      "postgres://u:pw@db:5432/vault-b_staging?sslmode=require&options=-c%20search_path%3Dcontrol",
+    );
+    expect(readFileSync(countFile, "utf8").trim()).toBe("2");
+
+    // Changing OP_ENV also invalidates cache and runs op inject.
+    expect(runWith("vault-b", "prod")).toBe(
+      "postgres://u:pw@db:5432/vault-b_prod?sslmode=require&options=-c%20search_path%3Dcontrol",
+    );
+    expect(readFileSync(countFile, "utf8").trim()).toBe("3");
+  });
+
+  it("can parse deploy/env/staging.env.template and prod.env.template with literal fallback without syntax errors", () => {
+    for (const file of [
+      join(repoRoot, "deploy/env/staging.env.template"),
+      join(repoRoot, "deploy/env/prod.env.template"),
+    ]) {
+      const out = execFileSync(
+        "bash",
+        [
+          "-c",
+          `source "${sourceEnvScript}" && SOURCE_ENV_ALLOW_LITERAL_OP=1 source_env "${file}" 2>/dev/null && printf '%s|%s|%s' "$ENVIRONMENT" "$TRUST_PROXY" "$TEMPORAL_ENABLED"`,
+        ],
+        { encoding: "utf8" },
+      );
+      const expectedEnv = file.includes("staging") ? "staging" : "prod";
+      expect(out).toBe(`${expectedEnv}|true|false`);
+    }
+  });
+});

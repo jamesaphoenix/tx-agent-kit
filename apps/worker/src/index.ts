@@ -1,685 +1,1458 @@
-import { Client, Connection } from '@temporalio/client'
-import { NativeConnection, Worker, type WorkerOptions } from '@temporalio/worker'
-import { ActivityErrorBoundaryInterceptor } from './activity-error-boundary.js'
-import { setPoolErrorReporter } from '@tx-agent-kit/db'
-import { createLogger } from '@tx-agent-kit/logging'
-import { startTelemetry, stopTelemetry } from '@tx-agent-kit/observability'
-import { closeRedisClients, setRedisErrorReporter } from '@tx-agent-kit/redis'
-import { existsSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { fileURLToPath } from 'node:url'
-import path from 'node:path'
-import { combinedActivities } from './activities.js'
-import { campaignActivities } from './campaign-activities.js'
+import { Client as TemporalClient, Connection } from "@temporalio/client";
+import { NativeConnection, Runtime, Worker } from "@temporalio/worker";
 import {
-  getWorkerEnv,
-  resolveWorkerTemporalConnectionOptions,
-  type WorkerEnv
-} from './config/env.js'
+  drainNativeCreatedEvents,
+  enrollEventCampaigns,
+  eventRecipients,
+  expiredReservations,
+  loadDomainEvent,
+  notifyEventRecipient,
+  pruneTransientRecords,
+  publishDomainEvent,
+  releaseExpiredReservation,
+  resolveTenant,
+  sendPendingEmails,
+  supportedEvents,
+  sweepAutomations,
+  sweepCampaigns,
+  sweepOverdueNativeJobs,
+  sweepRecharge,
+  type DrainNativeCreatedResult,
+} from "@tx-agent-kit/application";
 import {
-  ensureAutoRechargeRetrySchedule,
-  ensureStorageReconcileSchedule,
-  deleteOutboxPollerScheduleIfExists,
-  ensurePrunePublishedSchedule,
-  ensureReleaseStaleReservationsSchedule,
-  ensureRetentionCleanerSchedule,
-  ensureStuckEventsResetSchedule
-} from './schedules.js'
+  normalizeDatabaseUrlKey,
+  observe,
+  openNodeAppEnv,
+  run,
+  shardBindings,
+  type AppEnv,
+  type DatabaseBinding,
+  type NodeAppEnvOverrides,
+  type OutboxMessage,
+  type TraceCarrier,
+} from "@tx-agent-kit/runtime";
+import { Effect } from "effect";
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Client as PgClient } from "pg";
+import { activities } from "./activities";
+import { nativeConfiguration, taskQueue, type NativeConfig } from "./config";
+import { groupShardConnections } from "./connections";
 import {
-  startOutboxDispatcher,
-  type OutboxDispatcherHandle
-} from './dispatch/outbox-dispatcher.js'
+  closeNativeDatabasePools,
+  directUrl,
+  loadDispatch,
+  withNativeDatabase,
+} from "./data";
+import { dispatchNative } from "./dispatch";
+import { startListener } from "./listener";
+import { nativeLogger } from "./logger";
+import { OUTBOX_RETRY, deliveryFailureOutcome } from "./outbox-retry";
 import {
-  ensureEmailSendsPruneSchedule,
-  ensureDripSweepSchedule,
-  ensureLifecycleScanSchedule
-} from './schedules/index.js'
-import { syncCampaignDefinitions } from './campaign-definition-sync.js'
-import {
-  reconcileUntilComplete,
-  retryWithBackoff,
-  RetryAbortedError,
-  type ReconcileStep
-} from './retry-backoff.js'
-import {
-  BACKGROUND_RECONCILE_RETRY,
+  StartupAborted,
+  exitAfterCleanup,
+  exitBackstop,
+  failureAttributes,
   isTransientTemporalError,
-  TEMPORAL_STARTUP_RETRY,
-  WORKER_EXIT_BACKSTOP_MS,
-  WORKER_EXIT_FLUSH_TIMEOUT_MS
-} from './worker-resilience-policy.js'
-import {
-  firstWorkerToStop,
-  resolveWorkerExitCode,
-  settleWorkerRuns,
-  type SupervisedWorkerRun,
-  type WorkerRunOutcome
-} from './worker-supervisor.js'
-import {
-  captureWorkerException,
-  flushWorkerSentry,
-  initializeWorkerSentry
-} from './observability/sentry.js'
+  nativeProcessLog,
+  retryStartup,
+  superviseWorker,
+  type NativeLog,
+  type Thrown,
+} from "./resilience";
+import { nativeSpan, nativeTelemetry } from "./telemetry";
 
-const logger = createLogger('tx-agent-kit-worker')
-
-const toErrorLogContext = (error: unknown) =>
-  error instanceof Error
-    ? { name: error.name, message: error.message, stack: error.stack }
-    : { message: String(error) }
-
-const shutdownWorkerIfRunning = (worker: Worker, taskQueue: string): void => {
-  const state = worker.getState()
-  if (state !== 'RUNNING') {
-    logger.info('Temporal worker shutdown skipped because it is not running.', {
-      taskQueue,
-      state
-    })
-    return
-  }
-
-  try {
-    worker.shutdown()
-  } catch (error) {
-    logger.warn('Temporal worker shutdown failed.', {
-      taskQueue,
-      state,
-      error: toErrorLogContext(error)
-    })
-  }
+export interface EventJobResult {
+  readonly eventId: string;
+  readonly notified: number;
+  readonly enrolled: number;
 }
 
-// Queue-scoped pidfile so a fresh worker boot (or `kill-stale-service.sh worker`)
-// can reap a previous worker that is still polling the SAME Temporal task queue.
-// This prevents worker version skew when multiple checkouts share a queue: only
-// the prior holder of this exact queue is killed, never workers on a different
-// queue (isolated worktrees or unrelated projects). Dev-only convenience.
-const workerPidfilePath = (taskQueue: string): string =>
-  path.join(tmpdir(), `tx-agent-worker.${taskQueue.replaceAll(/[^A-Za-z0-9_.-]/g, '_')}.pid`)
-
-const writeWorkerPidfile = (taskQueue: string): string => {
-  const file = workerPidfilePath(taskQueue)
-  try {
-    writeFileSync(file, String(process.pid))
-  } catch {
-    // Best-effort: the pidfile is only a local stale-killer convenience.
-  }
-  return file
+export interface DrainPendingResult {
+  readonly processed: number;
+  readonly failed: number;
 }
 
-const removeWorkerPidfile = (file: string): void => {
-  try {
-    rmSync(file, { force: true })
-  } catch {
-    // Best-effort cleanup; a stale pidfile is guarded against on the read side.
-  }
+export interface MaintenanceSweepResult {
+  readonly shards: number;
+  readonly emailsSent: number;
+  readonly campaignsAdvanced: number;
+  readonly automationsRan: number;
+  readonly rechargesAttempted: number;
+  readonly reservationsReleased: number;
+  readonly nativeJobsSettled: number;
+  readonly pruned: number;
+  readonly errors: number;
 }
 
-const scheduleStep = (name: string, run: () => Promise<unknown>): ReconcileStep => ({
-  name,
-  run: async () => {
-    await run()
-  }
-})
-
-/**
- * Every schedule this worker owns (plus the campaign definition sync), as
- * idempotent reconciliation steps. They run in the background after the
- * workers are polling (see startBackgroundReconciliation), so a slow or
- * unreachable Temporal can delay them but can never stop the workers.
- */
-const buildScheduleReconcileSteps = (
-  temporalClient: Client,
-  env: WorkerEnv
-): ReadonlyArray<ReconcileStep> => [
-  // The outbox is drained by the event-driven dispatcher (Postgres NOTIFY +
-  // backstop sweep), not a 5s poller schedule. Reap the legacy schedule if a
-  // prior deploy left it behind.
-  scheduleStep('legacy-outbox-poller-schedule-delete', () => deleteOutboxPollerScheduleIfExists(temporalClient)),
-
-  scheduleStep('stuck-events-reset-schedule', () => ensureStuckEventsResetSchedule(
-    temporalClient,
-    env.TEMPORAL_TASK_QUEUE,
-    120,
-    env.OUTBOX_STUCK_THRESHOLD_MINUTES
-  )),
-
-  scheduleStep('prune-published-schedule', () => ensurePrunePublishedSchedule(
-    temporalClient,
-    env.TEMPORAL_TASK_QUEUE,
-    24,
-    env.OUTBOX_PRUNE_RETENTION_DAYS
-  )),
-
-  scheduleStep('retention-cleaner-schedule', () => ensureRetentionCleanerSchedule(
-    temporalClient,
-    env.TEMPORAL_TASK_QUEUE,
-    6,
-    72
-  )),
-
-  // @spec INV-BILLING-003 — reclaim orphaned credit reservations every
-  // 10 minutes. Default max age is 7200s (2 hours), overridable via
-  // `RESERVATION_RECLAIM_MAX_AGE_SECONDS`.
-  scheduleStep('release-stale-reservations-schedule', () => ensureReleaseStaleReservationsSchedule(
-    temporalClient,
-    env.TEMPORAL_TASK_QUEUE,
-    10,
-    env.RESERVATION_RECLAIM_MAX_AGE_SECONDS
-  )),
-
-  // @spec billing-and-pricing-design §"Auto-recharge retry policy" —
-  // every hour, scan for failed auto-recharge attempts whose
-  // `next_retry_at` has elapsed and re-fire the trigger.
-  scheduleStep('auto-recharge-retry-schedule', () => ensureAutoRechargeRetrySchedule(
-    temporalClient,
-    env.TEMPORAL_TASK_QUEUE,
-    60
-  )),
-
-  // @spec billing-and-pricing-design §"Monthly Storage Reconciliation" —
-  // nightly at 03:00 UTC, walk every org whose storage_usage rollup
-  // has rolled over and charge ongoing overage via
-  // `StorageBillingService.reconcileMonthlyOverage`. Idempotent via the
-  // `reconcile:<orgId>:<monthTag>` ledger reference.
-  scheduleStep('storage-reconcile-schedule', () => ensureStorageReconcileSchedule(
-    temporalClient,
-    env.TEMPORAL_TASK_QUEUE
-  )),
-
-  scheduleStep('email-sends-prune-schedule', () => ensureEmailSendsPruneSchedule(
-    temporalClient,
-    env.EMAIL_CAMPAIGNS_TASK_QUEUE,
-    24,
-    30
-  )),
-
-  // Converge the email_campaigns tables to config-as-code campaign
-  // definitions (slug-keyed upsert) before the sweep schedule starts
-  // claiming due enrollments, so a fresh DB has its lifecycle campaigns.
-  // On a pass where the sync fails the sweep step still runs; the sweep only
-  // claims enrollments that exist, and the sync is retried on the next pass.
-  scheduleStep('campaign-definitions-sync', () => syncCampaignDefinitions()),
-
-  // The drip SWEEP: drains the due-enrollment queue every interval on the
-  // email-campaigns queue (where campaignActivities + dripSweepWorkflow run).
-  scheduleStep('drip-sweep-schedule', () => ensureDripSweepSchedule(
-    temporalClient,
-    env.EMAIL_CAMPAIGNS_TASK_QUEUE,
-    env.DRIP_SWEEP_INTERVAL_MINUTES,
-    env.DRIP_SWEEP_BATCH_SIZE,
-    env.DRIP_SWEEP_MAX_BATCHES
-  )),
-
-  // The daily per-team activity scan runs on the DEFAULT queue (where
-  // scanTeamActivity + lifecycleScanWorkflow are registered).
-  scheduleStep('lifecycle-scan-schedule', () => ensureLifecycleScanSchedule(
-    temporalClient,
-    env.TEMPORAL_TASK_QUEUE,
-    env.LIFECYCLE_SCAN_INTERVAL_HOURS
-  ))
-]
-
-interface BackgroundReconciliation {
-  /** Abort retries, stop the outbox dispatcher, close the schedule client and wait for the task. */
-  readonly stop: () => Promise<void>
+export interface UniqueShard {
+  readonly databaseId: string;
+  readonly databaseIds: readonly string[];
+  readonly database: DatabaseBinding;
 }
 
-/**
- * Work that needs Temporal (or the database) but must never block or stop the
- * workers: the schedule client connection, the outbox dispatcher (which needs
- * that client), schedule reconciliation and the campaign definition sync.
- * Everything retries with backoff until it succeeds or the worker shuts down.
- *
- * Without this, a schedule describe that timed out with DEADLINE_EXCEEDED
- * while Temporal was overloaded crashed the boot, so the container
- * restart-looped (and raised a Sentry issue each time) instead of polling.
- */
-const startBackgroundReconciliation = (input: {
-  readonly env: WorkerEnv
-  readonly connectScheduleClient: () => Promise<Connection>
-}): BackgroundReconciliation => {
-  const { env } = input
-  const controller = new AbortController()
-  const { signal } = controller
-  let clientConnection: Connection | undefined
-  let outboxDispatcher: OutboxDispatcherHandle | null = null
+const DEFAULT_DRAIN_LIMIT = 50;
+const MAX_DRAIN_BATCHES_PER_WAKEUP = 20;
+const WORKER_EVENT_LEASE_MS = 60_000;
+const SUPPORTED_EVENT_TYPES = [...supportedEvents];
 
-  const retryOptions = {
-    policy: BACKGROUND_RECONCILE_RETRY.policy,
-    escalateAfterMs: BACKGROUND_RECONCILE_RETRY.escalateAfterMs,
-    // One Sentry event when a failure has lasted long enough to need a human,
-    // not one per retry.
-    onEscalate: captureWorkerException,
-    signal,
-    logger
-  }
+let temporalRuntimeInstalled = false;
 
-  const runInBackground = async (label: string, task: () => Promise<void>): Promise<void> => {
-    try {
-      await task()
-    } catch (error: unknown) {
-      if (error instanceof RetryAbortedError) {
-        logger.info(`${label} stopped because the worker is shutting down.`)
-        return
+function bindingConnectionKey(database: DatabaseBinding): string | undefined {
+  const connectionString = (
+    database as {
+      readonly pool?: {
+        readonly options?: { readonly connectionString?: string };
+      };
+    }
+  ).pool?.options?.connectionString;
+  return typeof connectionString === "string" && connectionString.length > 0
+    ? normalizeDatabaseUrlKey(connectionString)
+    : undefined;
+}
+
+/** Deduplicate shard bindings when multiple logical shards share one DatabaseBinding pool or physical Postgres URL. */
+export function uniqueShards(
+  env: Pick<AppEnv, "CONTROL_DB" | "SHARD_0" | "SHARD_1">,
+): readonly UniqueShard[] {
+  const byBinding = new Map<
+    DatabaseBinding,
+    { databaseIds: string[]; database: DatabaseBinding }
+  >();
+  const byConnectionKey = new Map<
+    string,
+    { databaseIds: string[]; database: DatabaseBinding }
+  >();
+  const ordered: { databaseIds: string[]; database: DatabaseBinding }[] = [];
+
+  for (const [databaseId, database] of Object.entries(shardBindings(env))) {
+    const existingByBinding = byBinding.get(database);
+    if (existingByBinding) {
+      existingByBinding.databaseIds.push(databaseId);
+      continue;
+    }
+    const connKey = bindingConnectionKey(database);
+    if (connKey !== undefined) {
+      const existingByKey = byConnectionKey.get(connKey);
+      if (existingByKey) {
+        existingByKey.databaseIds.push(databaseId);
+        byBinding.set(database, existingByKey);
+        continue;
       }
-      // Retries here have no time limit, so this is a programming error, not an outage.
-      captureWorkerException(error)
-      logger.error(`${label} stopped unexpectedly.`, { error: toErrorLogContext(error) })
+    }
+    const entry = { databaseIds: [databaseId], database };
+    byBinding.set(database, entry);
+    if (connKey !== undefined) {
+      byConnectionKey.set(connKey, entry);
+    }
+    ordered.push(entry);
+  }
+
+  return ordered.map((entry) => ({
+    databaseId: entry.databaseIds[0]!,
+    databaseIds: entry.databaseIds,
+    database: entry.database,
+  }));
+}
+
+/** Process one domain outbox event: notify recipients, enroll campaigns, and mark published. */
+export function runEventJob(
+  env: AppEnv,
+  message: OutboxMessage,
+): Effect.Effect<EventJobResult, import("@tx-agent-kit/runtime").DomainError> {
+  return Effect.gen(function* () {
+    const event = yield* loadDomainEvent(env, message.tenantId, message.eventId);
+    const trace: TraceCarrier | undefined = event.traceContext ?? undefined;
+    return yield* observe(
+      Effect.gen(function* () {
+        const recipients = yield* eventRecipients(env, message.tenantId, event);
+        for (const recipient of recipients) {
+          yield* notifyEventRecipient(env, message.tenantId, event, recipient);
+        }
+        const enrolled = yield* enrollEventCampaigns(
+          env,
+          message.tenantId,
+          event,
+          recipients,
+        );
+        yield* publishDomainEvent(env, message.tenantId, message.eventId);
+        return {
+          eventId: message.eventId,
+          notified: recipients.length,
+          enrolled: enrolled.enrolled,
+        };
+      }),
+      "worker.event",
+      env,
+      trace,
+    );
+  });
+}
+
+export interface PendingDomainEventRow {
+  readonly id: string;
+  readonly tenant_id: string;
+  readonly type: string;
+  readonly created_at?: number | string;
+  readonly claim_token?: string | null;
+}
+
+async function fetchPendingSupportedEvents(
+  database: DatabaseBinding,
+  limit: number,
+  excludedIds: readonly string[],
+  now: number,
+  leaseMs = WORKER_EVENT_LEASE_MS,
+): Promise<readonly PendingDomainEventRow[]> {
+  if (database.pool && typeof database.pool.connect === "function") {
+    const connection = await database.pool.connect();
+    let destroy = false;
+    const onConnectionError = () => {
+      destroy = true;
+    };
+    connection.on?.("error", onConnectionError);
+    try {
+      await connection.query(
+        `INSERT INTO event_deliveries (id, tenant_id, event_id, consumer, status, attempts, next_attempt_at)
+         SELECT e.tenant_id || ':worker:' || e.id, e.tenant_id, e.id, 'worker', 'pending', 0, 0
+         FROM domain_events e
+         WHERE e.published_at IS NULL
+           AND e.type = ANY($1)
+           AND NOT EXISTS (
+             SELECT 1 FROM event_deliveries d
+             WHERE d.tenant_id = e.tenant_id
+               AND d.event_id = e.id
+               AND d.consumer = 'worker'
+           )
+         ON CONFLICT (id) DO NOTHING`,
+        [SUPPORTED_EVENT_TYPES],
+      );
+      const claimToken = randomUUID();
+      const leaseUntil = now + leaseMs;
+      await connection.query("BEGIN");
+      try {
+        const claimed = await connection.query<PendingDomainEventRow>(
+          `UPDATE event_deliveries
+           SET lease_until = $1,
+               claim_token = $2,
+               next_attempt_at = $1
+           WHERE id IN (
+             SELECT d.id
+             FROM event_deliveries d
+             WHERE d.consumer = 'worker'
+               AND d.status = 'pending'
+               AND d.next_attempt_at <= $3
+               AND (d.lease_until IS NULL OR d.lease_until <= $3)
+               AND NOT (d.event_id = ANY($4))
+               AND EXISTS (
+                 SELECT 1
+                 FROM domain_events e
+                 WHERE e.id = d.event_id
+                   AND e.tenant_id = d.tenant_id
+                   AND e.published_at IS NULL
+                   AND e.type = ANY($5)
+               )
+             ORDER BY d.next_attempt_at, d.id
+             LIMIT $6
+             FOR UPDATE OF d SKIP LOCKED
+           )
+           RETURNING
+             event_id AS id,
+             tenant_id,
+             claim_token,
+             (SELECT e.type FROM domain_events e WHERE e.id = event_deliveries.event_id AND e.tenant_id = event_deliveries.tenant_id) AS type,
+             COALESCE(
+               (SELECT e.created_at FROM domain_events e WHERE e.id = event_deliveries.event_id AND e.tenant_id = event_deliveries.tenant_id),
+               0
+             )::float8 AS created_at`,
+          [
+            leaseUntil,
+            claimToken,
+            now,
+            excludedIds,
+            SUPPORTED_EVENT_TYPES,
+            limit,
+          ],
+        );
+        await connection.query("COMMIT");
+        return claimed.rows;
+      } catch (error) {
+        try {
+          await connection.query("ROLLBACK");
+        } catch {
+          destroy = true;
+        }
+        throw error;
+      }
+    } finally {
+      connection.off?.("error", onConnectionError);
+      connection.release(destroy);
     }
   }
 
-  const scheduleReconciliation = env.WORKER_ENABLE_SCHEDULES
-    ? runInBackground('Temporal schedule reconciliation', async () => {
-        const connection = await retryWithBackoff(
-          () => input.connectScheduleClient(),
-          { ...retryOptions, label: 'Temporal schedule client connection' }
-        )
-        if (signal.aborted) {
-          await connection.close()
-          throw new RetryAbortedError('Temporal schedule client connection')
+  if (database.pool && typeof database.pool.query === "function") {
+    const queryResult = await database.pool.query<PendingDomainEventRow>(
+      `SELECT e.id, e.tenant_id, e.type, e.created_at
+       FROM domain_events e
+       WHERE e.published_at IS NULL
+         AND e.type = ANY($1)
+         AND NOT (e.id = ANY($2))
+         AND NOT EXISTS (
+           SELECT 1 FROM event_deliveries d
+           WHERE d.tenant_id = e.tenant_id
+             AND d.event_id = e.id
+             AND d.consumer = 'worker'
+             AND (d.status = 'dead' OR (d.status = 'pending' AND d.next_attempt_at > $3))
+         )
+       ORDER BY e.created_at, e.id
+       LIMIT $4`,
+      [SUPPORTED_EVENT_TYPES, excludedIds, now, limit],
+    );
+    return queryResult.rows;
+  }
+
+  const excludedSet = new Set(excludedIds);
+  const { results } = await database
+    .prepare(
+      "SELECT id, tenant_id, type FROM domain_events WHERE published_at IS NULL AND type = ANY(string_to_array(?, ',')) ORDER BY created_at, id LIMIT ?",
+    )
+    .bind(SUPPORTED_EVENT_TYPES.join(","), limit)
+    .all<PendingDomainEventRow>();
+  return results.filter((row) => !excludedSet.has(row.id));
+}
+
+export async function recordWorkerEventFailure(
+  database: DatabaseBinding,
+  row: PendingDomainEventRow,
+  options?: { readonly now?: number; readonly random?: () => number },
+): Promise<void> {
+  if (!database.pool || typeof database.pool.query !== "function") return;
+  const deliveryId = `${row.tenant_id}:worker:${row.id}`;
+  const now = options?.now ?? Date.now();
+  const random = options?.random ?? Math.random;
+  const parsedCreatedAt = Number(row.created_at);
+  const createdAt =
+    Number.isFinite(parsedCreatedAt) && parsedCreatedAt > 0
+      ? parsedCreatedAt
+      : now;
+  const randomValue = random();
+  const initialOutcome = deliveryFailureOutcome({
+    attempts: 1,
+    createdAt,
+    now,
+    random: () => randomValue,
+  });
+  const initialNextAttemptAt =
+    initialOutcome.status === "pending" ? initialOutcome.nextAttemptAt : now;
+  const jitter = Math.min(1, Math.max(0, OUTBOX_RETRY.policy.jitterRatio));
+  const jitterFactor = 1 - jitter * randomValue;
+  try {
+    await database.pool.query(
+      `INSERT INTO event_deliveries (
+         id, tenant_id, event_id, consumer, status, attempts, lease_until, claim_token, next_attempt_at
+       )
+       VALUES ($1, $2, $3, 'worker', $4, 1, NULL, NULL, $5)
+       ON CONFLICT (id) DO UPDATE
+         SET attempts = event_deliveries.attempts + 1,
+             lease_until = NULL,
+             claim_token = NULL,
+             status = CASE
+               WHEN event_deliveries.status = 'accepted' THEN event_deliveries.status
+               ELSE $4
+             END,
+             next_attempt_at = CASE
+               WHEN event_deliveries.status = 'accepted' THEN event_deliveries.next_attempt_at
+               WHEN $4 = 'dead' THEN $6
+               ELSE $6 + FLOOR(
+                 LEAST(
+                   $8::double precision,
+                   $7::double precision * POWER(
+                     $9::double precision,
+                     LEAST(GREATEST(0, event_deliveries.attempts), 10)
+                   )
+                 ) * $10::double precision
+               )::bigint
+             END
+         WHERE event_deliveries.claim_token IS NULL
+            OR event_deliveries.claim_token = $11`,
+      [
+        deliveryId,
+        row.tenant_id,
+        row.id,
+        initialOutcome.status,
+        initialNextAttemptAt,
+        now,
+        OUTBOX_RETRY.policy.initialDelayMs,
+        OUTBOX_RETRY.policy.maxDelayMs,
+        OUTBOX_RETRY.policy.multiplier,
+        jitterFactor,
+        row.claim_token ?? null,
+      ],
+    );
+  } catch {
+    /* keep drain loop resilient if delivery tracking is unavailable */
+  }
+}
+
+async function markWorkerEventAccepted(
+  database: DatabaseBinding,
+  row: PendingDomainEventRow,
+): Promise<void> {
+  if (!database.pool || typeof database.pool.query !== "function") return;
+  try {
+    await database.pool.query(
+      `INSERT INTO event_deliveries (
+         id, tenant_id, event_id, consumer, status, attempts, lease_until, claim_token, next_attempt_at, accepted_at
+       )
+       VALUES ($1, $2, $3, 'worker', 'accepted', 0, NULL, NULL, 0, $4)
+       ON CONFLICT (id) DO UPDATE
+         SET status = 'accepted',
+             accepted_at = EXCLUDED.accepted_at,
+             lease_until = NULL,
+             claim_token = NULL`,
+      [`${row.tenant_id}:worker:${row.id}`, row.tenant_id, row.id, Date.now()],
+    );
+  } catch {
+    /* ignore missing delivery row or unavailable tracking */
+  }
+}
+
+/** Drain pending supported domain events and native.job.created events across all unique shards, then flush queued emails. */
+export async function drainPendingEvents(
+  env: AppEnv,
+  options?: {
+    readonly limit?: number;
+    readonly maxBatches?: number;
+    readonly leaseMs?: number;
+    readonly log?: NativeLog;
+    readonly processEvent?: (message: OutboxMessage) => Promise<void>;
+    readonly drainNativeCreated?: (
+      database: DatabaseBinding,
+      limit: number,
+    ) => Promise<
+      | DrainNativeCreatedResult
+      | {
+          readonly fetched?: number;
+          readonly processed: number;
+          readonly failed: number;
         }
-        clientConnection = connection
+    >;
+  },
+): Promise<DrainPendingResult> {
+  const limit = options?.limit ?? DEFAULT_DRAIN_LIMIT;
+  const maxBatches = Math.max(
+    1,
+    options?.maxBatches ?? MAX_DRAIN_BATCHES_PER_WAKEUP,
+  );
+  const leaseMs = options?.leaseMs ?? WORKER_EVENT_LEASE_MS;
+  const log = options?.log ?? nativeProcessLog;
+  const processEvent =
+    options?.processEvent ??
+    (async (message: OutboxMessage) => {
+      await run(runEventJob(env, message));
+    });
+  const drainNative =
+    options?.drainNativeCreated ??
+    ((database: DatabaseBinding, batchLimit: number) =>
+      run(drainNativeCreatedEvents(env, database, batchLimit)));
 
-        const temporalClient = new Client({
-          connection,
-          namespace: env.TEMPORAL_NAMESPACE
-        })
+  let processed = 0;
+  let failed = 0;
 
-        // The outbox dispatcher is the live data path, so it starts as soon as
-        // a client exists rather than waiting for every schedule to reconcile.
-        outboxDispatcher = startOutboxDispatcher({
-          client: temporalClient,
-          defaultTaskQueue: env.TEMPORAL_TASK_QUEUE,
-          emailCampaignsTaskQueue: env.EMAIL_CAMPAIGNS_TASK_QUEUE,
-          batchSize: env.OUTBOX_POLL_BATCH_SIZE,
-          backstopIntervalSeconds: env.OUTBOX_BACKSTOP_INTERVAL_SECONDS,
-          listenerDatabaseUrl: env.OUTBOX_LISTENER_DATABASE_URL
-        })
+  for (const { databaseId, database } of uniqueShards(env)) {
+    let shardProcessed = 0;
+    const seenEventIds = new Set<string>();
 
-        const steps = buildScheduleReconcileSteps(temporalClient, env)
-        await reconcileUntilComplete(steps, { ...retryOptions, label: 'Temporal schedule reconciliation' })
-        logger.info('Temporal schedule reconciliation complete.', { steps: steps.length })
-      })
-    : (() => {
-        logger.info('Temporal schedule reconciliation skipped.', {
-          nodeEnv: env.NODE_ENV
-        })
-        return Promise.resolve()
-      })()
+    for (let batch = 0; batch < maxBatches; batch += 1) {
+      const rows = await fetchPendingSupportedEvents(
+        database,
+        limit,
+        [...seenEventIds],
+        Date.now(),
+        leaseMs,
+      );
+      if (rows.length === 0) break;
+
+      for (const row of rows) {
+        seenEventIds.add(row.id);
+        if (!supportedEvents.has(row.type)) continue;
+        const message: OutboxMessage = {
+          eventId: row.id,
+          tenantId: row.tenant_id,
+          databaseId,
+        };
+        try {
+          await processEvent(message);
+          await markWorkerEventAccepted(database, row);
+          processed += 1;
+          shardProcessed += 1;
+        } catch (error) {
+          failed += 1;
+          await recordWorkerEventFailure(database, row);
+          log("WARN", "Outbox domain event processing failed", {
+            databaseId,
+            eventId: row.id,
+            ...failureAttributes(error as Thrown),
+          });
+        }
+      }
+
+      if (rows.length < limit) break;
+    }
+
+    for (let batch = 0; batch < maxBatches; batch += 1) {
+      try {
+        const nativeResult = await drainNative(database, limit);
+        processed += nativeResult.processed;
+        failed += nativeResult.failed;
+        const fetched =
+          "fetched" in nativeResult && typeof nativeResult.fetched === "number"
+            ? nativeResult.fetched
+            : nativeResult.processed + nativeResult.failed;
+        if (fetched < limit) break;
+      } catch (error) {
+        failed += 1;
+        log("WARN", "Native job creation outbox drain failed", {
+          databaseId,
+          ...failureAttributes(error as Thrown),
+        });
+        break;
+      }
+    }
+
+    if (shardProcessed > 0) {
+      try {
+        await run(sendPendingEmails(database, env));
+      } catch (error) {
+        log("WARN", "Post-event email flush failed", {
+          databaseId,
+          ...failureAttributes(error as Thrown),
+        });
+      }
+    }
+  }
+
+  return { processed, failed };
+}
+
+/** Run scheduled maintenance across all shards: emails, campaigns, automations, recharge, expired holds, overdue native jobs, pruning. */
+export async function runMaintenanceSweep(
+  env: AppEnv,
+  options?: {
+    readonly includePrune?: boolean;
+    readonly log?: NativeLog;
+  },
+): Promise<MaintenanceSweepResult> {
+  const log = options?.log ?? nativeProcessLog;
+  const includePrune = options?.includePrune ?? true;
+  const shards = uniqueShards(env);
+
+  let emailsSent = 0;
+  let campaignsAdvanced = 0;
+  let automationsRan = 0;
+  let rechargesAttempted = 0;
+  let reservationsReleased = 0;
+  let nativeJobsSettled = 0;
+  let pruned = 0;
+  let errors = 0;
+
+  const guard = async <A>(
+    step: string,
+    databaseId: string,
+    action: () => Promise<A>,
+  ): Promise<A | undefined> => {
+    try {
+      return await action();
+    } catch (error) {
+      errors += 1;
+      log("WARN", "Worker maintenance step failed", {
+        step,
+        databaseId,
+        ...failureAttributes(error as Thrown),
+      });
+      return undefined;
+    }
+  };
+
+  for (const { databaseId, databaseIds, database } of shards) {
+    const emailResult = await guard("sendPendingEmails", databaseId, () =>
+      run(sendPendingEmails(database, env)),
+    );
+    if (emailResult) emailsSent += emailResult.sent;
+
+    const campaignResult = await guard("sweepCampaigns", databaseId, () =>
+      run(sweepCampaigns(database)),
+    );
+    if (campaignResult) campaignsAdvanced += campaignResult.advanced;
+
+    const automationResult = await guard("sweepAutomations", databaseId, () =>
+      run(sweepAutomations(database, env)),
+    );
+    if (automationResult) automationsRan += automationResult.ran;
+
+    const rechargeResult = await guard("sweepRecharge", databaseId, () =>
+      run(sweepRecharge(database, env, undefined, databaseIds)),
+    );
+    if (rechargeResult) rechargesAttempted += rechargeResult.attempted;
+
+    const expired = await guard("expiredReservations", databaseId, () =>
+      run(expiredReservations(database)),
+    );
+    if (expired) {
+      for (const row of expired) {
+        const released = await guard(
+          "releaseExpiredReservation",
+          databaseId,
+          () => run(releaseExpiredReservation(database, env, row)),
+        );
+        if (released !== undefined) reservationsReleased += 1;
+      }
+    }
+
+    const nativeResult = await guard("sweepOverdueNativeJobs", databaseId, () =>
+      run(sweepOverdueNativeJobs(env, database)),
+    );
+    if (nativeResult) {
+      nativeJobsSettled += nativeResult.settled;
+      errors += nativeResult.failed;
+    }
+
+    if (includePrune) {
+      const pruneResult = await guard("pruneTransientRecords", databaseId, () =>
+        run(pruneTransientRecords(database)),
+      );
+      if (pruneResult?.ok) pruned += 1;
+    }
+  }
 
   return {
-    stop: async () => {
-      controller.abort()
+    shards: shards.length,
+    emailsSent,
+    campaignsAdvanced,
+    automationsRan,
+    rechargesAttempted,
+    reservationsReleased,
+    nativeJobsSettled,
+    pruned,
+    errors,
+  };
+}
+
+export interface OutboxListenClient {
+  onError(listener: () => void): void;
+  onEnd(listener: () => void): void;
+  onNotification(listener: (channel: string) => void): void;
+  connect(): Promise<void>;
+  query(
+    text: string,
+  ): Promise<{ readonly rows: readonly { readonly channel?: string }[] }>;
+  end(): Promise<void>;
+}
+
+function wrapPgListenClient(pgClient: PgClient): OutboxListenClient {
+  return {
+    onError: (listener) => {
+      pgClient.on("error", listener);
+    },
+    onEnd: (listener) => {
+      pgClient.on("end", listener);
+    },
+    onNotification: (listener) => {
+      pgClient.on("notification", (notification) => {
+        listener(notification.channel);
+      });
+    },
+    connect: async () => {
+      await pgClient.connect();
+    },
+    query: (text) => pgClient.query<{ channel?: string }>(text),
+    end: () => pgClient.end(),
+  };
+}
+
+export interface OutboxNotifierHandle {
+  readonly close: () => Promise<void>;
+}
+
+/** Dedicated Postgres LISTEN session that wakes the outbox event drainer on commit NOTIFY. */
+export async function startOutboxNotifier(options: {
+  readonly connectionString: string;
+  readonly onNotify: () => void;
+  readonly reconnectMs?: number;
+  readonly heartbeatSeconds?: number;
+  readonly log: NativeLog;
+  readonly createClient?: () => OutboxListenClient;
+}): Promise<OutboxNotifierHandle> {
+  let stopped = false;
+  let activeClient: OutboxListenClient | undefined;
+  let connectingClient: OutboxListenClient | undefined;
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  let attempts = 0;
+  let channel = "outbox_new_event";
+
+  const makeClient =
+    options.createClient ??
+    (() =>
+      wrapPgListenClient(
+        new PgClient({
+          connectionString: options.connectionString,
+          keepAlive: true,
+          connectionTimeoutMillis: 10000,
+          query_timeout: 10000,
+        }),
+      ));
+
+  const connect = async () => {
+    if (stopped) return;
+    const nextClient = makeClient();
+    connectingClient = nextClient;
+    let disconnected = false;
+    const scheduleReconnect = () => {
+      if (disconnected || stopped) return;
+      disconnected = true;
+      if (activeClient === nextClient) activeClient = undefined;
+      if (connectingClient === nextClient) connectingClient = undefined;
+      void nextClient.end().catch(() => {});
+      const delay = Math.min(
+        30000,
+        (options.reconnectMs ?? 1000) * 2 ** Math.min(attempts++, 5),
+      );
+      reconnectTimer = setTimeout(
+        () => {
+          void connect();
+        },
+        delay + Math.floor((Math.random() * delay) / 4),
+      );
+      reconnectTimer.unref?.();
+    };
+    nextClient.onError(scheduleReconnect);
+    nextClient.onEnd(scheduleReconnect);
+    nextClient.onNotification((notifiedChannel) => {
+      if (notifiedChannel === channel) options.onNotify();
+    });
+    try {
+      await nextClient.connect();
+      const scope = await nextClient.query(
+        "SELECT CASE WHEN current_schema() = 'public' THEN 'outbox_new_event' ELSE 'outbox_' || md5(current_schema()) END AS channel",
+      );
+      const resolvedChannel = scope.rows[0]?.channel ?? "outbox_new_event";
+      if (!/^outbox_(?:new_event|[a-f0-9]{32})$/.test(resolvedChannel)) {
+        throw new Error("Invalid outbox channel");
+      }
+      await nextClient.query(`LISTEN ${resolvedChannel}`);
+      if (stopped) {
+        if (connectingClient === nextClient) connectingClient = undefined;
+        await nextClient.end().catch(() => {});
+        return;
+      }
+      channel = resolvedChannel;
+      if (connectingClient === nextClient) connectingClient = undefined;
+      activeClient = nextClient;
+      attempts = 0;
+      options.onNotify();
+    } catch (error) {
+      options.log("WARN", "Outbox LISTEN connection failed; reconnecting", {
+        ...failureAttributes(error as Thrown),
+      });
+      scheduleReconnect();
+    }
+  };
+
+  const heartbeat = setInterval(
+    () => {
+      const current = activeClient;
+      if (!current) return;
+      void current.query("SELECT 1").catch(() => {
+        void current.end().catch(() => {});
+      });
+    },
+    (options.heartbeatSeconds ?? 30) * 1000,
+  );
+  heartbeat.unref?.();
+
+  await connect();
+
+  return {
+    close: async () => {
+      stopped = true;
+      clearInterval(heartbeat);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      const toClose = new Set<OutboxListenClient>();
+      if (activeClient) toClose.add(activeClient);
+      if (connectingClient) toClose.add(connectingClient);
+      activeClient = undefined;
+      connectingClient = undefined;
+      await Promise.all([...toClose].map((c) => c.end().catch(() => {})));
+    },
+  };
+}
+
+export interface TemporalWorkersHandle {
+  readonly close: () => Promise<void>;
+}
+
+/**
+ * Start optional Temporal rendering + agent-runtime workers and Postgres native outbox dispatcher,
+ * wrapped in resilience.ts retryStartup so the process survives Temporal outages cleanly.
+ */
+async function startTemporalWorkers(options: {
+  readonly config: NativeConfig;
+  readonly targets: readonly ("rendering" | "agent-runtime")[];
+  readonly signal: AbortSignal;
+  readonly log: NativeLog;
+  readonly onFatal?: (code: 0 | 1) => void;
+}): Promise<TemporalWorkersHandle> {
+  const telemetry = await nativeTelemetry(options.config.environment, "worker");
+  if (!temporalRuntimeInstalled) {
+    Runtime.install({ logger: nativeLogger() });
+    temporalRuntimeInstalled = true;
+  }
+
+  let shutdownRequested = false;
+  let workerConnection: NativeConnection | undefined;
+  let clientConnection: Connection | undefined;
+  const activeWorkers: Worker[] = [];
+  const nativeListeners: Awaited<ReturnType<typeof startListener>>[] = [];
+  const workerLoops: Promise<0 | 1>[] = [];
+
+  const cleanup = async (): Promise<void> => {
+    shutdownRequested = true;
+    await Promise.allSettled(
+      nativeListeners.map((listener) => listener.close()),
+    );
+    for (const worker of activeWorkers) {
       try {
-        await outboxDispatcher?.stop()
-      } finally {
-        // Closing the client also fails any schedule call still in flight, so
-        // the background task settles promptly.
-        await clientConnection?.close()
-        await scheduleReconciliation
+        worker.shutdown();
+      } catch {
+        /* worker may already be stopped */
       }
     }
-  }
-}
+    await Promise.allSettled(workerLoops);
+    await clientConnection?.close().catch(() => {});
+    await workerConnection?.close().catch(() => {});
+    await closeNativeDatabasePools();
+    await telemetry.shutdown().catch(() => {});
+  };
 
-const describeWorkerStop = (outcome: WorkerRunOutcome): Record<string, unknown> =>
-  outcome.kind === 'failed'
-    ? { taskQueue: outcome.taskQueue, outcome: 'failed', error: toErrorLogContext(outcome.error) }
-    : { taskQueue: outcome.taskQueue, outcome: 'stopped' }
-
-async function run(env: WorkerEnv): Promise<void> {
-  const sourceDir = path.dirname(fileURLToPath(import.meta.url))
-  const workflowJsPath = path.join(sourceDir, 'workflows.js')
-  const workflowSourcePath = existsSync(workflowJsPath)
-    ? workflowJsPath
-    : path.join(sourceDir, 'workflows.ts')
-
-  const campaignWorkflowJsPath = path.join(sourceDir, 'campaign-workflows.js')
-  const campaignWorkflowSourcePath = existsSync(campaignWorkflowJsPath)
-    ? campaignWorkflowJsPath
-    : path.join(sourceDir, 'campaign-workflows.ts')
-
-  // Register this worker in a queue-scoped pidfile so the next boot (via
-  // kill-stale-service.sh) reaps a stale worker still polling the same task
-  // queue, preventing Temporal worker version skew across checkouts.
-  const workerPidfile = writeWorkerPidfile(env.TEMPORAL_TASK_QUEUE)
-  process.once('exit', () => { removeWorkerPidfile(workerPidfile) })
-
-  startTelemetry('tx-agent-kit-worker')
-
-  // Centralized activity error boundary: logs + Sentry-captures every activity
-  // failure once (parity with the API's mapCoreError boundary), then re-throws
-  // unchanged so Temporal retry semantics are untouched. Registered as an
-  // activity inbound interceptor over all run sites.
-  const activityInterceptors = [
-    () => ({ inbound: new ActivityErrorBoundaryInterceptor() })
-  ]
-
-  const connOpts = resolveWorkerTemporalConnectionOptions(env)
-  const testPollerOptions = env.NODE_ENV === 'test'
-    ? {
-        maxConcurrentWorkflowTaskPolls: 1,
-        maxConcurrentActivityTaskPolls: 1
-      }
-    : {}
-
-  let tlsConfig: Record<string, unknown> = {}
-  if (typeof connOpts.tls === 'object') {
-    tlsConfig = {
-      tls: {
-        serverNameOverride: connOpts.tls.serverNameOverride,
-        serverRootCACertificate: connOpts.tls.serverRootCACertificate,
-        clientCertPair: connOpts.tls.clientCertPair
-      }
-    }
-  } else if (connOpts.tls === true) {
-    tlsConfig = { tls: true }
-  }
-
-  // One budget for the whole boot: connect, describe the namespace, create
-  // both workers. A Temporal outage is waited out here (see
-  // TEMPORAL_STARTUP_RETRY) instead of crash-looping the container.
-  const startupRetry = {
-    policy: TEMPORAL_STARTUP_RETRY.policy,
-    escalateAfterMs: TEMPORAL_STARTUP_RETRY.escalateAfterMs,
-    maxElapsedMs: TEMPORAL_STARTUP_RETRY.maxElapsedMs,
-    startedAtMs: Date.now(),
-    logger
-  }
-
-  let connection: NativeConnection | undefined
   try {
-    // The namespace probe is cheap; Worker.create re-bundles the workflow code
-    // on every attempt, so it only runs once the namespace answers.
-    const nativeConnection = await retryWithBackoff(async () => {
-      connection ??= await NativeConnection.connect(connOpts)
-      await connection.workflowService.describeNamespace({ namespace: env.TEMPORAL_NAMESPACE })
-      return connection
-    }, { ...startupRetry, label: 'Temporal startup (connect and describe namespace)' })
+    const startedAtMs = Date.now();
+    const connectedWorker = await retryStartup(
+      async () => {
+        workerConnection ??= await NativeConnection.connect(
+          options.config.connection,
+        );
+        await workerConnection.workflowService.describeNamespace({
+          namespace: options.config.namespace,
+        });
+        return workerConnection;
+      },
+      {
+        operation: "temporal.worker.connect",
+        startedAtMs,
+        signal: options.signal,
+        log: options.log,
+      },
+    );
 
-    // A bundle or configuration error fails the same way every time, so only
-    // Temporal-side failures are retried here.
-    const createWorker = (options: WorkerOptions): Promise<Worker> =>
-      retryWithBackoff(
-        () => Worker.create(options),
+    clientConnection = await retryStartup(
+      async () => {
+        clientConnection ??= await Connection.connect(options.config.connection);
+        await clientConnection.workflowService.describeNamespace({
+          namespace: options.config.namespace,
+        });
+        return clientConnection;
+      },
+      {
+        operation: "temporal.client.connect",
+        startedAtMs,
+        signal: options.signal,
+        log: options.log,
+      },
+    );
+
+    const client = new TemporalClient({
+      connection: clientConnection,
+      namespace: options.config.namespace,
+      interceptors: { workflow: [telemetry.clientInterceptor] },
+    });
+
+    // Start Postgres LISTEN/NOTIFY dispatcher for native.* events.
+    const shardGroups = groupShardConnections({
+      "shard-0": options.config.postgresUrls?.SHARD_0 ?? directUrl("SHARD_0"),
+      "shard-1": options.config.postgresUrls?.SHARD_1 ?? directUrl("SHARD_1"),
+    });
+    for (const group of shardGroups) {
+      nativeListeners.push(
+        await startListener({
+          connectionString: group.connectionString,
+          databaseId: group.databaseIds[0]!,
+          recoverySeconds: options.config.recoverySeconds,
+          deliver: async (message) => {
+            const { placement } = await withNativeDatabase(
+              (dbEnv) => run(resolveTenant(dbEnv, message.tenantId)),
+              options.config,
+            );
+            if (!group.databaseIds.includes(placement.databaseId)) {
+              throw new Error(
+                "Event does not belong to its canonical physical shard",
+              );
+            }
+            const resolvedMessage = {
+              ...message,
+              databaseId: placement.databaseId,
+            };
+            const dispatch = await loadDispatch(options.config, resolvedMessage);
+            await nativeSpan("native.dispatch", dispatch.event.traceContext, () =>
+              dispatchNative(client, options.config, resolvedMessage, dispatch),
+            );
+          },
+        }),
+      );
+    }
+
+    for (const target of options.targets) {
+      const queue = taskQueue(options.config, target);
+      const worker = await retryStartup(
+        () =>
+          Worker.create({
+            connection: connectedWorker,
+            plugins: telemetry.plugins,
+            namespace: options.config.namespace,
+            taskQueue: queue,
+            workflowsPath: fileURLToPath(
+              new URL("./workflows.ts", import.meta.url),
+            ),
+            activities: activities(options.config, target),
+            maxConcurrentActivityTaskExecutions: target === "rendering" ? 2 : 4,
+          }),
         {
-          ...startupRetry,
-          label: `Temporal worker creation (${options.taskQueue})`,
-          isRetryable: isTransientTemporalError
+          operation: `temporal.worker.create.${target}`,
+          startedAtMs,
+          signal: options.signal,
+          isRetryable: isTransientTemporalError,
+          log: options.log,
+        },
+      );
+      activeWorkers.push(worker);
+      options.log("INFO", "Temporal worker polling started", {
+        target,
+        taskQueue: queue,
+        environment: options.config.environment,
+      });
+      const loop = superviseWorker({
+        run: worker.run(),
+        shutdownRequested: () => shutdownRequested || options.signal.aborted,
+        taskQueue: queue,
+        log: options.log,
+      });
+      void loop.then((code) => {
+        if (code !== 0 && !shutdownRequested && !options.signal.aborted) {
+          options.onFatal?.(code);
         }
-      )
-
-    const worker = await createWorker({
-      connection: nativeConnection,
-      namespace: env.TEMPORAL_NAMESPACE,
-      taskQueue: env.TEMPORAL_TASK_QUEUE,
-      workflowsPath: workflowSourcePath,
-      activities: combinedActivities,
-      interceptors: { activity: activityInterceptors },
-      shutdownGraceTime: '30s',
-      ...testPollerOptions
-    })
-
-    const emailCampaignWorker = await createWorker({
-      connection: nativeConnection,
-      namespace: env.TEMPORAL_NAMESPACE,
-      taskQueue: env.EMAIL_CAMPAIGNS_TASK_QUEUE,
-      workflowsPath: campaignWorkflowSourcePath,
-      activities: campaignActivities,
-      interceptors: { activity: activityInterceptors },
-      shutdownGraceTime: '30s',
-      ...testPollerOptions
-    })
-
-    const workerRuns: ReadonlyArray<SupervisedWorkerRun> = [
-      { taskQueue: env.TEMPORAL_TASK_QUEUE, run: worker.run() },
-      { taskQueue: env.EMAIL_CAMPAIGNS_TASK_QUEUE, run: emailCampaignWorker.run() }
-    ]
-    const shutdownAllWorkers = () => {
-      shutdownWorkerIfRunning(worker, env.TEMPORAL_TASK_QUEUE)
-      shutdownWorkerIfRunning(emailCampaignWorker, env.EMAIL_CAMPAIGNS_TASK_QUEUE)
+      });
+      workerLoops.push(loop);
     }
 
-    let shutdownSignal: string | null = null
-    // Read through a function: the signal handlers set `shutdownSignal` during
-    // the awaits below, which control-flow narrowing cannot see.
-    const requestedShutdownSignal = (): string | null => shutdownSignal
-    const requestShutdown = (signal: string) => {
-      if (shutdownSignal !== null) {
-        return
-      }
-
-      shutdownSignal = signal
-      logger.info('Stopping Temporal workers.', { signal })
-      shutdownAllWorkers()
-    }
-
-    const onSigint = () => {
-      requestShutdown('SIGINT')
-    }
-    const onSigterm = () => {
-      requestShutdown('SIGTERM')
-    }
-
-    process.once('SIGINT', onSigint)
-    process.once('SIGTERM', onSigterm)
-
-    logger.info('Temporal worker started.', {
-      runtimeMode: env.TEMPORAL_RUNTIME_MODE,
-      address: env.TEMPORAL_ADDRESS,
-      namespace: env.TEMPORAL_NAMESPACE,
-      taskQueue: env.TEMPORAL_TASK_QUEUE,
-      emailCampaignsTaskQueue: env.EMAIL_CAMPAIGNS_TASK_QUEUE
-    })
-
-    const background = startBackgroundReconciliation({
-      env,
-      connectScheduleClient: () => Connection.connect({
-        address: connOpts.address,
-        ...tlsConfig,
-        ...(connOpts.apiKey
-          ? {
-              metadata: { 'temporal-namespace': env.TEMPORAL_NAMESPACE },
-              apiKey: connOpts.apiKey
-            }
-          : {})
-      })
-    })
-
-    try {
-      // The process is healthy only while BOTH workers poll. The first one to
-      // stop, for whatever reason, ends the run loop.
-      const firstStop = await firstWorkerToStop(workerRuns)
-      armExitBackstop()
-      if (requestedShutdownSignal() === null) {
-        logger.warn('A Temporal worker stopped without a shutdown request; stopping the other worker so the process can be restarted.', describeWorkerStop(firstStop))
-      }
-      shutdownAllWorkers()
-
-      const outcomes = await settleWorkerRuns(workerRuns)
-      logger.info('Temporal workers stopped.', {
-        signal: requestedShutdownSignal() ?? 'none',
-        workers: outcomes.map(describeWorkerStop)
-      })
-
-      if (resolveWorkerExitCode(outcomes, requestedShutdownSignal() !== null) !== 0) {
-        const failure = firstStop.kind === 'failed'
-          ? firstStop
-          : outcomes.find((outcome) => outcome.kind === 'failed')
-        if (failure?.kind === 'failed') {
-          throw failure.error
-        }
-        throw new Error(`Temporal worker for task queue ${firstStop.taskQueue} stopped without a shutdown request.`)
-      }
-    } finally {
-      process.off('SIGINT', onSigint)
-      process.off('SIGTERM', onSigterm)
-      await background.stop()
-      shutdownAllWorkers()
-      await Promise.allSettled(workerRuns.map(({ run: workerRun }) => workerRun))
-    }
-  } finally {
-    // From here the process is on its way out: make sure cleanup that hangs
-    // (for example closing a connection to an unreachable server) cannot keep
-    // it alive.
-    armExitBackstop()
-    try {
-      await connection?.close()
-    } finally {
-      await Promise.all([
-        stopTelemetry(),
-        closeRedisClients()
-      ])
-    }
-  }
-}
-
-/**
- * Once the run loop has ended the process must actually exit, even if cleanup
- * hangs (a worker that logged it had stopped but stayed alive with nothing
- * polling would never be restarted by Docker).
- */
-let exitBackstop: ReturnType<typeof setTimeout> | undefined
-
-const armExitBackstop = (): void => {
-  if (exitBackstop !== undefined) {
-    return
-  }
-  exitBackstop = setTimeout(() => {
-    logger.error('Temporal worker shutdown did not finish in time; forcing exit.', {
-      timeoutMs: WORKER_EXIT_BACKSTOP_MS
-    })
-    process.exit(1)
-  }, WORKER_EXIT_BACKSTOP_MS)
-  exitBackstop.unref()
-}
-
-const exitWorkerProcess = (code: number): void => {
-  if (exitBackstop !== undefined) {
-    clearTimeout(exitBackstop)
-    exitBackstop = undefined
-  }
-  process.exit(code)
-}
-
-// Last-resort handler for genuinely unexpected process-level faults. We do NOT
-// swallow these: after an arbitrary uncaught error the process state is undefined,
-// so limping on risks corrupt work. Instead we capture to Sentry, flush, and exit
-// cleanly so Docker `restart: unless-stopped` brings the worker back in a
-// known-good state. Benign, recoverable infra errors (idle pg pool / ioredis
-// socket drops) are consumed at their source via
-// setPoolErrorReporter/setRedisErrorReporter and never reach here.
-const FATAL_FLUSH_BACKSTOP_MS = 5000
-let fatalShutdownInitiated = false
-
-const handleFatalError = (error: unknown, message: string): void => {
-  captureWorkerException(error)
-  logger.error(message, {
-    error:
-      error instanceof Error
-        ? { name: error.name, message: error.message, stack: error.stack }
-        : { message: String(error) }
-  })
-
-  if (fatalShutdownInitiated) {
-    return
-  }
-  fatalShutdownInitiated = true
-  process.exitCode = 1
-
-  // Force-exit on a backstop timer in case the flush ever hangs.
-  const backstop = setTimeout(() => {
-    process.exit(1)
-  }, FATAL_FLUSH_BACKSTOP_MS)
-  backstop.unref()
-
-  // Flush Sentry BEFORE exiting so the crash event is not lost, then exit so
-  // Docker `restart: unless-stopped` brings the worker back in a known-good state.
-  void (async () => {
-    try {
-      await flushWorkerSentry()
-    } finally {
-      process.exit(1)
-    }
-  })()
-}
-
-const runWorker = async (): Promise<void> => {
-  const env = getWorkerEnv()
-  await initializeWorkerSentry(env)
-
-  // Route long-lived background EventEmitter 'error' events (raw pg pool, cached
-  // ioredis sockets) to Sentry. Without these listeners a benign idle-connection
-  // drop escalates to an uncaughtException and crashes the worker.
-  setPoolErrorReporter(captureWorkerException)
-  setRedisErrorReporter(captureWorkerException)
-
-  process.on('unhandledRejection', (reason) => {
-    handleFatalError(reason, 'Unhandled promise rejection in worker')
-  })
-
-  process.on('uncaughtException', (error) => {
-    handleFatalError(error, 'Uncaught exception in worker')
-  })
-
-  let exitCode = 0
-  try {
-    await run(env)
+    return { close: cleanup };
   } catch (error) {
-    armExitBackstop()
-    captureWorkerException(error)
-    logger.error('Temporal worker stopped due to an unhandled error.', {
-      error:
-        error instanceof Error
-          ? {
-              name: error.name,
-              message: error.message,
-              stack: error.stack
-            }
-          : {
-              message: String(error)
-            }
-    })
-    exitCode = 1
-    process.exitCode = 1
-  } finally {
-    armExitBackstop()
-    await flushBeforeExit(WORKER_EXIT_FLUSH_TIMEOUT_MS)
-    // Exit explicitly: native Temporal handles or telemetry exporters can
-    // keep the event loop alive after every worker has stopped, which leaves
-    // a process that looks "Up" to Docker but polls nothing. Setting
-    // process.exitCode alone is not enough.
-    exitWorkerProcess(exitCode)
+    await cleanup().catch(() => {});
+    throw error;
   }
+}
+
+export interface BackgroundWorkerOptions {
+  readonly env: AppEnv;
+  readonly shardUrls?: Readonly<Record<string, string>>;
+  readonly pollIntervalMs?: number;
+  readonly maintenanceIntervalMs?: number;
+  readonly pruneEveryCycles?: number;
+  readonly enableListen?: boolean;
+  readonly enableTemporal?: boolean;
+  readonly temporalTargets?: readonly ("rendering" | "agent-runtime")[];
+  readonly log?: NativeLog;
+  readonly drain?: () => Promise<DrainPendingResult>;
+  readonly maintenance?: (options: {
+    readonly includePrune: boolean;
+  }) => Promise<MaintenanceSweepResult>;
+  readonly startTemporal?: (
+    signal: AbortSignal,
+  ) => Promise<TemporalWorkersHandle>;
+  readonly dispose?: () => Promise<void>;
+  readonly onFatal?: (code: 0 | 1) => void;
+}
+
+export interface BackgroundWorkerHandle {
+  readonly drainNow: () => Promise<DrainPendingResult>;
+  readonly runMaintenanceNow: (options?: {
+    readonly includePrune?: boolean;
+  }) => Promise<MaintenanceSweepResult>;
+  readonly close: () => Promise<void>;
 }
 
 /**
- * Flush Sentry before exiting, bounded by `timeoutMs`. A flush that rejects or
- * never settles (an unreachable endpoint) is logged and abandoned rather than
- * allowed to hold the exit.
+ * Unified pure-Node background worker:
+ * - Outbox event & notification processor (Postgres LISTEN/NOTIFY + bounded backstop polling)
+ * - Periodic maintenance sweep (emails, campaigns, automations, recharge, expired holds, pruning)
+ * - Optional Temporal rendering & agent-runtime workers when TEMPORAL_ENABLED === "true"
  */
-const flushBeforeExit = async (timeoutMs: number): Promise<void> => {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const flushed = (async (): Promise<true> => {
-    try {
-      await flushWorkerSentry()
-    } catch {
-      // A failed flush must not stop the exit; Sentry already lost the event.
+export async function startBackgroundWorker(
+  options: BackgroundWorkerOptions,
+): Promise<BackgroundWorkerHandle> {
+  const log = options.log ?? nativeProcessLog;
+  const pollIntervalMs = options.pollIntervalMs ?? 30_000;
+  const maintenanceIntervalMs = options.maintenanceIntervalMs ?? 60_000;
+  const pruneEveryCycles = Math.max(1, options.pruneEveryCycles ?? 60);
+  const enableTemporal =
+    options.enableTemporal ?? options.env.TEMPORAL_ENABLED === "true";
+
+  const runDrainStep =
+    options.drain ?? (() => drainPendingEvents(options.env, { log }));
+  const runMaintenanceStep =
+    options.maintenance ??
+    ((opts: { readonly includePrune: boolean }) =>
+      runMaintenanceSweep(options.env, {
+        includePrune: opts.includePrune,
+        log,
+      }));
+
+  let stopped = false;
+  let closed = false;
+  let drainingPromise: Promise<DrainPendingResult> | undefined;
+  let drainPending = false;
+  let maintenancePromise: Promise<MaintenanceSweepResult> | undefined;
+  let maintenanceCycles = 0;
+
+  const abortController = new AbortController();
+  const notifiers: OutboxNotifierHandle[] = [];
+  let temporalHandle: TemporalWorkersHandle | undefined;
+  let temporalBoot: Promise<void> | undefined;
+
+  const drainNow = (): Promise<DrainPendingResult> => {
+    if (stopped) return Promise.resolve({ processed: 0, failed: 0 });
+    drainPending = true;
+    if (drainingPromise) return drainingPromise;
+
+    drainingPromise = (async () => {
+      let totalProcessed = 0;
+      let totalFailed = 0;
+      while (drainPending && !stopped) {
+        drainPending = false;
+        try {
+          const result = await runDrainStep();
+          totalProcessed += result.processed;
+          totalFailed += result.failed;
+        } catch (error) {
+          totalFailed += 1;
+          log("ERROR", "Outbox drain cycle failed", {
+            ...failureAttributes(error as Thrown),
+          });
+        }
+      }
+      return { processed: totalProcessed, failed: totalFailed };
+    })().finally(() => {
+      drainingPromise = undefined;
+      if (drainPending && !stopped) {
+        void drainNow();
+      }
+    });
+
+    return drainingPromise;
+  };
+
+  const runMaintenanceNow = (opts?: {
+    readonly includePrune?: boolean;
+  }): Promise<MaintenanceSweepResult> => {
+    if (stopped) {
+      return Promise.resolve({
+        shards: 0,
+        emailsSent: 0,
+        campaignsAdvanced: 0,
+        automationsRan: 0,
+        rechargesAttempted: 0,
+        reservationsReleased: 0,
+        nativeJobsSettled: 0,
+        pruned: 0,
+        errors: 0,
+      });
     }
-    return true
-  })()
-  const timedOut = new Promise<false>((resolve) => {
-    timer = setTimeout(() => { resolve(false) }, timeoutMs)
-    timer.unref()
-  })
-  try {
-    if (!(await Promise.race([flushed, timedOut]))) {
-      logger.warn('Worker exit flush did not finish in time; exiting without waiting for it.', { timeoutMs })
+    if (maintenancePromise) return maintenancePromise;
+    maintenanceCycles += 1;
+    const includePrune =
+      opts?.includePrune ?? maintenanceCycles % pruneEveryCycles === 0;
+    maintenancePromise = runMaintenanceStep({ includePrune })
+      .catch((error) => {
+        log("ERROR", "Maintenance sweep failed", {
+          ...failureAttributes(error as Thrown),
+        });
+        return {
+          shards: 0,
+          emailsSent: 0,
+          campaignsAdvanced: 0,
+          automationsRan: 0,
+          rechargesAttempted: 0,
+          reservationsReleased: 0,
+          nativeJobsSettled: 0,
+          pruned: 0,
+          errors: 1,
+        };
+      })
+      .finally(() => {
+        maintenancePromise = undefined;
+      });
+    return maintenancePromise;
+  };
+
+  if (options.enableListen !== false && options.shardUrls) {
+    const groups = groupShardConnections(options.shardUrls);
+    for (const group of groups) {
+      notifiers.push(
+        await startOutboxNotifier({
+          connectionString: group.connectionString,
+          onNotify: () => {
+            void drainNow();
+          },
+          log,
+        }),
+      );
     }
-  } finally {
-    clearTimeout(timer)
   }
+
+  // Initial drain on startup so work committed before LISTEN is never missed.
+  await drainNow();
+
+  const pollTimer =
+    pollIntervalMs > 0
+      ? setInterval(() => {
+          void drainNow();
+        }, pollIntervalMs)
+      : undefined;
+  pollTimer?.unref?.();
+
+  const maintenanceTimer =
+    maintenanceIntervalMs > 0
+      ? setInterval(() => {
+          void runMaintenanceNow();
+        }, maintenanceIntervalMs)
+      : undefined;
+  maintenanceTimer?.unref?.();
+
+  if (enableTemporal) {
+    const startTemporalFn =
+      options.startTemporal ??
+      (async (signal: AbortSignal) => {
+        const config = await nativeConfiguration();
+        const targets = options.temporalTargets ?? [
+          "rendering",
+          "agent-runtime",
+        ];
+        return startTemporalWorkers({
+          config,
+          targets,
+          signal,
+          log,
+          ...(options.onFatal ? { onFatal: options.onFatal } : {}),
+        });
+      });
+
+    temporalBoot = startTemporalFn(abortController.signal)
+      .then((handle) => {
+        if (stopped) {
+          return handle.close();
+        }
+        temporalHandle = handle;
+      })
+      .catch((error) => {
+        if (error instanceof StartupAborted || abortController.signal.aborted) {
+          return;
+        }
+        log("ERROR", "Temporal workers failed to start", {
+          ...failureAttributes(error as Thrown),
+        });
+        options.onFatal?.(1);
+      });
+  }
+
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    stopped = true;
+    abortController.abort();
+    if (pollTimer) clearInterval(pollTimer);
+    if (maintenanceTimer) clearInterval(maintenanceTimer);
+    await Promise.all(notifiers.map((notifier) => notifier.close()));
+    await temporalBoot;
+    if (temporalHandle) {
+      await temporalHandle.close();
+      temporalHandle = undefined;
+    }
+    await drainingPromise;
+    await maintenancePromise;
+    if (options.dispose) {
+      await options.dispose();
+    }
+  };
+
+  return {
+    drainNow,
+    runMaintenanceNow,
+    close,
+  };
 }
 
-void runWorker()
+export function readWorkerDatabaseUrls(
+  envSource: Readonly<Record<string, string | undefined>> = process.env,
+): {
+  readonly CONTROL_DB: string;
+  readonly SHARD_0: string;
+  readonly SHARD_1: string;
+} {
+  const control =
+    envSource.POSTGRES_CONTROL_DB_URL?.trim() ||
+    envSource.CONTROL_DATABASE_URL?.trim();
+  const shard0 =
+    envSource.POSTGRES_SHARD_0_URL?.trim() ||
+    envSource.SHARD_0_DATABASE_URL?.trim();
+  const shard1 =
+    envSource.POSTGRES_SHARD_1_URL?.trim() ||
+    envSource.SHARD_1_DATABASE_URL?.trim();
+  if (!control || !shard0 || !shard1) {
+    throw new Error(
+      "Database URLs are required. Set POSTGRES_CONTROL_DB_URL, POSTGRES_SHARD_0_URL, and POSTGRES_SHARD_1_URL (or legacy CONTROL_DATABASE_URL, SHARD_0_DATABASE_URL, SHARD_1_DATABASE_URL). Control and tenant planes require separate Postgres URLs.",
+    );
+  }
+  return { CONTROL_DB: control, SHARD_0: shard0, SHARD_1: shard1 };
+}
+
+export function readWorkerOverrides(
+  envSource: Readonly<Record<string, string | undefined>> = process.env,
+): NodeAppEnvOverrides {
+  const rawEnvironment = envSource.ENVIRONMENT;
+  if (
+    rawEnvironment !== undefined &&
+    rawEnvironment !== "" &&
+    rawEnvironment !== "local" &&
+    rawEnvironment !== "staging" &&
+    rawEnvironment !== "prod"
+  ) {
+    throw new Error(
+      `Unrecognized ENVIRONMENT "${rawEnvironment}". Expected "local", "staging", or "prod".`,
+    );
+  }
+  if (
+    envSource.NODE_ENV === "production" &&
+    rawEnvironment !== "staging" &&
+    rawEnvironment !== "prod"
+  ) {
+    throw new Error(
+      'When NODE_ENV=production, ENVIRONMENT must be explicitly set to "staging" or "prod".',
+    );
+  }
+  const environment: "local" | "staging" | "prod" =
+    rawEnvironment === "staging" || rawEnvironment === "prod"
+      ? rawEnvironment
+      : "local";
+
+  const rawAuthSecret = envSource.AUTH_SECRET;
+  if (
+    environment !== "local" &&
+    (!rawAuthSecret || rawAuthSecret.length < 32)
+  ) {
+    throw new Error(
+      `AUTH_SECRET of at least 32 characters is required when ENVIRONMENT="${environment}".`,
+    );
+  }
+
+  return {
+    ENVIRONMENT: environment,
+    APP_URL: envSource.APP_URL ?? "http://127.0.0.1:4000",
+    AUTH_SECRET:
+      rawAuthSecret ?? "local-dev-secret-change-in-production-32chars",
+    DEFAULT_SHARD: envSource.DEFAULT_SHARD ?? "shard-0",
+    TEMPORAL_ENABLED: envSource.TEMPORAL_ENABLED,
+    NATIVE_BRIDGE_SECRET: envSource.NATIVE_BRIDGE_SECRET,
+    ENABLED_MODULES: envSource.ENABLED_MODULES,
+    LOCAL_EXTERNAL_EFFECTS: envSource.LOCAL_EXTERNAL_EFFECTS,
+    RESEND_API_KEY: envSource.RESEND_API_KEY,
+    EMAIL_FROM: envSource.EMAIL_FROM,
+    STRIPE_SECRET_KEY: envSource.STRIPE_SECRET_KEY,
+    STRIPE_WEBHOOK_SECRET: envSource.STRIPE_WEBHOOK_SECRET,
+    OTEL_EXPORTER_OTLP_ENDPOINT: envSource.OTEL_EXPORTER_OTLP_ENDPOINT,
+    OTEL_ACCESS_CLIENT_ID: envSource.OTEL_ACCESS_CLIENT_ID,
+    OTEL_ACCESS_CLIENT_SECRET: envSource.OTEL_ACCESS_CLIENT_SECRET,
+    OTEL_ALLOW_INSECURE_INTERNAL: envSource.OTEL_ALLOW_INSECURE_INTERNAL,
+    OTEL_SERVICE_NAME: envSource.OTEL_SERVICE_NAME,
+    OTEL_SERVICE_VERSION: envSource.OTEL_SERVICE_VERSION,
+  };
+}
+
+function parseTemporalTargets(): readonly ("rendering" | "agent-runtime")[] {
+  const raw = process.env.TEMPORAL_TARGETS;
+  if (!raw) return ["rendering", "agent-runtime"];
+  const targets = raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter(
+      (part): part is "rendering" | "agent-runtime" =>
+        part === "rendering" || part === "agent-runtime",
+    );
+  return targets.length > 0 ? targets : ["rendering", "agent-runtime"];
+}
+
+export async function runWorkerLifecycle(options: {
+  readonly start: (
+    onFatal: (code: 0 | 1) => void,
+  ) => Promise<BackgroundWorkerHandle>;
+  readonly dispose: () => Promise<void>;
+  readonly registerSignals: (
+    shutdown: (exitCode: 0 | 1, reason: string) => void,
+  ) => void;
+  readonly exit: (code: 0 | 1) => void;
+  readonly onStarted?: () => void;
+  readonly log?: NativeLog;
+  readonly armBackstop?: () => void;
+}): Promise<void> {
+  const log = options.log ?? nativeProcessLog;
+  const armBackstop =
+    options.armBackstop ??
+    exitBackstop({
+      exit: (code) => options.exit(code),
+      log,
+    });
+
+  let stopping = false;
+  let bootAborted = false;
+  let handle: BackgroundWorkerHandle | undefined;
+  let bootPromise: Promise<BackgroundWorkerHandle> | undefined;
+  let resolveShutdown: (() => void) | undefined;
+  const shutdownDone = new Promise<void>((resolveDone) => {
+    resolveShutdown = resolveDone;
+  });
+  // Keep libuv alive while standalone worker runs so .unref()'d reconnect/poll timers
+  // never cause a silent exit code 0 during a Postgres restart.
+  const keepAlive = setInterval(() => {}, 60_000);
+
+  const shutdown = (exitCode: 0 | 1, reason: string) => {
+    if (stopping) return;
+    stopping = true;
+    bootAborted = true;
+    clearInterval(keepAlive);
+    log("INFO", "Shutting down background worker", {
+      reason,
+      exitCode,
+    });
+    void exitAfterCleanup({
+      exitCode,
+      armBackstop,
+      exit: (code) => {
+        resolveShutdown?.();
+        options.exit(code);
+      },
+      log,
+      attributes: { process: "worker" },
+      steps: [
+        {
+          name: "worker.boot.settle",
+          run: async () => {
+            const booted = await bootPromise?.catch(() => undefined);
+            handle ??= booted;
+          },
+        },
+        {
+          name: "worker.close",
+          run: async () => {
+            await handle?.close();
+          },
+        },
+        {
+          name: "database.close",
+          run: () => options.dispose(),
+        },
+      ],
+    });
+  };
+
+  options.registerSignals(shutdown);
+
+  if (bootAborted) {
+    await shutdownDone;
+    return;
+  }
+
+  try {
+    bootPromise = options.start((code) => shutdown(code, "temporal-fatal"));
+    handle = await bootPromise;
+  } catch (error) {
+    clearInterval(keepAlive);
+    if (bootAborted) {
+      await shutdownDone;
+      return;
+    }
+    await options.dispose().catch(() => {});
+    throw error;
+  }
+
+  if (bootAborted) {
+    await shutdownDone;
+    return;
+  }
+
+  options.onStarted?.();
+  await shutdownDone;
+}
+
+async function runCli(): Promise<void> {
+  const urls = readWorkerDatabaseUrls();
+  const opened = openNodeAppEnv({
+    urls,
+    overrides: readWorkerOverrides(),
+  });
+
+  const pollIntervalMs = Number(process.env.OUTBOX_POLL_INTERVAL_MS ?? 30_000);
+  const maintenanceIntervalMs = Number(
+    process.env.MAINTENANCE_INTERVAL_MS ?? 60_000,
+  );
+
+  await runWorkerLifecycle({
+    start: (onFatal) =>
+      startBackgroundWorker({
+        env: opened.env,
+        shardUrls: { "shard-0": urls.SHARD_0, "shard-1": urls.SHARD_1 },
+        pollIntervalMs: Number.isFinite(pollIntervalMs)
+          ? pollIntervalMs
+          : 30_000,
+        maintenanceIntervalMs: Number.isFinite(maintenanceIntervalMs)
+          ? maintenanceIntervalMs
+          : 60_000,
+        temporalTargets: parseTemporalTargets(),
+        onFatal,
+      }),
+    dispose: () => opened.dispose(),
+    registerSignals: (shutdown) => {
+      process.once("SIGINT", () => shutdown(0, "SIGINT"));
+      process.once("SIGTERM", () => shutdown(0, "SIGTERM"));
+    },
+    exit: (code) => process.exit(code),
+    onStarted: () => {
+      nativeProcessLog("INFO", "Background worker started", {
+        environment: opened.env.ENVIRONMENT,
+        temporalEnabled: opened.env.TEMPORAL_ENABLED === "true",
+        pollIntervalMs,
+        maintenanceIntervalMs,
+      });
+    },
+  });
+}
+
+const isMain =
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+
+if (isMain) {
+  void runCli().catch((error) => {
+    nativeProcessLog("ERROR", "Failed to start background worker", {
+      ...failureAttributes(error as Thrown),
+    });
+    process.exit(1);
+  });
+}

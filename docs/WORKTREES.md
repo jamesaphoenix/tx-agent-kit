@@ -1,0 +1,52 @@
+# Isolated worktrees with shared local services
+
+Local worktrees share one repository-owned Postgres container while keeping application data, ports, secrets, and runtime state completely isolated.
+
+| Resource | Shared locally | Worktree-owned state |
+| --- | --- | --- |
+| Postgres | One repository-owned Docker container (`tx-agent-kit-shared-<project>`) with `control_db`, `shard_0`, and `shard_1` databases | Dedicated schema (`wt_<id>`) and restricted login role in each database; schema-local migration records |
+| Temporal | Your externally provisioned service and configured namespace | Prefixed rendering and agent-runtime task queues, workflow IDs, and execution ownership records |
+| Node API, Worker, Web & DevTools MCP | Local toolchain | Dedicated API (4000+), Web (3310+), Dispatcher (14311+), and DevTools MCP (4774+) ports, `state/postgres/dev.env` `AUTH_SECRET`, and `state/runtime.json` |
+
+The versioned identity in ignored `state/worktree.json` is reused across restarts. Its registry and shared Postgres descriptor live under the primary checkout's `state/shared/`. Do not copy ignored state between checkouts. Recreating a removed worktree allocates a new identity.
+
+## Setup for humans and agents
+
+After cloning, install dependencies and initialize this checkout:
+
+```sh
+pnpm infra:ensure
+pnpm dev
+```
+
+`infra:ensure` starts or reuses only this repository's shared Docker Postgres container, provisions this checkout's isolated schemas (`wt_<id>`) and role across `control_db`, `shard_0`, and `shard_1`, and applies Postgres migrations. Shared-service startup is locked, readiness-checked, and resumable after interruption. Credentials are generated into ignored mode-600 state and never printed. Remote secrets use 1Password `op://` references.
+
+The Temporal service and namespace (when enabled) must already exist externally. Setup does not start, replace, restart, or stop that service.
+
+```sh
+pnpm worktree:create feat/example
+pnpm worktree list
+pnpm worktree setup feat/example --json
+pnpm worktree verify feat/example --json
+pnpm cli dev status --json
+pnpm cli dev doctor --json
+```
+
+`worktree:create` defaults to the calling checkout's exact `HEAD`. Managed worktrees live inside the primary checkout's `.worktrees/`, `.claude/worktrees/`, or T3 Code worktree directories. Setup installs dependencies, provisions the worktree's Postgres schemas, and seeds its own personas. `dev status` and `dev doctor` are strictly read-only.
+
+Postgres connection search paths contain only the owned schema (`wt_<id>`). Roles cannot read another worktree's schema, and migrations and `LISTEN`/`NOTIFY` channels are schema-scoped. Local API health responses stamp `x-tx-worktree` with the worktree ID; CLI attaches only after verifying that identity matches.
+
+## Stop and remove
+
+```sh
+pnpm worktree stop feat/example
+pnpm worktree remove feat/example
+pnpm worktree remove feat/example --yes
+pnpm infra:stop --yes
+```
+
+`worktree stop` verifies process command and cwd ownership before signalling this worktree's `dev` and `worker` processes. Shared Postgres remains running. Removal requires a clean, merged checkout with its runtime stopped; running without `--yes` previews removal. Run removal from the primary checkout or another worktree.
+
+Removal archives diagnostic artifacts (`state/commands`, `state/http-vcr`, `state/evidence`) without local credentials, drops the worktree's Postgres schemas and role, unregisters its identity, and removes the worktree and merged branch. Removal writes `state/removing.json` so no new CLI or dev process starts while Git deletes the directory.
+
+Shared Postgres stops only through the explicit `pnpm infra:stop --yes` command. It refuses while any registered worktree has an active dev/worker runtime or CLI/setup lock. Database data is retained. It never stops the externally managed Temporal service or another repository's containers.

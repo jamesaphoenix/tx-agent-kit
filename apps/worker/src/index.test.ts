@@ -1,652 +1,938 @@
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
-import type * as WorkerResiliencePolicy from './worker-resilience-policy.js'
+import { supportedEvents } from "@tx-agent-kit/application";
+import {
+  DatabaseBinding,
+  createMemoryKv,
+  createMemoryObjectStore,
+  createNoopQueue,
+  createNoopWorkflow,
+  type AppEnv,
+} from "@tx-agent-kit/runtime";
+import { EventEmitter } from "node:events";
+import { describe, expect, it, vi } from "vitest";
+import { resolveOptionalPostgresUrls } from "./config";
+import {
+  drainPendingEvents,
+  readWorkerDatabaseUrls,
+  readWorkerOverrides,
+  recordWorkerEventFailure,
+  runWorkerLifecycle,
+  startBackgroundWorker,
+  startOutboxNotifier,
+  uniqueShards,
+  type DrainPendingResult,
+  type MaintenanceSweepResult,
+  type OutboxListenClient,
+} from "./index";
 
-// Asymmetric matchers are typed `any`; nested in object literals they trip
-// no-unsafe-assignment, so nest them through these `unknown`-typed wrappers.
-const stringContaining = (text: string): unknown => expect.stringContaining(text)
-const objectContaining = (shape: Record<string, unknown>): unknown => expect.objectContaining(shape)
-const anything = (): unknown => expect.anything()
+const makeUnitEnv = (overrides?: Partial<AppEnv>): AppEnv => ({
+  CONTROL_DB: {} as DatabaseBinding,
+  SHARD_0: {} as DatabaseBinding,
+  SHARD_1: {} as DatabaseBinding,
+  JOBS: createNoopQueue(),
+  EVENTS: createNoopWorkflow(),
+  MAINTENANCE: createNoopWorkflow(),
+  BUCKET: createMemoryObjectStore(),
+  KV: createMemoryKv(),
+  APP_URL: "http://127.0.0.1:4000",
+  AUTH_SECRET: "worker-unit-test-secret-at-least-32-chars",
+  DEFAULT_SHARD: "shard-0",
+  ENVIRONMENT: "local",
+  ...overrides,
+});
 
-const startTelemetryMock = vi.fn(() => Promise.resolve(undefined))
-const stopTelemetryMock = vi.fn(() => Promise.resolve(undefined))
-const loggerInfoMock = vi.fn()
-const loggerWarnMock = vi.fn()
-const loggerErrorMock = vi.fn()
-const initializeWorkerSentryMock = vi.fn()
-const captureWorkerExceptionMock = vi.fn()
-const flushWorkerSentryMock = vi.fn(() => Promise.resolve(undefined))
-const closeConnectionMock = vi.fn(() => Promise.resolve(undefined))
-const closeClientConnectionMock = vi.fn(() => Promise.resolve(undefined))
-const setPoolErrorReporterMock = vi.fn()
-const closeRedisClientsMock = vi.fn(() => Promise.resolve(undefined))
-const setRedisErrorReporterMock = vi.fn()
-const workerShutdownMock = vi.fn()
-// Like the real SDK, a worker's run() only settles once it is shut down (or
-// fails). A test overrides one run with mockRejectedValueOnce/mockResolvedValueOnce.
-const workerRunMock = vi.fn((): Promise<void> | undefined => undefined)
-const describeNamespaceMock = vi.fn(() => Promise.resolve({}))
-const createNativeConnection = () => ({
-  close: closeConnectionMock,
-  workflowService: { describeNamespace: describeNamespaceMock }
-})
-const nativeConnectionConnectMock = vi.fn(() => Promise.resolve(createNativeConnection()))
-const clientConnectionConnectMock = vi.fn(() => Promise.resolve({
-  close: closeClientConnectionMock
-}))
-const createWorkerHandle = () => {
-  let resolveRun: () => void = () => undefined
-  const untilShutdown = new Promise<void>((resolve) => {
-    resolveRun = resolve
-  })
-  let state = 'RUNNING'
-  return {
-    getState: () => state,
-    run: () => workerRunMock() ?? untilShutdown,
-    shutdown: () => {
-      workerShutdownMock()
-      state = 'STOPPING'
-      resolveRun()
+const emptyMaintenanceResult: MaintenanceSweepResult = {
+  shards: 1,
+  emailsSent: 0,
+  campaignsAdvanced: 0,
+  automationsRan: 0,
+  rechargesAttempted: 0,
+  reservationsReleased: 0,
+  nativeJobsSettled: 0,
+  pruned: 0,
+  errors: 0,
+};
+
+describe("Unified background worker", () => {
+  it("drains outbox on startup, runs periodic polling & maintenance, and shuts down cleanly", async () => {
+    const drainCalls: number[] = [];
+    const maintenancePruneFlags: boolean[] = [];
+    const disposed = vi.fn(async () => {});
+
+    const worker = await startBackgroundWorker({
+      env: makeUnitEnv(),
+      enableListen: false,
+      enableTemporal: false,
+      pollIntervalMs: 25,
+      maintenanceIntervalMs: 30,
+      pruneEveryCycles: 2,
+      log: () => {},
+      drain: async (): Promise<DrainPendingResult> => {
+        drainCalls.push(Date.now());
+        return { processed: 1, failed: 0 };
+      },
+      maintenance: async ({ includePrune }) => {
+        maintenancePruneFlags.push(includePrune);
+        return { ...emptyMaintenanceResult, pruned: includePrune ? 1 : 0 };
+      },
+      dispose: disposed,
+    });
+
+    // Startup drain ran immediately.
+    expect(drainCalls.length).toBeGreaterThanOrEqual(1);
+
+    // Wait for at least two maintenance ticks and additional poll ticks.
+    await new Promise((resolve) => setTimeout(resolve, 90));
+
+    await worker.close();
+    // Second close is idempotent.
+    await worker.close();
+
+    expect(disposed).toHaveBeenCalledTimes(1);
+    const drainsAtClose = drainCalls.length;
+    const maintenanceAtClose = maintenancePruneFlags.length;
+    expect(drainsAtClose).toBeGreaterThanOrEqual(2);
+    expect(maintenanceAtClose).toBeGreaterThanOrEqual(2);
+    expect(maintenancePruneFlags[0]).toBe(false);
+    expect(maintenancePruneFlags[1]).toBe(true);
+
+    // No further timer ticks fire after close().
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(drainCalls.length).toBe(drainsAtClose);
+    expect(maintenancePruneFlags.length).toBe(maintenanceAtClose);
+  });
+
+  it("coalesces concurrent drainNow calls without overlapping executions", async () => {
+    let active = 0;
+    let maxActive = 0;
+    let runs = 0;
+
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const worker = await startBackgroundWorker({
+      env: makeUnitEnv(),
+      enableListen: false,
+      enableTemporal: false,
+      pollIntervalMs: 0,
+      maintenanceIntervalMs: 0,
+      log: () => {},
+      drain: async () => {
+        runs += 1;
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        if (runs === 2) {
+          await firstGate;
+        }
+        active -= 1;
+        return { processed: 1, failed: 0 };
+      },
+      maintenance: async () => emptyMaintenanceResult,
+    });
+
+    // Run 1 was startup drain. Trigger overlapping runs 2 + queued follow-up.
+    const p1 = worker.drainNow();
+    const p2 = worker.drainNow();
+    const p3 = worker.drainNow();
+    releaseFirst();
+    await Promise.all([p1, p2, p3]);
+    await worker.close();
+
+    expect(maxActive).toBe(1);
+    expect(runs).toBe(3); // 1 startup + 1 active + 1 coalesced follow-up
+  });
+
+  it("starts optional Temporal workers when TEMPORAL_ENABLED=true and closes them on shutdown", async () => {
+    const temporalClosed = vi.fn(async () => {});
+    const temporalStarted = vi.fn(async (signal: AbortSignal) => {
+      expect(signal.aborted).toBe(false);
+      return { close: temporalClosed };
+    });
+
+    const worker = await startBackgroundWorker({
+      env: makeUnitEnv({ TEMPORAL_ENABLED: "true" }),
+      enableListen: false,
+      pollIntervalMs: 0,
+      maintenanceIntervalMs: 0,
+      log: () => {},
+      drain: async () => ({ processed: 0, failed: 0 }),
+      maintenance: async () => emptyMaintenanceResult,
+      startTemporal: temporalStarted,
+    });
+
+    await worker.close();
+    expect(temporalStarted).toHaveBeenCalledTimes(1);
+    expect(temporalClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips unsupported events and isolates per-event failures in drainPendingEvents", async () => {
+    const fakeRows = [
+      { id: "evt-1", tenant_id: "t-1", type: "feature.created" },
+      { id: "evt-2", tenant_id: "t-1", type: "unknown.unsupported" },
+      { id: "evt-3", tenant_id: "t-1", type: "organization.created" },
+    ];
+    const sharedShard = Object.assign(
+      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      {
+        prepare: vi.fn((sql: string) => ({
+          bind: vi.fn(() => ({
+            all: vi.fn(async () => ({
+              results:
+                sql.includes("domain_events") &&
+                !sql.includes("native.job.created")
+                  ? fakeRows
+                  : [],
+            })),
+          })),
+          all: vi.fn(async () => ({ results: [] })),
+        })),
+      },
+    );
+
+    const seen: string[] = [];
+    const logs: string[] = [];
+    const result = await drainPendingEvents(
+      makeUnitEnv({ SHARD_0: sharedShard, SHARD_1: sharedShard }),
+      {
+        log: (_sev, message) => logs.push(message),
+        processEvent: async (message) => {
+          seen.push(message.eventId);
+          if (message.eventId === "evt-1") {
+            throw new Error("transient failure");
+          }
+        },
+      },
+    );
+
+    // Deduplicated shared shard: only queried once, evt-2 skipped, evt-1 failed, evt-3 succeeded.
+    expect(seen).toEqual(["evt-1", "evt-3"]);
+    expect(result).toEqual({ processed: 1, failed: 1 });
+    expect(logs).toContain("Outbox domain event processing failed");
+  });
+
+  it("filters supported events via type = ANY($1) so native.job.created never starves them and drains >limit bursts", async () => {
+    const allEvents = [
+      ...Array.from({ length: 60 }, (_, idx) => ({
+        id: `native-created-${idx}`,
+        tenant_id: "t-1",
+        type: "native.job.created",
+        created_at: idx + 1,
+      })),
+      ...Array.from({ length: 5 }, (_, idx) => ({
+        id: `supported-${idx}`,
+        tenant_id: "t-1",
+        type: "feature.created",
+        created_at: 100 + idx,
+      })),
+    ];
+
+    const executedSqls: string[] = [];
+    const seenTypeFilters: (readonly string[])[] = [];
+    const poolQuery = vi.fn(
+      async (sql: string, params?: readonly (string | number | readonly string[])[]) => {
+        executedSqls.push(sql);
+        if (sql.includes("FROM domain_events")) {
+          const types = params?.[0] as readonly string[];
+          const excluded = new Set((params?.[1] as readonly string[]) ?? []);
+          const limit = Number(params?.[3] ?? 50);
+          seenTypeFilters.push(types);
+          const typeSet = new Set(types);
+          const matching = allEvents
+            .filter((row) => typeSet.has(row.type) && !excluded.has(row.id))
+            .slice(0, limit);
+          return { rows: matching };
+        }
+        return { rows: [] };
+      },
+    );
+
+    const shardWithPool = Object.assign(
+      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      {
+        pool: { query: poolQuery },
+        prepare: vi.fn(() => ({
+          bind: vi.fn(() => ({ all: vi.fn(async () => ({ results: [] })) })),
+          all: vi.fn(async () => ({ results: [] })),
+        })),
+      },
+    );
+
+    const processedIds: string[] = [];
+    let nativeRemaining = 2;
+    const nativeDrained = vi.fn(async (_db: DatabaseBinding, batchLimit: number) => {
+      const take = Math.min(nativeRemaining, batchLimit);
+      nativeRemaining -= take;
+      return { processed: take, failed: 0 };
+    });
+
+    const result = await drainPendingEvents(
+      makeUnitEnv({ SHARD_0: shardWithPool, SHARD_1: shardWithPool }),
+      {
+        limit: 2,
+        log: () => {},
+        processEvent: async (message) => {
+          processedIds.push(message.eventId);
+        },
+        drainNativeCreated: nativeDrained,
+      },
+    );
+
+    expect(
+      executedSqls.some(
+        (sql) =>
+          sql.includes("published_at IS NULL") && sql.includes("type = ANY($1)"),
+      ),
+    ).toBe(true);
+    expect(seenTypeFilters[0]).toEqual([...supportedEvents]);
+    // All 5 supported events drained across 3 batches of limit=2 despite 60 earlier native.job.created events.
+    expect(processedIds).toEqual([
+      "supported-0",
+      "supported-1",
+      "supported-2",
+      "supported-3",
+      "supported-4",
+    ]);
+    expect(nativeDrained).toHaveBeenCalled();
+    expect(result).toEqual({ processed: 7, failed: 0 });
+  });
+
+  it("includes shard-1 in uniqueShards databaseIds for shared bindings and normalized connection keys", () => {
+    const shared = Object.create(DatabaseBinding.prototype) as DatabaseBinding;
+    const sameBindingShards = uniqueShards(
+      makeUnitEnv({ SHARD_0: shared, SHARD_1: shared }),
+    );
+    expect(sameBindingShards).toHaveLength(1);
+    expect(sameBindingShards[0]?.databaseIds).toEqual(["shard-0", "shard-1"]);
+
+    const shard0Alias = Object.assign(
+      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      {
+        pool: {
+          options: {
+            connectionString: "postgres://user:pass@localhost/app?sslmode=disable",
+          },
+        },
+      },
+    );
+    const shard1Alias = Object.assign(
+      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      {
+        pool: {
+          options: {
+            connectionString:
+              "postgresql://user:pass@LOCALHOST:5432/app?sslmode=disable",
+          },
+        },
+      },
+    );
+    const normalizedShards = uniqueShards(
+      makeUnitEnv({ SHARD_0: shard0Alias, SHARD_1: shard1Alias }),
+    );
+    expect(normalizedShards).toHaveLength(1);
+    expect(normalizedShards[0]?.databaseIds).toEqual(["shard-0", "shard-1"]);
+  });
+
+  it("prevents a stale heartbeat rejection from closing a newly reconnected PgClient", async () => {
+    let rejectFirstHeartbeat!: (error: Error) => void;
+    let firstHeartbeatStarted!: () => void;
+    const firstHeartbeatReady = new Promise<void>((resolve) => {
+      firstHeartbeatStarted = resolve;
+    });
+    let secondClientReady!: () => void;
+    const secondConnected = new Promise<void>((resolve) => {
+      secondClientReady = resolve;
+    });
+
+    interface FakeClient extends OutboxListenClient {
+      endCalls: number;
+      emitError: (error: Error) => void;
     }
-  }
-}
-const workerCreateMock = vi.fn(() => Promise.resolve(createWorkerHandle()))
-const deleteOutboxPollerScheduleIfExistsMock = vi.fn(() => Promise.resolve(undefined))
-const outboxDispatcherStopMock = vi.fn(() => Promise.resolve(undefined))
-const startOutboxDispatcherMock = vi.fn(() => ({
-  drain: vi.fn(() => Promise.resolve(undefined)),
-  stop: outboxDispatcherStopMock
-}))
-const ensureStuckEventsResetScheduleMock = vi.fn(() => Promise.resolve(undefined))
-const ensurePrunePublishedScheduleMock = vi.fn(() => Promise.resolve(undefined))
-const ensureRetentionCleanerScheduleMock = vi.fn(() => Promise.resolve(undefined))
-const ensureReleaseStaleReservationsScheduleMock = vi.fn(() => Promise.resolve(undefined))
-const ensureAutoRechargeRetryScheduleMock = vi.fn(() => Promise.resolve(undefined))
-const ensureStorageReconcileScheduleMock = vi.fn(() => Promise.resolve(undefined))
-const ensureEmailSendsPruneScheduleMock = vi.fn(() => Promise.resolve(undefined))
-const ensureDripSweepScheduleMock = vi.fn(() => Promise.resolve(undefined))
-const ensureLifecycleScanScheduleMock = vi.fn(() => Promise.resolve(undefined))
-const syncCampaignDefinitionsMock = vi.fn(() => Promise.resolve(undefined))
-const defaultWorkerEnv = {
-  NODE_ENV: 'test',
-  DATABASE_URL: 'postgresql://localhost:5432/test',
-  WORKER_ENABLE_SCHEDULES: true,
-  OUTBOX_POLL_BATCH_SIZE: 50,
-  OUTBOX_BACKSTOP_INTERVAL_SECONDS: 10,
-  OUTBOX_LISTENER_DATABASE_URL: 'postgresql://localhost:5432/test',
-  OUTBOX_STUCK_THRESHOLD_MINUTES: 5,
-  OUTBOX_PRUNE_RETENTION_DAYS: 30,
-  RESERVATION_RECLAIM_MAX_AGE_SECONDS: 7200,
-  TEMPORAL_RUNTIME_MODE: 'cli',
-  TEMPORAL_ADDRESS: 'temporal.internal:7233',
-  TEMPORAL_NAMESPACE: 'staging',
-  TEMPORAL_TASK_QUEUE: 'tx-agent-kit-worker',
-  TEMPORAL_API_KEY: undefined,
-  TEMPORAL_TLS_ENABLED: false,
-  TEMPORAL_TLS_SERVER_NAME: undefined,
-  TEMPORAL_TLS_CA_CERT_PEM: undefined,
-  TEMPORAL_TLS_CLIENT_CERT_PEM: undefined,
-  TEMPORAL_TLS_CLIENT_KEY_PEM: undefined,
-  WORKER_SENTRY_DSN: 'https://worker@sentry.example.com/123',
-  SENTRY_SPOTLIGHT: false,
-  RESEND_API_KEY: undefined,
-  RESEND_FROM_EMAIL: undefined,
-  WEB_BASE_URL: undefined,
-  EMAIL_CAMPAIGNS_TASK_QUEUE: 'email-campaigns',
-  DRIP_SWEEP_INTERVAL_MINUTES: 5,
-  DRIP_SWEEP_BATCH_SIZE: 100,
-  DRIP_SWEEP_MAX_BATCHES: 50,
-  LIFECYCLE_SCAN_INTERVAL_HOURS: 24,
-  STRIPE_SECRET_KEY: undefined
-}
-const getWorkerEnvMock = vi.fn(() => ({ ...defaultWorkerEnv }))
 
-vi.mock('@tx-agent-kit/observability', () => ({
-  startTelemetry: startTelemetryMock,
-  stopTelemetry: stopTelemetryMock
-}))
-
-// Mocked so the first import does not cold-load the real pg/ioredis graphs,
-// which under parallel load could exceed the test timeout.
-vi.mock('@tx-agent-kit/db', () => ({
-  setPoolErrorReporter: setPoolErrorReporterMock
-}))
-
-vi.mock('@tx-agent-kit/redis', () => ({
-  closeRedisClients: closeRedisClientsMock,
-  setRedisErrorReporter: setRedisErrorReporterMock
-}))
-
-vi.mock('@tx-agent-kit/logging', () => ({
-  createLogger: () => ({
-    info: loggerInfoMock,
-    warn: loggerWarnMock,
-    error: loggerErrorMock
-  })
-}))
-
-vi.mock('@temporalio/worker', () => ({
-  NativeConnection: {
-    connect: nativeConnectionConnectMock
-  },
-  Worker: {
-    create: workerCreateMock
-  }
-}))
-
-vi.mock('@temporalio/client', () => ({
-  Connection: {
-    connect: clientConnectionConnectMock
-  },
-  Client: vi.fn()
-}))
-
-vi.mock('./activities.js', () => ({
-  activities: {},
-  storageActivities: {},
-  billingActivities: {},
-  combinedActivities: {}
-}))
-
-vi.mock('./campaign-activities.js', () => ({
-  campaignActivities: {}
-}))
-
-vi.mock('./schedules.js', () => ({
-  deleteOutboxPollerScheduleIfExists: deleteOutboxPollerScheduleIfExistsMock,
-  ensureStuckEventsResetSchedule: ensureStuckEventsResetScheduleMock,
-  ensurePrunePublishedSchedule: ensurePrunePublishedScheduleMock,
-  ensureRetentionCleanerSchedule: ensureRetentionCleanerScheduleMock,
-  ensureReleaseStaleReservationsSchedule: ensureReleaseStaleReservationsScheduleMock,
-  ensureAutoRechargeRetrySchedule: ensureAutoRechargeRetryScheduleMock,
-  ensureStorageReconcileSchedule: ensureStorageReconcileScheduleMock
-}))
-
-vi.mock('./schedules/index.js', () => ({
-  ensureEmailSendsPruneSchedule: ensureEmailSendsPruneScheduleMock,
-  ensureDripSweepSchedule: ensureDripSweepScheduleMock,
-  ensureLifecycleScanSchedule: ensureLifecycleScanScheduleMock
-}))
-
-vi.mock('./campaign-definition-sync.js', () => ({
-  syncCampaignDefinitions: syncCampaignDefinitionsMock
-}))
-
-vi.mock('./dispatch/outbox-dispatcher.js', () => ({
-  startOutboxDispatcher: startOutboxDispatcherMock
-}))
-
-vi.mock('./observability/sentry.js', () => ({
-  initializeWorkerSentry: initializeWorkerSentryMock,
-  captureWorkerException: captureWorkerExceptionMock,
-  flushWorkerSentry: flushWorkerSentryMock
-}))
-
-// Millisecond-scale retry timings so the resilience paths run in real time.
-vi.mock('./worker-resilience-policy.js', async (importOriginal) => ({
-  ...await importOriginal<typeof WorkerResiliencePolicy>(),
-  TEMPORAL_STARTUP_RETRY: {
-    policy: { initialDelayMs: 1, maxDelayMs: 4, multiplier: 2, jitterRatio: 0 },
-    escalateAfterMs: 10_000,
-    maxElapsedMs: 150
-  },
-  BACKGROUND_RECONCILE_RETRY: {
-    policy: { initialDelayMs: 1, maxDelayMs: 4, multiplier: 2, jitterRatio: 0 },
-    escalateAfterMs: 10_000
-  },
-  WORKER_EXIT_BACKSTOP_MS: 10_000,
-  WORKER_EXIT_FLUSH_TIMEOUT_MS: 50
-}))
-
-vi.mock('./config/env.js', () => ({
-  getWorkerEnv: getWorkerEnvMock,
-  resolveWorkerTemporalConnectionOptions: (env: {
-    TEMPORAL_ADDRESS: string
-  }) => ({
-    address: env.TEMPORAL_ADDRESS
-  })
-}))
-
-let processExitSpy: MockInstance<typeof process.exit>
-let processOnceSpy: MockInstance
-const previousExitCode = process.exitCode
-
-/** The SIGTERM handler the worker registered once its pollers started. */
-const registeredSigtermHandler = (): (() => void) | undefined => {
-  const call = processOnceSpy.mock.calls.find(([event]) => event === 'SIGTERM')
-  return call?.[1] as (() => void) | undefined
-}
-
-/** Wait for the workers to start, then deliver SIGTERM the way Docker would. */
-const sendSigtermOnceStarted = async (): Promise<void> => {
-  await vi.waitFor(() => {
-    expect(registeredSigtermHandler()).toBeTypeOf('function')
-  })
-  registeredSigtermHandler()?.()
-}
-
-const waitForReconciliationComplete = async (): Promise<void> => {
-  await vi.waitFor(() => {
-    expect(loggerInfoMock).toHaveBeenCalledWith('Temporal schedule reconciliation complete.', expect.anything())
-  })
-}
-
-const waitForExit = async (code: number): Promise<void> => {
-  await vi.waitFor(() => {
-    expect(processExitSpy).toHaveBeenCalledWith(code)
-  })
-}
-
-const setUpWorkerProcess = () => {
-  vi.clearAllMocks()
-  getWorkerEnvMock.mockReturnValue({ ...defaultWorkerEnv })
-  processExitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
-  processOnceSpy = vi.spyOn(process, 'once')
-  vi.resetModules()
-}
-
-const tearDownWorkerProcess = () => {
-  // Detach anything a test left registered so a stray signal cannot reach it.
-  const handler = registeredSigtermHandler()
-  if (handler) {
-    process.off('SIGTERM', handler)
-  }
-  processExitSpy.mockRestore()
-  processOnceSpy.mockRestore()
-  process.exitCode = previousExitCode
-}
-
-describe('worker bootstrap telemetry wiring', () => {
-  beforeEach(setUpWorkerProcess)
-  afterEach(tearDownWorkerProcess)
-
-  it('starts and stops telemetry around worker lifecycle', async () => {
-    await import('./index.js')
-
-    await vi.waitFor(() => {
-      expect(startTelemetryMock).toHaveBeenCalledWith('tx-agent-kit-worker')
-    })
-
-    expect(nativeConnectionConnectMock).toHaveBeenCalledWith({
-      address: 'temporal.internal:7233'
-    })
-
-    expect(workerCreateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        namespace: 'staging',
-        taskQueue: 'tx-agent-kit-worker',
-        maxConcurrentWorkflowTaskPolls: 1,
-        maxConcurrentActivityTaskPolls: 1
-      })
-    )
-
-    expect(workerCreateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        namespace: 'staging',
-        taskQueue: 'email-campaigns',
-        maxConcurrentWorkflowTaskPolls: 1,
-        maxConcurrentActivityTaskPolls: 1
-      })
-    )
-
-    await waitForReconciliationComplete()
-    await sendSigtermOnceStarted()
-    await waitForExit(0)
-
-    await vi.waitFor(() => {
-      expect(initializeWorkerSentryMock).toHaveBeenCalledTimes(1)
-      expect(workerRunMock).toHaveBeenCalledTimes(2)
-      expect(closeConnectionMock).toHaveBeenCalledTimes(1)
-      expect(stopTelemetryMock).toHaveBeenCalledTimes(1)
-      expect(flushWorkerSentryMock).toHaveBeenCalledTimes(1)
-      expect(captureWorkerExceptionMock).not.toHaveBeenCalled()
-    })
-
-    expect(startOutboxDispatcherMock).toHaveBeenCalledTimes(1)
-    expect(deleteOutboxPollerScheduleIfExistsMock).toHaveBeenCalledTimes(1)
-    expect(workerRunMock.mock.invocationCallOrder[0]).toBeLessThan(
-      deleteOutboxPollerScheduleIfExistsMock.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
-    )
-  })
-
-  it('skips schedule reconciliation when worker schedules are disabled', async () => {
-    getWorkerEnvMock.mockReturnValue({
-      ...defaultWorkerEnv,
-      WORKER_ENABLE_SCHEDULES: false
-    })
-
-    await import('./index.js')
-    await sendSigtermOnceStarted()
-
-    await vi.waitFor(() => {
-      expect(workerRunMock).toHaveBeenCalledTimes(2)
-      expect(closeConnectionMock).toHaveBeenCalledTimes(1)
-      expect(stopTelemetryMock).toHaveBeenCalledTimes(1)
-    })
-    await waitForExit(0)
-    // No schedules to reconcile means no schedule client to connect either.
-    expect(clientConnectionConnectMock).not.toHaveBeenCalled()
-
-    expect(deleteOutboxPollerScheduleIfExistsMock).not.toHaveBeenCalled()
-    expect(startOutboxDispatcherMock).not.toHaveBeenCalled()
-    expect(ensureStuckEventsResetScheduleMock).not.toHaveBeenCalled()
-    expect(ensurePrunePublishedScheduleMock).not.toHaveBeenCalled()
-    expect(ensureRetentionCleanerScheduleMock).not.toHaveBeenCalled()
-    expect(ensureReleaseStaleReservationsScheduleMock).not.toHaveBeenCalled()
-    expect(ensureAutoRechargeRetryScheduleMock).not.toHaveBeenCalled()
-    expect(ensureStorageReconcileScheduleMock).not.toHaveBeenCalled()
-    expect(ensureEmailSendsPruneScheduleMock).not.toHaveBeenCalled()
-    expect(syncCampaignDefinitionsMock).not.toHaveBeenCalled()
-    expect(ensureDripSweepScheduleMock).not.toHaveBeenCalled()
-    expect(ensureLifecycleScanScheduleMock).not.toHaveBeenCalled()
-    expect(loggerInfoMock).toHaveBeenCalledWith(
-      'Temporal schedule reconciliation skipped.',
-      { nodeEnv: 'test' }
-    )
-  })
-
-  it('captures unhandled worker errors and flushes sentry', async () => {
-    workerRunMock.mockRejectedValueOnce(new Error('worker exploded'))
-
-    await import('./index.js')
-
-    await vi.waitFor(() => {
-      expect(captureWorkerExceptionMock).toHaveBeenCalledTimes(1)
-      expect(flushWorkerSentryMock).toHaveBeenCalledTimes(1)
-      expect(loggerErrorMock).toHaveBeenCalledTimes(1)
-    })
-    await waitForExit(1)
-  })
-})
-
-describe('worker survives a Temporal outage', () => {
-  beforeEach(setUpWorkerProcess)
-  afterEach(tearDownWorkerProcess)
-
-  const namespaceUnavailable = () => new Error(
-    'Namespace production was not found or otherwise could not be described: Status { code: Unavailable, message: "GetNamespace operation failed. Error no usable database connection found" }'
-  )
-  const describeScheduleDeadline = () => new Error('Failed to describe schedule: 4 DEADLINE_EXCEEDED: Deadline exceeded')
-
-  it('exits non-zero (no zombie) when a worker run fails, shutting the other worker down first', async () => {
-    workerRunMock.mockRejectedValueOnce(namespaceUnavailable())
-
-    await import('./index.js')
-    await waitForExit(1)
-
-    expect(workerShutdownMock).toHaveBeenCalled()
-    expect(closeConnectionMock).toHaveBeenCalledTimes(1)
-    expect(captureWorkerExceptionMock).toHaveBeenCalledTimes(1)
-    expect(loggerErrorMock).toHaveBeenCalledWith(
-      'Temporal worker stopped due to an unhandled error.',
-      { error: objectContaining({ message: stringContaining('could not be described') }) }
-    )
-    expect(processExitSpy).not.toHaveBeenCalledWith(0)
-  })
-
-  it('exits 1 only after flushing Sentry when a worker run fails with the namespace TransportError', async () => {
-    // The 22 Nov 2026 prod failure: Temporal answered, its database did not.
-    workerRunMock.mockRejectedValueOnce(Object.assign(namespaceUnavailable(), { name: 'TransportError' }))
-
-    await import('./index.js')
-    await waitForExit(1)
-
-    expect(flushWorkerSentryMock).toHaveBeenCalledTimes(1)
-    expect(flushWorkerSentryMock.mock.invocationCallOrder[0]).toBeLessThan(
-      processExitSpy.mock.invocationCallOrder[0] ?? 0
-    )
-    expect(processExitSpy).toHaveBeenCalledTimes(1)
-  })
-
-  it('still exits 1 promptly when the Sentry flush never settles', async () => {
-    workerRunMock.mockRejectedValueOnce(namespaceUnavailable())
-    flushWorkerSentryMock.mockImplementationOnce(() => new Promise<undefined>(() => {}))
-
-    await import('./index.js')
-    // The 10s exit backstop is far beyond vi.waitFor's 1s default: exiting
-    // here proves the bounded flush, not the backstop, ended the process.
-    await waitForExit(1)
-
-    expect(loggerWarnMock).toHaveBeenCalledWith(
-      'Worker exit flush did not finish in time; exiting without waiting for it.',
-      { timeoutMs: 50 }
-    )
-    expect(processExitSpy).toHaveBeenCalledTimes(1)
-  })
-
-  it('still exits 1 when the Sentry flush rejects', async () => {
-    workerRunMock.mockRejectedValueOnce(namespaceUnavailable())
-    flushWorkerSentryMock.mockRejectedValueOnce(new Error('sentry transport closed'))
-
-    await import('./index.js')
-    await waitForExit(1)
-
-    expect(processExitSpy).toHaveBeenCalledTimes(1)
-  })
-
-  it('exits non-zero when one worker stops on its own while the other is still polling', async () => {
-    workerRunMock.mockResolvedValueOnce(undefined)
-
-    await import('./index.js')
-    await waitForExit(1)
-
-    // The worker that was still polling is shut down rather than left running alone.
-    expect(workerShutdownMock).toHaveBeenCalled()
-    expect(loggerErrorMock).toHaveBeenCalledWith(
-      'Temporal worker stopped due to an unhandled error.',
-      { error: objectContaining({ message: stringContaining('stopped without a shutdown request') }) }
-    )
-  })
-
-  it('exits 0 after SIGTERM once both workers have drained', async () => {
-    await import('./index.js')
-    await waitForReconciliationComplete()
-    await sendSigtermOnceStarted()
-    await waitForExit(0)
-
-    expect(workerShutdownMock).toHaveBeenCalledTimes(2)
-    expect(processExitSpy).not.toHaveBeenCalledWith(1)
-    expect(captureWorkerExceptionMock).not.toHaveBeenCalled()
-  })
-
-  it('retries connecting to Temporal with backoff instead of dying on the first failure', async () => {
-    nativeConnectionConnectMock
-      .mockRejectedValueOnce(new Error('14 UNAVAILABLE: connection refused'))
-      .mockRejectedValueOnce(new Error('14 UNAVAILABLE: connection refused'))
-
-    await import('./index.js')
-    await waitForReconciliationComplete()
-
-    expect(nativeConnectionConnectMock).toHaveBeenCalledTimes(3)
-    expect(workerCreateMock).toHaveBeenCalledTimes(2)
-    expect(loggerWarnMock).toHaveBeenCalledWith(
-      'Temporal startup (connect and describe namespace) failed; retrying with backoff.',
-      expect.objectContaining({ attempt: 1, error: stringContaining('UNAVAILABLE') })
-    )
-    expect(processExitSpy).not.toHaveBeenCalled()
-
-    await sendSigtermOnceStarted()
-    await waitForExit(0)
-  })
-
-  it('retries the namespace check on the same connection until the namespace can be described', async () => {
-    describeNamespaceMock
-      .mockRejectedValueOnce(namespaceUnavailable())
-      .mockRejectedValueOnce(namespaceUnavailable())
-
-    await import('./index.js')
-    await waitForReconciliationComplete()
-
-    expect(nativeConnectionConnectMock).toHaveBeenCalledTimes(1)
-    expect(describeNamespaceMock).toHaveBeenCalledTimes(3)
-    expect(describeNamespaceMock).toHaveBeenCalledWith({ namespace: 'staging' })
-    // Workers (and their workflow bundles) are only built once the namespace answers.
-    expect(workerCreateMock).toHaveBeenCalledTimes(2)
-    expect(describeNamespaceMock.mock.invocationCallOrder.at(-1)).toBeLessThan(
-      workerCreateMock.mock.invocationCallOrder[0] ?? 0
-    )
-
-    await sendSigtermOnceStarted()
-    await waitForExit(0)
-  })
-
-  it('gives up and exits 1 once Temporal stays unreachable past the startup budget', async () => {
-    nativeConnectionConnectMock.mockRejectedValue(new Error('14 UNAVAILABLE: connection refused'))
+    const clients: FakeClient[] = [];
+    const makeFakeClient = (index: number): FakeClient => {
+      const emitter = new EventEmitter();
+      const fake: FakeClient = {
+        endCalls: 0,
+        emitError(error: Error) {
+          emitter.emit("error", error);
+        },
+        onError(listener) {
+          emitter.on("error", listener);
+        },
+        onEnd(listener) {
+          emitter.on("end", listener);
+        },
+        onNotification(listener) {
+          emitter.on("notification", listener);
+        },
+        async connect() {},
+        async query(text: string) {
+          if (text.includes("current_schema")) {
+            return { rows: [{ channel: "outbox_new_event" }] };
+          }
+          if (text.startsWith("LISTEN ")) {
+            if (index === 1) secondClientReady();
+            return { rows: [] };
+          }
+          if (text === "SELECT 1" && index === 0) {
+            firstHeartbeatStarted();
+            return new Promise<{
+              readonly rows: readonly { readonly channel?: string }[];
+            }>((_resolve, reject) => {
+              rejectFirstHeartbeat = reject;
+            });
+          }
+          return { rows: [] };
+        },
+        async end() {
+          fake.endCalls += 1;
+        },
+      };
+      clients.push(fake);
+      return fake;
+    };
+
+    let created = 0;
+    const notifier = await startOutboxNotifier({
+      connectionString: "postgres://localhost/test",
+      onNotify: () => {},
+      reconnectMs: 10,
+      heartbeatSeconds: 0.02,
+      log: () => {},
+      createClient: () => makeFakeClient(created++),
+    });
 
     try {
-      await import('./index.js')
-      await waitForExit(1)
+      // Wait for client 0 heartbeat to be in-flight.
+      await firstHeartbeatReady;
+      // Disconnect client 0 and wait for replacement client 1 to complete LISTEN.
+      clients[0]!.emitError(new Error("postgres restarted"));
+      await secondConnected;
 
-      expect(nativeConnectionConnectMock.mock.calls.length).toBeGreaterThan(2)
-      expect(workerCreateMock).not.toHaveBeenCalled()
-      expect(loggerErrorMock).toHaveBeenCalledWith(
-        'Temporal worker stopped due to an unhandled error.',
-        { error: objectContaining({ message: stringContaining('UNAVAILABLE') }) }
-      )
+      expect(clients).toHaveLength(2);
+      const client1EndCountBefore = clients[1]!.endCalls;
+
+      // Now fail client 0's stale heartbeat; it must NOT close client 1.
+      rejectFirstHeartbeat(new Error("stale heartbeat timeout"));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      expect(clients[1]!.endCalls).toBe(client1EndCountBefore);
     } finally {
-      nativeConnectionConnectMock.mockImplementation(() => Promise.resolve(createNativeConnection()))
+      await notifier.close();
     }
-  })
+  });
 
-  it('fails fast (no retry) when worker creation fails for a reason retrying cannot fix', async () => {
-    workerCreateMock.mockRejectedValueOnce(new Error('Webpack finished with errors'))
+  it("fails closed on invalid ENVIRONMENT or missing production AUTH_SECRET and forwards OTLP overrides", () => {
+    expect(() =>
+      readWorkerOverrides({ ENVIRONMENT: "qa" }),
+    ).toThrow(/Unrecognized ENVIRONMENT/);
 
-    await import('./index.js')
-    await waitForExit(1)
+    expect(() =>
+      readWorkerOverrides({ NODE_ENV: "production" }),
+    ).toThrow(/NODE_ENV=production/);
 
-    expect(workerCreateMock).toHaveBeenCalledTimes(1)
-    expect(closeConnectionMock).toHaveBeenCalledTimes(1)
-  })
+    expect(() =>
+      readWorkerOverrides({
+        NODE_ENV: "production",
+        ENVIRONMENT: "local",
+      }),
+    ).toThrow(/NODE_ENV=production/);
 
-  it('retries worker creation while Temporal is still flaky after the namespace answered', async () => {
-    workerCreateMock.mockRejectedValueOnce(Object.assign(new Error('14 UNAVAILABLE'), { name: 'TransportError' }))
+    expect(() =>
+      readWorkerOverrides({
+        NODE_ENV: "production",
+        ENVIRONMENT: "staging",
+        AUTH_SECRET: "short",
+      }),
+    ).toThrow(/AUTH_SECRET/);
 
-    await import('./index.js')
-    await waitForReconciliationComplete()
+    const overrides = readWorkerOverrides({
+      NODE_ENV: "production",
+      ENVIRONMENT: "prod",
+      AUTH_SECRET: "a-very-strong-worker-secret-over-32-chars",
+      OTEL_ACCESS_CLIENT_ID: "cf-worker-id",
+      OTEL_ACCESS_CLIENT_SECRET: "cf-worker-secret",
+      OTEL_ALLOW_INSECURE_INTERNAL: "true",
+    });
+    expect(overrides.ENVIRONMENT).toBe("prod");
+    expect(overrides.OTEL_ACCESS_CLIENT_ID).toBe("cf-worker-id");
+    expect(overrides.OTEL_ACCESS_CLIENT_SECRET).toBe("cf-worker-secret");
+    expect(overrides.OTEL_ALLOW_INSECURE_INTERNAL).toBe("true");
+  });
 
-    expect(workerCreateMock).toHaveBeenCalledTimes(3)
-    expect(processExitSpy).not.toHaveBeenCalled()
+  it("prefers POSTGRES_*_URL over *_DATABASE_URL and rejects single DATABASE_URL plane collapse", () => {
+    const both = {
+      POSTGRES_CONTROL_DB_URL: "postgres://localhost/control_new",
+      CONTROL_DATABASE_URL: "postgres://localhost/control_old",
+      POSTGRES_SHARD_0_URL: "postgres://localhost/shard0_new",
+      SHARD_0_DATABASE_URL: "postgres://localhost/shard0_old",
+      POSTGRES_SHARD_1_URL: "postgres://localhost/shard1_new",
+      SHARD_1_DATABASE_URL: "postgres://localhost/shard1_old",
+    };
+    expect(readWorkerDatabaseUrls(both)).toEqual({
+      CONTROL_DB: "postgres://localhost/control_new",
+      SHARD_0: "postgres://localhost/shard0_new",
+      SHARD_1: "postgres://localhost/shard1_new",
+    });
+    expect(resolveOptionalPostgresUrls(both)).toEqual({
+      CONTROL_DB: "postgres://localhost/control_new",
+      SHARD_0: "postgres://localhost/shard0_new",
+      SHARD_1: "postgres://localhost/shard1_new",
+    });
 
-    await sendSigtermOnceStarted()
-    await waitForExit(0)
-  })
+    expect(
+      readWorkerDatabaseUrls({
+        CONTROL_DATABASE_URL: "postgres://localhost/control_legacy",
+        SHARD_0_DATABASE_URL: "postgres://localhost/shard0_legacy",
+        SHARD_1_DATABASE_URL: "postgres://localhost/shard1_legacy",
+      }),
+    ).toEqual({
+      CONTROL_DB: "postgres://localhost/control_legacy",
+      SHARD_0: "postgres://localhost/shard0_legacy",
+      SHARD_1: "postgres://localhost/shard1_legacy",
+    });
 
-  it('keeps polling when schedule reconciliation hits DEADLINE_EXCEEDED, and retries it in the background', async () => {
-    ensureEmailSendsPruneScheduleMock
-      .mockRejectedValueOnce(describeScheduleDeadline())
-      .mockRejectedValueOnce(describeScheduleDeadline())
+    expect(() =>
+      readWorkerDatabaseUrls({
+        DATABASE_URL: "postgres://localhost/single_collapsed_db",
+      }),
+    ).toThrow(
+      /POSTGRES_CONTROL_DB_URL.*POSTGRES_SHARD_0_URL.*POSTGRES_SHARD_1_URL/,
+    );
+    expect(
+      resolveOptionalPostgresUrls({
+        DATABASE_URL: "postgres://localhost/single_collapsed_db",
+      }),
+    ).toBeUndefined();
+  });
 
-    await import('./index.js')
-    await waitForReconciliationComplete()
-
-    expect(ensureEmailSendsPruneScheduleMock).toHaveBeenCalledTimes(3)
-    // A failing step does not block the steps after it, and succeeded steps are not re-run.
-    expect(ensureLifecycleScanScheduleMock).toHaveBeenCalledTimes(1)
-    expect(ensureStuckEventsResetScheduleMock).toHaveBeenCalledTimes(1)
-    expect(loggerWarnMock).toHaveBeenCalledWith(
-      'Temporal schedule reconciliation failed; retrying with backoff.',
-      expect.objectContaining({
-        failedSteps: ['email-sends-prune-schedule'],
-        error: stringContaining('DEADLINE_EXCEEDED')
-      })
-    )
-    // Transient: no crash, no Sentry issue, workers never stopped.
-    expect(workerShutdownMock).not.toHaveBeenCalled()
-    expect(processExitSpy).not.toHaveBeenCalled()
-    expect(captureWorkerExceptionMock).not.toHaveBeenCalled()
-    expect(loggerErrorMock).not.toHaveBeenCalled()
-
-    await sendSigtermOnceStarted()
-    await waitForExit(0)
-  })
-
-  it('starts polling before the schedule client connects, and starts the outbox dispatcher once it does', async () => {
-    clientConnectionConnectMock
-      .mockRejectedValueOnce(new Error('4 DEADLINE_EXCEEDED'))
-      .mockRejectedValueOnce(new Error('4 DEADLINE_EXCEEDED'))
-
-    await import('./index.js')
-    await waitForReconciliationComplete()
-
-    expect(clientConnectionConnectMock).toHaveBeenCalledTimes(3)
-    expect(workerRunMock.mock.invocationCallOrder[0]).toBeLessThan(
-      clientConnectionConnectMock.mock.invocationCallOrder[0] ?? 0
-    )
-    expect(startOutboxDispatcherMock).toHaveBeenCalledTimes(1)
-    expect(processExitSpy).not.toHaveBeenCalled()
-
-    await sendSigtermOnceStarted()
-    await waitForExit(0)
-    expect(outboxDispatcherStopMock).toHaveBeenCalledTimes(1)
-    expect(closeClientConnectionMock).toHaveBeenCalledTimes(1)
-  })
-
-  it('retries the campaign definition sync in the background instead of failing the boot', async () => {
-    syncCampaignDefinitionsMock.mockRejectedValueOnce(new Error('Connection terminated unexpectedly'))
-
-    await import('./index.js')
-    await waitForReconciliationComplete()
-
-    expect(syncCampaignDefinitionsMock).toHaveBeenCalledTimes(2)
-    expect(loggerWarnMock).toHaveBeenCalledWith(
-      'Temporal schedule reconciliation failed; retrying with backoff.',
-      expect.objectContaining({ attempt: 1, failedSteps: ['campaign-definitions-sync'] })
-    )
-    expect(processExitSpy).not.toHaveBeenCalled()
-
-    await sendSigtermOnceStarted()
-    await waitForExit(0)
-  })
-
-  it('reconciles every schedule with unchanged definitions', async () => {
-    await import('./index.js')
-    await waitForReconciliationComplete()
-
-    expect(deleteOutboxPollerScheduleIfExistsMock).toHaveBeenCalledTimes(1)
-    expect(ensureStuckEventsResetScheduleMock).toHaveBeenCalledWith(expect.anything(), 'tx-agent-kit-worker', 120, 5)
-    expect(ensurePrunePublishedScheduleMock).toHaveBeenCalledWith(expect.anything(), 'tx-agent-kit-worker', 24, 30)
-    expect(ensureRetentionCleanerScheduleMock).toHaveBeenCalledWith(expect.anything(), 'tx-agent-kit-worker', 6, 72)
-    expect(ensureReleaseStaleReservationsScheduleMock).toHaveBeenCalledWith(expect.anything(), 'tx-agent-kit-worker', 10, 7200)
-    expect(ensureAutoRechargeRetryScheduleMock).toHaveBeenCalledWith(expect.anything(), 'tx-agent-kit-worker', 60)
-    expect(ensureStorageReconcileScheduleMock).toHaveBeenCalledWith(expect.anything(), 'tx-agent-kit-worker')
-    expect(ensureEmailSendsPruneScheduleMock).toHaveBeenCalledWith(expect.anything(), 'email-campaigns', 24, 30)
-    expect(syncCampaignDefinitionsMock).toHaveBeenCalledTimes(1)
-    expect(ensureDripSweepScheduleMock).toHaveBeenCalledWith(expect.anything(), 'email-campaigns', 5, 100, 50)
-    expect(ensureLifecycleScanScheduleMock).toHaveBeenCalledWith(expect.anything(), 'tx-agent-kit-worker', 24)
-    expect(startOutboxDispatcherMock).toHaveBeenCalledWith({
-      client: anything(),
-      defaultTaskQueue: 'tx-agent-kit-worker',
-      emailCampaignsTaskQueue: 'email-campaigns',
-      batchSize: 50,
-      backstopIntervalSeconds: 10,
-      listenerDatabaseUrl: 'postgresql://localhost:5432/test'
-    })
-    // Campaign definitions converge before the drip sweep schedule is ensured.
-    expect(syncCampaignDefinitionsMock.mock.invocationCallOrder[0]).toBeLessThan(
-      ensureDripSweepScheduleMock.mock.invocationCallOrder[0] ?? 0
-    )
-
-    await sendSigtermOnceStarted()
-    await waitForExit(0)
-  })
-
-  it('abandons background reconciliation on shutdown and still exits promptly', async () => {
-    ensureStuckEventsResetScheduleMock.mockRejectedValue(describeScheduleDeadline())
-
-    try {
-      await import('./index.js')
-      await vi.waitFor(() => {
-        expect(ensureStuckEventsResetScheduleMock.mock.calls.length).toBeGreaterThan(1)
-      })
-
-      await sendSigtermOnceStarted()
-      await waitForExit(0)
-
-      const callsAtExit = ensureStuckEventsResetScheduleMock.mock.calls.length
-      await new Promise((resolve) => setTimeout(resolve, 30))
-      expect(ensureStuckEventsResetScheduleMock.mock.calls.length).toBe(callsAtExit)
-      expect(loggerErrorMock).not.toHaveBeenCalled()
-    } finally {
-      ensureStuckEventsResetScheduleMock.mockImplementation(() => Promise.resolve(undefined))
+  it("claims supported events with transactional FOR UPDATE SKIP LOCKED leases so concurrent replicas never double-deliver", async () => {
+    interface EventRow {
+      readonly id: string;
+      readonly tenant_id: string;
+      readonly type: string;
+      readonly created_at: number;
+      published_at: number | null;
     }
-  })
-})
+    interface DeliveryRow {
+      readonly id: string;
+      readonly tenant_id: string;
+      readonly event_id: string;
+      readonly consumer: string;
+      status: "pending" | "accepted" | "dead";
+      attempts: number;
+      lease_until: number | null;
+      claim_token: string | null;
+      next_attempt_at: number;
+      accepted_at: number | null;
+    }
+
+    const domainEvents: EventRow[] = [
+      {
+        id: "evt-1",
+        tenant_id: "t-1",
+        type: "feature.created",
+        created_at: 1000,
+        published_at: null,
+      },
+      {
+        id: "evt-2",
+        tenant_id: "t-1",
+        type: "organization.created",
+        created_at: 1001,
+        published_at: null,
+      },
+      {
+        id: "evt-3",
+        tenant_id: "t-1",
+        type: "feature.created",
+        created_at: 1002,
+        published_at: null,
+      },
+    ];
+    const deliveries = new Map<string, DeliveryRow>();
+    const executedSqls: string[] = [];
+
+    const runSql = (
+      sql: string,
+      params: readonly (string | number | readonly string[])[] = [],
+    ) => {
+      executedSqls.push(sql);
+      if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") {
+        return { rows: [] };
+      }
+      if (sql.includes("INSERT INTO event_deliveries") && sql.includes("FROM domain_events")) {
+        const types = new Set(params[0] as readonly string[]);
+        for (const evt of domainEvents) {
+          if (evt.published_at !== null || !types.has(evt.type)) continue;
+          const id = `${evt.tenant_id}:worker:${evt.id}`;
+          if (!deliveries.has(id)) {
+            deliveries.set(id, {
+              id,
+              tenant_id: evt.tenant_id,
+              event_id: evt.id,
+              consumer: "worker",
+              status: "pending",
+              attempts: 0,
+              lease_until: null,
+              claim_token: null,
+              next_attempt_at: 0,
+              accepted_at: null,
+            });
+          }
+        }
+        return { rows: [] };
+      }
+      if (sql.includes("UPDATE event_deliveries") && sql.includes("FOR UPDATE OF d SKIP LOCKED")) {
+        const leaseUntil = Number(params[0]);
+        const claimToken = String(params[1]);
+        const now = Number(params[2]);
+        const excluded = new Set(params[3] as readonly string[]);
+        const types = new Set(params[4] as readonly string[]);
+        const limit = Number(params[5]);
+        const candidates = [...deliveries.values()]
+          .filter((d) => {
+            if (d.consumer !== "worker" || d.status !== "pending") return false;
+            if (d.next_attempt_at > now) return false;
+            if (d.lease_until !== null && d.lease_until > now) return false;
+            if (excluded.has(d.event_id)) return false;
+            const evt = domainEvents.find(
+              (e) =>
+                e.id === d.event_id &&
+                e.tenant_id === d.tenant_id &&
+                e.published_at === null &&
+                types.has(e.type),
+            );
+            return evt !== undefined;
+          })
+          .sort((a, b) => a.next_attempt_at - b.next_attempt_at || a.id.localeCompare(b.id))
+          .slice(0, limit);
+        const rows = candidates.map((d) => {
+          d.lease_until = leaseUntil;
+          d.claim_token = claimToken;
+          d.next_attempt_at = leaseUntil;
+          const evt = domainEvents.find(
+            (e) => e.id === d.event_id && e.tenant_id === d.tenant_id,
+          )!;
+          return {
+            id: d.event_id,
+            tenant_id: d.tenant_id,
+            claim_token: claimToken,
+            type: evt.type,
+            created_at: evt.created_at,
+          };
+        });
+        return { rows };
+      }
+      if (sql.includes("SET status = 'accepted'")) {
+        const id = String(params[0]);
+        const acceptedAt = Number(params[3]);
+        const existing = deliveries.get(id);
+        if (existing) {
+          existing.status = "accepted";
+          existing.accepted_at = acceptedAt;
+          existing.lease_until = null;
+          existing.claim_token = null;
+        }
+        return { rows: [] };
+      }
+      return { rows: [] };
+    };
+
+    const transactionalShard = Object.assign(
+      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      {
+        pool: {
+          query: vi.fn(
+            async (
+              sql: string,
+              params?: readonly (string | number | readonly string[])[],
+            ) => runSql(sql, params),
+          ),
+          connect: vi.fn(async () => ({
+            query: vi.fn(
+              async (
+                sql: string,
+                params?: readonly (string | number | readonly string[])[],
+              ) => runSql(sql, params),
+            ),
+            release: vi.fn(),
+            on: vi.fn(),
+            off: vi.fn(),
+          })),
+        },
+        prepare: vi.fn(() => ({
+          bind: vi.fn(() => ({ all: vi.fn(async () => ({ results: [] })) })),
+          all: vi.fn(async () => ({ results: [] })),
+        })),
+      },
+    );
+
+    const env = makeUnitEnv({
+      SHARD_0: transactionalShard,
+      SHARD_1: transactionalShard,
+    });
+
+    const replicaAProcessed: string[] = [];
+    const replicaBProcessed: string[] = [];
+    let releaseReplicaA!: () => void;
+    const replicaAGate = new Promise<void>((resolve) => {
+      releaseReplicaA = resolve;
+    });
+
+    // Replica A claims up to 2 events (evt-1, evt-2) and pauses while processing evt-1.
+    const replicaAPromise = drainPendingEvents(env, {
+      limit: 2,
+      maxBatches: 1,
+      log: () => {},
+      processEvent: async (message) => {
+        if (message.eventId === "evt-1") {
+          await replicaAGate;
+        }
+        replicaAProcessed.push(message.eventId);
+        const evt = domainEvents.find((e) => e.id === message.eventId);
+        if (evt) evt.published_at = Date.now();
+      },
+      drainNativeCreated: async () => ({ fetched: 0, processed: 0, failed: 0 }),
+    });
+
+    // Give Replica A a tick to commit its lease transaction before Replica B wakes on NOTIFY.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    // Replica B runs concurrently: leased evt-1 and evt-2 are skipped, so it only claims evt-3.
+    const replicaBResult = await drainPendingEvents(env, {
+      limit: 2,
+      maxBatches: 1,
+      log: () => {},
+      processEvent: async (message) => {
+        replicaBProcessed.push(message.eventId);
+        const evt = domainEvents.find((e) => e.id === message.eventId);
+        if (evt) evt.published_at = Date.now();
+      },
+      drainNativeCreated: async () => ({ fetched: 0, processed: 0, failed: 0 }),
+    });
+
+    releaseReplicaA();
+    const replicaAResult = await replicaAPromise;
+
+    expect(replicaAResult).toEqual({ processed: 2, failed: 0 });
+    expect(replicaBResult).toEqual({ processed: 1, failed: 0 });
+    expect(replicaAProcessed).toEqual(["evt-1", "evt-2"]);
+    expect(replicaBProcessed).toEqual(["evt-3"]);
+    expect(
+      executedSqls.some((sql) => sql.includes("FOR UPDATE OF d SKIP LOCKED")),
+    ).toBe(true);
+    for (const evt of domainEvents) {
+      const delivery = deliveries.get(`${evt.tenant_id}:worker:${evt.id}`);
+      expect(delivery?.status).toBe("accepted");
+      expect(delivery?.accepted_at).toBeTypeOf("number");
+      expect(delivery?.lease_until).toBeNull();
+      expect(delivery?.claim_token).toBeNull();
+    }
+  });
+
+  it("increments event_deliveries.attempts atomically in SQL without a read-before-write race", async () => {
+    const queries: Array<{
+      readonly sql: string;
+      readonly params: readonly (string | number)[];
+    }> = [];
+    const table = new Map<
+      string,
+      {
+        status: "pending" | "accepted" | "dead";
+        attempts: number;
+        next_attempt_at: number;
+        lease_until: number | null;
+        claim_token: string | null;
+      }
+    >();
+
+    const db = Object.assign(
+      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      {
+        pool: {
+          query: vi.fn(
+            async (sql: string, params: readonly (string | number)[] = []) => {
+              queries.push({ sql, params });
+              if (
+                sql.includes("INSERT INTO event_deliveries") &&
+                sql.includes("attempts = event_deliveries.attempts + 1")
+              ) {
+                const id = String(params[0]);
+                const status = params[3] as "pending" | "dead";
+                const initialNextAttemptAt = Number(params[4]);
+                const now = Number(params[5]);
+                const initialDelay = Number(params[6]);
+                const maxDelay = Number(params[7]);
+                const multiplier = Number(params[8]);
+                const jitterFactor = Number(params[9]);
+                const existing = table.get(id);
+                if (!existing) {
+                  table.set(id, {
+                    status,
+                    attempts: 1,
+                    next_attempt_at: initialNextAttemptAt,
+                    lease_until: null,
+                    claim_token: null,
+                  });
+                } else {
+                  const prevAttempts = existing.attempts;
+                  existing.attempts = prevAttempts + 1;
+                  existing.lease_until = null;
+                  existing.claim_token = null;
+                  if (existing.status !== "accepted") {
+                    existing.status = status;
+                    existing.next_attempt_at =
+                      status === "dead"
+                        ? now
+                        : now +
+                          Math.floor(
+                            Math.min(
+                              maxDelay,
+                              initialDelay *
+                                multiplier ** Math.min(Math.max(0, prevAttempts), 10),
+                            ) * jitterFactor,
+                          );
+                  }
+                }
+              }
+              return { rows: [] };
+            },
+          ),
+        },
+      },
+    );
+
+    const row = {
+      id: "evt-fail",
+      tenant_id: "t-1",
+      type: "feature.created",
+      created_at: 1000,
+    };
+
+    // Simulate two concurrent failures against the same event.
+    await Promise.all([
+      recordWorkerEventFailure(db, row, { now: 2000, random: () => 0 }),
+      recordWorkerEventFailure(db, row, { now: 2000, random: () => 0 }),
+    ]);
+
+    // Never issues a separate SELECT attempts read-before-write query.
+    expect(
+      queries.some((q) => q.sql.includes("SELECT attempts")),
+    ).toBe(false);
+    expect(queries).toHaveLength(2);
+    for (const q of queries) {
+      expect(q.sql).toContain("ON CONFLICT (id) DO UPDATE");
+      expect(q.sql).toContain("attempts = event_deliveries.attempts + 1");
+    }
+
+    const delivery = table.get("t-1:worker:evt-fail");
+    expect(delivery?.attempts).toBe(2);
+    expect(delivery?.status).toBe("pending");
+    expect(delivery?.next_attempt_at).toBe(2000 + 120_000);
+
+    // Past 5-day window dead-letters atomically and increments to attempt 3.
+    await recordWorkerEventFailure(db, row, {
+      now: 1000 + 5 * 24 * 60 * 60 * 1000,
+      random: () => 0,
+    });
+    expect(table.get("t-1:worker:evt-fail")?.attempts).toBe(3);
+    expect(table.get("t-1:worker:evt-fail")?.status).toBe("dead");
+  });
+
+  it("continues draining remaining native.job.created batches when 1 event in a full batch fails", async () => {
+    const emptyShard = Object.assign(
+      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      {
+        prepare: vi.fn(() => ({
+          bind: vi.fn(() => ({ all: vi.fn(async () => ({ results: [] })) })),
+          all: vi.fn(async () => ({ results: [] })),
+        })),
+      },
+    );
+
+    const batchResponses = [
+      { fetched: 2, processed: 1, failed: 1 },
+      { fetched: 2, processed: 2, failed: 0 },
+      { fetched: 1, processed: 1, failed: 0 },
+    ];
+    let batchIndex = 0;
+    const drainNativeCreated = vi.fn(async () => {
+      const next = batchResponses[batchIndex] ?? {
+        fetched: 0,
+        processed: 0,
+        failed: 0,
+      };
+      batchIndex += 1;
+      return next;
+    });
+
+    const result = await drainPendingEvents(
+      makeUnitEnv({ SHARD_0: emptyShard, SHARD_1: emptyShard }),
+      {
+        limit: 2,
+        log: () => {},
+        drainNativeCreated,
+      },
+    );
+
+    expect(drainNativeCreated).toHaveBeenCalledTimes(3);
+    expect(result).toEqual({ processed: 4, failed: 1 });
+  });
+
+  it("awaits in-flight bootPromise before closing handle and disposing pools on SIGTERM during boot", async () => {
+    const events: string[] = [];
+    let finishBoot!: () => void;
+    const bootGate = new Promise<void>((resolve) => {
+      finishBoot = resolve;
+    });
+    let triggerSigterm!: (code: 0 | 1, reason: string) => void;
+
+    const lifecyclePromise = runWorkerLifecycle({
+      start: async () => {
+        events.push("boot-start");
+        await bootGate;
+        events.push("boot-finish");
+        return {
+          drainNow: async () => ({ processed: 0, failed: 0 }),
+          runMaintenanceNow: async () => emptyMaintenanceResult,
+          close: async () => {
+            events.push("worker-close");
+          },
+        };
+      },
+      dispose: async () => {
+        events.push("db-dispose");
+      },
+      registerSignals: (shutdown) => {
+        triggerSigterm = shutdown;
+      },
+      exit: (code) => {
+        events.push(`exit:${code}`);
+      },
+      log: () => {},
+      armBackstop: () => {},
+    });
+
+    // Wait a tick for boot to start, then fire SIGTERM while boot is still in-flight.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(events).toEqual(["boot-start"]);
+
+    triggerSigterm(0, "SIGTERM");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // Pools MUST NOT be disposed while bootPromise is still pending.
+    expect(events).toEqual(["boot-start"]);
+
+    finishBoot();
+    await lifecyclePromise;
+
+    expect(events).toEqual([
+      "boot-start",
+      "boot-finish",
+      "worker-close",
+      "db-dispose",
+      "exit:0",
+    ]);
+  });
+});

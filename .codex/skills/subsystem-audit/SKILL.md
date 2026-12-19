@@ -114,7 +114,7 @@ START
 │ Step 4: DUPLICATION AUDIT                            │
 │                                                      │
 │ Check for content duplicated across docs.            │
-│ Each subsystem doc should own its content — no       │
+│ Each subsystem doc should own its content - no       │
 │ copy-paste between docs. Cross-cutting concerns      │
 │ belong in overview-design.md only.                   │
 │                                                      │
@@ -177,9 +177,9 @@ START
 │  §3,7,8,12,14-20 → overview-design                  │
 │                                                      │
 │ Report:                                              │
-│  MISSING — canonical has it, design doc doesn't      │
-│  CONTRADICTION — design doc disagrees with canonical │
-│  OK — content matches                                │
+│  MISSING - canonical has it, design doc doesn't      │
+│  CONTRADICTION - design doc disagrees with canonical │
+│  OK - content matches                                │
 │                                                      │
 │ ├─ DRIFT → If --fix, add missing content / fix       │
 │ │          contradictions (canonical wins)            │
@@ -224,7 +224,7 @@ START
 └─────────────────────────────────────────────────────┘
   │
   ▼
-DONE — Print summary table
+DONE - Print summary table
 ```
 
 ## How to Run

@@ -1,0 +1,231 @@
+import { Pool, types, type PoolClient, type QueryResultRow } from "pg";
+import type { SQL } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { DatabaseEnv } from "./env";
+import { parameterSql } from "./sql";
+
+// Millisecond timestamps and credit amounts use bigint. Contracts restrict them to JS safe integers.
+const parseInteger = (value: string) => {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number))
+    throw new Error(
+      "Postgres integer exceeds the JavaScript safe integer range",
+    );
+  return number;
+};
+
+// Postgres SUM(bigint) returns NUMERIC (OID 1700) with integer digits; parse exact safe integers
+// while preserving decimal NUMERIC values as strings without throwing.
+export const parseNumeric = (value: string) => {
+  if (/^-?\d+$/.test(value)) {
+    const number = Number(value);
+    if (Number.isSafeInteger(number)) return number;
+  }
+  return value;
+};
+
+const queryTypes = {
+  getTypeParser: (oid: number, format?: "text" | "binary") =>
+    format !== "binary"
+      ? oid === 20
+        ? parseInteger
+        : oid === 1700
+          ? parseNumeric
+          : types.getTypeParser(oid, format)
+      : types.getTypeParser(oid, format),
+};
+
+interface BatchQuery {
+  toSQL(): Pick<ReturnType<SQL["toQuery"]>, "sql" | "params">;
+}
+
+export type DatabaseClient = NodePgDatabase & {
+  batch: (queries: readonly BatchQuery[]) => Promise<void>;
+};
+
+export type DatabaseUrls = Readonly<
+  Record<"CONTROL_DB" | "SHARD_0" | "SHARD_1", string>
+>;
+
+export const authDatabaseProvider = "pg" as const;
+
+class Statement {
+  constructor(
+    readonly database: DatabaseBinding,
+    readonly source: string,
+    readonly values: (
+      | string
+      | number
+      | boolean
+      | null
+      | Date
+      | Uint8Array
+    )[] = [],
+  ) {}
+  bind(...values: (string | number | boolean | null | Date | Uint8Array)[]) {
+    return new Statement(this.database, this.source, values);
+  }
+  async all<T extends QueryResultRow = QueryResultRow>() {
+    return {
+      results: (
+        await this.database.pool.query<T>({
+          text: parameterSql(this.source),
+          values: this.values,
+          types: queryTypes,
+        })
+      ).rows,
+    };
+  }
+  async first<T extends QueryResultRow = QueryResultRow>() {
+    return (await this.all<T>()).results[0] ?? null;
+  }
+  async run() {
+    const result = await this.database.pool.query({
+      text: parameterSql(this.source),
+      values: this.values,
+      types: queryTypes,
+    });
+    return { meta: { changes: result.rowCount ?? 0 } };
+  }
+}
+
+export class DatabaseBinding {
+  readonly client: DatabaseClient;
+  constructor(readonly pool: Pool) {
+    // Prevent unhandled EventEmitter errors on idle clients if Postgres restarts.
+    pool.on("error", () => {});
+    this.client = Object.assign(drizzle({ client: pool }), {
+      batch: async (queries: readonly BatchQuery[]) => {
+        await this.transaction(async (connection) => {
+          for (const query of queries) {
+            const { sql, params } = query.toSQL();
+            await connection.query(sql, params);
+          }
+        });
+      },
+    });
+  }
+  prepare(source: string) {
+    return new Statement(this, source);
+  }
+  async transaction<A>(
+    action: (connection: PoolClient) => Promise<A>,
+  ): Promise<A> {
+    for (let retry = 0; ; retry++) {
+      const connection = await this.pool.connect();
+      let destroy = false;
+      const onError = () => {
+        destroy = true;
+      };
+      connection.on("error", onError);
+      try {
+        await connection.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+        const value = await action(connection);
+        await connection.query("COMMIT");
+        return value;
+      } catch (error) {
+        try {
+          await connection.query("ROLLBACK");
+        } catch {
+          destroy = true;
+        }
+        const code =
+          typeof error === "object" && error !== null && "code" in error
+            ? error.code
+            : undefined;
+        if (retry >= 20 || (code !== "40001" && code !== "40P01")) throw error;
+      } finally {
+        connection.off("error", onError);
+        connection.release(destroy);
+      }
+    }
+  }
+
+  async batch(statements: readonly Statement[]) {
+    return this.transaction(async (connection) => {
+      const results = [];
+      for (const statement of statements) {
+        if (statement.database !== this)
+          throw new Error("A batch cannot span databases");
+        const result = await connection.query({
+          text: parameterSql(statement.source),
+          values: statement.values,
+          types: queryTypes,
+        });
+        results.push({
+          results: result.rows,
+          meta: { changes: result.rowCount ?? 0 },
+        });
+      }
+      return results;
+    });
+  }
+}
+
+export const connect = (binding: DatabaseBinding): DatabaseClient =>
+  binding.client;
+
+export function normalizeDatabaseUrlKey(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    const protocol =
+      parsed.protocol === "postgresql:" ? "postgres:" : parsed.protocol;
+    const port = parsed.port || (protocol === "postgres:" ? "5432" : "");
+    const sortedParams = [...parsed.searchParams.entries()].sort(
+      ([aKey, aVal], [bKey, bVal]) =>
+        aKey < bKey
+          ? -1
+          : aKey > bKey
+            ? 1
+            : aVal < bVal
+              ? -1
+              : aVal > bVal
+                ? 1
+                : 0,
+    );
+    const canonicalSearch = new URLSearchParams(sortedParams).toString();
+    const auth =
+      parsed.username || parsed.password
+        ? `${parsed.username}:${parsed.password}@`
+        : "";
+    return `${protocol}//${auth}${parsed.hostname.toLowerCase()}${port ? `:${port}` : ""}${parsed.pathname}${canonicalSearch ? `?${canonicalSearch}` : ""}`;
+  } catch {
+    return raw;
+  }
+}
+
+export function openDatabaseBindings(urls: DatabaseUrls) {
+  const bindings = new Map<string, DatabaseBinding>();
+  const database = (url: string) => {
+    const key = normalizeDatabaseUrlKey(url);
+    let existing = bindings.get(key);
+    if (!existing) {
+      existing = new DatabaseBinding(
+        new Pool({
+          connectionString: url,
+          max: 5,
+          types: queryTypes,
+          connectionTimeoutMillis: 10000,
+        }),
+      );
+      bindings.set(key, existing);
+    }
+    return existing;
+  };
+  const env: DatabaseEnv<DatabaseBinding> = {
+    CONTROL_DB: database(urls.CONTROL_DB),
+    SHARD_0: database(urls.SHARD_0),
+    SHARD_1: database(urls.SHARD_1),
+  };
+  return {
+    env,
+    dispose: async () => {
+      await Promise.all(
+        [...bindings.values()].map((binding) => binding.pool.end()),
+      );
+    },
+  };
+}
+
+export const sqlLeastFunction = "LEAST";
+export const sqlGreatestFunction = "GREATEST";

@@ -54,7 +54,7 @@ export const <aggregate>EventVersions = {
 } as const
 ```
 
-If `events.ts` doesn't exist yet, create it. This is the public cross-domain contract — other domains may ONLY import from this file.
+If `events.ts` doesn't exist yet, create it. This is the public cross-domain contract - other domains may ONLY import from this file.
 
 ### 4. Export from `packages/core/src/index.ts`
 
@@ -124,9 +124,9 @@ Either reuse the existing `createWithEvent` pattern or add a new `*WithEvent` me
 
 ### 10. Wire through the port and adapter
 
-- **Port:** `packages/core/src/domains/<aggregate>/ports/<aggregate>-ports.ts` — add method signature
-- **Adapter:** `packages/core/src/domains/<aggregate>/adapters/<aggregate>-adapters.ts` — wire to repository
-- **Service:** `packages/core/src/domains/<aggregate>/application/<aggregate>-service.ts` — call the port method
+- **Port:** `packages/core/src/domains/<aggregate>/ports/<aggregate>-ports.ts` - add method signature
+- **Adapter:** `packages/core/src/domains/<aggregate>/adapters/<aggregate>-adapters.ts` - wire to repository
+- **Service:** `packages/core/src/domains/<aggregate>/application/<aggregate>-service.ts` - call the port method
 
 ### 11. Add integration tests
 
@@ -158,7 +158,7 @@ The lint script `scripts/lint/enforce-domain-event-contracts.mjs` checks:
 9. Event type names match `<lowercase>.<lowercase>` convention
 10. `apps/api/` cannot import `@temporalio/*`
 
-Run `pnpm lint` after each step — it tells you exactly what's missing.
+Run `pnpm lint` after each step - it tells you exactly what's missing.
 
 ## Reference Files
 

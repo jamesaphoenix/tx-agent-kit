@@ -1,0 +1,20 @@
+{
+  "name": "@tx-agent-kit/cli",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "tx-kit": "./src/index.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@tx-agent-kit/application": "workspace:*",
+    "@tx-agent-kit/local-runtime": "workspace:*",
+    "@tx-agent-kit/runtime": "workspace:*",
+    "effect": "catalog:",
+    "proper-lockfile": "^4.1.2"
+  },
+  "scripts": {
+    "cli": "pnpm -w cli"
+  }
+}

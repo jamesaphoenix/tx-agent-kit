@@ -1,36 +1,15 @@
 {
-  "extends": "../../tsconfig.nextjs.json",
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "disableSourceOfProjectReferenceRedirect": true,
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "verbatimModuleSyntax": true,
+    "types": ["vite/client"],
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./*"],
-      "@tx-agent-kit/auth": ["../../packages/infra/auth/src/index.ts"],
-      "@tx-agent-kit/contracts": ["../../packages/contracts/src/index.ts"],
-      "@tx-agent-kit/core": ["../../packages/core/src/index.ts"],
-      "@tx-agent-kit/db": ["../../packages/infra/db/src/index.ts"],
-      "@tx-agent-kit/logging": ["../../packages/infra/logging/src/index.ts"],
-      "@tx-agent-kit/observability": [
-        "../../packages/infra/observability/dist/index.js"
-      ],
-      "@tx-agent-kit/observability/*": [
-        "../../packages/infra/observability/dist/*"
-      ],
-      "@tx-agent-kit/testkit": ["../../packages/testkit/src/index.ts"],
-      "@tx-agent-kit/temporal-client": [
-        "../../packages/temporal-client/src/index.ts"
-      ]
-    },
-    "typeRoots": ["./node_modules/@types", "../../node_modules/@types"],
-    "types": ["node", "react", "react-dom"]
+      "@/*": ["src/*"]
+    }
   },
-  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx"],
-  "exclude": ["node_modules"],
-  "references": [
-    { "path": "../../packages/infra/observability" },
-    { "path": "../../packages/contracts" },
-    { "path": "../../packages/infra/auth" },
-    { "path": "../../packages/infra/db" },
-    { "path": "../../packages/testkit" }
-  ]
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/app.browser.test.ts", "dist", "node_modules"]
 }

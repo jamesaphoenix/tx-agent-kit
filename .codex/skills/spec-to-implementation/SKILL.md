@@ -8,7 +8,7 @@ metadata:
 # Spec to Implementation
 
 Automated spec-driven implementation pipeline. Takes a design doc, analyzes gaps, builds with
-TDD, then adversarial-reviews until no bugs remain. Never merges — produces clean worktrees.
+TDD, then adversarial-reviews until no bugs remain. Never merges - produces clean worktrees.
 
 ## Pipeline
 
@@ -46,7 +46,7 @@ Pass 4: Fix remaining → re-review → zero criticals → STOP
 # Decompose spec into task graph
 tx decompose specs/design/<name>.md
 
-# Run Ralph — each task gets spec context injected
+# Run Ralph - each task gets spec context injected
 ./scripts/ralph.sh --design-doc <name> --runtime codex
 
 # Multi-pass: run Ralph again after first pass completes

@@ -1,9 +1,9 @@
 {
-  "displayName": "[CRITICAL] tx-agent-kit - Outbox Listener Disconnected",
+  "displayName": "[CRITICAL] tx-agent-kit - Outbox Worker Unavailable Failures",
   "documentation": {
-    "content": "## Outbox Listener Disconnected Alert\n\n**Severity:** CRITICAL\n\nNo worker has reported a connected Postgres LISTEN session for 10 minutes. The outbox backstop sweep still drains periodically, but a sustained listener disconnect means event delivery is degraded and backlog latency can become customer-visible.\n\nThis alert is intentionally fleet-level: it stays quiet during a single worker restart as long as at least one worker keeps reporting `tx_agent_kit_outbox_listener_connected = 1`.\n\n### Threshold\n`max(max_over_time(tx_agent_kit_outbox_listener_connected[10m])) < 1`\n\n### Triage\n1. Check worker logs for `Outbox listener failed to connect; retrying.`, `Outbox listener connection error; reconnecting.`, or `Outbox listener heartbeat failed; reconnecting.`\n2. Confirm `OUTBOX_LISTENER_DATABASE_URL` points at a direct or session-mode Postgres endpoint, not a transaction pooler.\n3. Check for TLS or certificate errors, especially `self-signed certificate in certificate chain`.\n4. Confirm `tx_agent_kit_outbox_unprocessed_age_seconds` and `tx_agent_kit_outbox_unprocessed_count` are not climbing.\n5. Restart the worker only after the listener database URL and SSL mode are confirmed.\n\n### Runbook\nSee `docs/RUNBOOKS.md` -> Outbox Dispatcher section.",
+    "content": "## Outbox Worker Unavailable Alert\n\n**Severity:** CRITICAL\n\nThe outbox worker is reporting sustained `unavailable` failures (`application_failures_total{operation=\"worker.event\",error_code=\"unavailable\"}`) over 10 minutes, indicating Postgres connection loss or unreachable downstream dependencies.\n\n### Triage\n1. Inspect worker logs in Cloud Logging for Postgres connection errors or TLS/certificate failures.\n2. Confirm `POSTGRES_CONTROL_DB_URL`, `POSTGRES_SHARD_0_URL`, and `POSTGRES_SHARD_1_URL` point to reachable Postgres endpoints.\n3. Check `application_duration_bucket{operation=\"worker.event\"}` and `application_invocations_total{operation=\"worker.event\"}` to verify recovery.\n\n### Reference\nSee `docs/OBSERVABILITY.md` and `docs/DEPLOYMENT.md`.",
     "mimeType": "text/markdown",
-    "subject": "[CRITICAL] Outbox listener disconnected for 10 minutes"
+    "subject": "[CRITICAL] Outbox worker reporting sustained unavailable failures"
   },
   "userLabels": {
     "severity": "critical",
@@ -12,10 +12,10 @@
   },
   "conditions": [
     {
-      "displayName": "No connected outbox listener reported for 10m",
+      "displayName": "worker.event unavailable failures > 0 over 10m",
       "conditionPrometheusQueryLanguage": {
-        "query": "max(max_over_time(tx_agent_kit_outbox_listener_connected[10m])) < 1",
-        "duration": "0s",
+        "query": "sum(rate(application_failures_total{operation=\"worker.event\",error_code=\"unavailable\"}[10m])) > 0",
+        "duration": "300s",
         "evaluationInterval": "60s",
         "alertRule": "outbox_listener_disconnected_critical",
         "labels": {

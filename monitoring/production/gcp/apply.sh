@@ -201,7 +201,7 @@ echo "   https://console.cloud.google.com/monitoring/alerting?project=${PROJECT_
 echo ""
 echo "3. Confirm metric names are resolving:"
 echo "   gcloud monitoring metrics list \\"
-echo "     --filter='metric.type=~prometheus.googleapis.com.*tx_agent_kit.*' \\"
+echo "     --filter='metric.type=~\"prometheus.googleapis.com/(http_server|application)_.*\"' \\"
 echo "     --project=${PROJECT_ID}"
 echo ""
 echo "4. For TODO policies, instrument the metrics first, then re-enable by:"

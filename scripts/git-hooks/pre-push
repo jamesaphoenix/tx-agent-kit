@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Pre-push generated-artefact drift gate.
+# Checks only invariants whose inputs changed in the commits being pushed:
+#   - factories:sync check when schema*.ts or testing.ts changed
+#   - agents:check when operations, protocols, or generated docs changed
+#   - pnpm-lock.yaml sync when package.json or pnpm-workspace.yaml changed
+#
+# Escape hatch: SKIP_HOOKS=1 or `git push --no-verify`.
+set -euo pipefail
+
+if [[ "${SKIP_HOOKS:-0}" == "1" ]]; then
+  exit 0
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+cd "$REPO_ROOT"
+
+ZERO_SHA="0000000000000000000000000000000000000000"
+changed_files=()
+
+collect_diff() {
+  local range="$1"
+  while IFS= read -r -d '' file; do
+    [[ -n "$file" ]] && changed_files+=("$file")
+  done < <(git diff --name-only --no-renames -z "$range" -- 2>/dev/null || true)
+}
+
+if [[ ! -t 0 ]]; then
+  while read -r _local_ref local_sha _remote_ref remote_sha; do
+    [[ -z "${local_sha:-}" || "$local_sha" == "$ZERO_SHA" ]] && continue
+    if [[ -z "${remote_sha:-}" || "$remote_sha" == "$ZERO_SHA" ]]; then
+      if git rev-parse --verify origin/main >/dev/null 2>&1; then
+        base="$(git merge-base "$local_sha" origin/main 2>/dev/null || true)"
+        if [[ -n "$base" ]]; then
+          collect_diff "${base}..${local_sha}"
+          continue
+        fi
+      fi
+      while IFS= read -r -d '' file; do
+        [[ -n "$file" ]] && changed_files+=("$file")
+      done < <(git diff-tree --no-commit-id --name-only --no-renames -r -z "$local_sha" 2>/dev/null || true)
+    else
+      collect_diff "${remote_sha}..${local_sha}"
+    fi
+  done
+else
+  # Manual invocation without git push stdin: check changes against origin/main.
+  exec node "$REPO_ROOT/scripts/verify-lib/generated-artefacts.mjs" --base "${VERIFY_BASE_REF:-origin/main}"
+fi
+
+if [[ ${#changed_files[@]} -eq 0 ]]; then
+  exit 0
+fi
+
+exec node "$REPO_ROOT/scripts/verify-lib/generated-artefacts.mjs" --files "${changed_files[@]}"

@@ -1,0 +1,113 @@
+import ts from "typescript";
+export type TableDeclaration = {
+  name: string;
+  owner: string | undefined;
+  path: string;
+};
+
+/** Read only domain schemas for the project-wide ownership comparison. */
+export const schemaTables = (
+  path: string,
+  content: string,
+): TableDeclaration[] => {
+  const source = ts.createSourceFile(
+    path,
+    content,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const owner = /^packages\/domains\/([^/]+)\//.exec(path)?.[1];
+  const factories = new Set<string>(),
+    namespaces = new Set<string>();
+  for (const node of source.statements) {
+    if (
+      !ts.isImportDeclaration(node) ||
+      !ts.isStringLiteral(node.moduleSpecifier) ||
+      !["drizzle-orm/sqlite-core", "drizzle-orm/pg-core", "@tx-agent-kit/runtime/schema"].includes(node.moduleSpecifier.text)
+    )
+      continue;
+    const bindings = node.importClause?.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings))
+      namespaces.add(bindings.name.text);
+    if (bindings && ts.isNamedImports(bindings))
+      for (const binding of bindings.elements)
+        if ((binding.propertyName ?? binding.name).text === "sqliteTable" || (binding.propertyName ?? binding.name).text === "pgTable" || (binding.propertyName ?? binding.name).text === "table")
+          factories.add(binding.name.text);
+  }
+  const tables: TableDeclaration[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) {
+      const factory =
+        (ts.isIdentifier(node.expression) &&
+          factories.has(node.expression.text)) ||
+        (ts.isPropertyAccessExpression(node.expression) &&
+          ts.isIdentifier(node.expression.expression) &&
+          namespaces.has(node.expression.expression.text) &&
+          ["sqliteTable", "pgTable", "table"].includes(node.expression.name.text)) ||
+        (ts.isElementAccessExpression(node.expression) &&
+          ts.isIdentifier(node.expression.expression) &&
+          namespaces.has(node.expression.expression.text) &&
+          ts.isStringLiteral(node.expression.argumentExpression) &&
+          ["sqliteTable", "pgTable", "table"].includes(node.expression.argumentExpression.text));
+      const name = node.arguments[0];
+      if (factory && name && ts.isStringLiteral(name))
+        tables.push({ name: name.text, owner, path });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return tables;
+};
+export const checkOwnership = (
+  tables: readonly TableDeclaration[],
+  registered: readonly { name: string; owner: string }[],
+) => {
+  const failures: string[] = [],
+    owners = new Map<string, string>();
+  for (const table of registered) {
+    if (owners.has(table.name))
+      failures.push(`Duplicate table ownership: ${table.name}`);
+    owners.set(table.name, table.owner);
+  }
+  const declarations = new Set<string>();
+  for (const table of tables) {
+    if (declarations.has(table.name))
+      failures.push(`${table.path}: duplicate table declaration ${table.name}`);
+    declarations.add(table.name);
+    if (!owners.has(table.name))
+      failures.push(`${table.path}: unregistered table ${table.name}`);
+    else if (owners.get(table.name) !== table.owner)
+      failures.push(
+        `${table.path}: table ${table.name} registered to wrong domain ${owners.get(table.name)}`,
+      );
+  }
+  for (const name of owners.keys())
+    if (!declarations.has(name))
+      failures.push(`Registered table has no domain declaration: ${name}`);
+  return failures;
+};
+
+/** Check declared workspace dependencies, including schema-only edges. */
+export const checkDependencyCycles = (
+  graph: Readonly<Record<string, readonly string[]>>,
+) => {
+  const failures: string[] = [],
+    visited = new Set<string>(),
+    active: string[] = [];
+  const visit = (name: string) => {
+    if (active.includes(name)) {
+      failures.push(
+        `Circular package dependency: ${[...active.slice(active.indexOf(name)), name].join(" -> ")}`,
+      );
+      return;
+    }
+    if (visited.has(name)) return;
+    active.push(name);
+    for (const dependency of graph[name] ?? [])
+      if (dependency in graph) visit(dependency);
+    active.pop();
+    visited.add(name);
+  };
+  for (const name of Object.keys(graph)) visit(name);
+  return failures;
+};
