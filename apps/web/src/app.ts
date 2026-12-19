@@ -670,7 +670,7 @@ const AuthenticatedApp = Html.component({
       query: OrganizationsQuery,
       args: ({ props }) => (props.route._tag === "Onboarding" ? undefined : {}),
       onChange: (result) =>
-        result._tag === "Success" && result.value.length === 0
+        result._tag === "Success" && !result.waiting && result.value.length === 0
           ? AuthAppMessage.RedirectOnboarding()
           : undefined,
     },
@@ -743,6 +743,12 @@ const AuthenticatedApp = Html.component({
     }
     const organizations = orgsResult.value;
     if (organizations.length === 0) {
+      if (orgsResult.waiting) {
+        return h.div.class("mx-auto max-w-4xl space-y-4 p-8").children(
+          Skeleton(h, { class: "h-10 w-64" }),
+          Skeleton(h, { class: "h-48 w-full rounded-xl" }),
+        );
+      }
       return OnboardingPage(h, {});
     }
     const activeOrg =
@@ -808,7 +814,7 @@ export const App = Html.component({
       query: SessionQuery,
       args: ({ model }) => (isPublicRoute(model.route) ? undefined : {}),
       onChange: (result) =>
-        result._tag === "Success" && result.value === null
+        result._tag === "Success" && !result.waiting && result.value === null
           ? AppMessage.SessionUnauthenticated()
           : undefined,
     },

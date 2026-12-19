@@ -113,9 +113,13 @@ export function StatCard<Msg>(h: Html.H<Msg>, options: StatCardOptions<Msg>) {
           .attrs({ href: options.href, "aria-label": options.label })
       : undefined;
 
+  const clickable = options.href !== undefined;
   return Card(h, {
     size: "sm",
-    class: "relative gap-3 transition-colors hover:bg-muted/30",
+    class: cn(
+      "relative gap-3",
+      clickable && "transition-colors hover:bg-muted/30",
+    ),
   }).children(
     CardHeader(h, { class: "min-h-8" }).children(
       CardDescription(h, { class: "text-xs" }).children(options.label),
@@ -136,7 +140,7 @@ export function StatCard<Msg>(h: Html.H<Msg>, options: StatCardOptions<Msg>) {
       class: "flex items-center justify-between gap-2 text-xs text-muted-foreground",
     }).children(
       h.span.children(options.detail),
-      Icon(h, ArrowUpRightIcon, { class: "size-3" }),
+      clickable ? Icon(h, ArrowUpRightIcon, { class: "size-3" }) : undefined,
     ),
     link !== undefined && options.onNavigate !== undefined
       ? link.on("click", options.onNavigate, { preventDefault: true })

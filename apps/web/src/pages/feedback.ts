@@ -8,12 +8,21 @@ import { PageHeader, SectionCard } from "@/components/app/section-card";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ToastProvider, toast } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { formatErrorMessage } from "@/lib/errors";
+import { Icon } from "@/lib/icon";
+import { ChevronUpIcon } from "@/lib/icons";
 import {
   CommentFeedbackCommand,
   CreateFeedbackCommand,
@@ -33,6 +42,18 @@ const FeedbackStatusSchema = Schema.Literals([
   "done",
   "declined",
 ]);
+
+const FEEDBACK_STATUS_LABELS: Record<string, string> = {
+  open: "Open",
+  planned: "Planned",
+  in_progress: "In progress",
+  done: "Done",
+  declined: "Declined",
+};
+
+function formatFeedbackStatus(status: string): string {
+  return FEEDBACK_STATUS_LABELS[status] ?? status.replaceAll("_", " ");
+}
 
 const FeedbackMessage = UiSchema.TaggedEnum({
   UpdatedSearch: { value: Schema.String },
@@ -228,9 +249,12 @@ export const FeedbackPage = Html.component({
       )
       .children(
         PageHeader(h, {
+          eyebrow: h.props.roadmap ? "Product roadmap" : "Community",
           title: h.props.roadmap ? "Product roadmap" : "Product feedback",
-          description: "Suggest improvements, vote and follow progress.",
-          actions: h.div.class("flex flex-wrap gap-3").children(
+          description: h.props.roadmap
+            ? "Follow planned improvements, active work, and shipped releases."
+            : "Suggest improvements, vote, and follow progress.",
+          actions: h.div.class("flex flex-wrap items-center gap-3").children(
             !h.props.embedded
               ? h.a
                   .class(buttonVariants({ variant: "secondary", size: "sm" }))
@@ -245,14 +269,16 @@ export const FeedbackPage = Html.component({
             Input(h, {
               props: { value: model.search },
               onUpdate: ({ value }) => FeedbackMessage.UpdatedSearch({ value }),
-              class: "w-64",
+              class: "w-full sm:w-64",
             }).attrs({
               "aria-label": "Search feedback",
               placeholder: "Search ideas...",
             }),
           ),
         }),
-        h.div.class("grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]").children(
+        h.div
+          .class("grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_320px]")
+          .children(
           h.div.class("space-y-3").children(
             QueryView(h, h.queries.list, {
               isEmpty: (rows) => rows.length === 0,
@@ -270,28 +296,64 @@ export const FeedbackPage = Html.component({
                       .toLowerCase()
                       .includes(model.search.toLowerCase()),
                 );
+                if (visible.length === 0) {
+                  const hasSearch = model.search.trim().length > 0;
+                  return Empty(h, { class: "border border-border bg-card" }).children(
+                    EmptyHeader(h).children(
+                      EmptyTitle(h).children(
+                        hasSearch
+                          ? "No matching ideas"
+                          : h.props.roadmap
+                            ? "No roadmap items published yet"
+                            : "No feedback yet",
+                      ),
+                      EmptyDescription(h).children(
+                        hasSearch
+                          ? "Try a broader search term or clear the filter."
+                          : h.props.roadmap
+                            ? "Ideas move to the roadmap once planned or in progress. Browse open feedback to upvote requests."
+                            : "Be the first to suggest an improvement.",
+                      ),
+                    ),
+                    !hasSearch && h.props.roadmap
+                      ? EmptyContent(h).children(
+                          h.a
+                            .class(buttonVariants({ variant: "outline", size: "sm" }))
+                            .attr("href", AppRoute.PublicFeedback.href())
+                            .children("Browse all feedback"),
+                        )
+                      : undefined,
+                  );
+                }
                 return h.div.class("space-y-3").children(
                   visible.map((item) =>
                     Card(h, { class: "gap-3 p-5" })
                       .key(item.id)
                       .children(
-                        h.div.class("flex flex-wrap items-center gap-3").children(
+                        h.div.class("flex items-start gap-3").children(
                           Button(h, {
                             variant: "secondary",
                             size: "sm",
+                            class: "shrink-0",
                             props: { disabled: !authed },
                             onPress: FeedbackMessage.ClickedVote({
                               id: item.id,
                             }),
                           })
                             .attr("aria-label", `Vote for ${item.title}`)
-                            .children(`^ ${item.voteCount}`),
+                            .children(
+                              Icon(h, ChevronUpIcon, { class: "size-3.5" }),
+                              h.span
+                                .class("tabular-nums")
+                                .children(String(item.voteCount)),
+                            ),
                           h.h2
-                            .class("mr-auto text-sm font-medium")
+                            .class("min-w-0 flex-1 pt-0.5 text-sm font-semibold leading-snug")
                             .children(item.title),
-                          Badge(h, { variant: "secondary" }).children(
-                            item.status.replaceAll("_", " "),
-                          ),
+                          Badge(h, {
+                            variant: "secondary",
+                            class: "shrink-0",
+                          }).children(formatFeedbackStatus(item.status)),
                         ),
                         h.p
                           .class(
@@ -334,7 +396,7 @@ export const FeedbackPage = Html.component({
                                     NativeSelectOption(h)
                                       .key(s)
                                       .attr("value", s)
-                                      .children(s.replaceAll("_", " ")),
+                                      .children(formatFeedbackStatus(s)),
                                   ),
                                 )
                             : undefined,
@@ -394,7 +456,7 @@ export const FeedbackPage = Html.component({
               },
             }),
           ),
-          h.aside.children(
+          h.aside.class("lg:sticky lg:top-6").children(
             authed
               ? SectionCard(
                   h,

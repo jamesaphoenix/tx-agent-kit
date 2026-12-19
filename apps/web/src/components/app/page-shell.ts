@@ -513,57 +513,91 @@ export const PageShell = Html.component({
 
     const sidebarInner = (isMobile: boolean) =>
       h.div.class("flex h-full flex-col").children(
-        h.div.class("border-b border-sidebar-border px-3 py-3 space-y-2").children(
-          h.div.class("flex items-center justify-between").children(
-            h.span
+        h.div
+          .class(
+            cn(
+              "border-b border-sidebar-border px-3 py-3",
+              isMobile ? "space-y-3 pt-4" : "space-y-2",
+            ),
+          )
+          .children(
+            h.div
               .class(
-                "text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground",
+                cn(
+                  "flex items-center justify-between",
+                  isMobile && "min-h-6 pr-8",
+                ),
               )
-              .children("Workspace"),
-            !isMobile
-              ? Button(h, {
-                  variant: "ghost",
-                  size: "icon-xs",
-                  onPress: PageShellMessage.ToggledSidebar(),
-                })
-                  .attrs({
-                    "aria-label": "Toggle Sidebar",
-                    title: "Close sidebar",
-                  })
-                  .children(Icon(h, PanelLeftIcon, { class: "size-3.5" }))
-              : undefined,
+              .children(
+                h.span
+                  .class(
+                    "text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground",
+                  )
+                  .children("Workspace"),
+                !isMobile
+                  ? Button(h, {
+                      variant: "ghost",
+                      size: "icon-xs",
+                      onPress: PageShellMessage.ToggledSidebar(),
+                    })
+                      .attrs({
+                        "aria-label": "Toggle Sidebar",
+                        title: "Close sidebar",
+                      })
+                      .children(Icon(h, PanelLeftIcon, { class: "size-3.5" }))
+                  : undefined,
+              ),
+            workspaceSwitcher,
           ),
-          workspaceSwitcher,
-        ),
         h.div.class("flex-1 space-y-4 overflow-y-auto px-2 py-3").children(
-          settingsActive
-            ? renderSidebarNavList(
-                h,
-                h.props.route,
-                settingsNav,
-                "Settings",
-                isMobile ? "Mobile settings navigation" : "Settings navigation",
-              )
-            : h.div.class("space-y-4").children(
+          isMobile
+            ? h.div.class("space-y-4").children(
                 renderSidebarNavList(
                   h,
                   h.props.route,
                   workspaceNav,
-                  "Workspace",
-                  isMobile
-                    ? "Mobile workspace navigation"
-                    : "Workspace navigation",
+                  "General",
+                  "Mobile workspace navigation",
                 ),
                 renderSidebarNavList(
                   h,
                   h.props.route,
                   operationsNav,
                   "Operations",
-                  isMobile
-                    ? "Mobile operations navigation"
-                    : "Operations navigation",
+                  "Mobile operations navigation",
                 ),
-              ),
+                renderSidebarNavList(
+                  h,
+                  h.props.route,
+                  settingsNav,
+                  "Settings",
+                  "Mobile settings navigation",
+                ),
+              )
+            : settingsActive
+              ? renderSidebarNavList(
+                  h,
+                  h.props.route,
+                  settingsNav,
+                  "Settings",
+                  "Settings navigation",
+                )
+              : h.div.class("space-y-4").children(
+                  renderSidebarNavList(
+                    h,
+                    h.props.route,
+                    workspaceNav,
+                    "General",
+                    "Workspace navigation",
+                  ),
+                  renderSidebarNavList(
+                    h,
+                    h.props.route,
+                    operationsNav,
+                    "Operations",
+                    "Operations navigation",
+                  ),
+                ),
           adminNav.length > 0
             ? renderSidebarNavList(
                 h,
@@ -622,7 +656,7 @@ export const PageShell = Html.component({
                 ),
               ),
             h.div.class("ml-auto flex items-center gap-2").children(
-              h.div.class("w-[155px] sm:w-[185px]").children(
+              h.div.class("w-[148px] sm:w-[208px]").children(
                 NativeSelect(h, {
                   value: h.props.orgId,
                   onChange: ({ value }) =>
@@ -906,7 +940,9 @@ export const PageShell = Html.component({
                                 .children(
                                   Icon(h, item.icon, { class: "size-4" }),
                                   h.span.children(item.title),
-                                  CommandShortcut(h).children(item.path),
+                                  CommandShortcut(h, {
+                                    class: "capitalize tracking-normal",
+                                  }).children(item.group),
                                 ),
                             ),
                           )
@@ -929,11 +965,34 @@ export const PageShell = Html.component({
                                 .children(
                                   Icon(h, HomeIcon, { class: "size-4" }),
                                   h.span.children(ws.name),
+                                  CommandShortcut(h, {
+                                    class: "tracking-normal",
+                                  }).children("Switch"),
                                 ),
                             ),
                           )
                         : undefined,
                     ),
+                    h.div
+                      .class(
+                        "flex items-center justify-between border-t border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground",
+                      )
+                      .children(
+                        h.div.class("flex items-center gap-3").children(
+                          h.span.class("inline-flex items-center gap-1").children(
+                            Kbd(h).children("↑↓"),
+                            "Navigate",
+                          ),
+                          h.span.class("inline-flex items-center gap-1").children(
+                            Kbd(h).children("↵"),
+                            "Open",
+                          ),
+                        ),
+                        h.span.class("inline-flex items-center gap-1").children(
+                          Kbd(h).children("Esc"),
+                          "Close",
+                        ),
+                      ),
                   ),
               }),
             ),

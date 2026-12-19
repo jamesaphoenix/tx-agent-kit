@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Data, Effect, Schema } from "effect";
 import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { CommandFormView } from "@/components/app/command-form";
@@ -14,6 +14,8 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ToastProvider, toast } from "@/components/ui/sonner";
 import { formatErrorMessage } from "@/lib/errors";
+import { Icon } from "@/lib/icon";
+import { CheckIcon, CopyIcon } from "@/lib/icons";
 import {
   ApiKeysQuery,
   CreateApiKeyCommand,
@@ -174,7 +176,7 @@ export const SettingsApiKeysPage = Html.component({
               error: model.error,
               onSubmit: ApiKeysMessage.SubmittedCreate(),
             },
-            h.div.class("grid gap-4 sm:grid-cols-3").children(
+            h.div.class("grid max-w-2xl gap-4 sm:grid-cols-2").children(
               Field(h).children(
                 FieldLabel(h).attr("for", "api-key-name").children("Key name"),
                 Input(h, {
@@ -189,6 +191,7 @@ export const SettingsApiKeysPage = Html.component({
                 FieldLabel(h).attr("for", "api-key-access").children("Access"),
                 NativeSelect(h, {
                   value: model.access,
+                  class: "w-full",
                   onChange: ({ value }) =>
                     ApiKeysMessage.UpdatedAccess({
                       value:
@@ -210,20 +213,22 @@ export const SettingsApiKeysPage = Html.component({
                       .children("Fixed operation scopes"),
                   ),
               ),
-              Field(h).children(
-                FieldLabel(h)
-                  .attr("for", "api-key-scopes")
-                  .children("Fixed scopes (when custom)"),
-                Input(h, {
-                  props: { value: model.operations, disabled: model.busy },
-                  onUpdate: ({ value }) =>
-                    ApiKeysMessage.UpdatedOperations({ value }),
-                }).attrs({
-                  id: "api-key-scopes",
-                  placeholder: "op:getCreditAccount, op:listWorkspaces",
-                }),
-              ),
             ),
+            model.access === "custom"
+              ? Field(h, { class: "max-w-2xl" }).children(
+                  FieldLabel(h)
+                    .attr("for", "api-key-scopes")
+                    .children("Fixed operation scopes"),
+                  Input(h, {
+                    props: { value: model.operations, disabled: model.busy },
+                    onUpdate: ({ value }) =>
+                      ApiKeysMessage.UpdatedOperations({ value }),
+                  }).attrs({
+                    id: "api-key-scopes",
+                    placeholder: "op:getCreditAccount, op:listWorkspaces",
+                  }),
+                )
+              : undefined,
           ),
         ),
         model.createdSecret
@@ -291,21 +296,67 @@ export const SettingsApiKeysPage = Html.component({
     ),
 });
 
+const CliMcpMessage = UiSchema.TaggedEnum({
+  ClickedCopy: { text: Schema.String },
+  Copied: {},
+  CopyFailed: {},
+});
+
+class ClipboardUnavailableError extends Data.TaggedError(
+  "ClipboardUnavailableError",
+) {}
+
+const CopySnippetCommand = Command.make(
+  "settings/CopySnippet",
+  { args: { text: Schema.String } },
+  ({ text }) =>
+    Effect.tryPromise({
+      try: async () => {
+        if (typeof navigator !== "undefined" && navigator.clipboard) {
+          await navigator.clipboard.writeText(text);
+        }
+      },
+      catch: () => new ClipboardUnavailableError(),
+    }).pipe(
+      Effect.match({
+        onSuccess: () => CliMcpMessage.Copied(),
+        onFailure: () => CliMcpMessage.CopyFailed(),
+      }),
+    ),
+);
+
 export const SettingsCliMcpPage = Html.component({
   name: "SettingsCliMcpPage",
   props: Schema.Struct({
     tenantId: Schema.String,
     mcp: Schema.Boolean,
   }),
-  model: Schema.Struct({}),
-  message: Schema.Never,
+  model: Schema.Struct({
+    copied: Schema.Boolean,
+  }),
+  message: CliMcpMessage,
+  reads: {
+    toast: { provider: ToastProvider, optional: true },
+  },
 }).make({
-  init: () => ({}),
-  update: ($) => $.model,
+  init: () => ({ copied: false }),
+  update: ($, message) =>
+    CliMcpMessage.match(message, {
+      ClickedCopy: ({ text }) => $.run(CopySnippetCommand.make({ text })),
+      Copied: () =>
+        $.send(
+          ToastProvider,
+          toast.success({
+            id: "snippet-copied",
+            title: "Copied to clipboard.",
+          }),
+        ).evolve({ copied: true }),
+      CopyFailed: () => $.evolve({ copied: false }),
+    }),
   head: ({ props }) => [
     Head.title(props.mcp ? "MCP connection" : "Command line"),
   ],
-  view: (h) => {
+  view: (h, model) => {
     const origin =
       typeof window !== "undefined" && window.location?.origin
         ? window.location.origin
@@ -325,23 +376,34 @@ export const SettingsCliMcpPage = Html.component({
       PageHeader(h, {
         eyebrow: "Developer tools",
         title: h.props.mcp ? "MCP connection" : "Command line",
-        description:
-          "The API, CLI and MCP expose the same application capabilities.",
+        description: h.props.mcp
+          ? "Connect AI coding assistants and MCP clients to your organization's capabilities."
+          : "Run organization, workspace, and billing commands directly from your terminal.",
       }),
       SectionCard(
         h,
         {
           title: h.props.mcp ? "MCP endpoint configuration" : "CLI usage",
+          action: Button(h, {
+            size: "xs",
+            variant: "outline",
+            onPress: CliMcpMessage.ClickedCopy({ text: snippet }),
+          }).children(
+            Icon(h, model.copied ? CheckIcon : CopyIcon, { class: "size-3.5" }),
+            model.copied ? "Copied" : "Copy",
+          ),
         },
         h.pre
           .class(
-            "overflow-x-auto rounded-lg border border-border bg-muted p-4 font-mono text-xs",
+            "overflow-x-auto rounded-lg border border-border bg-muted/60 p-4 font-mono text-xs leading-relaxed",
           )
           .children(snippet),
         h.p
           .class("mt-4 text-sm text-muted-foreground")
           .children(
-            "Local commands import application code directly and use this Git worktree's data without requiring a running dev server.",
+            h.props.mcp
+              ? "Point Claude Code, Codex, or any MCP-compatible client at this endpoint with OAuth or a scoped organization API key."
+              : "Local commands run directly against your Git worktree's data without requiring a running dev server. Add --profile to target a remote deployment.",
           ),
       ),
     );

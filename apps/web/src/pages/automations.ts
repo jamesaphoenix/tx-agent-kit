@@ -3,7 +3,7 @@ import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { CommandFormView } from "@/components/app/command-form";
 import { AdminGate } from "@/components/app/page-shell";
-import { QueryView } from "@/components/app/query-view";
+import { isModuleDisabledFailure, QueryView } from "@/components/app/query-view";
 import { PageHeader, SectionCard } from "@/components/app/section-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -141,8 +141,9 @@ export const AutomationsPage = Html.component({
           }),
         ).evolve({ submitting: false, formError: error }),
     }),
-  view: (h, model) =>
-    h.section.class("space-y-6 px-5 pb-8 md:px-7").children(
+  view: (h, model) => {
+    const moduleDisabled = isModuleDisabledFailure(h.queries.automations);
+    return h.section.class("space-y-6 px-5 pb-8 md:px-7").children(
       PageHeader(h, {
         eyebrow: "Scheduled workflows",
         title: "Automations",
@@ -151,58 +152,62 @@ export const AutomationsPage = Html.component({
       AdminGate(
         h,
         { allowed: h.props.admin },
-        SectionCard(
-          h,
-          {
-            title: "Schedule notification",
-            description: "Create a recurring interval automation.",
-          },
-          CommandFormView(
-            h,
-            {
-              submitting: model.submitting,
-              submitLabel: "Schedule notification",
-              submittingLabel: "Scheduling...",
-              error: model.formError,
-              onSubmit: AutomationsMessage.SubmittedCreate(),
-            },
-            h.div.class("grid gap-4 sm:grid-cols-2").children(
-              Field(h).children(
-                FieldLabel(h)
-                  .attr("for", "automation-name")
-                  .children("Automation name"),
-                Input(h, {
-                  props: { value: model.name, disabled: model.submitting },
-                  onUpdate: ({ value }) =>
-                    AutomationsMessage.UpdatedName({ value }),
-                }).attrs({
-                  id: "automation-name",
-                  placeholder: "Hourly health digest",
-                }),
+        !moduleDisabled
+          ? SectionCard(
+              h,
+              {
+                title: "Schedule notification",
+                description: "Create a recurring interval automation.",
+              },
+              CommandFormView(
+                h,
+                {
+                  submitting: model.submitting,
+                  submitLabel: "Schedule notification",
+                  submittingLabel: "Scheduling...",
+                  error: model.formError,
+                  onSubmit: AutomationsMessage.SubmittedCreate(),
+                },
+                h.div.class("grid gap-4 sm:grid-cols-2").children(
+                  Field(h).children(
+                    FieldLabel(h)
+                      .attr("for", "automation-name")
+                      .children("Automation name"),
+                    Input(h, {
+                      props: { value: model.name, disabled: model.submitting },
+                      onUpdate: ({ value }) =>
+                        AutomationsMessage.UpdatedName({ value }),
+                    }).attrs({
+                      id: "automation-name",
+                      placeholder: "Hourly health digest",
+                    }),
+                  ),
+                  Field(h).children(
+                    FieldLabel(h)
+                      .attr("for", "automation-minutes")
+                      .children("Interval in minutes"),
+                    Input(h, {
+                      props: { value: model.minutes, disabled: model.submitting },
+                      onUpdate: ({ value }) =>
+                        AutomationsMessage.UpdatedMinutes({ value }),
+                    }).attrs({
+                      id: "automation-minutes",
+                      type: "number",
+                      min: "1",
+                    }),
+                  ),
+                ),
               ),
-              Field(h).children(
-                FieldLabel(h)
-                  .attr("for", "automation-minutes")
-                  .children("Interval in minutes"),
-                Input(h, {
-                  props: { value: model.minutes, disabled: model.submitting },
-                  onUpdate: ({ value }) =>
-                    AutomationsMessage.UpdatedMinutes({ value }),
-                }).attrs({
-                  id: "automation-minutes",
-                  type: "number",
-                  min: "1",
-                }),
-              ),
-            ),
-          ),
-        ),
+            )
+          : undefined,
         h.queries.automations !== undefined
           ? SectionCard(
               h,
               {
-                title: "Configured automations",
-                description: "Pause, resume, or inspect recent execution runs.",
+                title: moduleDisabled ? "Module status" : "Configured automations",
+                description: moduleDisabled
+                  ? "Automations is an optional module."
+                  : "Pause, resume, or inspect recent execution runs.",
               },
               QueryView(h, h.queries.automations, {
                 isEmpty: (rows) => rows.length === 0,
@@ -298,5 +303,6 @@ export const AutomationsPage = Html.component({
             )
           : undefined,
       ),
-    ),
+    );
+  },
 });

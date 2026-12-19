@@ -7,7 +7,7 @@ import {
   PaginationBar,
   QueryView,
 } from "@/components/app/query-view";
-import { PageHeader, SectionCard } from "@/components/app/section-card";
+import { PageHeader, SectionCard, StatCard } from "@/components/app/section-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -22,6 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatErrorMessage } from "@/lib/errors";
+import { PieChartIcon, ShieldAlertIcon, TrendingUpIcon } from "@/lib/icons";
 import { buildClientListPage, CreditsLedgerListSpec } from "@/lib/list-query";
 import {
   CreditsLedgerQuery,
@@ -201,7 +202,7 @@ export const CreditsPage = Html.component({
         eyebrow: "Financial ledger",
         title: "Credits & usage",
         description:
-          "Immutable credit balance, spending limit, and transaction audit trail.",
+          "Track your available balance, monthly spending limit, and credit history.",
       }),
       QueryView(h, h.queries.account, {
         render: (account) => {
@@ -218,31 +219,30 @@ export const CreditsPage = Html.component({
                 )
               : undefined,
             h.div.class("grid gap-4 sm:grid-cols-3").children(
-              SectionCard(
-                h,
-                { title: "Available credits" },
-                h.p
-                  .class("text-3xl font-semibold tabular-nums tracking-tight")
-                  .children(account.balance.toLocaleString()),
-              ),
-              SectionCard(
-                h,
-                { title: "Monthly spend cap" },
-                h.p
-                  .class("text-3xl font-semibold tabular-nums tracking-tight")
-                  .children(
-                    account.spendCap !== null
-                      ? account.spendCap.toLocaleString()
-                      : "Unlimited",
-                  ),
-              ),
-              SectionCard(
-                h,
-                { title: "Finalized usage" },
-                h.p
-                  .class("text-3xl font-semibold tabular-nums tracking-tight")
-                  .children(`${totalUsage.toLocaleString()} credits`),
-              ),
+              StatCard(h, {
+                label: "Available credits",
+                value: account.balance.toLocaleString(),
+                detail: "Current organization balance",
+                icon: PieChartIcon,
+              }),
+              StatCard(h, {
+                label: "Monthly spend cap",
+                value:
+                  account.spendCap !== null
+                    ? account.spendCap.toLocaleString()
+                    : "Unlimited",
+                detail:
+                  account.spendCap !== null
+                    ? "Active monthly limit"
+                    : "No monthly cap configured",
+                icon: ShieldAlertIcon,
+              }),
+              StatCard(h, {
+                label: "Finalized usage",
+                value: totalUsage.toLocaleString(),
+                detail: "Total settled credits",
+                icon: TrendingUpIcon,
+              }),
             ),
             h.props.admin
               ? SectionCard(
@@ -261,7 +261,7 @@ export const CreditsPage = Html.component({
                       error: model.capError,
                       onSubmit: CreditsMessage.SubmittedCap(),
                     },
-                    Field(h).children(
+                    Field(h, { class: "max-w-md" }).children(
                       FieldLabel(h)
                         .attr("for", "monthly-credit-cap")
                         .children("Monthly credit cap"),
@@ -293,7 +293,8 @@ export const CreditsPage = Html.component({
         h,
         {
           title: "Credit ledger",
-          description: "Immutable append-only credit entries.",
+          description:
+            "Complete history of credit grants, purchases, reservations, and usage.",
         },
         h.div.class("space-y-4").children(
           FilterSortToolbar(h, {
@@ -372,7 +373,10 @@ export const CreditsPage = Html.component({
                         .key(row.id)
                         .children(
                           TableCell(h).children(
-                            Badge(h, { variant: "secondary" }).children(row.kind),
+                            Badge(h, {
+                              variant: "secondary",
+                              class: "capitalize",
+                            }).children(row.kind.replaceAll("_", " ")),
                           ),
                           TableCell(h, { class: "font-mono text-xs" }).children(
                             row.reference,

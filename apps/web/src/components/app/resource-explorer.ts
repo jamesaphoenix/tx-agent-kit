@@ -94,7 +94,7 @@ export const ResourceExplorer = Html.component({
         eyebrow: "Resource Explorer",
         title: "Data & Operation Catalog",
         description:
-          "Inspect live application resources, access policies, and effect contracts directly from EdgeApi.",
+          "Inspect live application resources, access policies, and effect contracts directly from the operation catalog.",
       }),
       SectionCard(
         h,
@@ -143,7 +143,7 @@ export const ResourceExplorer = Html.component({
             ),
             TableBody(h).children(
               filtered.slice(0, 30).map((entry) =>
-                TableRow(h)
+                TableRow(h, { class: "cursor-pointer" })
                   .key(entry.id)
                   .attr(
                     "data-state",
@@ -160,34 +160,45 @@ export const ResourceExplorer = Html.component({
                     TableCell(h).children(
                       Badge(h, {
                         variant:
+                          entry.method === "DELETE"
+                            ? "destructive"
+                            : "outline",
+                        class:
                           entry.method === "GET"
-                            ? "secondary"
-                            : entry.method === "DELETE"
-                              ? "destructive"
-                              : "outline",
+                            ? "bg-background font-mono text-[11px]"
+                            : "font-mono text-[11px]",
                       }).children(entry.method),
                     ),
                     TableCell(h, { class: "font-mono text-xs" }).children(
                       entry.command,
                     ),
                     TableCell(h).children(
-                      Badge(h, { variant: "outline" }).children(entry.access),
+                      Badge(h, {
+                        variant: "outline",
+                        class: "bg-background",
+                      }).children(entry.access),
                     ),
                     TableCell(h).children(
                       h.div.class("flex flex-wrap gap-1").children(
                         entry.effects.readOnly
-                          ? Badge(h, { variant: "secondary" }).children("readOnly")
+                          ? Badge(h, {
+                              variant: "outline",
+                              class: "bg-background",
+                            }).children("Read-only")
                           : undefined,
                         entry.effects.billable
-                          ? Badge(h, { variant: "default" }).children("billable")
+                          ? Badge(h, { variant: "default" }).children("Billable")
                           : undefined,
                         entry.effects.destructive
                           ? Badge(h, { variant: "destructive" }).children(
-                              "destructive",
+                              "Destructive",
                             )
                           : undefined,
                         entry.effects.idempotent
-                          ? Badge(h, { variant: "outline" }).children("idempotent")
+                          ? Badge(h, {
+                              variant: "outline",
+                              class: "bg-background",
+                            }).children("Idempotent")
                           : undefined,
                       ),
                     ),

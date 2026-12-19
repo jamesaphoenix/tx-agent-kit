@@ -24,6 +24,15 @@ import {
   SetEmailPreferencesCommand,
 } from "@/queries";
 
+function formatEmailSubject(raw: string): string {
+  const match = /^([a-z][a-z0-9_-]*):\s*([a-z0-9_ -]+)$/.exec(raw.trim());
+  if (!match) return raw;
+  const domain = match[1]!;
+  const action = match[2]!.replaceAll("_", " ").trim();
+  const label = action.includes(" ") ? action : `${domain} ${action}`;
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 const EmailMessage = UiSchema.TaggedEnum({
   ToggledSubscription: { checked: Schema.Boolean },
   SavedPreference: {},
@@ -102,13 +111,15 @@ export const EmailPage = Html.component({
         eyebrow: "Messaging",
         title: "Email",
         description:
-          "Delivery configuration, preview log, and public recipient subscription status.",
+          "Manage delivery configuration, preview logs, and recipient subscriptions.",
       }),
       h.queries.delivery !== undefined
         ? QueryView(h, h.queries.delivery, {
             render: (status) =>
               Alert(h).children(
-                AlertTitle(h).children(`Delivery mode: ${status.mode}`),
+                AlertTitle(h).children(
+                  `Delivery mode: ${status.mode.charAt(0).toUpperCase()}${status.mode.slice(1)}`,
+                ),
                 AlertDescription(h).children(status.message),
               ),
           })
@@ -118,7 +129,7 @@ export const EmailPage = Html.component({
         {
           title: "Email preferences",
           description:
-            "Public email subscription status (unsubscribe bearer secrets are never exposed to the browser).",
+            "Manage product email subscriptions for recipients in this organization.",
         },
         h.div.class("space-y-4").children(
           Field(h, { orientation: "horizontal" }).children(
@@ -191,11 +202,12 @@ export const EmailPage = Html.component({
                         .key(send.id)
                         .children(
                           TableCell(h).children(send.recipient),
-                          TableCell(h).children(send.subject),
+                          TableCell(h).children(formatEmailSubject(send.subject)),
                           TableCell(h).children(
-                            Badge(h, { variant: "secondary" }).children(
-                              send.status,
-                            ),
+                            Badge(h, {
+                              variant: "secondary",
+                              class: "capitalize",
+                            }).children(send.status),
                           ),
                         ),
                     ),

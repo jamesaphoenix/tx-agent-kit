@@ -258,7 +258,7 @@ export const SettingsMembersPage = Html.component({
           isEmpty: (rows) => rows.length === 0,
           emptyTitle: "No members found",
           render: (rows) =>
-            Table(h).children(
+            Table(h, { class: "min-w-[640px]" }).children(
               TableHeader(h).children(
                 TableRow(h).children(
                   TableHead(h).children("Person"),
@@ -282,6 +282,7 @@ export const SettingsMembersPage = Html.component({
                         h.props.admin && m.role !== "owner"
                           ? NativeSelect(h, {
                               size: "sm",
+                              class: "min-w-[116px]",
                               value: m.role,
                               onChange: ({ value }) =>
                                 MembersMessage.ChangedRole({
@@ -298,12 +299,16 @@ export const SettingsMembersPage = Html.component({
                                   .attr("value", "admin")
                                   .children("Admin"),
                               )
-                          : Badge(h, { variant: "secondary" }).children(m.role),
+                          : Badge(h, {
+                              variant: "secondary",
+                              class: "capitalize",
+                            }).children(m.role),
                       ),
                       TableCell(h).children(
                         h.props.admin && m.role === "member"
                           ? NativeSelect(h, {
                               size: "sm",
+                              class: "min-w-[172px]",
                               value: "",
                               onChange: ({ value }) =>
                                 MembersMessage.AssignedWorkspace({
@@ -347,7 +352,15 @@ export const SettingsMembersPage = Html.component({
                                   }),
                               },
                             })
-                          : "-",
+                          : h.span
+                              .class("text-xs text-muted-foreground")
+                              .children(
+                                m.role === "owner"
+                                  ? "Owner"
+                                  : m.userId === h.props.currentUserId
+                                    ? "You"
+                                    : "-",
+                              ),
                       ),
                     ),
                 ),
@@ -392,6 +405,7 @@ export const SettingsMembersPage = Html.component({
                   FieldLabel(h).attr("for", "invite-role").children("Role"),
                   NativeSelect(h, {
                     value: model.inviteRole,
+                    class: "w-full",
                     onChange: ({ value }) =>
                       MembersMessage.UpdatedInviteRole({
                         value: value === "admin" ? "admin" : "member",
@@ -413,6 +427,7 @@ export const SettingsMembersPage = Html.component({
                     .children("Workspace"),
                   NativeSelect(h, {
                     value: model.inviteWorkspaceId,
+                    class: "w-full",
                     onChange: ({ value }) =>
                       MembersMessage.UpdatedInviteWorkspace({ value }),
                   })

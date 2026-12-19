@@ -44,11 +44,13 @@ test(
       await page.getByRole("heading", { level: 1 }).waitFor();
 
       // 2. Sign up -> onboarding -> workspace dashboard.
+      const runId = Date.now();
+      const orgName = `Smoke Review ${runId}`;
       await page.goto(`${runtime.web}/sign-up`);
       await page.getByLabel("Full name").fill("Smoke Reviewer");
       await page
         .getByLabel("Email address")
-        .fill(`smoke-${Date.now()}@example.test`);
+        .fill(`smoke-${runId}@example.test`);
       await page
         .getByLabel("Password", { exact: true })
         .fill("smoke-review-password-123");
@@ -62,12 +64,13 @@ test(
         .waitFor();
       await page
         .getByLabel("Organization name", { exact: true })
-        .fill("Smoke Review Team");
+        .fill(orgName);
       await page
         .getByRole("button", { name: "Create organization", exact: true })
         .click();
 
       await page.waitForURL("**/dashboard**");
+      await page.getByRole("button", { name: "Search the app" }).waitFor();
       await page.getByRole("heading", { level: 1 }).waitFor();
 
       // 3. Verify zero nested <nav> elements.

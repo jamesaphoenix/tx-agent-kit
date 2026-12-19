@@ -217,14 +217,19 @@ export const DashboardPage = Html.component({
               {
                 title: "Recent credit activity",
                 action: h.a
-                  .class("text-xs font-medium text-primary hover:underline")
+                  .class(
+                    "inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline",
+                  )
                   .attr("href", AppRoute.Credits.href())
                   .on(
                     "click",
                     DashboardMessage.ClickedNavigate({ target: "credits" }),
                     { preventDefault: true },
                   )
-                  .children("View credits ->"),
+                  .children(
+                    "View credits",
+                    Icon(h, ArrowRightIcon, { class: "size-3" }),
+                  ),
               },
               QueryView(h, h.queries.ledger, {
                 isEmpty: (rows) => rows.length === 0,
@@ -263,14 +268,19 @@ export const DashboardPage = Html.component({
               {
                 title: "Workspace access",
                 action: h.a
-                  .class("text-xs font-medium text-primary hover:underline")
+                  .class(
+                    "inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline",
+                  )
                   .attr("href", AppRoute.SettingsMembers.href())
                   .on(
                     "click",
                     DashboardMessage.ClickedNavigate({ target: "members" }),
                     { preventDefault: true },
                   )
-                  .children("Manage ->"),
+                  .children(
+                    "Manage",
+                    Icon(h, ArrowRightIcon, { class: "size-3" }),
+                  ),
               },
               QueryView(h, h.queries.members, {
                 isEmpty: (rows) => rows.length === 0,

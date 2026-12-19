@@ -51,6 +51,17 @@ function extractFailureMessage<E extends KnownClientError>(
   return Cause.pretty(cause);
 }
 
+export function isModuleDisabledFailure<A, E extends KnownClientError>(
+  result: AsyncResult.AsyncResult<A, E> | undefined,
+): boolean {
+  if (result === undefined || !AsyncResult.isFailure(result)) return false;
+  const message = extractFailureMessage(result.cause).toLowerCase();
+  return (
+    message.includes("module is not enabled") ||
+    message.includes("modulenotenabled")
+  );
+}
+
 /**
  * Unified AsyncResult presenter: loading skeleton, typed error alert with retry,
  * honest empty state, and settled data render.
@@ -65,6 +76,16 @@ export function QueryView<A, E extends KnownClientError, Msg, R = never>(
   }
 
   if (AsyncResult.isFailure(result)) {
+    if (isModuleDisabledFailure(result)) {
+      return Empty(h, { class: "border border-border" }).children(
+        EmptyHeader(h).children(
+          EmptyTitle(h).children("Optional module not enabled"),
+          EmptyDescription(h).children(
+            "Enable this module in your environment configuration (ENABLED_MODULES) to use it in this deployment.",
+          ),
+        ),
+      );
+    }
     return Alert(h, { variant: "destructive" }).children(
       Icon(h, AlertCircleIcon),
       AlertTitle(h).children(options.errorTitle ?? "Unable to load data"),
@@ -82,7 +103,7 @@ export function QueryView<A, E extends KnownClientError, Msg, R = never>(
   }
 
   if (options.isEmpty && options.isEmpty(result.value)) {
-    return Empty(h, { class: "border border-border" }).children(
+    return Empty(h, { class: "border border-border p-6 md:p-8" }).children(
       EmptyHeader(h).children(
         EmptyTitle(h).children(options.emptyTitle ?? "Nothing here yet"),
         options.emptyDescription !== undefined

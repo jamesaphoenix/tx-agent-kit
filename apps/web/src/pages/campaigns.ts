@@ -4,7 +4,7 @@ import { Html } from "effect/ui/html";
 import { CommandFormView } from "@/components/app/command-form";
 import { ConfirmAction } from "@/components/app/confirm-action";
 import { AdminGate } from "@/components/app/page-shell";
-import { QueryView } from "@/components/app/query-view";
+import { isModuleDisabledFailure, QueryView } from "@/components/app/query-view";
 import { PageHeader, SectionCard } from "@/components/app/section-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -193,8 +193,9 @@ export const CampaignsPage = Html.component({
           }),
         ).evolve({ submitting: false, formError: error }),
     }),
-  view: (h, model) =>
-    h.section.class("space-y-6 px-5 pb-8 md:px-7").children(
+  view: (h, model) => {
+    const moduleDisabled = isModuleDisabledFailure(h.queries.campaigns);
+    return h.section.class("space-y-6 px-5 pb-8 md:px-7").children(
       PageHeader(h, {
         eyebrow: "Lifecycle messaging",
         title: "Email campaigns",
@@ -203,79 +204,83 @@ export const CampaignsPage = Html.component({
       AdminGate(
         h,
         { allowed: h.props.admin },
-        SectionCard(
-          h,
-          {
-            title: "Create campaign",
-            description: "Define a campaign trigger and its initial email step.",
-          },
-          CommandFormView(
-            h,
-            {
-              submitting: model.submitting,
-              submitLabel: "Create campaign",
-              submittingLabel: "Creating...",
-              error: model.formError,
-              onSubmit: CampaignsMessage.SubmittedCreate(),
-            },
-            h.div.class("grid gap-4 sm:grid-cols-2").children(
-              Field(h).children(
-                FieldLabel(h)
-                  .attr("for", "campaign-name")
-                  .children("Campaign name"),
-                Input(h, {
-                  props: { value: model.name, disabled: model.submitting },
-                  onUpdate: ({ value }) =>
-                    CampaignsMessage.UpdatedName({ value }),
-                }).attrs({
-                  id: "campaign-name",
-                  placeholder: "Welcome sequence",
-                }),
+        !moduleDisabled
+          ? SectionCard(
+              h,
+              {
+                title: "Create campaign",
+                description: "Define a campaign trigger and its initial email step.",
+              },
+              CommandFormView(
+                h,
+                {
+                  submitting: model.submitting,
+                  submitLabel: "Create campaign",
+                  submittingLabel: "Creating...",
+                  error: model.formError,
+                  onSubmit: CampaignsMessage.SubmittedCreate(),
+                },
+                h.div.class("grid gap-4 sm:grid-cols-2").children(
+                  Field(h).children(
+                    FieldLabel(h)
+                      .attr("for", "campaign-name")
+                      .children("Campaign name"),
+                    Input(h, {
+                      props: { value: model.name, disabled: model.submitting },
+                      onUpdate: ({ value }) =>
+                        CampaignsMessage.UpdatedName({ value }),
+                    }).attrs({
+                      id: "campaign-name",
+                      placeholder: "Welcome sequence",
+                    }),
+                  ),
+                  Field(h).children(
+                    FieldLabel(h)
+                      .attr("for", "campaign-trigger")
+                      .children("Trigger key"),
+                    Input(h, {
+                      props: { value: model.trigger, disabled: model.submitting },
+                      onUpdate: ({ value }) =>
+                        CampaignsMessage.UpdatedTrigger({ value }),
+                    }).attrs({
+                      id: "campaign-trigger",
+                      placeholder: "user.signed_up",
+                    }),
+                  ),
+                ),
+                Field(h).children(
+                  FieldLabel(h)
+                    .attr("for", "campaign-subject")
+                    .children("Email subject"),
+                  Input(h, {
+                    props: { value: model.subject, disabled: model.submitting },
+                    onUpdate: ({ value }) =>
+                      CampaignsMessage.UpdatedSubject({ value }),
+                  }).attrs({
+                    id: "campaign-subject",
+                    placeholder: "Welcome to the workspace",
+                  }),
+                ),
+                Field(h).children(
+                  FieldLabel(h)
+                    .attr("for", "campaign-body")
+                    .children("Email body"),
+                  Textarea(h, {
+                    props: { value: model.body, disabled: model.submitting },
+                    onUpdate: ({ value }) => CampaignsMessage.UpdatedBody({ value }),
+                  }).attrs({ id: "campaign-body", placeholder: "Hi there..." }),
+                ),
               ),
-              Field(h).children(
-                FieldLabel(h)
-                  .attr("for", "campaign-trigger")
-                  .children("Trigger key"),
-                Input(h, {
-                  props: { value: model.trigger, disabled: model.submitting },
-                  onUpdate: ({ value }) =>
-                    CampaignsMessage.UpdatedTrigger({ value }),
-                }).attrs({
-                  id: "campaign-trigger",
-                  placeholder: "user.signed_up",
-                }),
-              ),
-            ),
-            Field(h).children(
-              FieldLabel(h)
-                .attr("for", "campaign-subject")
-                .children("Email subject"),
-              Input(h, {
-                props: { value: model.subject, disabled: model.submitting },
-                onUpdate: ({ value }) =>
-                  CampaignsMessage.UpdatedSubject({ value }),
-              }).attrs({
-                id: "campaign-subject",
-                placeholder: "Welcome to the workspace",
-              }),
-            ),
-            Field(h).children(
-              FieldLabel(h)
-                .attr("for", "campaign-body")
-                .children("Email body"),
-              Textarea(h, {
-                props: { value: model.body, disabled: model.submitting },
-                onUpdate: ({ value }) => CampaignsMessage.UpdatedBody({ value }),
-              }).attrs({ id: "campaign-body", placeholder: "Hi there..." }),
-            ),
-          ),
-        ),
+            )
+          : undefined,
         h.queries.campaigns !== undefined
           ? SectionCard(
               h,
               {
-                title: "Active campaigns",
-                description: "Enroll recipients or cancel pending deliveries.",
+                title: moduleDisabled ? "Module status" : "Active campaigns",
+                description: moduleDisabled
+                  ? "Email campaigns is an optional module."
+                  : "Enroll recipients or cancel pending deliveries.",
               },
               QueryView(h, h.queries.campaigns, {
                 isEmpty: (rows) => rows.length === 0,
@@ -359,5 +364,6 @@ export const CampaignsPage = Html.component({
             )
           : undefined,
       ),
-    ),
+    );
+  },
 });

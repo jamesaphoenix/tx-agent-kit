@@ -125,6 +125,8 @@
     margin: 0;
     background: var(--background);
     color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
   button,
   a {
@@ -168,4 +170,24 @@
 
 [data-app-page] {
   scrollbar-gutter: stable;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Keep the dev-only Effect UI inspector pill clear of the 28px workbench status bar. */
+body:has([data-app-status])
+  iframe[data-effect-ui-devtools]:is(
+    [style*="inset: auto 12px 12px auto"],
+    [style*="inset: auto auto 12px 12px"],
+    [style*="bottom: 12px"],
+    [style*="bottom:12px"]
+  ) {
+  bottom: 2.5rem !important;
 }

@@ -181,7 +181,7 @@ export const SettingsOrganizationPage = Html.component({
               error: model.error,
               onSubmit: OrgSettingsMessage.SubmittedRename(),
             },
-            Field(h).children(
+            Field(h, { class: "max-w-md" }).children(
               FieldLabel(h)
                 .attr("for", "org-settings-name")
                 .children("Organization name"),
@@ -208,6 +208,7 @@ export const SettingsOrganizationPage = Html.component({
                 h.div.class("flex flex-wrap items-center gap-3").children(
                   NativeSelect(h, {
                     value: model.newOwnerId,
+                    class: "min-w-[220px]",
                     onChange: ({ value }) =>
                       OrgSettingsMessage.PickedNewOwner({ memberId: value }),
                   })
@@ -237,18 +238,34 @@ export const SettingsOrganizationPage = Html.component({
                     },
                   }),
                 ),
-                ConfirmAction(h, {
-                  key: "delete-org",
-                  props: {
-                    label: "Delete organization",
-                    disabled: model.busy,
-                    description:
-                      "Members and workspaces will lose access. Financial history is retained. Cancel an active subscription first.",
-                  },
-                  onEmit: {
-                    Confirmed: () => OrgSettingsMessage.ConfirmedDelete(),
-                  },
-                }),
+                h.div
+                  .class(
+                    "flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5",
+                  )
+                  .children(
+                    h.div.class("space-y-0.5").children(
+                      h.p
+                        .class("text-sm font-medium")
+                        .children("Delete this organization"),
+                      h.p
+                        .class("text-xs text-muted-foreground")
+                        .children(
+                          "Members and workspaces will lose access. Financial history is retained.",
+                        ),
+                    ),
+                    ConfirmAction(h, {
+                      key: "delete-org",
+                      props: {
+                        label: "Delete organization",
+                        disabled: model.busy,
+                        description:
+                          "Members and workspaces will lose access. Financial history is retained. Cancel an active subscription first.",
+                      },
+                      onEmit: {
+                        Confirmed: () => OrgSettingsMessage.ConfirmedDelete(),
+                      },
+                    }),
+                  ),
               ),
             )
           : undefined,

@@ -271,7 +271,7 @@ export const NativeJobsPage = Html.component({
         eyebrow: "Native execution",
         title: "Native jobs",
         description:
-          "Rendering and agent-runtime jobs, metered credit budgets, and public event deliveries.",
+          "Track rendering and agent-runtime jobs, metered budgets, and event deliveries.",
       }),
       model.error
         ? Alert(h, { variant: "destructive" }).children(
@@ -521,7 +521,7 @@ export const NativeJobsPage = Html.component({
             {
               title: "Native event deliveries",
               description:
-                "Public delivery status projection (internal lease tokens are omitted).",
+                "Outbox deliveries routed to rendering and agent-runtime workers.",
             },
             QueryView(h, h.queries.deliveries, {
               isEmpty: (rows) => rows.length === 0,
@@ -554,6 +554,7 @@ export const NativeJobsPage = Html.component({
                                 del.status === "dead"
                                   ? "destructive"
                                   : "secondary",
+                              class: "capitalize",
                             }).children(del.status),
                           ),
                           TableCell(h).children(String(del.attempts)),

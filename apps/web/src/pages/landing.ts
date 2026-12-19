@@ -3,9 +3,11 @@ import { Schema } from "effect";
 import { Head } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { PublicShell } from "@/components/app/page-shell";
+import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Icon } from "@/lib/icon";
 import {
+  ArrowLeftIcon,
   ArrowRightIcon,
   ArrowUpRightIcon,
   CheckIcon,
@@ -45,7 +47,7 @@ export const LandingPage = Html.component({
                   "mt-7 text-5xl font-medium leading-[1.08] tracking-[-0.04em] sm:text-6xl",
                 )
                 .children(
-                  "Manage your team",
+                  "Manage your team ",
                   h.br,
                   "and ",
                   h.span.class("text-primary").children("workspaces."),
@@ -64,7 +66,7 @@ export const LandingPage = Html.component({
                     Icon(h, ArrowRightIcon, { class: "size-4" }),
                   ),
                 h.a
-                  .class(buttonVariants({ variant: "ghost", size: "lg" }))
+                  .class(buttonVariants({ variant: "outline", size: "lg" }))
                   .attr("href", AppRoute.Roadmap.href())
                   .children("View roadmap"),
               ),
@@ -207,34 +209,41 @@ export const BlogPage = Html.component({
       h,
       {},
       h.main.class("mx-auto min-h-[70vh] max-w-6xl px-6 py-16").children(
-        h.h1.class("text-4xl font-semibold tracking-tight").children("Blog"),
         h.p
-          .class("mt-4 max-w-md leading-7 text-muted-foreground")
-          .children("Product updates and guides."),
-        h.a
           .class(
-            "mt-12 block max-w-2xl rounded-xl border border-border bg-card p-8 hover:border-primary/40",
+            "text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground",
           )
-          .attr("href", AppRoute.BlogArticle.href())
-          .children(
-            h.span
-              .class("text-xs text-muted-foreground")
-              .children("GUIDE · 3 MIN READ"),
-            h.h2
-              .class("mt-4 text-2xl font-medium tracking-tight")
-              .children("Organizations and workspaces"),
-            h.p
-              .class("mt-3 text-sm leading-6 text-muted-foreground")
-              .children(
-                "How organizations, workspaces and member permissions fit together.",
-              ),
-            h.span
-              .class("mt-5 inline-flex items-center gap-2 text-sm text-primary")
-              .children(
-                "Read article",
-                Icon(h, ArrowUpRightIcon, { class: "size-3.5" }),
-              ),
-          ),
+          .children("Notes & guides"),
+        h.h1.class("mt-2 text-4xl font-semibold tracking-tight").children("Blog"),
+        h.p
+          .class("mt-3 max-w-lg text-base leading-7 text-muted-foreground")
+          .children("Product architecture notes, guides, and release write-ups."),
+        h.div.class("mt-10 grid gap-6 md:grid-cols-2").children(
+          h.a
+            .class(
+              "group flex flex-col rounded-xl border border-border bg-card p-7 transition-colors hover:border-primary/40 hover:bg-muted/20",
+            )
+            .attr("href", AppRoute.BlogArticle.href())
+            .children(
+              h.span
+                .class("text-[11px] font-medium uppercase tracking-wider text-muted-foreground")
+                .children("Guide · 3 min read"),
+              h.h2
+                .class("mt-3 text-xl font-semibold tracking-tight")
+                .children("Organizations and workspaces"),
+              h.p
+                .class("mt-2.5 flex-1 text-sm leading-6 text-muted-foreground")
+                .children(
+                  "How organizations, workspaces, member roles, and usage limits fit together cleanly.",
+                ),
+              h.span
+                .class("mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-primary")
+                .children(
+                  "Read article",
+                  Icon(h, ArrowUpRightIcon, { class: "size-3.5" }),
+                ),
+            ),
+        ),
       ),
     ),
 });
@@ -253,9 +262,14 @@ export const BlogArticlePage = Html.component({
       {},
       h.article.class("mx-auto min-h-[70vh] max-w-2xl px-6 py-16").children(
         h.a
-          .class("text-sm text-muted-foreground hover:text-foreground")
+          .class(
+            "inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground",
+          )
           .attr("href", AppRoute.Blog.href())
-          .children("<- Blog"),
+          .children(
+            Icon(h, ArrowLeftIcon, { class: "size-3.5" }),
+            "Back to blog",
+          ),
         h.h1
           .class("mt-8 text-4xl font-medium tracking-tight")
           .children("Organizations and workspaces"),
@@ -290,17 +304,100 @@ export const PricingPage = Html.component({
     PublicShell(
       h,
       {},
-      h.main.class("mx-auto min-h-[70vh] max-w-4xl px-6 py-16").children(
-        h.h1.class("text-4xl font-semibold tracking-tight").children("Pricing"),
+      h.main.class("mx-auto min-h-[70vh] max-w-5xl px-6 py-16").children(
         h.p
-          .class("mt-6 text-muted-foreground")
+          .class(
+            "text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground",
+          )
+          .children("Plans & billing"),
+        h.h1.class("mt-2 text-4xl font-semibold tracking-tight").children("Pricing"),
+        h.p
+          .class("mt-3 max-w-2xl text-base leading-7 text-muted-foreground")
           .children(
-            "Your organization's billing page lists available plans, credit packs and spending controls.",
+            "Start with a free organization and add credit packs or subscriptions as your team grows. Live plan rates are configured inside your organization's billing page.",
           ),
-        h.a
-          .class(buttonVariants({ variant: "default", className: "mt-8" }))
-          .attr("href", AppRoute.Billing.href())
-          .children("View plans"),
+        h.div.class("mt-10 grid gap-6 md:grid-cols-2").children(
+          h.div
+            .class("flex flex-col rounded-xl border border-border bg-card p-7")
+            .children(
+              h.div.class("flex items-center justify-between gap-2").children(
+                h.h2
+                  .class("text-lg font-semibold tracking-tight")
+                  .children("Workspace starter"),
+                Badge(h, { variant: "secondary" }).children("Default"),
+              ),
+              h.p
+                .class("mt-2 text-sm leading-6 text-muted-foreground")
+                .children(
+                  "Everything needed to set up an organization, invite teammates, and operate from web, CLI, or MCP.",
+                ),
+              h.ul.class("mt-6 flex-1 space-y-3 text-sm").children(
+                ...[
+                  "Organizations, workspaces, and role-based access",
+                  "Scoped API keys, CLI, and MCP access",
+                  "Product feedback board and public roadmap",
+                  "Audit outbox and email notification controls",
+                ].map((feature) =>
+                  h.li.key(feature).class("flex items-center gap-2.5").children(
+                    Icon(h, CheckIcon, {
+                      class: "size-4 shrink-0 text-primary",
+                    }),
+                    h.span.children(feature),
+                  ),
+                ),
+              ),
+              h.a
+                .class(
+                  buttonVariants({
+                    variant: "outline",
+                    className: "mt-8 w-full",
+                  }),
+                )
+                .attr("href", AppRoute.SignUp.href())
+                .children("Create an account"),
+            ),
+          h.div
+            .class(
+              "flex flex-col rounded-xl border border-primary/40 bg-card p-7",
+            )
+            .children(
+              h.div.class("flex items-center justify-between gap-2").children(
+                h.h2
+                  .class("text-lg font-semibold tracking-tight")
+                  .children("Subscriptions & credit packs"),
+                Badge(h, { variant: "default" }).children("Usage-ready"),
+              ),
+              h.p
+                .class("mt-2 text-sm leading-6 text-muted-foreground")
+                .children(
+                  "Metered credit ledgers, monthly spending caps, automatic recharge rules, and invoice history via Stripe.",
+                ),
+              h.ul.class("mt-6 flex-1 space-y-3 text-sm").children(
+                ...[
+                  "Append-only credit ledger with full audit trail",
+                  "Configurable monthly spending limits per organization",
+                  "Automatic low-balance recharge with safety caps",
+                  "Metered native jobs with pre-work credit reservations",
+                ].map((feature) =>
+                  h.li.key(feature).class("flex items-center gap-2.5").children(
+                    Icon(h, CheckIcon, {
+                      class: "size-4 shrink-0 text-primary",
+                    }),
+                    h.span.children(feature),
+                  ),
+                ),
+              ),
+              h.a
+                .class(
+                  buttonVariants({
+                    variant: "default",
+                    className: "mt-8 w-full",
+                  }),
+                )
+                .attr("href", AppRoute.Billing.href())
+                .children("View plans"),
+            ),
+        ),
       ),
     ),
 });
@@ -318,12 +415,48 @@ export const ChangelogPage = Html.component({
       h,
       {},
       h.main.class("mx-auto min-h-[70vh] max-w-3xl px-6 py-16").children(
-        h.h1.class("text-4xl font-semibold tracking-tight").children("Changelog"),
-        h.h2.class("mt-8 text-xl font-medium").children("A foundation for your team"),
         h.p
-          .class("mt-4 text-muted-foreground")
+          .class(
+            "text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground",
+          )
+          .children("Release history"),
+        h.h1.class("mt-2 text-4xl font-semibold tracking-tight").children("Changelog"),
+        h.p
+          .class("mt-3 text-base leading-7 text-muted-foreground")
+          .children("Notable product milestones and platform updates."),
+        h.div
+          .class("mt-10 rounded-xl border border-border bg-card p-7")
           .children(
-            "Organizations, workspaces, shared feedback, metered native jobs, and a unified Effect 4 API/CLI/MCP surface.",
+            h.div.class("flex flex-wrap items-center gap-2.5").children(
+              Badge(h, { variant: "secondary" }).children("v0.1"),
+              h.span
+                .class("text-xs text-muted-foreground")
+                .children("Initial release"),
+            ),
+            h.h2
+              .class("mt-3 text-xl font-semibold tracking-tight")
+              .children("A foundation for your team"),
+            h.p
+              .class("mt-2.5 text-sm leading-6 text-muted-foreground")
+              .children(
+                "Organizations, workspaces, shared feedback, metered native jobs, and a unified API, CLI, and MCP surface.",
+              ),
+            h.ul
+              .class("mt-5 space-y-2.5 border-t border-border pt-5 text-sm text-muted-foreground")
+              .children(
+                ...[
+                  "Multi-organization workbench with workspace switching and role-based member permissions.",
+                  "Credit ledger, monthly spending caps, automatic recharge rules, and invoice history.",
+                  "Command palette (Cmd+K), live operation catalog, and scoped API keys for CLI and MCP.",
+                ].map((item) =>
+                  h.li.key(item).class("flex items-start gap-2.5").children(
+                    Icon(h, CheckIcon, {
+                      class: "mt-0.5 size-4 shrink-0 text-primary",
+                    }),
+                    h.span.children(item),
+                  ),
+                ),
+              ),
           ),
       ),
     ),

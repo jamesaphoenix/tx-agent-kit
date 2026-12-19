@@ -4,7 +4,7 @@ import { Html } from "effect/ui/html";
 import { CommandFormView } from "@/components/app/command-form";
 import { AdminGate } from "@/components/app/page-shell";
 import { QueryView } from "@/components/app/query-view";
-import { PageHeader, SectionCard } from "@/components/app/section-card";
+import { PageHeader, SectionCard, StatCard } from "@/components/app/section-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatErrorMessage } from "@/lib/errors";
+import { Icon } from "@/lib/icon";
+import { CreditCardIcon, InfoIcon, PieChartIcon } from "@/lib/icons";
 import {
   ConfirmCardPaymentCommand,
   StripeMount,
@@ -328,23 +330,24 @@ export const BillingPage = Html.component({
         description: "Manage your plan, credit purchases, recharge rules, and invoices.",
       }),
       h.div.class("grid gap-4 sm:grid-cols-2").children(
-        SectionCard(
-          h,
-          { title: "Current subscription" },
-          h.p
-            .class("text-2xl font-semibold capitalize tracking-tight")
-            .children(subStatus),
-        ),
-        SectionCard(
-          h,
-          { title: "Available credits" },
-          h.p
-            .class("text-3xl font-semibold tabular-nums tracking-tight")
-            .children(balance),
-        ),
+        StatCard(h, {
+          label: "Current subscription",
+          value: subStatus,
+          detail: "Organization billing tier",
+          icon: CreditCardIcon,
+        }),
+        StatCard(h, {
+          label: "Available credits",
+          value: balance,
+          detail: "Current organization balance",
+          icon: PieChartIcon,
+        }),
       ),
       caps?.message
-        ? Alert(h).children(AlertDescription(h).children(caps.message))
+        ? Alert(h).children(
+            Icon(h, InfoIcon),
+            AlertDescription(h).children(caps.message),
+          )
         : undefined,
       AdminGate(
         h,
@@ -467,7 +470,10 @@ export const BillingPage = Html.component({
                       h.span
                         .class("text-xs text-muted-foreground")
                         .children("Status:"),
-                      Badge(h, { variant: "secondary" }).children(pref.status),
+                      Badge(h, {
+                        variant: "secondary",
+                        class: "capitalize",
+                      }).children(pref.status.replaceAll("_", " ")),
                     ),
                     pref.status === "failed"
                       ? Alert(h, { variant: "destructive" }).children(
@@ -510,38 +516,40 @@ export const BillingPage = Html.component({
                           .attr("for", "automatic-recharge")
                           .children("Enable automatic recharge"),
                       ),
-                      Field(h).children(
-                        FieldLabel(h)
-                          .attr("for", "recharge-threshold")
-                          .children("Recharge below this credit balance"),
-                        Input(h, {
-                          props: {
-                            value: threshold,
-                            disabled: model.busyAction,
-                          },
-                          onUpdate: ({ value }) =>
-                            BillingMessage.UpdatedThreshold({ value }),
-                        }).attrs({
-                          id: "recharge-threshold",
-                          type: "number",
-                          min: "1",
-                          step: "1",
-                        }),
-                      ),
-                      Field(h).children(
-                        FieldLabel(h)
-                          .attr("for", "recharge-limit")
-                          .children("Monthly purchase limit (billing currency)"),
-                        Input(h, {
-                          props: { value: limit, disabled: model.busyAction },
-                          onUpdate: ({ value }) =>
-                            BillingMessage.UpdatedMonthlyLimit({ value }),
-                        }).attrs({
-                          id: "recharge-limit",
-                          type: "number",
-                          min: "0.01",
-                          step: "0.01",
-                        }),
+                      h.div.class("grid max-w-2xl gap-4 sm:grid-cols-2").children(
+                        Field(h).children(
+                          FieldLabel(h)
+                            .attr("for", "recharge-threshold")
+                            .children("Recharge below this credit balance"),
+                          Input(h, {
+                            props: {
+                              value: threshold,
+                              disabled: model.busyAction,
+                            },
+                            onUpdate: ({ value }) =>
+                              BillingMessage.UpdatedThreshold({ value }),
+                          }).attrs({
+                            id: "recharge-threshold",
+                            type: "number",
+                            min: "1",
+                            step: "1",
+                          }),
+                        ),
+                        Field(h).children(
+                          FieldLabel(h)
+                            .attr("for", "recharge-limit")
+                            .children("Monthly purchase limit (billing currency)"),
+                          Input(h, {
+                            props: { value: limit, disabled: model.busyAction },
+                            onUpdate: ({ value }) =>
+                              BillingMessage.UpdatedMonthlyLimit({ value }),
+                          }).attrs({
+                            id: "recharge-limit",
+                            type: "number",
+                            min: "0.01",
+                            step: "0.01",
+                          }),
+                        ),
                       ),
                     ),
                   );
@@ -582,7 +590,9 @@ export const BillingPage = Html.component({
                             TableCell(h).children(
                               `${(inv.amount / 100).toFixed(2)} ${inv.currency.toUpperCase()}`,
                             ),
-                            TableCell(h).children(inv.status ?? "unknown"),
+                            TableCell(h, { class: "capitalize" }).children(
+                              inv.status ?? "unknown",
+                            ),
                             TableCell(h).children(
                               inv.url
                                 ? h.a

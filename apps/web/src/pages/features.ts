@@ -17,6 +17,8 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { ToastProvider, toast } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { formatErrorMessage } from "@/lib/errors";
+import { Icon } from "@/lib/icon";
+import { ChevronUpIcon } from "@/lib/icons";
 import { buildClientListPage, FeaturesListSpec } from "@/lib/list-query";
 import {
   CreateFeatureCommand,
@@ -44,6 +46,25 @@ function parseFeatureStatus(value: string): FeatureStatus {
       return value;
     default:
       return "open";
+  }
+}
+
+const FEATURE_STATUS_LABELS: Record<FeatureStatus, string> = {
+  open: "Open",
+  planned: "Planned",
+  in_progress: "In progress",
+  done: "Done",
+};
+
+function formatFeatureStatus(status: string): string {
+  switch (status) {
+    case "open":
+    case "planned":
+    case "in_progress":
+    case "done":
+      return FEATURE_STATUS_LABELS[status];
+    default:
+      return status.replaceAll("_", " ");
   }
 }
 
@@ -273,7 +294,7 @@ export const FeaturesPage = Html.component({
         eyebrow: "Product planning",
         title: "Features",
         description:
-          "Track internal feature requests with structured filtering, sorting, and cursor pagination.",
+          "Track, prioritize, and vote on upcoming product improvements.",
       }),
       FilterSortToolbar(h, {
         searchValue: model.search,
@@ -296,7 +317,9 @@ export const FeaturesPage = Html.component({
         sortOrder: model.sortOrder,
         onToggleSortOrder: FeaturesMessage.ToggledSortOrder(),
       }),
-      h.div.class("grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]").children(
+      h.div
+        .class("grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]")
+        .children(
         h.div.class("space-y-4").children(
           QueryView(h, h.queries.features, {
             isEmpty: (rows) => rows.length === 0,
@@ -361,23 +384,28 @@ export const FeaturesPage = Html.component({
                         .key(feature.id)
                         .children(
                           h.div
-                            .class("flex flex-wrap items-center gap-3")
+                            .class("flex items-start gap-3")
                             .children(
                               Button(h, {
                                 variant: voted ? "default" : "secondary",
                                 size: "sm",
+                                class: "shrink-0",
                                 onPress: FeaturesMessage.ClickedVote({
                                   id: feature.id,
                                 }),
                               })
                                 .attr("aria-label", `Vote for ${feature.title}`)
-                                .children(voted ? "Voted" : "Upvote"),
+                                .children(
+                                  Icon(h, ChevronUpIcon, { class: "size-3.5" }),
+                                  voted ? "Voted" : "Upvote",
+                                ),
                               h.h3
-                                .class("mr-auto text-sm font-semibold")
+                                .class("min-w-0 flex-1 pt-0.5 text-sm font-semibold leading-snug")
                                 .children(feature.title),
-                              Badge(h, { variant: "secondary" }).children(
-                                feature.status.replaceAll("_", " "),
-                              ),
+                              Badge(h, {
+                                variant: "secondary",
+                                class: "shrink-0",
+                              }).children(formatFeatureStatus(feature.status)),
                             ),
                           feature.description.length > 0
                             ? h.p
@@ -408,7 +436,7 @@ export const FeaturesPage = Html.component({
                                         NativeSelectOption(h)
                                           .key(status)
                                           .attr("value", status)
-                                          .children(status.replaceAll("_", " ")),
+                                          .children(formatFeatureStatus(status)),
                                     ),
                                   ),
                               )
@@ -433,6 +461,7 @@ export const FeaturesPage = Html.component({
           {
             title: "Propose a feature",
             description: "Submit a new feature request for this organization.",
+            class: "lg:sticky lg:top-6",
           },
           CommandFormView(
             h,

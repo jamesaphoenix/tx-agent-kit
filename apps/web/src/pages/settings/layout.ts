@@ -22,7 +22,7 @@ export function SettingsLayout<Msg, R = never>(
       .children(
         h.nav
           .attr("aria-label", "Settings sections")
-          .class("flex min-w-0 items-stretch gap-5 overflow-x-auto text-xs")
+          .class("no-scrollbar flex min-w-0 items-stretch gap-5 overflow-x-auto pr-4 text-xs")
           .children(
             settingsItems.map((item) => {
               const active = isNavItemActive(options.route, item);

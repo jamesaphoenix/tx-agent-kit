@@ -158,7 +158,7 @@ export const SettingsWorkspacesPage = Html.component({
                 error: model.error,
                 onSubmit: WorkspacesMessage.SubmittedCreate(),
               },
-              Field(h).children(
+              Field(h, { class: "max-w-md" }).children(
                 FieldLabel(h)
                   .attr("for", "new-workspace-name")
                   .children("New workspace name"),

@@ -16,6 +16,15 @@ import {
   SetEmailPreferencesCommand,
 } from "@/queries";
 
+function formatNotificationTitle(raw: string): string {
+  const match = /^([a-z][a-z0-9_-]*):\s*([a-z0-9_ -]+)$/.exec(raw.trim());
+  if (!match) return raw;
+  const domain = match[1]!;
+  const action = match[2]!.replaceAll("_", " ").trim();
+  const label = action.includes(" ") ? action : `${domain} ${action}`;
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 const NotificationsMessage = UiSchema.TaggedEnum({
   ToggledEmailSubscription: { checked: Schema.Boolean },
   ClickedReadToggle: { id: Schema.String, read: Schema.Boolean },
@@ -149,9 +158,12 @@ export const NotificationsPage = Html.component({
                   .children(
                     h.div.class("space-y-1").children(
                       h.div.class("flex items-center gap-2").children(
+                        !item.readAt
+                          ? h.span.class("size-2 shrink-0 rounded-full bg-primary")
+                          : undefined,
                         h.span
                           .class("text-sm font-medium")
-                          .children(item.title),
+                          .children(formatNotificationTitle(item.title)),
                         !item.readAt
                           ? Badge(h, { variant: "default" }).children("Unread")
                           : Badge(h, { variant: "secondary" }).children("Read"),
