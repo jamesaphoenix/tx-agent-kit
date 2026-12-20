@@ -174,3 +174,67 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
     await rm(fixture, { recursive: true, force: true });
   }
 });
+
+it("enforces tiered agent-kit/max-file-lines with SOLID/DRY/KISS and subagent guidance", async () => {
+  const root = resolve(import.meta.dirname, "../../..");
+  const config = JSON.parse(
+    await readFile(join(root, ".oxlintrc.json"), "utf8"),
+  ) as {
+    jsPlugins: string[];
+    rules: Record<string, string | ReadonlyArray<string | { maxLines?: number; tier?: string }>>;
+    overrides?: ReadonlyArray<{
+      files?: ReadonlyArray<string>;
+      excludeFiles?: ReadonlyArray<string>;
+      rules?: Record<string, string | ReadonlyArray<string | { maxLines?: number; tier?: string }>>;
+    }>;
+  };
+  const fixture = await mkdtemp(join(tmpdir(), "agent-kit-max-lines-"));
+  try {
+    await mkdir(join(fixture, "packages/domains/notes/src"), { recursive: true });
+    await mkdir(join(fixture, "apps/api/src"), { recursive: true });
+    await writeFile(
+      join(fixture, "pnpm-workspace.yaml"),
+      "packages:\n  - packages/domains/*\n",
+    );
+    await writeFile(
+      join(fixture, ".oxlintrc.json"),
+      JSON.stringify({
+        ...config,
+        jsPlugins: config.jsPlugins.map((path) => resolve(root, path)),
+      }),
+    );
+    const lines = (n: number) =>
+      Array.from({ length: n }, (_, i) => `export const v${i} = ${i};`).join("\n") + "\n";
+
+    // 801 code lines in a normal module fails the 800-line module tier
+    await writeFile(join(fixture, "packages/domains/notes/src/bloated.ts"), lines(801));
+    // 900 code lines in a test file passes the 2,000-line test tier
+    await writeFile(join(fixture, "packages/domains/notes/src/ok.test.ts"), lines(900));
+    // 900 code lines in a composition root passes the 2,000-line composition tier
+    await writeFile(join(fixture, "apps/api/src/index.ts"), lines(900));
+
+    const require = createRequire(import.meta.url);
+    const binary = resolve(
+      dirname(require.resolve("oxlint/package.json")),
+      "bin/oxlint",
+    );
+    const result = spawnSync(
+      process.execPath,
+      [binary, "apps", "packages", "--format", "json", "--quiet", "--threads", "1"],
+      { cwd: fixture, encoding: "utf8", timeout: 20_000 },
+    );
+    expect(result.status, result.stderr || result.stdout).toBe(1);
+    const output = JSON.parse(result.stdout) as {
+      diagnostics: Array<{ code: string; filename: string; message: string }>;
+    };
+    const maxLineDiags = output.diagnostics.filter((d) =>
+      d.code.includes("max-file-lines"),
+    );
+    expect(maxLineDiags).toHaveLength(1);
+    expect(maxLineDiags[0]?.filename).toBe("packages/domains/notes/src/bloated.ts");
+    expect(maxLineDiags[0]?.message).toContain("SOLID, DRY, and KISS");
+    expect(maxLineDiags[0]?.message).toContain("2-3 subagents");
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});

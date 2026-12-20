@@ -18,7 +18,8 @@
     "agent-kit/enforce-drizzle-list-query": "error",
     "agent-kit/no-raw-db-outside-domains": "error",
     "agent-kit/effect-ui": "error",
-    "agent-kit/effect-platform-io": "error"
+    "agent-kit/effect-platform-io": "error",
+    "agent-kit/max-file-lines": "error"
   },
   "overrides": [
     {
@@ -50,6 +51,23 @@
       ],
       "rules": {
         "agent-kit/workspace-escape": "off"
+      }
+    },
+    {
+      "files": [
+        "packages/query/src/drizzle.ts",
+        "packages/query/src/core.ts",
+        "apps/web/src/components/app/page-shell.ts",
+        "packages/local-runtime/src/state.ts"
+      ],
+      "rules": {
+        "agent-kit/max-file-lines": [
+          "error",
+          {
+            "maxLines": 1200,
+            "tier": "legacy framework module"
+          }
+        ]
       }
     }
   ]

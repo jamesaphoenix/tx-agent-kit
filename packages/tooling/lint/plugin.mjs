@@ -8,6 +8,7 @@ import effectUi from "./rules/effect-ui.mjs";
 import enforceDrizzleListQuery from "./rules/enforce-drizzle-list-query.mjs";
 import financialWrites from "./rules/financial-writes.mjs";
 import importBoundaries from "./rules/import-boundaries.mjs";
+import maxFileLines from "./rules/max-file-lines.mjs";
 import noPerRequestRouterBuild from "./rules/no-per-request-router-build.mjs";
 import noRawDbOutsideDomains from "./rules/no-raw-db-outside-domains.mjs";
 import observedCallback from "./rules/observed-callback.mjs";
@@ -27,6 +28,7 @@ export default {
     "enforce-drizzle-list-query": enforceDrizzleListQuery,
     "financial-writes": financialWrites,
     "import-boundaries": importBoundaries,
+    "max-file-lines": maxFileLines,
     "no-per-request-router-build": noPerRequestRouterBuild,
     "no-raw-db-outside-domains": noRawDbOutsideDomains,
     "observed-callback": observedCallback,

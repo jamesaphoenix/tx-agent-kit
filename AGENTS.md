@@ -25,6 +25,7 @@ Node.js, Postgres, Temporal, and Effect 4.2.1 SaaS starter with Effect UI (`shad
 - Metered native jobs allocate before paid work, preserve exact cost evidence, reserve approval increases before resuming, and hold ambiguous usage for audited reconciliation. Follow `docs/METERED-JOBS.md`.
 - Feedback Growth Hub (in-app reports, 1-click signed email feedback, Stripe cancellation capture, ratings rankings, `/admin/feedback`, and `/v1/private/feedback/*` for the shared `feedback-hub` MCP) lives in `packages/domains/feedback`. Follow [docs/FEEDBACK.md](docs/FEEDBACK.md).
 - Use `pnpm scaffold:domain` for repetitive domain setup. Keep business rules handwritten and small.
+- Keep files modular and anti-slop (`agent-kit/max-file-lines`): normal modules cap at `800` code lines and composition roots/tests cap at `2,000` code lines (excluding blank lines, comments, and `*.generated.*`). Keep code SOLID, DRY, and KISS and always de-duplicate shared logic instead of copy-pasting; if an area has no established folder structure for a new capability yet, launch 2-3 subagents to propose competing modular architectures and implement the most SOLID, DRY, KISS option.
 
 ## Web UI and frontend testing
 
