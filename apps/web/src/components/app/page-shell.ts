@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { Command, Router, UiSchema, type View } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { SendFeedbackDialog } from "@/components/app/send-feedback-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -835,6 +836,7 @@ export const PageShell = Html.component({
                 .children("/ Workspace console"),
             ),
             h.div.class("flex shrink-0 items-center gap-4").children(
+              SendFeedbackDialog(h, { props: { compact: true } }),
               h.a
                 .class("inline-flex items-center gap-1 hover:text-foreground")
                 .attr("href", AppRoute.SettingsCli.href())

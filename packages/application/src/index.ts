@@ -3,6 +3,14 @@ export { Billing, stripeClient } from "@tx-agent-kit/billing";
 export { Credits } from "@tx-agent-kit/credits";
 export { Email } from "@tx-agent-kit/email";
 export { FeatureBoard } from "@tx-agent-kit/feature-board";
+export {
+  FeedbackHubService,
+  FeedbackService,
+  buildEmailFeedbackLinks,
+  createEmailFeedbackToken,
+  verifyEmailFeedbackToken,
+  verifyFeedbackApiToken,
+} from "@tx-agent-kit/feedback";
 export { NativeJobs } from "@tx-agent-kit/native-jobs";
 export { Organizations } from "@tx-agent-kit/organization";
 export { Outbox, eventRow } from "@tx-agent-kit/outbox";
@@ -37,6 +45,15 @@ export {
   type Actor,
 } from "./context";
 export { sendPendingEmails, sweepCampaigns } from "./email-jobs";
+export {
+  getEmailFeedbackSessionByToken,
+  getPrivateFeedbackRankings,
+  getPrivateFeedbackSummary,
+  listPrivateFeedbackItems,
+  resolveFeedbackAppId,
+  submitEmailFeedbackByToken,
+  updatePrivateFeedbackTriage,
+} from "./feedback-hub";
 export {
   drainTenantEvents,
   enrollEventCampaigns,

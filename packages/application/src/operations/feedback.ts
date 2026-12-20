@@ -2,7 +2,12 @@ import {
   CreateFeedback,
   Feedback,
   FeedbackComment,
+  FeedbackHubService,
+  FeedbackRatingSchema,
+  FeedbackReportSchema,
   FeedbackService,
+  SubmitFeedbackReportInput,
+  UpsertFeedbackRatingInput,
 } from "@tx-agent-kit/feedback";
 import { Effect, Schema } from "effect";
 import { inControl } from "../context";
@@ -167,6 +172,52 @@ export const feedbackOperations = [
         billable: false,
         destructive: false,
         idempotent: false,
+      },
+      group: "feedback",
+    },
+  ),
+  op(
+    "submitFeedbackReport",
+    "feedback report",
+    "POST",
+    "/api/feedback/reports",
+    SubmitFeedbackReportInput,
+    FeedbackReportSchema,
+    (c, i) =>
+      inControl(
+        c.env,
+        FeedbackHubService.use((s) => s.submitReport(actor(c).userId, i)),
+        FeedbackHubService.Live,
+      ),
+    {
+      effects: {
+        readOnly: false,
+        billable: false,
+        destructive: false,
+        idempotent: false,
+      },
+      group: "feedback",
+    },
+  ),
+  op(
+    "upsertFeedbackRating",
+    "feedback rate",
+    "POST",
+    "/api/feedback/ratings",
+    UpsertFeedbackRatingInput,
+    FeedbackRatingSchema,
+    (c, i) =>
+      inControl(
+        c.env,
+        FeedbackHubService.use((s) => s.upsertRating(actor(c).userId, i)),
+        FeedbackHubService.Live,
+      ),
+    {
+      effects: {
+        readOnly: false,
+        billable: false,
+        destructive: false,
+        idempotent: true,
       },
       group: "feedback",
     },

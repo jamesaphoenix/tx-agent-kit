@@ -37,4 +37,14 @@ export const protocolRoutes = [
     authentication: "Unsubscribe token",
     reason: "Token-only email link",
   },
+  {
+    path: "/v1/email/feedback",
+    authentication: "HMAC-SHA256 signed 30-day email feedback token",
+    reason: "Token-only 1-click email feedback link",
+  },
+  {
+    path: "/v1/private/feedback/*",
+    authentication: "Bearer FEEDBACK_API_TOKEN (SHA-256 constant-time)",
+    reason: "Private multi-app Feedback Growth Hub API for feedback-hub MCP and weekly digest",
+  },
 ] as const;

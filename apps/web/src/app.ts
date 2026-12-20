@@ -23,6 +23,7 @@ import { AuthPage, PasswordRecoveryPage } from "@/pages/auth";
 import { CreditsPage } from "@/pages/credits";
 import { DashboardPage } from "@/pages/dashboard";
 import { EmailPage } from "@/pages/email";
+import { EmailFeedbackPage } from "@/pages/email-feedback";
 import { FeaturesPage } from "@/pages/features";
 import { FeedbackPage } from "@/pages/feedback";
 import {
@@ -86,6 +87,9 @@ const LazyDataPage = Component.lazy("DataPage", () =>
 );
 const LazyAdminPage = Component.lazy("AdminPage", () =>
   import("@/pages/admin").then((m) => m.AdminPage),
+);
+const LazyAdminFeedbackPage = Component.lazy("AdminFeedbackPage", () =>
+  import("@/pages/admin-feedback").then((m) => m.AdminFeedbackPage),
 );
 
 function lazyFallback<Msg>(
@@ -158,6 +162,8 @@ function routePathForReturnTo(route: AppRouteValue): string {
       return "/settings/mcp";
     case "Admin":
       return "/admin";
+    case "AdminFeedback":
+      return "/admin/feedback";
     case "Onboarding":
       return "/onboarding";
     default:
@@ -352,6 +358,7 @@ const WorkbenchRouteView = Html.component({
     workspaceName: Schema.String,
     admin: Schema.Boolean,
     owner: Schema.Boolean,
+    systemAdmin: Schema.Boolean,
     userId: Schema.String,
     userName: Schema.String,
     userEmail: Schema.String,
@@ -446,6 +453,18 @@ const WorkbenchRouteView = Html.component({
       case "Admin":
         return LazyAdminPage(h, {
           props: {},
+          fallback: (result) => lazyFallback(h, result),
+        });
+      case "AdminFeedback":
+        return LazyAdminFeedbackPage(h, {
+          props: {
+            systemAdmin: h.props.systemAdmin,
+            initialSince: route.search.since,
+            initialSource: route.search.source,
+            initialStatus: route.search.status,
+            initialSentiment: route.search.sentiment,
+            initialQuery: route.search.q,
+          },
           fallback: (result) => lazyFallback(h, result),
         });
       case "Settings":
@@ -620,6 +639,7 @@ const TenantWorkbench = Html.component({
             workspaceName: activeWorkspace?.name ?? h.props.orgName,
             admin,
             owner,
+            systemAdmin,
             userId: h.props.userId,
             userName: h.props.userName,
             userEmail: h.props.userEmail,
@@ -946,6 +966,13 @@ export const App = Html.component({
             props: {
               token: route.search.token ?? "",
               orgId: route.search.org ?? "",
+            },
+          });
+        case "EmailFeedback":
+          return EmailFeedbackPage(h, {
+            props: {
+              token: route.search.token,
+              initialReason: route.search.reason,
             },
           });
         case "Device":

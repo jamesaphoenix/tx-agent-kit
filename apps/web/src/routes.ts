@@ -81,6 +81,9 @@ export const AppRoute = Route.union(
     UnsubscribeQuery: Route.make("/unsubscribe", {
       search: { org: optString, token: optString },
     }),
+    EmailFeedback: Route.make("/email/feedback", {
+      search: { token: optString, reason: optString },
+    }),
     Device: Route.make("/device", { search: { user_code: optString } }),
     OAuthConsent: Route.make("/authorize", {
       search: {
@@ -164,6 +167,15 @@ export const AppRoute = Route.union(
 
     // System admin
     Admin: Route.make("/admin"),
+    AdminFeedback: Route.make("/admin/feedback", {
+      search: {
+        since: optString,
+        source: optString,
+        status: optString,
+        sentiment: optString,
+        q: optString,
+      },
+    }),
 
     // Catch-all
     NotFound: Route.make("/*"),
@@ -234,6 +246,7 @@ export const PUBLIC_ROUTE_TAGS: ReadonlySet<AppRouteTag> = new Set<AppRouteTag>(
   "Privacy",
   "UnsubscribeToken",
   "UnsubscribeQuery",
+  "EmailFeedback",
   "Device",
   "OAuthConsent",
   "Invite",

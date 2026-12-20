@@ -23,6 +23,7 @@ Node.js, Postgres, Temporal, and Effect 4.2.1 SaaS starter with Effect UI (`shad
 - Use `@tx-agent-kit/query` (`defineListQuery` in browser-safe domain `/api`, `defineTableListQuery` + `runListQuery` from `@tx-agent-kit/query/drizzle` in server `service.ts`) for cursor-paginated, sorted, filtered list endpoints.
 - Every registered table (including `schema.internal.ts` tables) requires a typed `@tx-agent-kit/testing` (`makeTableFactory`) builder and `testFactories` entry. Run `pnpm factories:sync` after schema changes. Keep testing imports out of production. CRUD operations declare complete resource metadata; custom operations remain explicit. Follow `docs/CRUD.md`.
 - Metered native jobs allocate before paid work, preserve exact cost evidence, reserve approval increases before resuming, and hold ambiguous usage for audited reconciliation. Follow `docs/METERED-JOBS.md`.
+- Feedback Growth Hub (in-app reports, 1-click signed email feedback, Stripe cancellation capture, ratings rankings, `/admin/feedback`, and `/v1/private/feedback/*` for the shared `feedback-hub` MCP) lives in `packages/domains/feedback`. Follow [docs/FEEDBACK.md](docs/FEEDBACK.md).
 - Use `pnpm scaffold:domain` for repetitive domain setup. Keep business rules handwritten and small.
 
 ## Web UI and frontend testing

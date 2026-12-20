@@ -37,8 +37,27 @@ import {
 } from "@tx-agent-kit/feature-board/api";
 import {
   CreateFeedback,
+  EmailFeedbackSessionQuerySchema,
+  EmailFeedbackSessionResponseSchema,
   FeedbackCommentSchema,
+  FeedbackHubSourceSchema,
+  FeedbackRatingSchema,
+  FeedbackReportSchema,
   FeedbackSchema,
+  FeedbackSentimentSchema,
+  FeedbackSinceWindowSchema,
+  FeedbackTriageStatusSchema,
+  FeedbackTriageUpdateRequestSchema,
+  FeedbackTriageUpdateResponseSchema,
+  PrivateFeedbackItemsResponseSchema,
+  PrivateFeedbackRankingsResponseSchema,
+  PrivateFeedbackSummaryResponseSchema,
+  QueryBooleanSchema,
+  QueryLimitSchema,
+  SubmitEmailFeedbackInput,
+  SubmitEmailFeedbackResponseSchema,
+  SubmitFeedbackReportInput,
+  UpsertFeedbackRatingInput,
 } from "@tx-agent-kit/feedback/api";
 import { NativeJobSchema, RequestNativeJob } from "@tx-agent-kit/native-jobs/api";
 import {
@@ -79,10 +98,28 @@ export {
   AppHttpErrors,
   BillingPreferenceAdminSchema,
   BillingPreferencePublicSchema,
+  EmailFeedbackSessionResponseSchema,
   EmailPreferencePublicSchema,
   EventDeliveryPublicSchema,
+  FeedbackHubSourceSchema,
+  FeedbackRatingSchema,
+  FeedbackReportSchema,
+  FeedbackSentimentSchema,
+  FeedbackSinceWindowSchema,
+  FeedbackTriageStatusSchema,
+  FeedbackTriageUpdateRequestSchema,
+  FeedbackTriageUpdateResponseSchema,
   MeteredActionPublicSchema,
+  PrivateFeedbackItemsResponseSchema,
+  PrivateFeedbackRankingsResponseSchema,
+  PrivateFeedbackSummaryResponseSchema,
+  QueryBooleanSchema,
+  QueryLimitSchema,
+  SubmitEmailFeedbackInput,
+  SubmitEmailFeedbackResponseSchema,
+  SubmitFeedbackReportInput,
   SubscriptionPublicSchema,
+  UpsertFeedbackRatingInput,
 };
 
 export const ApiId = Schema.String.pipe(
@@ -888,6 +925,20 @@ const feedbackPublicGroup = HttpApiGroup.make("feedbackPublic")
         error: errors,
       },
     ),
+  )
+  .add(
+    HttpApiEndpoint.get("getEmailFeedbackSession", "/v1/email/feedback", {
+      query: EmailFeedbackSessionQuerySchema,
+      success: EmailFeedbackSessionResponseSchema,
+      error: errors,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("submitEmailFeedback", "/v1/email/feedback", {
+      payload: SubmitEmailFeedbackInput,
+      success: SubmitEmailFeedbackResponseSchema,
+      error: errors,
+    }),
   );
 
 const feedbackGroup = HttpApiGroup.make("feedback")
@@ -944,6 +995,20 @@ const feedbackGroup = HttpApiGroup.make("feedback")
         ),
       }),
       success: FeedbackCommentSchema,
+      error: errors,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("submitFeedbackReport", "/api/feedback/reports", {
+      payload: SubmitFeedbackReportInput,
+      success: FeedbackReportSchema,
+      error: errors,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("upsertFeedbackRating", "/api/feedback/ratings", {
+      payload: UpsertFeedbackRatingInput,
+      success: FeedbackRatingSchema,
       error: errors,
     }),
   )
@@ -1061,6 +1126,68 @@ const adminGroup = HttpApiGroup.make("admin")
       success: Schema.Array(OrganizationSchema),
       error: errors,
     }),
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getAdminFeedbackSummary",
+      "/api/admin/feedback/summary",
+      {
+        query: Schema.Struct({
+          since: Schema.optional(FeedbackSinceWindowSchema),
+          redactPii: Schema.optional(QueryBooleanSchema),
+        }),
+        success: PrivateFeedbackSummaryResponseSchema,
+        error: errors,
+      },
+    ),
+  )
+  .add(
+    HttpApiEndpoint.get("listAdminFeedbackItems", "/api/admin/feedback/items", {
+      query: Schema.Struct({
+        source: Schema.optional(FeedbackHubSourceSchema),
+        status: Schema.optional(FeedbackTriageStatusSchema),
+        sentiment: Schema.optional(FeedbackSentimentSchema),
+        since: Schema.optional(FeedbackSinceWindowSchema),
+        q: Schema.optional(
+          Schema.String.pipe(Schema.check(Schema.isMaxLength(200))),
+        ),
+        limit: Schema.optional(QueryLimitSchema),
+        cursor: Schema.optional(
+          Schema.String.pipe(Schema.check(Schema.isMaxLength(300))),
+        ),
+        redactPii: Schema.optional(QueryBooleanSchema),
+      }),
+      success: PrivateFeedbackItemsResponseSchema,
+      error: errors,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getAdminFeedbackRankings",
+      "/api/admin/feedback/rankings",
+      {
+        query: Schema.Struct({
+          since: Schema.optional(FeedbackSinceWindowSchema),
+        }),
+        success: PrivateFeedbackRankingsResponseSchema,
+        error: errors,
+      },
+    ),
+  )
+  .add(
+    HttpApiEndpoint.patch(
+      "updateAdminFeedbackTriage",
+      "/api/admin/feedback/items/:source/:id",
+      {
+        params: {
+          source: FeedbackHubSourceSchema,
+          id: ApiId,
+        },
+        payload: FeedbackTriageUpdateRequestSchema,
+        success: FeedbackTriageUpdateResponseSchema,
+        error: errors,
+      },
+    ),
   )
   .middleware(Authentication);
 
@@ -1388,6 +1515,8 @@ export const operationCatalog: readonly OperationCatalogEntry[] = [
   // feedbackPublic
   entry("listFeedback", "feedbackPublic", "feedback list", "GET", "/api/feedback", "public", READ),
   entry("listFeedbackComments", "feedbackPublic", "feedback comments", "GET", "/api/feedback/:id/comments", "public", READ),
+  entry("getEmailFeedbackSession", "feedbackPublic", "feedback email-session", "GET", "/v1/email/feedback", "public", READ, { protocol: "email-feedback" }),
+  entry("submitEmailFeedback", "feedbackPublic", "feedback email-submit", "POST", "/v1/email/feedback", "public", WRITE_IDEMPOTENT, { protocol: "email-feedback" }),
   // feedback
   entry("getFeedbackAccess", "feedback", "feedback access", "GET", "/api/feedback/access", "user", READ),
   entry("createFeedback", "feedback", "feedback create", "POST", "/api/feedback", "user", WRITE),
@@ -1395,6 +1524,8 @@ export const operationCatalog: readonly OperationCatalogEntry[] = [
   entry("unvoteFeedback", "feedback", "feedback unvote", "DELETE", "/api/feedback/:id/vote", "user", DELETE_OP),
   entry("feedbackStatus", "feedback", "feedback status", "PATCH", "/api/feedback/:id", "systemAdmin", WRITE),
   entry("commentFeedback", "feedback", "feedback comment", "POST", "/api/feedback/:id/comments", "user", WRITE),
+  entry("submitFeedbackReport", "feedback", "feedback report", "POST", "/api/feedback/reports", "user", WRITE),
+  entry("upsertFeedbackRating", "feedback", "feedback rate", "POST", "/api/feedback/ratings", "user", WRITE_IDEMPOTENT),
   // email
   entry("getEmailDeliveryStatus", "email", "email status", "GET", "/api/organizations/:tenantId/email/delivery", "admin", READ),
   entry("emailPreviews", "email", "email previews", "GET", "/api/organizations/:tenantId/email/previews", "admin", READ),
@@ -1410,6 +1541,10 @@ export const operationCatalog: readonly OperationCatalogEntry[] = [
   entry("getModules", "modulesPublic", "modules list", "GET", "/api/modules", "public", READ),
   // admin
   entry("adminOrganizations", "admin", "admin organizations", "GET", "/api/admin/organizations", "systemAdmin", READ, { module: "admin" }),
+  entry("getAdminFeedbackSummary", "admin", "admin feedback-summary", "GET", "/api/admin/feedback/summary", "systemAdmin", READ),
+  entry("listAdminFeedbackItems", "admin", "admin feedback-items", "GET", "/api/admin/feedback/items", "systemAdmin", READ),
+  entry("getAdminFeedbackRankings", "admin", "admin feedback-rankings", "GET", "/api/admin/feedback/rankings", "systemAdmin", READ),
+  entry("updateAdminFeedbackTriage", "admin", "admin feedback-triage", "PATCH", "/api/admin/feedback/items/:source/:id", "systemAdmin", WRITE_IDEMPOTENT),
   // campaigns
   entry("listCampaigns", "campaigns", "campaigns list", "GET", "/api/organizations/:tenantId/campaigns", "admin", READ, { module: "campaigns" }),
   entry("createCampaign", "campaigns", "campaigns create", "POST", "/api/organizations/:tenantId/campaigns", "admin", WRITE, { module: "campaigns" }),

@@ -255,6 +255,16 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
     module: "admin",
     systemAdminOnly: true,
   },
+  {
+    id: "admin-feedback",
+    title: "Feedback Hub",
+    path: AppRoute.AdminFeedback.href(),
+    routeTag: "AdminFeedback",
+    group: "admin",
+    icon: MessageCircleIcon,
+    keywords: ["feedback hub", "triage", "rankings", "reports", "system admin"],
+    systemAdminOnly: true,
+  },
 
   // Public board link
   {
@@ -387,6 +397,8 @@ export function navItemToRoute(item: NavItem): AppRouteValue {
       return AppRoute.SettingsMcp();
     case "Admin":
       return AppRoute.Admin();
+    case "AdminFeedback":
+      return AppRoute.AdminFeedback();
     case "PublicFeedback":
       return AppRoute.PublicFeedback();
     default:

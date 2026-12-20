@@ -1,4 +1,12 @@
 import type { Layer } from "effect";
+import type {
+  EmailFeedbackSessionResponseSchema,
+  FeedbackRatingSchema,
+  FeedbackReportSchema,
+  PrivateFeedbackItemsResponseSchema,
+  PrivateFeedbackRankingsResponseSchema,
+  PrivateFeedbackSummaryResponseSchema,
+} from "@tx-agent-kit/application/api";
 import { makeEdgeClientLive, type EdgeClient } from "@/lib/edge-client";
 
 export interface EdgeTestRequest {
@@ -121,6 +129,19 @@ export interface EdgeTestState {
       createdAt: number;
     }>
   >;
+  feedbackReports: Array<typeof FeedbackReportSchema.Type>;
+  feedbackRatings: Array<typeof FeedbackRatingSchema.Type>;
+  adminFeedbackSummary: typeof PrivateFeedbackSummaryResponseSchema.Type;
+  adminFeedbackItems: Array<
+    (typeof PrivateFeedbackItemsResponseSchema.Type)["items"][number]
+  >;
+  adminFeedbackRankings: typeof PrivateFeedbackRankingsResponseSchema.Type;
+  emailFeedbackSession: typeof EmailFeedbackSessionResponseSchema.Type;
+  emailFeedbackSubmissions: Array<{
+    token: string;
+    reason: string;
+    details: string | null;
+  }>;
   creditAccount: {
     tenantId: string;
     balance: number;
@@ -384,6 +405,57 @@ export function createDefaultEdgeTestState(
     feedback: [],
     feedbackAccess: { canModerate: true },
     feedbackComments: {},
+    feedbackReports: [],
+    feedbackRatings: [],
+    adminFeedbackSummary: {
+      app: "tx-agent-kit",
+      since: "30d",
+      generatedAt: iso,
+      totals: {
+        totalItems: 0,
+        untriagedCount: 0,
+        byStatus: { new: 0, reviewed: 0, resolved: 0, ignored: 0 },
+        bySentiment: { positive: 0, neutral: 0, negative: 0 },
+        bySource: [
+          { source: "feature_request", count: 0, untriagedCount: 0 },
+          { source: "support_report", count: 0, untriagedCount: 0 },
+          { source: "email_exit", count: 0, untriagedCount: 0 },
+          { source: "stripe_cancel", count: 0, untriagedCount: 0 },
+        ],
+      },
+      responseRates: [
+        {
+          channel: "stripe_cancellation",
+          label: "Stripe cancellation survey",
+          asked: 0,
+          answered: 0,
+          ratePercent: 0,
+        },
+      ],
+      topReasons: [],
+      highlights: { latestNegative: [] },
+    },
+    adminFeedbackItems: [],
+    adminFeedbackRankings: {
+      app: "tx-agent-kit",
+      kind: "ratings",
+      since: "30d",
+      totalVotes: 0,
+      items: [],
+    },
+    emailFeedbackSession: {
+      valid: true,
+      source: "trial_exit",
+      existingReason: null,
+      existingDetails: null,
+      reasons: [
+        { reason: "too_expensive", label: "Too expensive for our budget" },
+        { reason: "missing_features", label: "Missing a feature we need" },
+        { reason: "too_complex", label: "Hard to set up or use" },
+        { reason: "other", label: "Something else" },
+      ],
+    },
+    emailFeedbackSubmissions: [],
     creditAccount: {
       tenantId: "org-1",
       balance: 2500,
@@ -521,6 +593,109 @@ export function EdgeClientTest(
     if (method === "GET" && p === "/api/capabilities") return jsonResponse(state.capabilities);
     if (method === "GET" && p === "/api/modules") return jsonResponse(state.modules);
     if (method === "GET" && p === "/api/admin/organizations") return jsonResponse(state.adminOrganizations);
+    if (method === "GET" && p === "/api/admin/feedback/summary") {
+      const redact = url.searchParams.get("redactPii") === "true";
+      const summary = state.adminFeedbackSummary;
+      return jsonResponse({
+        ...summary,
+        highlights: {
+          latestNegative: summary.highlights.latestNegative.map((item) =>
+            redact
+              ? {
+                  ...item,
+                  actorEmail: item.actorEmail
+                    ? `${item.actorEmail.charAt(0)}***@${item.actorEmail.split("@")[1] ?? ""}`
+                    : null,
+                  actorName: null,
+                }
+              : item,
+          ),
+        },
+      });
+    }
+    if (method === "GET" && p === "/api/admin/feedback/items") {
+      const source = url.searchParams.get("source");
+      const status = url.searchParams.get("status");
+      const sentiment = url.searchParams.get("sentiment");
+      const q = url.searchParams.get("q")?.trim().toLowerCase() ?? "";
+      const redact = url.searchParams.get("redactPii") === "true";
+      const filtered = state.adminFeedbackItems
+        .filter((item) => {
+          if (source && item.source !== source) return false;
+          if (status && item.status !== status) return false;
+          if (sentiment && item.sentiment !== sentiment) return false;
+          if (q.length > 0) {
+            const hay = `${item.summary} ${item.details ?? ""} ${item.category ?? ""} ${item.actorEmail ?? ""}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .map((item) =>
+          redact
+            ? {
+                ...item,
+                actorEmail: item.actorEmail
+                  ? `${item.actorEmail.charAt(0)}***@${item.actorEmail.split("@")[1] ?? ""}`
+                  : null,
+                actorName: null,
+              }
+            : item,
+        );
+      return jsonResponse({
+        app: state.adminFeedbackSummary.app,
+        items: filtered,
+        nextCursor: null,
+        totalMatching: filtered.length,
+      });
+    }
+    if (method === "GET" && p === "/api/admin/feedback/rankings") {
+      return jsonResponse(state.adminFeedbackRankings);
+    }
+    const adminTriageMatch =
+      /^\/api\/admin\/feedback\/items\/([^/]+)\/([^/]+)$/.exec(p);
+    if (adminTriageMatch && method === "PATCH") {
+      const source = decodeURIComponent(adminTriageMatch[1]!);
+      const id = decodeURIComponent(adminTriageMatch[2]!);
+      const patch = parseBody<{
+        status?: "new" | "reviewed" | "resolved" | "ignored";
+        triageNote?: string | null;
+        linearIssueUrl?: string | null;
+      }>(body);
+      const found = state.adminFeedbackItems.find(
+        (item) => item.source === source && item.id === id,
+      );
+      const nextStatus = patch.status ?? found?.status ?? "new";
+      const nextNote =
+        patch.triageNote !== undefined
+          ? patch.triageNote
+          : (found?.triageNote ?? null);
+      const nextLinear =
+        patch.linearIssueUrl !== undefined
+          ? patch.linearIssueUrl
+          : (found?.linearIssueUrl ?? null);
+      if (found) {
+        state.adminFeedbackItems = state.adminFeedbackItems.map((item) =>
+          item.source === source && item.id === id
+            ? {
+                ...item,
+                status: nextStatus,
+                triageNote: nextNote,
+                linearIssueUrl: nextLinear,
+                updatedAt: iso,
+              }
+            : item,
+        );
+      }
+      return jsonResponse({
+        updated: true,
+        source,
+        id,
+        status: nextStatus,
+        triageNote: nextNote,
+        linearIssueUrl: nextLinear,
+        updatedAt: iso,
+      });
+    }
 
     // Organizations
     if (method === "GET" && p === "/api/organizations") return jsonResponse(state.organizations);
@@ -709,6 +884,89 @@ export function EdgeClientTest(
       return jsonResponse(found);
     }
 
+    if (method === "GET" && p === "/v1/email/feedback") {
+      const token = url.searchParams.get("token");
+      if (!token || token === "invalid") {
+        return errorResponse("ValidationError", "Invalid or expired feedback link.", 400);
+      }
+      return jsonResponse(state.emailFeedbackSession);
+    }
+    if (method === "POST" && p === "/v1/email/feedback") {
+      const data = parseBody<{
+        token: string;
+        reason: string;
+        details?: string | null;
+      }>(body);
+      if (!data.token || data.token === "invalid") {
+        return errorResponse("ValidationError", "Invalid or expired feedback link.", 400);
+      }
+      const details = data.details ?? state.emailFeedbackSession.existingDetails ?? null;
+      state.emailFeedbackSubmissions.push({
+        token: data.token,
+        reason: data.reason,
+        details,
+      });
+      state.emailFeedbackSession = {
+        ...state.emailFeedbackSession,
+        existingReason: data.reason,
+        existingDetails: details,
+      };
+      return jsonResponse({
+        recorded: true,
+        id: nextId("ef"),
+        source: state.emailFeedbackSession.source,
+        reason: data.reason,
+        details,
+        updatedAt: iso,
+      });
+    }
+    if (method === "POST" && p === "/api/feedback/reports") {
+      const data = parseBody<{
+        category: "bug" | "feedback" | "feature_request";
+        message: string;
+        route?: string | null;
+        viewport?: string | null;
+        posthogReplayUrl?: string | null;
+      }>(body);
+      const created = {
+        id: nextId("rep"),
+        category: data.category,
+        message: data.message,
+        route: data.route ?? null,
+        viewport: data.viewport ?? null,
+        posthogReplayUrl: data.posthogReplayUrl ?? null,
+        actorEmail: "owner@example.test",
+        actorName: "Alex Owner",
+        userId: state.identity.userId,
+        status: "new" as const,
+        createdAt: now,
+        updatedAt: now,
+      };
+      state.feedbackReports.unshift(created);
+      return jsonResponse(created);
+    }
+    if (method === "POST" && p === "/api/feedback/ratings") {
+      const data = parseBody<{
+        surface: string;
+        targetKey: string;
+        rating: number;
+        reasonTag?: string | null;
+        note?: string | null;
+      }>(body);
+      const created = {
+        id: nextId("rat"),
+        surface: data.surface,
+        targetKey: data.targetKey,
+        userId: state.identity.userId,
+        rating: data.rating,
+        reasonTag: data.reasonTag ?? null,
+        note: data.note ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      state.feedbackRatings.unshift(created);
+      return jsonResponse(created);
+    }
     // Feedback
     if (method === "GET" && p === "/api/feedback") return jsonResponse(state.feedback);
     if (method === "GET" && p === "/api/feedback/access") return jsonResponse(state.feedbackAccess);

@@ -8,11 +8,13 @@
     ".": "./src/index.ts",
     "./api": "./src/api.ts",
     "./schema": "./src/schema.ts",
+    "./schema.internal": "./src/schema.internal.ts",
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
     "effect": "catalog:",
     "drizzle-orm": "catalog:",
+    "@tx-agent-kit/auth": "workspace:*",
     "@tx-agent-kit/query": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*"
   },

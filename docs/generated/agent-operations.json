@@ -1407,6 +1407,102 @@
     "inputSchema": {
       "type": "object",
       "properties": {
+        "since": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "all"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "example": {},
+    "id": "getAdminFeedbackRankings",
+    "command": "admin feedback-rankings",
+    "method": "GET",
+    "path": "/api/admin/feedback/rankings",
+    "access": "systemAdmin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "since": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "all"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "redactPii": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "example": {},
+    "id": "getAdminFeedbackSummary",
+    "command": "admin feedback-summary",
+    "method": "GET",
+    "path": "/api/admin/feedback/summary",
+    "access": "systemAdmin",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
         "tenantId": {
           "type": "string",
           "minLength": 1,
@@ -1978,6 +2074,140 @@
     "method": "GET",
     "path": "/api/organizations/:tenantId/workspaces/:id",
     "access": "member",
+    "scope": "api:read",
+    "effects": {
+      "readOnly": true,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "feature_request",
+                "support_report",
+                "email_exit",
+                "stripe_cancel"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "new",
+                "reviewed",
+                "resolved",
+                "ignored"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sentiment": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "positive",
+                "neutral",
+                "negative"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "all"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "q": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 300
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "redactPii": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "example": {},
+    "id": "listAdminFeedbackItems",
+    "command": "admin feedback-items",
+    "method": "GET",
+    "path": "/api/admin/feedback/items",
+    "access": "systemAdmin",
     "scope": "api:read",
     "effects": {
       "readOnly": true,
@@ -3990,6 +4220,95 @@
     "inputSchema": {
       "type": "object",
       "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "bug",
+            "feedback",
+            "feature_request"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5000
+        },
+        "route": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 500
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "viewport": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "posthogReplayUrl": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 1000
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "category",
+        "message"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "category": "bug",
+      "message": "example"
+    },
+    "id": "submitFeedbackReport",
+    "command": "feedback report",
+    "method": "POST",
+    "path": "/api/feedback/reports",
+    "access": "user",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
         "tenantId": {
           "type": "string",
           "minLength": 1,
@@ -4146,6 +4465,98 @@
       "readOnly": false,
       "billable": false,
       "destructive": true,
+      "idempotent": true
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "feature_request",
+            "support_report",
+            "email_exit",
+            "stripe_cancel"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "new",
+                "reviewed",
+                "resolved",
+                "ignored"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "triageNote": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2000
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "linearIssueUrl": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 500
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "source": "feature_request",
+      "id": "RESOURCE_ID"
+    },
+    "id": "updateAdminFeedbackTriage",
+    "command": "admin feedback-triage",
+    "method": "PATCH",
+    "path": "/api/admin/feedback/items/:source/:id",
+    "access": "systemAdmin",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
       "idempotent": true
     },
     "surfaces": [
@@ -4351,6 +4762,85 @@
       "billable": false,
       "destructive": false,
       "idempotent": false
+    },
+    "surfaces": [
+      "api",
+      "sdk",
+      "cli",
+      "mcp"
+    ]
+  },
+  {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "surface": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "targetKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "rating": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "reasonTag": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 80
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2000
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "surface",
+        "targetKey",
+        "rating"
+      ],
+      "additionalProperties": true
+    },
+    "example": {
+      "surface": "example",
+      "targetKey": "example",
+      "rating": 1
+    },
+    "id": "upsertFeedbackRating",
+    "command": "feedback rate",
+    "method": "POST",
+    "path": "/api/feedback/ratings",
+    "access": "user",
+    "scope": "api:write",
+    "effects": {
+      "readOnly": false,
+      "billable": false,
+      "destructive": false,
+      "idempotent": true
     },
     "surfaces": [
       "api",
