@@ -67,7 +67,7 @@ export const CommandInput = <Msg>(h: Html.H<Msg>, command: CommandParts, options
 /** The list of commands. Chain the items, groups and a `CommandEmpty` on it. */
 export const CommandList = <Msg>(h: Html.H<Msg>, command: CommandParts, options: ClassOption = {}) =>
   command
-    .list(h.div.class(cn("no-scrollbar max-h-72 scroll-py-1 outline-none overflow-x-hidden overflow-y-auto", options.class)))
+    .list(h.div.class(cn("no-scrollbar min-h-[220px] max-h-72 scroll-py-1 outline-none overflow-x-hidden overflow-y-auto", options.class)))
     .attr("data-slot", "command-list")
 
 /** What the list shows while nothing matches: `CommandEmpty(h, command).children("No results found.")`. */

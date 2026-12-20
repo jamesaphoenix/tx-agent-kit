@@ -160,12 +160,49 @@
 }
 
 @media (min-width: 768px) {
+  .app-workbench-body {
+    transition: grid-template-columns 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
   .app-workbench-body[data-sidebar-open="true"] {
-    grid-template-columns: 3.5rem 220px minmax(0, 1fr);
+    grid-template-columns: 3.5rem 228px minmax(0, 1fr);
   }
   .app-workbench-body[data-sidebar-open="false"] {
-    grid-template-columns: 3.5rem minmax(0, 1fr);
+    grid-template-columns: 3.5rem 0px minmax(0, 1fr);
   }
+}
+
+.auth-backdrop {
+  background-color: var(--background);
+  background-image:
+    radial-gradient(
+      60% 55% at 12% 18%,
+      color-mix(in oklch, var(--primary) 6%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      55% 50% at 88% 22%,
+      color-mix(in oklch, var(--muted-foreground) 10%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      50% 45% at 50% 95%,
+      color-mix(in oklch, var(--primary) 4%, transparent),
+      transparent 75%
+    );
+}
+
+.dark .auth-backdrop {
+  background-image:
+    radial-gradient(
+      60% 55% at 15% 15%,
+      color-mix(in oklch, var(--primary) 7%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      50% 45% at 85% 20%,
+      color-mix(in oklch, var(--muted-foreground) 8%, transparent),
+      transparent 72%
+    );
 }
 
 [data-app-page] {

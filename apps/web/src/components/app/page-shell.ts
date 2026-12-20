@@ -3,7 +3,6 @@ import { Schema } from "effect";
 import { Command, Router, UiSchema, type View } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { SendFeedbackDialog } from "@/components/app/send-feedback-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -33,12 +32,13 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Icon } from "@/lib/icon";
+import { Icon, type IconData } from "@/lib/icon";
 import {
   ArrowLeftIcon,
   ArrowUpRightIcon,
   BlocksIcon,
   BookOpenIcon,
+  ChevronLeftIcon,
   HomeIcon,
   LogOutIcon,
   MenuIcon,
@@ -161,33 +161,80 @@ export function AuthLayout<Msg, R = never>(
   options: {
     readonly title: string;
     readonly description: string;
+    readonly icon?: IconData | undefined;
+    readonly backHref?: string | undefined;
+    readonly backLabel?: string | undefined;
     readonly footer?: View.Content<Msg, R> | undefined;
   },
   ...children: ReadonlyArray<View.Content<Msg, R>>
 ) {
-  return h.div.class("flex min-h-svh flex-col bg-muted/35").children(
+  return h.div.class("auth-backdrop flex min-h-svh flex-col").children(
     h.header.class("px-6 py-6 sm:px-10").children(Brand(h)),
     h.main
-      .class("flex flex-1 items-center justify-center px-5 pb-16 pt-6")
+      .class("flex flex-1 items-center justify-center px-5 pb-14 pt-4")
       .children(
-        h.div.class("w-full max-w-[420px]").children(
-          Card(h).attr("aria-labelledby", "auth-heading").children(
-            CardHeader(h).children(
-              CardTitle(h).children(
-                h.h1
-                  .attrs({ id: "auth-heading" })
-                  .class("text-2xl font-semibold tracking-tight")
-                  .children(options.title),
+        h.div.class("w-full max-w-[440px]").children(
+          Card(h, {
+            class:
+              "gap-0 rounded-2xl border-border/80 bg-card/95 p-7 shadow-[0_24px_60px_-24px_rgb(0_0_0/0.12)] backdrop-blur-sm sm:p-9 dark:shadow-[0_24px_60px_-24px_rgb(0_0_0/0.65)]",
+          })
+            .attr("aria-labelledby", "auth-heading")
+            .children(
+              h.div.class("relative flex items-center justify-center pb-5").children(
+                h.a
+                  .class(
+                    "absolute left-0 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
+                  )
+                  .attr("href", options.backHref ?? AppRoute.Home.href())
+                  .children(
+                    Icon(h, ArrowLeftIcon, { class: "size-3.5" }),
+                    options.backLabel ?? "Back",
+                  ),
+                h.span
+                  .class(
+                    "flex size-12 items-center justify-center rounded-2xl border border-border bg-muted/70 text-foreground shadow-xs",
+                  )
+                  .children(
+                    Icon(h, options.icon ?? BlocksIcon, { class: "size-5" }),
+                  ),
               ),
-              CardDescription(h).children(options.description),
+              CardHeader(h, { class: "px-0 pb-6 text-center" }).children(
+                CardTitle(h).children(
+                  h.h1
+                    .attrs({ id: "auth-heading" })
+                    .class("text-2xl font-semibold tracking-tight")
+                    .children(options.title),
+                ),
+                CardDescription(h, { class: "mt-1.5 text-sm" }).children(
+                  options.description,
+                ),
+              ),
+              CardContent(h, { class: "px-0" }).children(...children),
+              options.footer !== undefined
+                ? h.div
+                    .class(
+                      "mt-6 border-t border-border/70 pt-5 text-center text-sm text-muted-foreground",
+                    )
+                    .children(options.footer)
+                : undefined,
+              h.p
+                .class(
+                  "mt-4 text-center text-xs leading-5 text-muted-foreground/85",
+                )
+                .children(
+                  "By continuing, you agree to our ",
+                  h.a
+                    .class("underline underline-offset-4 hover:text-foreground")
+                    .attr("href", AppRoute.Terms.href())
+                    .children("Terms"),
+                  " and ",
+                  h.a
+                    .class("underline underline-offset-4 hover:text-foreground")
+                    .attr("href", AppRoute.Privacy.href())
+                    .children("Privacy Policy"),
+                  ".",
+                ),
             ),
-            CardContent(h).children(...children),
-          ),
-          options.footer !== undefined
-            ? h.div
-                .class("mt-6 text-center text-sm text-muted-foreground")
-                .children(options.footer)
-            : undefined,
         ),
       ),
     h.footer
@@ -459,10 +506,13 @@ export const PageShell = Html.component({
   subscriptions: () => [
     HtmlSubscription.onDocument(
       "keydown",
-      ({ key, meta, ctrl }) =>
-        (meta || ctrl) && key.toLowerCase() === "k"
-          ? PageShellMessage.ToggledPalette()
-          : undefined,
+      ({ key, meta, ctrl }) => {
+        if (!(meta || ctrl)) return undefined;
+        const lower = key.toLowerCase();
+        if (lower === "k") return PageShellMessage.ToggledPalette();
+        if (lower === "b") return PageShellMessage.ToggledSidebar();
+        return undefined;
+      },
       { preventDefault: true },
     ),
   ],
@@ -479,13 +529,20 @@ export const PageShell = Html.component({
     const adminNav = allNav.filter((item) => item.group === "admin");
 
     const filteredPaletteNav = filterNavItems(allNav, model.paletteQuery);
+    const paletteNeedle = model.paletteQuery.trim().toLowerCase();
+    const filteredWorkspaces =
+      paletteNeedle.length === 0
+        ? h.props.workspaces
+        : h.props.workspaces.filter((ws) =>
+            ws.name.toLowerCase().includes(paletteNeedle),
+          );
     const paletteItems = [
-      ...allNav.map((item) => ({
+      ...filteredPaletteNav.map((item) => ({
         value: item.id,
         label: item.title,
         group: "pages",
       })),
-      ...h.props.workspaces.map((ws) => ({
+      ...filteredWorkspaces.map((ws) => ({
         value: `workspace:${ws.id}`,
         label: ws.name,
         group: "workspaces",
@@ -535,18 +592,6 @@ export const PageShell = Html.component({
                     "text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground",
                   )
                   .children("Workspace"),
-                !isMobile
-                  ? Button(h, {
-                      variant: "ghost",
-                      size: "icon-xs",
-                      onPress: PageShellMessage.ToggledSidebar(),
-                    })
-                      .attrs({
-                        "aria-label": "Toggle Sidebar",
-                        title: "Close sidebar",
-                      })
-                      .children(Icon(h, PanelLeftIcon, { class: "size-3.5" }))
-                  : undefined,
               ),
             workspaceSwitcher,
           ),
@@ -716,22 +761,24 @@ export const PageShell = Html.component({
             // Narrow desktop navigation rail
             h.nav
               .class(
-                "hidden flex-col items-center gap-2 border-r border-border bg-background py-4 md:flex",
+                "relative hidden flex-col items-center gap-2 border-r border-border bg-background py-3 md:flex",
               )
               .attr("aria-label", "Main navigation")
               .children(
-                !model.sidebarOpen
-                  ? Button(h, {
-                      variant: "ghost",
-                      size: "icon-sm",
-                      onPress: PageShellMessage.ToggledSidebar(),
-                    })
-                      .attrs({
-                        "aria-label": "Toggle Sidebar",
-                        title: "Open sidebar",
-                      })
-                      .children(Icon(h, PanelLeftIcon, { class: "size-4" }))
-                  : undefined,
+                Button(h, {
+                  variant: "ghost",
+                  size: "icon",
+                  class: "text-muted-foreground hover:text-foreground",
+                  onPress: PageShellMessage.ToggledSidebar(),
+                })
+                  .attrs({
+                    "aria-label": "Toggle Sidebar",
+                    "aria-expanded": model.sidebarOpen ? "true" : "false",
+                    title: model.sidebarOpen
+                      ? "Collapse sidebar (⌘B)"
+                      : "Expand sidebar (⌘B)",
+                  })
+                  .children(Icon(h, PanelLeftIcon, { class: "size-[18px]" })),
                 h.a
                   .class(
                     cn(
@@ -786,34 +833,69 @@ export const PageShell = Html.component({
                       href: AppRoute.PublicFeedback.href(),
                       "aria-label": "Public feedback board",
                     })
-                    .on(
-                      "click",
-                      PageShellMessage.SelectedNavItem({
-                        itemId: "public-feedback",
-                      }),
-                      { preventDefault: true },
-                    )
                     .children(
                       Icon(h, MessageCircleIcon, { class: "size-[18px]" }),
                     ),
                 ),
               ),
 
-            // Desktop contextual sidebar
-            model.sidebarOpen
-              ? h.aside
+            // Desktop contextual sidebar (smooth animated grid slide)
+            h.aside
+              .class(
+                cn(
+                  "relative hidden min-h-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground transition-[border-color] duration-200 md:flex",
+                  model.sidebarOpen
+                    ? "border-r border-sidebar-border"
+                    : "border-r-0",
+                ),
+              )
+              .attrs({
+                "data-slot": "sidebar",
+                "aria-hidden": model.sidebarOpen ? undefined : "true",
+                inert: model.sidebarOpen ? undefined : "",
+              })
+              .children(
+                h.div
                   .class(
-                    "hidden min-h-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex",
+                    cn(
+                      "flex h-full w-[228px] flex-col transition-[opacity,transform] duration-200 ease-out",
+                      model.sidebarOpen
+                        ? "translate-x-0 opacity-100"
+                        : "-translate-x-2 opacity-0 pointer-events-none",
+                    ),
                   )
-                  .attr("data-slot", "sidebar")
-                  .children(sidebarInner(false))
-              : undefined,
+                  .children(sidebarInner(false)),
+              ),
 
             // Main content inset (square outer surface, zero margin/shadow)
             h.div
-              .class("flex min-h-0 min-w-0 flex-col bg-muted/20")
+              .class("relative flex min-h-0 min-w-0 flex-col bg-muted/20")
               .attr("data-slot", "sidebar-inset")
               .children(
+                // Sleek edge slider handle along the sidebar seam
+                Button(h, {
+                  variant: "outline",
+                  size: "icon-xs",
+                  class:
+                    "absolute top-1/2 -left-3 z-20 hidden size-6 -translate-y-1/2 rounded-full bg-background/95 text-muted-foreground shadow-xs opacity-60 transition-all hover:opacity-100 hover:scale-105 hover:text-foreground md:inline-flex",
+                  onPress: PageShellMessage.ToggledSidebar(),
+                })
+                  .attrs({
+                    "aria-label": model.sidebarOpen
+                      ? "Collapse navigation sidebar"
+                      : "Expand navigation sidebar",
+                    title: model.sidebarOpen
+                      ? "Collapse sidebar (⌘B)"
+                      : "Expand sidebar (⌘B)",
+                  })
+                  .children(
+                    Icon(h, ChevronLeftIcon, {
+                      class: cn(
+                        "size-3.5 transition-transform duration-200",
+                        !model.sidebarOpen && "rotate-180",
+                      ),
+                    }),
+                  ),
                 h.div
                   .class("min-h-0 flex-1 overflow-y-auto")
                   .attr("data-app-page", "true")
@@ -836,7 +918,6 @@ export const PageShell = Html.component({
                 .children("/ Workspace console"),
             ),
             h.div.class("flex shrink-0 items-center gap-4").children(
-              SendFeedbackDialog(h, { props: { compact: true } }),
               h.a
                 .class("inline-flex items-center gap-1 hover:text-foreground")
                 .attr("href", AppRoute.SettingsCli.href())
@@ -898,6 +979,8 @@ export const PageShell = Html.component({
                 props: {
                   open: true,
                   inline: true,
+                  filter: "none",
+                  autoHighlight: true,
                   value: model.paletteQuery,
                   items: paletteItems,
                 },
@@ -933,12 +1016,7 @@ export const PageShell = Html.component({
                               CommandItem(h, command, {
                                 value: item.id,
                               })
-                                .on(
-                                  "click",
-                                  PageShellMessage.SelectedNavItem({
-                                    itemId: item.id,
-                                  }),
-                                )
+                                .key(item.id)
                                 .children(
                                   Icon(h, item.icon, { class: "size-4" }),
                                   h.span.children(item.title),
@@ -949,21 +1027,16 @@ export const PageShell = Html.component({
                             ),
                           )
                         : undefined,
-                      h.props.workspaces.length > 0
+                      filteredWorkspaces.length > 0
                         ? CommandGroup(h, command, {
                             group: "workspaces",
                             heading: "Workspaces",
                           }).children(
-                            h.props.workspaces.map((ws) =>
+                            filteredWorkspaces.map((ws) =>
                               CommandItem(h, command, {
                                 value: `workspace:${ws.id}`,
                               })
-                                .on(
-                                  "click",
-                                  PageShellMessage.SelectedPaletteValue({
-                                    value: `workspace:${ws.id}`,
-                                  }),
-                                )
+                                .key(`workspace:${ws.id}`)
                                 .children(
                                   Icon(h, HomeIcon, { class: "size-4" }),
                                   h.span.children(ws.name),

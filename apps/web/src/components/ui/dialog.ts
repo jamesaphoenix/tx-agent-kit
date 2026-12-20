@@ -28,7 +28,7 @@ export const DialogClose = <Msg>(h: Html.H<Msg>, dialog: DialogParts, options: C
 
 /** The layer that dims the page. `DialogContent` draws it for you. */
 export const DialogOverlay = <Msg>(h: Html.H<Msg>, dialog: DialogParts, options: ClassOption = {}) =>
-  dialog.backdrop(h.div.class(cn("data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 isolate z-50", options.class)))?.attr(
+  dialog.backdrop(h.div.class(cn("bg-black/15 transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 isolate z-50", options.class)))?.attr(
     "data-slot",
     "dialog-overlay"
   )
@@ -48,7 +48,7 @@ export const DialogContent = <Msg>(
     .popup(
       h.div.class(
         cn(
-          "bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 grid max-w-[calc(100%-2rem)] gap-4 rounded-xl p-4 text-sm ring-1 duration-100 sm:max-w-sm fixed top-1/2 left-1/2 z-50 w-full -translate-x-1/2 -translate-y-1/2 outline-none",
+          "bg-popover text-popover-foreground ring-foreground/10 grid max-w-[calc(100%-2rem)] gap-4 rounded-xl p-4 text-sm ring-1 transition-[opacity,scale] duration-150 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-ending-style:scale-[0.98] sm:max-w-sm fixed top-1/2 left-1/2 z-50 w-full -translate-x-1/2 -translate-y-1/2 outline-none",
           options.class
         )
       )

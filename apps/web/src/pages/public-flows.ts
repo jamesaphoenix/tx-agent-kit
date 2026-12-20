@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { formatErrorMessage } from "@/lib/errors";
+import { AutoFocusMount, FocusElementCommand } from "@/lib/focus";
 import { organizationSlug } from "@/lib/organization-form";
 import {
   AcceptInvitationCommand,
@@ -374,6 +375,7 @@ export const InvitePage = Html.component({
 const OnboardingMessage = UiSchema.TaggedEnum({
   UpdatedName: { value: Schema.String },
   UpdatedSlug: { value: Schema.String },
+  FocusNextField: { id: Schema.String },
   Submitted: {},
   Succeeded: { orgId: Schema.String },
   Failed: { message: Schema.String },
@@ -395,14 +397,17 @@ export const OnboardingPage = Html.component({
     OnboardingMessage.match(message, {
       UpdatedName: ({ value }) => $.evolve({ name: value, error: "" }),
       UpdatedSlug: ({ value }) => $.evolve({ customSlug: value, error: "" }),
+      FocusNextField: ({ id }) =>
+        $.run(FocusElementCommand.make({ id }).pipe(Command.asNoop)),
       Submitted: () => {
         const name = $.model.name.trim();
         const slug = ($.model.customSlug ?? organizationSlug(name)).trim();
         if (!name || !/^[a-z0-9-]+$/.test(slug)) {
+          const focusId = !name ? "org-name" : "org-slug";
           return $.evolve({
             error:
               "Enter an organization name and a lowercase URL slug (letters, numbers, hyphens).",
-          });
+          }).run(FocusElementCommand.make({ id: focusId }).pipe(Command.asNoop));
         }
         return $.evolve({ busy: true, error: "" }).run(
           CreateOrganizationCommand.make({ payload: { name, slug } }).pipe(
@@ -449,7 +454,7 @@ export const OnboardingPage = Html.component({
               submitLabel: "Create organization",
               submittingLabel: "Creating organization...",
               submitSize: "lg",
-              submitClass: "w-full",
+              submitClass: "h-11 w-full rounded-xl font-medium",
               submitDisabled: !model.name.trim() || !slug,
               error: model.error,
               onSubmit: OnboardingMessage.Submitted(),
@@ -462,7 +467,18 @@ export const OnboardingPage = Html.component({
                 props: { value: model.name, disabled: model.busy },
                 onUpdate: ({ value }) =>
                   OnboardingMessage.UpdatedName({ value }),
-              }).attrs({ id: "org-name", name: "name", placeholder: "Acme" }),
+                class: "h-11 rounded-xl px-3.5",
+              })
+                .attrs({ id: "org-name", name: "name", placeholder: "Acme" })
+                .onMount(AutoFocusMount({}))
+                .on(
+                  "keydown",
+                  (event) =>
+                    event.key === "Enter" && slug.length === 0
+                      ? OnboardingMessage.FocusNextField({ id: "org-slug" })
+                      : undefined,
+                  { preventDefault: slug.length === 0 },
+                ),
             ),
             Field(h).children(
               FieldLabel(h).attr("for", "org-slug").children("URL name"),
@@ -470,6 +486,7 @@ export const OnboardingPage = Html.component({
                 props: { value: slug, disabled: model.busy },
                 onUpdate: ({ value }) =>
                   OnboardingMessage.UpdatedSlug({ value }),
+                class: "h-11 rounded-xl px-3.5",
               }).attrs({ id: "org-slug", name: "slug", placeholder: "acme" }),
               FieldDescription(h).children(
                 "Generated from your organization name. Use lowercase letters, numbers and hyphens.",

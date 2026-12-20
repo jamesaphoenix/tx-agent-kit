@@ -10,6 +10,8 @@ import { buttonVariants } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { localReturnTo } from "@/lib/auth-redirect";
+import { AutoFocusMount, FocusElementCommand } from "@/lib/focus";
+import { LockKeyholeIcon, UserPlusIcon } from "@/lib/icons";
 import {
   RequestPasswordResetCommand,
   ResetPasswordCommand,
@@ -40,6 +42,7 @@ const AuthMessage = UiSchema.TaggedEnum({
   UpdatedName: { value: Schema.String },
   UpdatedEmail: { value: Schema.String },
   UpdatedPassword: { value: Schema.String },
+  FocusNextField: { id: Schema.String },
   Submitted: {},
   Succeeded: { url: Schema.optional(Schema.String) },
   Failed: { message: Schema.String },
@@ -75,6 +78,8 @@ export const AuthPage = Html.component({
       UpdatedName: ({ value }) => $.evolve({ name: value, error: "" }),
       UpdatedEmail: ({ value }) => $.evolve({ email: value, error: "" }),
       UpdatedPassword: ({ value }) => $.evolve({ password: value, error: "" }),
+      FocusNextField: ({ id }) =>
+        $.run(FocusElementCommand.make({ id }).pipe(Command.asNoop)),
       Submitted: () => {
         if ($.props.mode === "sign-up") {
           const check = validateFormInput(SignUpSchema, {
@@ -83,6 +88,12 @@ export const AuthPage = Html.component({
             password: $.model.password,
           });
           if (!check.ok) {
+            const focusId =
+              $.model.name.trim().length === 0
+                ? "auth-name"
+                : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($.model.email.trim())
+                  ? "auth-email"
+                  : "auth-password";
             return $.evolve({
               error:
                 $.model.name.trim().length === 0
@@ -90,7 +101,7 @@ export const AuthPage = Html.component({
                   : $.model.password.length < 12
                     ? "Password must be at least 12 characters."
                     : "Please enter a valid email address and password.",
-            });
+            }).run(FocusElementCommand.make({ id: focusId }).pipe(Command.asNoop));
           }
           return $.evolve({ submitting: true, error: "" }).run(
             SignUpCommand.make(check.value).pipe(
@@ -107,9 +118,14 @@ export const AuthPage = Html.component({
           password: $.model.password,
         });
         if (!check.ok) {
+          const focusId = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+            $.model.email.trim(),
+          )
+            ? "auth-email"
+            : "auth-password";
           return $.evolve({
             error: "Please enter a valid email address and password.",
-          });
+          }).run(FocusElementCommand.make({ id: focusId }).pipe(Command.asNoop));
         }
         return $.evolve({ submitting: true, error: "" }).run(
           SignInCommand.make(check.value).pipe(
@@ -155,8 +171,9 @@ export const AuthPage = Html.component({
       {
         title: signup ? "Create an account" : "Sign in",
         description: signup
-          ? "Enter your details to create your account."
-          : "Enter your email and password to access your account.",
+          ? "Enter your details to get started with your workspace."
+          : "Enter your email and password to access your workspace.",
+        icon: signup ? UserPlusIcon : LockKeyholeIcon,
         footer: h.span.children(
           signup ? "Already have an account? " : "Do not have an account? ",
           h.a
@@ -179,7 +196,7 @@ export const AuthPage = Html.component({
           submitLabel: signup ? "Create account" : "Sign in",
           submittingLabel: signup ? "Creating account..." : "Signing in...",
           submitSize: "lg",
-          submitClass: "w-full",
+          submitClass: "h-11 w-full rounded-xl font-medium",
           error: model.error,
           onSubmit: AuthMessage.Submitted(),
         },
@@ -189,12 +206,23 @@ export const AuthPage = Html.component({
               Input(h, {
                 props: { value: model.name, disabled: model.submitting },
                 onUpdate: ({ value }) => AuthMessage.UpdatedName({ value }),
-              }).attrs({
-                id: "auth-name",
-                name: "name",
-                autocomplete: "name",
-                placeholder: "Your name",
-              }),
+                class: "h-11 rounded-xl px-3.5",
+              })
+                .attrs({
+                  id: "auth-name",
+                  name: "name",
+                  autocomplete: "name",
+                  placeholder: "Your name",
+                })
+                .onMount(AutoFocusMount({}))
+                .on(
+                  "keydown",
+                  (event) =>
+                    event.key === "Enter" && model.email.trim().length === 0
+                      ? AuthMessage.FocusNextField({ id: "auth-email" })
+                      : undefined,
+                  { preventDefault: model.email.trim().length === 0 },
+                ),
             )
           : undefined,
         Field(h).children(
@@ -202,13 +230,24 @@ export const AuthPage = Html.component({
           Input(h, {
             props: { value: model.email, disabled: model.submitting },
             onUpdate: ({ value }) => AuthMessage.UpdatedEmail({ value }),
-          }).attrs({
-            id: "auth-email",
-            name: "email",
-            type: "email",
-            autocomplete: "email",
-            placeholder: "you@example.com",
-          }),
+            class: "h-11 rounded-xl px-3.5",
+          })
+            .attrs({
+              id: "auth-email",
+              name: "email",
+              type: "email",
+              autocomplete: "email",
+              placeholder: "you@example.com",
+            })
+            .onMount(AutoFocusMount({ enabled: !signup }))
+            .on(
+              "keydown",
+              (event) =>
+                event.key === "Enter" && model.password.length === 0
+                  ? AuthMessage.FocusNextField({ id: "auth-password" })
+                  : undefined,
+              { preventDefault: model.password.length === 0 },
+            ),
         ),
         Field(h).children(
           h.div.class("flex items-center justify-between gap-3").children(
@@ -225,11 +264,13 @@ export const AuthPage = Html.component({
           Input(h, {
             props: { value: model.password, disabled: model.submitting },
             onUpdate: ({ value }) => AuthMessage.UpdatedPassword({ value }),
+            class: "h-11 rounded-xl px-3.5",
           }).attrs({
             id: "auth-password",
             name: "password",
             type: "password",
             autocomplete: signup ? "new-password" : "current-password",
+            placeholder: signup ? "Min. 12 characters" : undefined,
           }),
           signup
             ? FieldDescription(h).children("Use at least 12 characters.")
@@ -323,8 +364,11 @@ export const PasswordRecoveryPage = Html.component({
         description: reset
           ? "Choose a password with at least 12 characters."
           : "Enter your email and we will send you a reset link.",
+        icon: LockKeyholeIcon,
+        backHref: AppRoute.SignIn.href(),
+        backLabel: "Sign in",
         footer: h.a
-          .class("font-medium text-foreground hover:text-primary")
+          .class("font-medium text-foreground underline underline-offset-4 hover:text-primary")
           .attr("href", AppRoute.SignIn.href())
           .children("Back to sign in"),
       },
@@ -332,7 +376,7 @@ export const PasswordRecoveryPage = Html.component({
         ? h.div.class("space-y-5").children(
             h.p
               .class(
-                "rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm leading-6",
+                "rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm leading-6",
               )
               .children(
                 reset
@@ -341,7 +385,7 @@ export const PasswordRecoveryPage = Html.component({
               ),
             reset
               ? h.a
-                  .class(buttonVariants({ size: "lg", className: "w-full" }))
+                  .class(buttonVariants({ size: "lg", className: "h-11 w-full rounded-xl font-medium" }))
                   .attr("href", AppRoute.SignIn.href())
                   .children("Sign in")
               : undefined,
@@ -353,7 +397,7 @@ export const PasswordRecoveryPage = Html.component({
               submitLabel: reset ? "Update password" : "Send reset link",
               submittingLabel: "Sending...",
               submitSize: "lg",
-              submitClass: "w-full",
+              submitClass: "h-11 w-full rounded-xl font-medium",
               error: model.error,
               onSubmit: RecoveryMessage.Submitted(),
             },
@@ -364,11 +408,14 @@ export const PasswordRecoveryPage = Html.component({
               Input(h, {
                 props: { value: model.value, disabled: model.submitting },
                 onUpdate: ({ value }) => RecoveryMessage.UpdatedValue({ value }),
-              }).attrs({
-                id: "recovery-field",
-                type: reset ? "password" : "email",
-                placeholder: reset ? undefined : "you@example.com",
-              }),
+                class: "h-11 rounded-xl px-3.5",
+              })
+                .attrs({
+                  id: "recovery-field",
+                  type: reset ? "password" : "email",
+                  placeholder: reset ? "Min. 12 characters" : "you@example.com",
+                })
+                .onMount(AutoFocusMount({})),
             ),
           ),
     );
