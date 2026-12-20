@@ -12,6 +12,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm fetch --frozen-lockfile
 
 FROM deps AS builder
+ENV CI=true
 COPY . .
 RUN pnpm install --frozen-lockfile --offline
 RUN pnpm --filter @tx-agent-kit/web build
