@@ -143,6 +143,7 @@ export default defineConfig(({ command }) => {
       proxy: Object.fromEntries(
         [
           "/api",
+          "/v1",
           "/mcp",
           "/.well-known",
           "/sitemap.xml",

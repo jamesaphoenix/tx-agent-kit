@@ -4,6 +4,7 @@ import {
   stripePaymentsLayer,
 } from "@tx-agent-kit/billing";
 import { Credits } from "@tx-agent-kit/credits";
+import { FeedbackHubService } from "@tx-agent-kit/feedback";
 import { Outbox, eventRow } from "@tx-agent-kit/outbox";
 import {
   failure,
@@ -78,6 +79,33 @@ export const applyStripeEvent = (env: EdgeEnv, event: Stripe.Event) =>
           priceId: sub.items.data[0]?.price.id ?? null,
           updatedAt: event.created * 1000,
         });
+        const details = sub.cancellation_details;
+        const hasCancellationDetails = Boolean(
+          details &&
+            (details.reason !== null ||
+              details.feedback !== null ||
+              details.comment !== null),
+        );
+        if (
+          hasCancellationDetails ||
+          sub.status === "canceled" ||
+          sub.cancel_at_period_end
+        ) {
+          const feedbackHub = yield* FeedbackHubService;
+          yield* feedbackHub.recordCancellationFeedback({
+            stripeSubscriptionId: sub.id,
+            organizationId: tenantId,
+            userId: sub.metadata.userId ?? null,
+            reason: details?.reason ?? null,
+            feedback: details?.feedback ?? null,
+            comment: details?.comment ?? null,
+            canceledAt: sub.canceled_at
+              ? sub.canceled_at * 1000
+              : sub.status === "canceled"
+                ? event.created * 1000
+                : null,
+          });
+        }
         if (accepted && sub.status === "canceled")
           yield* notify(
             env,
@@ -252,7 +280,7 @@ export const applyStripeEvent = (env: EdgeEnv, event: Stripe.Event) =>
       }
       yield* billing.recordWebhookEvent(event.id, event.type);
     }),
-    billingLayer(env),
+    Layer.mergeAll(billingLayer(env), FeedbackHubService.Live),
   );
 
 export const recordRecharge = (

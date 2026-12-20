@@ -44,6 +44,7 @@ import {
 import { extname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { nativeBridge, type NativeBridgeEnv } from "./native-bridge";
+import { handlePrivateFeedback } from "./private-feedback";
 import { handleStripeWebhook } from "./stripe-webhook";
 import { observeHttp } from "./telemetry";
 // scaffold:api-handler-imports
@@ -518,6 +519,12 @@ const feedbackPublicHandlers = HttpApiBuilder.group(
       )
       .handle("listFeedbackComments", (req) =>
         runPublic(operationsById.listFeedbackComments, { ...req.params }),
+      )
+      .handle("getEmailFeedbackSession", (req) =>
+        runPublic(operationsById.getEmailFeedbackSession, { ...req.query }),
+      )
+      .handle("submitEmailFeedback", (req) =>
+        runPublic(operationsById.submitEmailFeedback, { ...req.payload }),
       ),
 );
 
@@ -549,6 +556,12 @@ const feedbackHandlers = HttpApiBuilder.group(
           ...req.params,
           ...req.payload,
         }),
+      )
+      .handle("submitFeedbackReport", (req) =>
+        runAuthed(operationsById.submitFeedbackReport, { ...req.payload }),
+      )
+      .handle("upsertFeedbackRating", (req) =>
+        runAuthed(operationsById.upsertFeedbackRating, { ...req.payload }),
       ),
 );
 
@@ -606,9 +619,25 @@ const modulesPublicHandlers = HttpApiBuilder.group(
 );
 
 const adminHandlers = HttpApiBuilder.group(EdgeApi, "admin", (handlers) =>
-  handlers.handle("adminOrganizations", () =>
-    runAuthed(operationsById.adminOrganizations, {}),
-  ),
+  handlers
+    .handle("adminOrganizations", () =>
+      runAuthed(operationsById.adminOrganizations, {}),
+    )
+    .handle("getAdminFeedbackSummary", (req) =>
+      runAuthed(operationsById.getAdminFeedbackSummary, { ...req.query }),
+    )
+    .handle("listAdminFeedbackItems", (req) =>
+      runAuthed(operationsById.listAdminFeedbackItems, { ...req.query }),
+    )
+    .handle("getAdminFeedbackRankings", (req) =>
+      runAuthed(operationsById.getAdminFeedbackRankings, { ...req.query }),
+    )
+    .handle("updateAdminFeedbackTriage", (req) =>
+      runAuthed(operationsById.updateAdminFeedbackTriage, {
+        ...req.params,
+        ...req.payload,
+      }),
+    ),
 );
 
 const campaignsHandlers = HttpApiBuilder.group(
@@ -735,6 +764,8 @@ function maxBodyBytesForPath(pathname: string): number {
   if (
     pathname === "/api/billing/webhook" ||
     pathname.startsWith("/api/internal/native/") ||
+    pathname.startsWith("/v1/private/feedback/") ||
+    pathname === "/v1/email/feedback" ||
     pathname === "/mcp" ||
     pathname.startsWith("/mcp/")
   ) {
@@ -1031,6 +1062,9 @@ async function routeRequest(
   if (url.pathname.startsWith("/api/internal/native/")) {
     return nativeBridge(request, env);
   }
+  if (url.pathname.startsWith("/v1/private/feedback/")) {
+    return handlePrivateFeedback(request, env);
+  }
   if (url.pathname === "/journal" || url.pathname.startsWith("/journal/")) {
     const location = url.pathname.replace(/^\/journal/, "/blog") + url.search;
     return new Response(null, {
@@ -1060,7 +1094,8 @@ async function routeRequest(
   }
   if (
     !url.pathname.startsWith("/api/") &&
-    !url.pathname.startsWith("/.well-known/")
+    !url.pathname.startsWith("/.well-known/") &&
+    url.pathname !== "/v1/email/feedback"
   ) {
     return serveStaticOrSpa(request, url, env);
   }
@@ -1781,6 +1816,8 @@ export function readProcessOverrides(
     EMAIL_FROM: envSource.EMAIL_FROM,
     GOOGLE_CLIENT_ID: envSource.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: envSource.GOOGLE_CLIENT_SECRET,
+    FEEDBACK_API_TOKEN: envSource.FEEDBACK_API_TOKEN,
+    FEEDBACK_APP_ID: envSource.FEEDBACK_APP_ID,
     OTEL_EXPORTER_OTLP_ENDPOINT: envSource.OTEL_EXPORTER_OTLP_ENDPOINT,
     OTEL_ACCESS_CLIENT_ID: envSource.OTEL_ACCESS_CLIENT_ID,
     OTEL_ACCESS_CLIENT_SECRET: envSource.OTEL_ACCESS_CLIENT_SECRET,

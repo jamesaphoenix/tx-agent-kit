@@ -28,6 +28,8 @@ export const handleStripeWebhook = async (
     return Response.json({ error: "Invalid signature" }, { status: 400 });
   }
   try {
+    // applyStripeEvent updates subscription state, credit ledger, and captures
+    // subscription.cancellation_details (reason, feedback, comment) in feedback_cancellation_details.
     await run(applyStripeEvent(env, event));
     return Response.json({ received: true });
   } catch (error) {

@@ -3,6 +3,7 @@ import { Head } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@/components/app/query-view";
 import { PageHeader, SectionCard } from "@/components/app/section-card";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -12,6 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { AdminOrganizationsQuery } from "@/queries";
+import { AppRoute } from "@/routes";
 
 export const AdminPage = Html.component({
   name: "AdminPage",
@@ -30,6 +32,10 @@ export const AdminPage = Html.component({
         eyebrow: "System administration",
         title: "Product administration",
         description: "Cross-tenant organization overview for system administrators.",
+        actions: h.a
+          .class(buttonVariants({ variant: "secondary", size: "sm" }))
+          .attr("href", AppRoute.AdminFeedback.href())
+          .children("Open Feedback Hub"),
       }),
       SectionCard(
         h,

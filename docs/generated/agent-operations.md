@@ -36,6 +36,8 @@ Scopes are `op:<id>`, `api:read` (non-mutating and non-billable), and `api:write
 | emailPreviews | email previews | admin | api:read | readOnly, idempotent |
 | enrollCampaign | campaigns enroll | admin | api:write |  |
 | feedbackStatus | feedback status | systemAdmin | api:write |  |
+| getAdminFeedbackRankings | admin feedback-rankings | systemAdmin | api:read | readOnly, idempotent |
+| getAdminFeedbackSummary | admin feedback-summary | systemAdmin | api:read | readOnly, idempotent |
 | getBillingCapabilities | billing capabilities | member | api:read | readOnly, idempotent |
 | getCreditAccount | credits balance | member | api:read | readOnly, idempotent |
 | getCreditLedger | credits ledger | member | api:read | readOnly, idempotent |
@@ -49,6 +51,7 @@ Scopes are `op:<id>`, `api:read` (non-mutating and non-billable), and `api:write
 | getSubscription | billing subscription | member | api:read | readOnly, idempotent |
 | getUsage | credits usage | member | api:read | readOnly, idempotent |
 | getWorkspace | workspace get | member | api:read | readOnly, idempotent |
+| listAdminFeedbackItems | admin feedback-items | systemAdmin | api:read | readOnly, idempotent |
 | listApiKeys | keys list | admin | api:read | readOnly, idempotent |
 | listAuditLog | audit list | admin | api:read | readOnly, idempotent |
 | listAutomations | automations list | admin | api:read | readOnly, idempotent |
@@ -81,14 +84,17 @@ Scopes are `op:<id>`, `api:read` (non-mutating and non-billable), and `api:write
 | setEmailPreferences | email subscribe | member | api:write |  |
 | setFeatureStatus | features status | admin | api:write |  |
 | setSpendCap | credits cap | admin | api:write |  |
+| submitFeedbackReport | feedback report | user | api:write |  |
 | topup | billing topup | admin | api:write |  |
 | transferOwnership | org transfer | owner | api:write |  |
 | unassignWorkspaceMember | workspace unassign | admin | api:write | destructive, idempotent |
 | unvoteFeedback | feedback unvote | user | api:write | destructive, idempotent |
+| updateAdminFeedbackTriage | admin feedback-triage | systemAdmin | api:write | idempotent |
 | updateMember | members role | admin | api:write |  |
 | updateOrganization | org update | admin | api:write |  |
 | updateRecharge | billing recharge-settings | admin | api:write |  |
 | updateWorkspace | workspace update | admin | api:write |  |
+| upsertFeedbackRating | feedback rate | user | api:write | idempotent |
 | voteFeature | features vote | member | api:write |  |
 | voteFeedback | feedback vote | user | api:write |  |
 
@@ -402,6 +408,22 @@ These generated shapes validate against their input schemas. Replace fixture val
 }
 ```
 
+### getAdminFeedbackRankings
+
+`pnpm --silent cli api call getAdminFeedbackRankings --input @request.json`
+
+```json
+{}
+```
+
+### getAdminFeedbackSummary
+
+`pnpm --silent cli api call getAdminFeedbackSummary --input @request.json`
+
+```json
+{}
+```
+
 ### getBillingCapabilities
 
 `pnpm --silent cli api call getBillingCapabilities --input @request.json`
@@ -528,6 +550,14 @@ These generated shapes validate against their input schemas. Replace fixture val
   "tenantId": "ORG_ID",
   "id": "RESOURCE_ID"
 }
+```
+
+### listAdminFeedbackItems
+
+`pnpm --silent cli api call listAdminFeedbackItems --input @request.json`
+
+```json
+{}
 ```
 
 ### listApiKeys
@@ -876,6 +906,17 @@ These generated shapes validate against their input schemas. Replace fixture val
 }
 ```
 
+### submitFeedbackReport
+
+`pnpm --silent cli api call submitFeedbackReport --input @request.json`
+
+```json
+{
+  "category": "bug",
+  "message": "example"
+}
+```
+
 ### topup
 
 `pnpm --silent cli api call topup --input @request.json`
@@ -915,6 +956,17 @@ These generated shapes validate against their input schemas. Replace fixture val
 
 ```json
 {
+  "id": "RESOURCE_ID"
+}
+```
+
+### updateAdminFeedbackTriage
+
+`pnpm --silent cli api call updateAdminFeedbackTriage --input @request.json`
+
+```json
+{
+  "source": "feature_request",
   "id": "RESOURCE_ID"
 }
 ```
@@ -967,6 +1019,18 @@ These generated shapes validate against their input schemas. Replace fixture val
 }
 ```
 
+### upsertFeedbackRating
+
+`pnpm --silent cli api call upsertFeedbackRating --input @request.json`
+
+```json
+{
+  "surface": "example",
+  "targetKey": "example",
+  "rating": 1
+}
+```
+
 ### voteFeature
 
 `pnpm --silent cli api call voteFeature --input @request.json`
@@ -1001,3 +1065,5 @@ These routes are classified separately and excluded from business client generat
 - `/api/identity`: Current credential. Credential identity bootstrap.
 - `/api/capabilities`: Current credential plus selected context. Authorised business operation discovery.
 - `/api/unsubscribe/:tenantId/:token`: Unsubscribe token. Token-only email link.
+- `/v1/email/feedback`: HMAC-SHA256 signed 30-day email feedback token. Token-only 1-click email feedback link.
+- `/v1/private/feedback/*`: Bearer FEEDBACK_API_TOKEN (SHA-256 constant-time). Private multi-app Feedback Growth Hub API for feedback-hub MCP and weekly digest.

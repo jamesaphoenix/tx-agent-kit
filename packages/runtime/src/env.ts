@@ -106,6 +106,8 @@ export interface AppEnv<Binding = DatabaseBinding>
   EMAIL_FROM?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  FEEDBACK_API_TOKEN?: string;
+  FEEDBACK_APP_ID?: string;
 }
 
 export type EdgeEnv<Binding = DatabaseBinding> = AppEnv<Binding>;

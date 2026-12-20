@@ -1,13 +1,22 @@
 import {
+  EmailFeedbackSessionQuerySchema,
+  EmailFeedbackSessionResponseSchema,
   Feedback,
   FeedbackComment,
   FeedbackListQuery,
   FeedbackService,
+  SubmitEmailFeedbackInput,
+  SubmitEmailFeedbackResponseSchema,
 } from "@tx-agent-kit/feedback";
 import { Effect, Schema } from "effect";
 import { inControl } from "../context";
+import {
+  getEmailFeedbackSessionByToken,
+  submitEmailFeedbackByToken,
+} from "../feedback-hub";
 import { op } from "../operation";
 import { ID, ListParams, toListQueryInput } from "./shared";
+
 export const feedbackPublicOperations = [
   op(
     "listFeedback",
@@ -53,6 +62,46 @@ export const feedbackPublicOperations = [
     {
       effects: {
         readOnly: true,
+        billable: false,
+        destructive: false,
+        idempotent: true,
+      },
+      public: true,
+      group: "feedbackPublic",
+    },
+  ),
+  op(
+    "getEmailFeedbackSession",
+    "feedback email-session",
+    "GET",
+    "/v1/email/feedback",
+    EmailFeedbackSessionQuerySchema,
+    EmailFeedbackSessionResponseSchema,
+    (c, i) => getEmailFeedbackSessionByToken(c.env, i.token),
+    {
+      protocol: "email-feedback",
+      effects: {
+        readOnly: true,
+        billable: false,
+        destructive: false,
+        idempotent: true,
+      },
+      public: true,
+      group: "feedbackPublic",
+    },
+  ),
+  op(
+    "submitEmailFeedback",
+    "feedback email-submit",
+    "POST",
+    "/v1/email/feedback",
+    SubmitEmailFeedbackInput,
+    SubmitEmailFeedbackResponseSchema,
+    (c, i) => submitEmailFeedbackByToken(c.env, i),
+    {
+      protocol: "email-feedback",
+      effects: {
+        readOnly: false,
         billable: false,
         destructive: false,
         idempotent: true,
