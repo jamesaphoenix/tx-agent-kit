@@ -73,9 +73,17 @@ export interface ConsentOAuthInput {
   readonly oauthQuery: string;
 }
 
+export interface SignInSocialInput {
+  readonly provider: "google" | "github";
+  readonly callbackURL?: string | undefined;
+}
+
 export interface AuthClientShape {
   readonly signIn: (
     input: SignInInput,
+  ) => Effect.Effect<AuthRedirectResult, UiError>;
+  readonly signInSocial: (
+    input: SignInSocialInput,
   ) => Effect.Effect<AuthRedirectResult, UiError>;
   readonly signUp: (
     input: SignUpInput,
@@ -169,6 +177,36 @@ export const AuthClientLive: Layer.Layer<AuthClient> = Layer.sync(
             if (result.error) {
               return Effect.fail(
                 authFailure(result.error, "Unable to sign in. Please try again."),
+              );
+            }
+            const maybeUrl =
+              result.data &&
+              "url" in result.data &&
+              typeof result.data.url === "string"
+                ? result.data.url
+                : undefined;
+            return Effect.succeed(
+              maybeUrl !== undefined ? { url: maybeUrl } : {},
+            );
+          }),
+        ),
+
+      signInSocial: ({ provider, callbackURL }) =>
+        runAuth(
+          () =>
+            client.signIn.social({
+              provider,
+              ...(callbackURL ? { callbackURL } : {}),
+            }),
+          `Unable to continue with ${provider}. Please try again.`,
+        ).pipe(
+          Effect.flatMap((result) => {
+            if (result.error) {
+              return Effect.fail(
+                authFailure(
+                  result.error,
+                  `Unable to continue with ${provider}. Please try again.`,
+                ),
               );
             }
             const maybeUrl =

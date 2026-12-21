@@ -834,7 +834,8 @@ export const App = Html.component({
       query: SessionQuery,
       args: ({ model }) => (isPublicRoute(model.route) ? undefined : {}),
       onChange: (result) =>
-        result._tag === "Success" && !result.waiting && result.value === null
+        (result._tag === "Success" && !result.waiting && result.value === null) ||
+        (result._tag === "Failure" && !result.waiting)
           ? AppMessage.SessionUnauthenticated()
           : undefined,
     },
@@ -886,7 +887,27 @@ export const App = Html.component({
   ],
   update: ($, message) =>
     AppMessage.match(message, {
-      RouteChanged: ({ route, rawSearch }) => $.evolve({ route, rawSearch }),
+      RouteChanged: ({ route, rawSearch }) => {
+        const next = $.evolve({ route, rawSearch });
+        if (isPublicRoute(route)) return next;
+        const sessionResult = $.queries.session;
+        if (
+          sessionResult &&
+          ((sessionResult._tag === "Success" &&
+            !sessionResult.waiting &&
+            sessionResult.value === null) ||
+            (sessionResult._tag === "Failure" && !sessionResult.waiting))
+        ) {
+          const returnTo = routePathForReturnTo(route);
+          return next.run(
+            ClearTenantCommand.make({}).pipe(Command.asNoop),
+            AppNavigation.SignIn.replace({ search: { returnTo } }).pipe(
+              Command.asNoop,
+            ),
+          );
+        }
+        return next;
+      },
       LocationSearchSynced: ({ rawSearch }) =>
         rawSearch === $.model.rawSearch ? $.model : $.evolve({ rawSearch }),
       ToggledTheme: () =>

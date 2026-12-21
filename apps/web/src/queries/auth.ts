@@ -299,6 +299,26 @@ export class VerifyDeviceCodeCommand extends Command.Service<VerifyDeviceCodeCom
   );
 }
 
+export class SignInSocialCommand extends Command.Service<SignInSocialCommand>()(
+  "auth/SignInSocial",
+  {
+    args: {
+      provider: Schema.Literals(["google", "github"]),
+      callbackURL: Schema.optional(Schema.String),
+    },
+    success: AuthRedirectResultSchema,
+    error: UiError,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const auth = yield* AuthClient;
+      return ({ provider, callbackURL }) =>
+        auth.signInSocial({ provider, callbackURL });
+    }),
+  );
+}
+
 export class ConsentOAuthCommand extends Command.Service<ConsentOAuthCommand>()(
   "auth/ConsentOAuth",
   {
@@ -323,6 +343,7 @@ export const AuthLayer = Layer.mergeAll(
   CapabilitiesQuery.layer,
   ModulesQuery.layer,
   SignInCommand.layer,
+  SignInSocialCommand.layer,
   SignUpCommand.layer,
   SignOutCommand.layer,
   UpdateProfileCommand.layer,

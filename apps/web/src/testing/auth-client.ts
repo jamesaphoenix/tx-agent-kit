@@ -25,6 +25,7 @@ export function AuthClientTest(
 ): Layer.Layer<AuthClient> {
   return Layer.succeed(AuthClient, {
     signIn: () => Effect.succeed({}),
+    signInSocial: () => Effect.succeed({}),
     signUp: () => Effect.succeed({}),
     signOut: () => Effect.void,
     getSession: () => Effect.succeed(defaultTestSession),

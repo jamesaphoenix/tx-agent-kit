@@ -168,19 +168,19 @@ export function AuthLayout<Msg, R = never>(
   },
   ...children: ReadonlyArray<View.Content<Msg, R>>
 ) {
-  return h.div.class("auth-backdrop flex min-h-svh flex-col").children(
-    h.header.class("px-6 py-6 sm:px-10").children(Brand(h)),
+  return h.div.class("auth-backdrop flex min-h-dvh flex-col").children(
+    h.header.class("px-6 py-4 sm:px-8").children(Brand(h)),
     h.main
-      .class("flex flex-1 items-center justify-center px-5 pb-14 pt-4")
+      .class("flex flex-1 items-center justify-center px-5 py-2")
       .children(
-        h.div.class("w-full max-w-[440px]").children(
+        h.div.class("w-full max-w-[420px]").children(
           Card(h, {
             class:
-              "gap-0 rounded-2xl border-border/80 bg-card/95 p-7 shadow-[0_24px_60px_-24px_rgb(0_0_0/0.12)] backdrop-blur-sm sm:p-9 dark:shadow-[0_24px_60px_-24px_rgb(0_0_0/0.65)]",
+              "gap-0 rounded-2xl border-border/80 bg-card/95 p-6 shadow-[0_24px_60px_-24px_rgb(0_0_0/0.12)] backdrop-blur-sm sm:p-7 dark:shadow-[0_24px_60px_-24px_rgb(0_0_0/0.65)]",
           })
             .attr("aria-labelledby", "auth-heading")
             .children(
-              h.div.class("relative flex items-center justify-center pb-5").children(
+              h.div.class("relative flex items-center justify-center pb-3").children(
                 h.a
                   .class(
                     "absolute left-0 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
@@ -192,20 +192,20 @@ export function AuthLayout<Msg, R = never>(
                   ),
                 h.span
                   .class(
-                    "flex size-12 items-center justify-center rounded-2xl border border-border bg-muted/70 text-foreground shadow-xs",
+                    "flex size-10 items-center justify-center rounded-xl border border-border bg-muted/70 text-foreground shadow-xs",
                   )
                   .children(
-                    Icon(h, options.icon ?? BlocksIcon, { class: "size-5" }),
+                    Icon(h, options.icon ?? BlocksIcon, { class: "size-4" }),
                   ),
               ),
-              CardHeader(h, { class: "px-0 pb-6 text-center" }).children(
+              CardHeader(h, { class: "px-0 pb-4 text-center" }).children(
                 CardTitle(h).children(
                   h.h1
                     .attrs({ id: "auth-heading" })
-                    .class("text-2xl font-semibold tracking-tight")
+                    .class("text-xl font-semibold tracking-tight sm:text-2xl")
                     .children(options.title),
                 ),
-                CardDescription(h, { class: "mt-1.5 text-sm" }).children(
+                CardDescription(h, { class: "mt-1 text-sm" }).children(
                   options.description,
                 ),
               ),
@@ -213,13 +213,13 @@ export function AuthLayout<Msg, R = never>(
               options.footer !== undefined
                 ? h.div
                     .class(
-                      "mt-6 border-t border-border/70 pt-5 text-center text-sm text-muted-foreground",
+                      "mt-4 border-t border-border/70 pt-3.5 text-center text-sm text-muted-foreground",
                     )
                     .children(options.footer)
                 : undefined,
               h.p
                 .class(
-                  "mt-4 text-center text-xs leading-5 text-muted-foreground/85",
+                  "mt-2.5 text-center text-xs leading-5 text-muted-foreground/85",
                 )
                 .children(
                   "By continuing, you agree to our ",
@@ -238,7 +238,7 @@ export function AuthLayout<Msg, R = never>(
         ),
       ),
     h.footer
-      .class("px-6 pb-5 text-center text-xs text-muted-foreground")
+      .class("px-6 py-3 text-center text-xs text-muted-foreground")
       .children(
         h.a
           .class("hover:text-foreground")
