@@ -434,11 +434,13 @@ export class Metering extends Context.Service<Metering>()(
                   "UPDATE metered_actions SET state='uncertain' WHERE tenant_id=? AND job_id=? AND action_id=? AND state='started'",
                 )
                 .bind(tenantId, jobId, actionId),
+              // Only an action left uncertain needs reconciliation. A retry for an action that
+              // was already recorded must not lock the budget with nothing to reconcile.
               tenant
                 .prepare(
-                  "UPDATE job_budgets SET status='reconciliation' WHERE tenant_id=? AND job_id=? AND status!='closed'",
+                  "UPDATE job_budgets SET status='reconciliation' WHERE tenant_id=? AND job_id=? AND status!='closed' AND EXISTS(SELECT 1 FROM metered_actions WHERE tenant_id=? AND job_id=? AND action_id=? AND state='uncertain')",
                 )
-                .bind(tenantId, jobId),
+                .bind(tenantId, jobId, tenantId, jobId, actionId),
             ]),
           ).pipe(Effect.asVoid),
         requestIncrease: (jobId: string, newBudgetCredits: number) =>
