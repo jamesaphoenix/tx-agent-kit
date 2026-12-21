@@ -7,8 +7,11 @@ import {
   priceUsage,
 } from "@tx-agent-kit/credits";
 import { NativeJobSchema, NativeJobs } from "@tx-agent-kit/native-jobs";
+import { Outbox } from "@tx-agent-kit/outbox";
 import {
+  attempt,
   failure,
+  nativeResumeEventId,
   type DatabaseEnv,
   type DomainError,
   type NativeMessage,
@@ -161,3 +164,102 @@ export const NativeMeterResultSchema: Schema.Decoder<NativeMeterResult> = Schema
   Schema.Struct({ type: Schema.Literal("request"), value: BudgetRequestSchema }),
   Schema.Struct({ type: Schema.Literal("job"), value: NativeJobSchema }),
 ]);
+
+/** Resume a paused job. Returns its resume event to dispatch, or null when this reference resumed nothing. */
+const resumeNativeJob = (tenantId: string, jobId: string, reference: string) =>
+  Effect.gen(function* () {
+    yield* (yield* NativeJobs).resume(jobId, reference);
+    const eventId = yield* attempt(() =>
+      nativeResumeEventId(jobId, reference, tenantId),
+    );
+    const [event] = yield* (yield* Outbox).get(eventId);
+    return event ? eventId : null;
+  });
+
+export const approveNativeBudget = (input: {
+  readonly tenantId: string;
+  readonly jobId: string;
+  readonly requestId: string;
+  readonly expectedRevision: number;
+  readonly newBudgetCredits: number;
+  readonly actorId: string;
+}) =>
+  Effect.gen(function* () {
+    const meteringService = yield* Metering;
+    const request = yield* meteringService.request(input.requestId);
+    const job = yield* (yield* NativeJobs).get(input.jobId);
+    // A pause writes the budget request before the job checkpoint. Approving in between
+    // would leave the job awaiting approval behind an already active budget.
+    if (request.status === "pending" && job.status !== "awaiting_approval")
+      return yield* failure(
+        "conflict",
+        "The job has not paused for this budget request yet",
+      );
+    const budget = yield* meteringService.approve(
+      input.jobId,
+      input.requestId,
+      input.expectedRevision,
+      input.newBudgetCredits,
+      input.actorId,
+    );
+    const resumeEventId = yield* resumeNativeJob(
+      input.tenantId,
+      input.jobId,
+      input.requestId,
+    );
+    return { budget, resumeEventId };
+  });
+
+export const reconcileNativeUsage = (input: {
+  readonly tenantId: string;
+  readonly jobId: string;
+  readonly actionId: string;
+  readonly actualCredits: number;
+  readonly evidence: string;
+  readonly actorId: string;
+}) =>
+  Effect.gen(function* () {
+    const meteringService = yield* Metering;
+    const nativeJobs = yield* NativeJobs;
+    // Closing an ended job's budget marks its interrupted calls uncertain, so they can be priced.
+    if (nativeJobs.isTerminal((yield* nativeJobs.get(input.jobId)).status))
+      yield* meteringService.close(input.jobId);
+    yield* meteringService.reconcile(
+      input.jobId,
+      input.actionId,
+      input.actualCredits,
+      input.evidence,
+      input.actorId,
+    );
+    const job = yield* nativeJobs.get(input.jobId);
+    if (nativeJobs.isTerminal(job.status))
+      return {
+        budget: yield* meteringService.close(input.jobId),
+        resumeEventId: null,
+      };
+    const budget = yield* meteringService.get(input.jobId);
+    if (budget.status !== "active") return { budget, resumeEventId: null };
+    const resumeEventId = yield* resumeNativeJob(
+      input.tenantId,
+      input.jobId,
+      `reconcile:${input.actionId}`,
+    );
+    return { budget, resumeEventId };
+  });
+
+export const rejectNativeBudget = (input: {
+  readonly jobId: string;
+  readonly requestId: string;
+  readonly expectedRevision: number;
+  readonly actorId: string;
+}) =>
+  Effect.gen(function* () {
+    const request = yield* (yield* Metering).reject(
+      input.jobId,
+      input.requestId,
+      input.expectedRevision,
+      input.actorId,
+    );
+    yield* (yield* NativeJobs).cancel(input.jobId);
+    return request;
+  });

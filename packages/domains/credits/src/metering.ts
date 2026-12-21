@@ -180,6 +180,7 @@ export class Metering extends Context.Service<Metering>()(
       return {
         get,
         action,
+        request,
         actions: (jobId: string) =>
           attempt(() =>
             db
@@ -598,7 +599,11 @@ export class Metering extends Context.Service<Metering>()(
                 .bind(actorId, Date.now(), tenantId, id)
                 .run(),
             );
-            return yield* request(id);
+            // The update is a no-op when an approval won the race; report that instead of success.
+            const final = yield* request(id);
+            if (final.status !== "rejected")
+              return yield* failure("conflict", "Budget request was decided concurrently");
+            return final;
           }),
         reconcile: (
           jobId: string,
@@ -624,10 +629,12 @@ export class Metering extends Context.Service<Metering>()(
               row.actualCredits === actualCredits
             )
               return row;
-            if (!["started", "uncertain"].includes(row.state))
+            // A started call may still be running and report its own usage. close() marks
+            // calls interrupted by the end of their job as uncertain.
+            if (row.state !== "uncertain")
               return yield* failure(
                   "conflict",
-                  "Only uncertain or interrupted actions need reconciliation",
+                  "Only uncertain actions need reconciliation",
                 );
             const result = yield* record(jobId, actionId, row.claimToken, {
               credits: actualCredits,
@@ -661,6 +668,12 @@ export class Metering extends Context.Service<Metering>()(
                     "UPDATE metered_actions SET state='released',completed_at=? WHERE tenant_id=? AND job_id=? AND state='reserved'",
                   )
                   .bind(Date.now(), tenantId, jobId),
+                // The job has ended, so a call still marked started can no longer report.
+                tenant
+                  .prepare(
+                    "UPDATE metered_actions SET state='uncertain' WHERE tenant_id=? AND job_id=? AND state='started'",
+                  )
+                  .bind(tenantId, jobId),
                 tenant
                   .prepare(
                     "UPDATE job_budgets SET status=CASE WHEN allocated_credits>0 THEN 'reconciliation' ELSE 'closed' END WHERE tenant_id=? AND job_id=?",
@@ -673,8 +686,6 @@ export class Metering extends Context.Service<Metering>()(
                   .bind(Date.now(), tenantId, jobId),
               ]),
             );
-            const budget = yield* get(jobId);
-            if (budget.status !== "closed") return budget;
             const fundings = yield* attempt(() =>
               db
                 .select()
@@ -690,6 +701,34 @@ export class Metering extends Context.Service<Metering>()(
                   asc(budgetFundings.reservationId),
                 ),
             );
+            // approve() holds an increase before writing its funding. A crash in between
+            // leaves a hold no funding covers and the expiry sweep skips. No request can be
+            // approved after the batch above, so release those holds now.
+            const funded = new Set(fundings.map((row) => row.reservationId));
+            for (const { id } of yield* attempt(() =>
+              db
+                .select({ id: budgetRequests.id })
+                .from(budgetRequests)
+                .where(
+                  and(
+                    eq(budgetRequests.tenantId, tenantId),
+                    eq(budgetRequests.jobId, jobId),
+                  ),
+                ),
+            )) {
+              const reservationId = `${jobId}:budget:${id}`;
+              if (funded.has(reservationId)) continue;
+              yield* credits
+                .releaseInternal(reservationId)
+                .pipe(
+                  Effect.catchIf(
+                    (error) => error.code === "not_found",
+                    () => Effect.void,
+                  ),
+                );
+            }
+            const budget = yield* get(jobId);
+            if (budget.status !== "closed") return budget;
             const recorded = yield* attempt(() =>
               db
                 .select()
