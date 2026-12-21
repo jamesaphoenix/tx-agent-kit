@@ -588,6 +588,8 @@ const emitCommandOutput = <A>(
   data: A,
   shared: SharedCliOptions,
   formatHuman?: (value: A) => string,
+  /** False when the command is about to fail (for example a failing doctor). */
+  ok = true,
 ): Effect.Effect<void, never, CliOutputWriter> =>
   Effect.gen(function* () {
     const writer = yield* CliOutputWriter;
@@ -599,7 +601,7 @@ const emitCommandOutput = <A>(
       return;
     }
     const envelope = {
-      ok: true,
+      ok,
       data,
       meta: {
         command: commandName,
@@ -828,7 +830,7 @@ const devDoctorCommand = Command.make("doctor", {}, () =>
     const doctor = yield* LocalDoctor;
     const root = yield* state.repositoryRoot();
     const report = yield* doctor.runDoctor(root);
-    yield* emitCommandOutput("dev doctor", report, shared, formatDoctorHuman);
+    yield* emitCommandOutput("dev doctor", report, shared, formatDoctorHuman, report.ok);
     if (!report.ok) {
       return yield* new CliCommandError({
           code: "DOCTOR_FAILED",
@@ -1163,6 +1165,7 @@ const setupDoctorCommand = Command.make(
           report,
           shared,
           formatDoctorHuman,
+          report.ok,
         );
         if (!report.ok) {
           return yield* new CliCommandError({

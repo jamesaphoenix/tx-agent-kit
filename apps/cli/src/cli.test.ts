@@ -1189,4 +1189,19 @@ describe("tx-kit Effect 4 CLI", () => {
       });
     }
   });
+
+  // A failing doctor exited 1 but printed {"ok": true, "data": {"ok": false}}, so a script or
+  // agent reading the envelope's ok treated an unhealthy worktree as healthy.
+  it("dev doctor --json reports ok:false in the envelope when a check fails", async () => {
+    const repo = await makeTempGitRepo();
+    await mkdir(join(repo, "state"), { recursive: true });
+    await writeFile(join(repo, "state/worktree-postgres.json"), "not json");
+    const harness = makeTestHarness(repo);
+    await harness.run(["dev", "doctor", "--json"]);
+    const out = JSON.parse(harness.stdout()) as { ok: boolean; data: { ok: boolean } };
+    expect(out.data.ok).toBe(false);
+    expect(out.ok).toBe(false);
+    expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
+  });
 });
