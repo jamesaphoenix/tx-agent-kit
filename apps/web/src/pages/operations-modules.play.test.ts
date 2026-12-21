@@ -369,6 +369,7 @@ describe("Operations modules and ResourceExplorer", () => {
                 trigger: "user.signed_up",
                 steps: [{ delayMs: 0, subject: "Hi", body: "Welcome" }],
                 createdAt: 1_700_000_100_000,
+                cancelledAt: null,
               },
               {
                 id: "camp-2",
@@ -377,6 +378,7 @@ describe("Operations modules and ResourceExplorer", () => {
                 trigger: "user.inactive",
                 steps: [{ delayMs: 0, subject: "Come back", body: "Miss you" }],
                 createdAt: 1_700_000_200_000,
+                cancelledAt: null,
               },
             ],
           },
@@ -404,6 +406,38 @@ describe("Operations modules and ResourceExplorer", () => {
           yield* play.expect(winbackInput).toHaveValue("bob@example.test");
         }).pipe(env.provide);
       }),
+  );
+
+  it.effect("CampaignsPage marks a cancelled campaign and stops enrollment", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/campaigns",
+        edge: {
+          campaigns: [
+            {
+              id: "camp-1",
+              tenantId: "org-1",
+              name: "Welcome Series",
+              trigger: "user.signed_up",
+              steps: [{ delayMs: 0, subject: "Hi", body: "Welcome" }],
+              createdAt: 1_700_000_100_000,
+              cancelledAt: 1_700_000_300_000,
+            },
+          ],
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(CampaignsPage, {
+          tenantId: "org-1",
+          admin: true,
+        });
+        yield* play.expect(Locator.text("Cancelled")).toExist();
+        yield* play
+          .expect(HtmlLocator.role("button", { name: "Enroll" }))
+          .toBeAbsent();
+      }).pipe(env.provide);
+    }),
   );
 
   it.effect("AutomationsPage creates a schedule and pauses/resumes it", () =>

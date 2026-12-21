@@ -277,10 +277,10 @@ export const CampaignsPage = Html.component({
           ? SectionCard(
               h,
               {
-                title: moduleDisabled ? "Module status" : "Active campaigns",
+                title: moduleDisabled ? "Module status" : "Campaigns",
                 description: moduleDisabled
                   ? "Email campaigns is an optional module."
-                  : "Enroll recipients or cancel pending deliveries.",
+                  : "Enroll recipients or cancel a campaign for good.",
               },
               QueryView(h, h.queries.campaigns, {
                 isEmpty: (rows) => rows.length === 0,
@@ -305,58 +305,64 @@ export const CampaignsPage = Html.component({
                                     `Trigger: ${camp.trigger} (${camp.steps.length} step${camp.steps.length === 1 ? "" : "s"})`,
                                   ),
                               ),
-                              Badge(h, { variant: "outline" }).children(
-                                camp.trigger,
-                              ),
+                              camp.cancelledAt === null
+                                ? Badge(h, { variant: "outline" }).children(
+                                    camp.trigger,
+                                  )
+                                : Badge(h, { variant: "secondary" }).children(
+                                    "Cancelled",
+                                  ),
                             ),
-                          h.form
-                            .class("flex flex-wrap items-center gap-2")
-                            .on(
-                              "submit",
-                              CampaignsMessage.SubmittedEnroll({
-                                campaignId: camp.id,
-                              }),
-                            )
-                            .children(
-                              Input(h, {
-                                props: {
-                                  value:
-                                    model.enrollEmailByCampaign[camp.id] ?? "",
-                                  disabled: model.submitting,
-                                },
-                                onUpdate: ({ value }) =>
-                                  CampaignsMessage.UpdatedEnrollEmail({
-                                    campaignId: camp.id,
-                                    value,
-                                  }),
-                                class: "max-w-xs",
-                              }).attrs({
-                                type: "email",
-                                "aria-label": `Recipient email for ${camp.name}`,
-                                placeholder: "recipient@example.com",
-                              }),
-                              Button(h, {
-                                size: "sm",
-                                props: {
-                                  disabled: model.submitting,
-                                  type: "submit",
-                                },
-                              }).children("Enroll"),
-                              ConfirmAction(h, {
-                                key: `cancel-camp-${camp.id}`,
-                                props: {
-                                  label: "Cancel enrollments",
-                                  description:
-                                    "Pending campaign steps will be stopped.",
-                                },
-                                onEmit: {
-                                  Confirmed: () =>
-                                    CampaignsMessage.ConfirmedCancel({
+                          camp.cancelledAt === null
+                            ? h.form
+                              .class("flex flex-wrap items-center gap-2")
+                              .on(
+                                "submit",
+                                CampaignsMessage.SubmittedEnroll({
+                                  campaignId: camp.id,
+                                }),
+                              )
+                              .children(
+                                Input(h, {
+                                  props: {
+                                    value:
+                                      model.enrollEmailByCampaign[camp.id] ?? "",
+                                    disabled: model.submitting,
+                                  },
+                                  onUpdate: ({ value }) =>
+                                    CampaignsMessage.UpdatedEnrollEmail({
                                       campaignId: camp.id,
+                                      value,
                                     }),
-                                },
-                              }),
-                            ),
+                                  class: "max-w-xs",
+                                }).attrs({
+                                  type: "email",
+                                  "aria-label": `Recipient email for ${camp.name}`,
+                                  placeholder: "recipient@example.com",
+                                }),
+                                Button(h, {
+                                  size: "sm",
+                                  props: {
+                                    disabled: model.submitting,
+                                    type: "submit",
+                                  },
+                                }).children("Enroll"),
+                                ConfirmAction(h, {
+                                  key: `cancel-camp-${camp.id}`,
+                                  props: {
+                                    label: "Cancel campaign",
+                                    description:
+                                      "Pending steps stop and nobody new is enrolled. This cannot be undone.",
+                                  },
+                                  onEmit: {
+                                    Confirmed: () =>
+                                      CampaignsMessage.ConfirmedCancel({
+                                        campaignId: camp.id,
+                                      }),
+                                  },
+                                }),
+                              )
+                            : undefined,
                         ),
                     ),
                   ),
