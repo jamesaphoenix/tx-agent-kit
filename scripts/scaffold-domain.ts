@@ -126,7 +126,13 @@ await put(`${directory}/src/testing.ts`, generated.factory);
 const scopeFields = scope === "workspace" ? ", workspaceId: Schema.String" : "";
 const route = `/api/organizations/:tenantId/${scope === "workspace" ? "workspaces/:workspaceId/" : ""}${name}`;
 const createPayload = `{ ${fields.map((f) => `${f.key}: i.${f.key}`).join(", ")} }`;
-const updatePayload = `{ ${fields.map((f) => `...(i.${f.key} !== undefined ? { ${f.key}: i.${f.key} } : {})`).join(", ")} }`;
+const changedField = (key: string) =>
+  `i.${key} !== undefined ? { ${key}: i.${key} } : {}`;
+// A lone field needs no wrapping object; lint rejects the redundant spread.
+const updatePayload =
+  fields.length === 1
+    ? changedField(fields[0].key)
+    : `{ ${fields.map((f) => `...(${changedField(f.key)})`).join(", ")} }`;
 
 await put(
   `packages/application/src/operations/${name}.ts`,
