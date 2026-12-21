@@ -45,6 +45,7 @@ export const CampaignSchema = Schema.Struct({
   trigger: Schema.String,
   steps: Schema.Array(CampaignStepSchema),
   createdAt: Schema.Int,
+  cancelledAt: Schema.NullOr(Schema.Int),
 });
 export type CampaignRecord = typeof CampaignSchema.Type;
 

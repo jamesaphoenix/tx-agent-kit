@@ -345,7 +345,7 @@ const advanceEnrollment = (
       database.batch([
         database
           .prepare(
-            "INSERT INTO email_sends (id, tenant_id, recipient, subject, body, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT DO NOTHING",
+            "INSERT INTO email_sends (id, tenant_id, recipient, subject, body, status, created_at) SELECT ?, ?, ?, ?, ?, 'pending', ? WHERE EXISTS (SELECT 1 FROM email_enrollments WHERE id = ? AND tenant_id = ? AND step = ? AND completed_at IS NULL) ON CONFLICT DO NOTHING",
           )
           .bind(
             `${row.id}:${row.step}`,
@@ -354,10 +354,13 @@ const advanceEnrollment = (
             step.subject,
             step.body,
             now,
+            row.id,
+            row.tenant_id,
+            row.step,
           ),
         database
           .prepare(
-            "UPDATE email_enrollments SET step = ?, next_step_at = ?, completed_at = ? WHERE id = ? AND tenant_id = ? AND step = ?",
+            "UPDATE email_enrollments SET step = ?, next_step_at = ?, completed_at = ? WHERE id = ? AND tenant_id = ? AND step = ? AND completed_at IS NULL",
           )
           .bind(
             row.step + 1,
@@ -378,7 +381,7 @@ export const sweepCampaigns = (database: DatabaseBinding, env: EdgeEnv) =>
     const { results } = yield* attempt(() =>
       database
         .prepare(
-          "SELECT e.id, e.tenant_id, e.campaign_id, e.recipient, e.step, c.steps FROM email_enrollments e LEFT JOIN email_campaigns c ON c.id = e.campaign_id AND c.tenant_id = e.tenant_id WHERE e.completed_at IS NULL AND e.next_step_at <= ? ORDER BY e.next_step_at, e.id LIMIT 50",
+          "SELECT e.id, e.tenant_id, e.campaign_id, e.recipient, e.step, c.steps FROM email_enrollments e LEFT JOIN email_campaigns c ON c.id = e.campaign_id AND c.tenant_id = e.tenant_id WHERE e.completed_at IS NULL AND c.cancelled_at IS NULL AND e.next_step_at <= ? ORDER BY e.next_step_at, e.id LIMIT 50",
         )
         .bind(now)
         .all<DueEnrollment>(),
