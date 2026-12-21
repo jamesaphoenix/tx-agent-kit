@@ -25,6 +25,19 @@ describe("ProcessSupervisor", () => {
       }).pipe(Effect.provide(LocalRuntimeLive)),
     );
     expect(exit._tag).toBe("Failure");
+
+    const failedOutput = await Effect.runPromiseExit(
+      Effect.gen(function* () {
+        const proc = yield* ProcessSupervisor;
+        return yield* proc.runCommandOutput(process.execPath, [
+          "-e",
+          "process.stdout.write('partial');process.stderr.write('real-cause');process.exit(3)",
+        ]);
+      }).pipe(Effect.provide(LocalRuntimeLive)),
+    );
+    expect(failedOutput._tag).toBe("Failure");
+    expect(JSON.stringify(failedOutput)).toContain('"exitCode":3');
+    expect(JSON.stringify(failedOutput)).toContain("real-cause");
   });
 
   it("releases directory lock cleanly when scope exits or fails", async () => {

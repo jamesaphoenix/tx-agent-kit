@@ -18,6 +18,7 @@ import {
   causeMessage,
   isPlatformNotFound,
 } from "./errors.ts";
+import { commandOutput } from "./process.ts";
 
 export const DEFAULT_API_PORT = 4000;
 export const DEFAULT_WEB_PORT = 3310;
@@ -508,18 +509,27 @@ export class WorktreeState extends Context.Service<
         cwd: string,
         args: readonly string[],
       ): Effect.Effect<string, LocalRuntimeError> =>
-        spawner
-          .string(ChildProcess.make("git", [...args], { cwd }))
-          .pipe(
-            Effect.map((out) => out.trim()),
-            Effect.mapError(
-              (error) =>
-                new LocalRuntimeError({
-                  code: "GIT_FAILED",
-                  message: `git ${args.join(" ")} failed in ${cwd}: ${error.message}`,
-                }),
-            ),
-          );
+        commandOutput(spawner, ChildProcess.make("git", [...args], { cwd })).pipe(
+          Effect.mapError(
+            (error) =>
+              new LocalRuntimeError({
+                code: "GIT_FAILED",
+                message: `git ${args.join(" ")} failed in ${cwd}: ${error.message}`,
+              }),
+          ),
+          Effect.flatMap(({ exitCode, stdout, stderr }) => {
+            const out = stdout.trim();
+            if (exitCode === 0 && out.length > 0) return Effect.succeed(out);
+            const reason =
+              exitCode === 0 ? "printed nothing" : `exited with code ${exitCode}`;
+            return Effect.fail(
+              new LocalRuntimeError({
+                code: "GIT_FAILED",
+                message: `git ${args.join(" ")} ${reason} in ${cwd}: ${stderr.trim()}`,
+              }),
+            );
+          }),
+        );
 
       const repositoryRoot = (
         cwd = process.cwd(),

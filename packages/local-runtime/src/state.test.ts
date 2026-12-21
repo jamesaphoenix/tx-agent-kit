@@ -322,4 +322,22 @@ describe("WorktreeState", () => {
       await rm(other, { recursive: true, force: true });
     }
   });
+
+  // spawner.string collects stdout without checking the exit code, so a failed git command
+  // returned "" and repositoryRoot succeeded with an empty path outside any repository.
+  it("fails repositoryRoot outside a git repository, with git's own message", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "local-runtime-no-repo-"));
+    try {
+      const exit = await Effect.runPromiseExit(
+        Effect.gen(function* () {
+          const state = yield* WorktreeState;
+          return yield* state.repositoryRoot(dir);
+        }).pipe(Effect.provide(LocalRuntimeLive)),
+      );
+      expect(exit._tag).toBe("Failure");
+      expect(JSON.stringify(exit)).toMatch(/not a git repository/i);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
