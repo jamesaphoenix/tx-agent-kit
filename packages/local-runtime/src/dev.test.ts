@@ -69,12 +69,14 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             token: "b".repeat(64),
             ports: { api: 4000, web: 3310, dispatcher: 14311, devtoolsMcp: 4779 },
           }),
-        configureLocalPostgresEnv: () =>
-          Effect.succeed({
+        configureLocalPostgresEnv: () => {
+          events.push("configureLocalPostgresEnv");
+          return Effect.succeed({
             CONTROL_DB: "postgres://wt_a:secret@127.0.0.1:55432/control_db",
             SHARD_0: "postgres://wt_a:secret@127.0.0.1:55432/shard_0",
             SHARD_1: "postgres://wt_a:secret@127.0.0.1:55432/shard_1",
-          }),
+          });
+        },
         waitForLocalEndpoint: (url: string) => {
           events.push(`waitForLocalEndpoint:${url}`);
           return Effect.fail(
@@ -154,6 +156,7 @@ describe("DevRuntime lock ordering & Node supervision", () => {
         "readActiveRuntime",
         "ensureLocalSecrets",
         "runCommand:pnpm --silent cli dev seed --all",
+        "configureLocalPostgresEnv",
         "acquireDirectoryLock:state",
         "runCommand:pnpm build",
         "spawnSupervised:api:pnpm exec",

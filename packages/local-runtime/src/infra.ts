@@ -403,11 +403,12 @@ export class LocalInfra extends Context.Service<
       > =>
         Effect.gen(function* () {
           const context = yield* ensureWorktreeContext(root);
-          const postgresUrls = yield* configureLocalPostgresEnv(root);
           yield* processes.runCommand("pnpm", ["db:migrate:local"], {
             cwd: root,
             stderrOnly: true,
           });
+          // Migrating (re)starts Postgres, which can change its port, so read the URLs afterwards.
+          const postgresUrls = yield* configureLocalPostgresEnv(root);
           return {
             context,
             postgresUrls,

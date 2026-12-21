@@ -66,7 +66,6 @@ export class DevRuntime extends Context.Service<
             const root = options.root ?? (yield* state.repositoryRoot());
             const context = yield* infra.ensureWorktreeContext(root);
             const execution = yield* state.readExecutionConfiguration(root);
-            const postgresUrls = yield* infra.configureLocalPostgresEnv(root);
 
             // Serialize concurrent `pnpm dev` launches before checking runtime,
             // seeding, or building. Uses a dedicated `state/dev` lock so the
@@ -112,6 +111,9 @@ export class DevRuntime extends Context.Service<
                 { cwd: root, stderrOnly: true },
               );
             }
+
+            // Seeding (re)starts Postgres, which can change its port, so read the URLs afterwards.
+            const postgresUrls = yield* infra.configureLocalPostgresEnv(root);
 
             yield* processes.acquireDirectoryLock(path.join(root, "state"), {
               staleMs: 10_000,

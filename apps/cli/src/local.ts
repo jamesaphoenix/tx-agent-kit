@@ -559,12 +559,12 @@ export const withLocal = <A, E, R>(
         yield* state.assertWorktreeAvailable(root);
         const context = yield* infra.ensureWorktreeContext(root);
         const secrets = yield* seed.ensureLocalSecrets(root);
-        const urls = yield* infra.configureLocalPostgresEnv(root);
-
         yield* processes.runCommand("pnpm", ["db:migrate:local"], {
           cwd: root,
           stderrOnly: true,
         });
+        // Migrating (re)starts Postgres, which can change its port, so read the URLs afterwards.
+        const urls = yield* infra.configureLocalPostgresEnv(root);
 
         let runtimeRef: ReturnType<typeof openNodeAppEnv> | undefined;
 
@@ -731,14 +731,14 @@ export const seedLocalPersonas = (
         yield* state.assertWorktreeAvailable(root);
         const context = yield* infra.ensureWorktreeContext(root);
         const secrets = yield* seed.ensureLocalSecrets(root);
-        const urls = yield* infra.configureLocalPostgresEnv(root);
-
         if (!runtimeActive) {
           yield* processes.runCommand("pnpm", ["db:migrate:local"], {
             cwd: root,
             stderrOnly: true,
           });
         }
+        // Migrating (re)starts Postgres, which can change its port, so read the URLs afterwards.
+        const urls = yield* infra.configureLocalPostgresEnv(root);
 
         const opened = yield* Effect.acquireRelease(
           Effect.sync(() =>
