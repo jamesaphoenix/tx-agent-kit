@@ -92,6 +92,10 @@ const STRING_ONLY_FIELDS = new Set([
   "trigger",
 ]);
 
+// Every identifier is a string, whatever it looks like: `--run-id 123` must not become 123.
+const isStringOnlyField = (field: string): boolean =>
+  STRING_ONLY_FIELDS.has(field) || /Ids?$/.test(field);
+
 const decodeJsonValueOption = Schema.decodeOption(
   Schema.fromJsonString(Schema.Json),
 );
@@ -107,7 +111,7 @@ export const coerceCliFieldValue = (field: string, raw: string): JsonValue => {
     const parsed = decodeJsonValueOption(raw);
     if (Option.isSome(parsed)) return parsed.value;
   }
-  if (/^-?\d+$/.test(raw) && !STRING_ONLY_FIELDS.has(field)) {
+  if (/^-?\d+$/.test(raw) && !isStringOnlyField(field)) {
     return Number(raw);
   }
   return raw;
