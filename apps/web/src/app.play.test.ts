@@ -5,6 +5,7 @@ import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { App } from "@/app";
+import { getActiveTenantId } from "@/lib/edge-client";
 import { UiError } from "@/lib/errors";
 import { AppRoute } from "@/routes";
 import { defaultTestSession, makeWebTestEnv } from "@/testing";
@@ -13,6 +14,15 @@ const sessionUnavailable = new UiError({
   code: "AuthError",
   message: "Session service unavailable.",
 });
+
+const twoOrganizations = [
+  { id: "org-1", name: "Acme Corp", role: "owner" },
+  { id: "org-2", name: "Beta Labs", role: "owner" },
+];
+
+const activeOrgName = Locator.text("Beta Labs").pipe(
+  Locator.inside(Locator.attr("data-app-status", "true")),
+);
 
 describe("App session handling", () => {
   it.effect(
@@ -75,6 +85,61 @@ describe("App session handling", () => {
           yield* play.click(HtmlLocator.role("button", { name: "Retry" }));
           yield* play.expect(HtmlLocator.label("Full name")).toExist();
           expect(sessionCalls).toBe(2);
+        }).pipe(env.provide);
+      }),
+  );
+
+  it.effect(
+    "reopens a tenant page in the organization the session last selected",
+    () =>
+      Effect.gen(function* () {
+        const env = makeWebTestEnv({
+          url: "/settings/members",
+          edge: { organizations: twoOrganizations },
+          auth: {
+            getSession: () =>
+              Effect.succeed({
+                ...defaultTestSession,
+                session: {
+                  ...defaultTestSession.session,
+                  activeOrganizationId: "org-2",
+                },
+              }),
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.expect(activeOrgName).toExist();
+          expect(getActiveTenantId()).toBe("org-2");
+        }).pipe(env.provide);
+      }),
+  );
+
+  it.effect(
+    "remembers an organization picked on a tenant page in the session",
+    () =>
+      Effect.gen(function* () {
+        const activated: Array<string> = [];
+        const env = makeWebTestEnv({
+          url: "/settings/members",
+          edge: { organizations: twoOrganizations },
+          auth: {
+            setActiveOrganization: (organizationId) =>
+              Effect.sync(() => {
+                activated.push(organizationId);
+              }),
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.change(
+            HtmlLocator.role("combobox", { name: "Switch organization" }),
+            "org-2",
+          );
+          yield* play.expect(activeOrgName).toExist();
+          expect(activated).toEqual(["org-2"]);
         }).pipe(env.provide);
       }),
   );

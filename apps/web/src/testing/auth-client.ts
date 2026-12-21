@@ -33,6 +33,7 @@ export function AuthClientTest(
     changePassword: () => Effect.void,
     listSessions: () => Effect.succeed([defaultTestSession.session]),
     revokeSession: () => Effect.void,
+    setActiveOrganization: () => Effect.void,
     requestPasswordReset: () => Effect.void,
     resetPassword: () => Effect.void,
     verifyDeviceCode: () => Effect.void,

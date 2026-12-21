@@ -246,6 +246,24 @@ export class RevokeSessionCommand extends Command.Service<RevokeSessionCommand>(
   );
 }
 
+export class SetActiveOrganizationCommand extends Command.Service<SetActiveOrganizationCommand>()(
+  "auth/SetActiveOrganization",
+  {
+    args: { organizationId: Schema.String },
+    success: Schema.Struct({ ok: Schema.Boolean }),
+    error: UiError,
+    invalidates: () => [SessionTag],
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const auth = yield* AuthClient;
+      return ({ organizationId }) =>
+        auth.setActiveOrganization(organizationId).pipe(Effect.as({ ok: true }));
+    }),
+  );
+}
+
 export class RequestPasswordResetCommand extends Command.Service<RequestPasswordResetCommand>()(
   "auth/RequestPasswordReset",
   {
@@ -349,6 +367,7 @@ export const AuthLayer = Layer.mergeAll(
   UpdateProfileCommand.layer,
   ChangePasswordCommand.layer,
   RevokeSessionCommand.layer,
+  SetActiveOrganizationCommand.layer,
   RequestPasswordResetCommand.layer,
   ResetPasswordCommand.layer,
   VerifyDeviceCodeCommand.layer,

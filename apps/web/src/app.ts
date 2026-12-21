@@ -68,6 +68,7 @@ import {
   OrganizationsQuery,
   PermissionsQuery,
   SessionQuery,
+  SetActiveOrganizationCommand,
   SignOutCommand,
   WorkspacesQuery,
 } from "@/queries";
@@ -705,6 +706,7 @@ const AuthenticatedApp = Html.component({
     userName: Schema.String,
     userEmail: Schema.String,
     sessionId: Schema.String,
+    activeOrganizationId: Schema.NullOr(Schema.String),
     modules: Schema.Array(Schema.String),
     theme: Schema.Literals(["light", "dark"]),
   }),
@@ -725,7 +727,7 @@ const AuthenticatedApp = Html.component({
   },
 }).make({
   init: ($) => ({
-    selectedOrgId: routeOrgId($.props.route),
+    selectedOrgId: routeOrgId($.props.route) ?? $.props.activeOrganizationId,
   }),
   subscriptions: ({ props }) => [
     Router.subscription(AppRoute, props.route, (route) =>
@@ -736,25 +738,41 @@ const AuthenticatedApp = Html.component({
   ],
   update: ($, message) =>
     AuthAppMessage.match(message, {
-      SelectedOrganization: ({ orgId }) =>
-        $.props.route._tag === "Dashboard"
-          ? $.evolve({ selectedOrgId: orgId }).run(
+      SelectedOrganization: ({ orgId }) => {
+        // The session remembers the choice, so a reload or a new tab opens
+        // any tenant page in this organization. If saving it fails, the
+        // switch still applies to this tab.
+        const remember = SetActiveOrganizationCommand.make({
+          organizationId: orgId,
+        }).pipe(
+          Command.match({
+            onSuccess: () => Component.noop,
+            onFailure: () => Component.noop,
+          }),
+        );
+        const selected = $.evolve({ selectedOrgId: orgId });
+        const route = $.props.route;
+        return route._tag === "Dashboard"
+          ? selected.run(
+              remember,
               AppNavigation.Dashboard.replace({ search: { org: orgId } }).pipe(
                 Command.asNoop,
               ),
             )
-          : $.props.route._tag === "Billing"
-            ? $.evolve({ selectedOrgId: orgId }).run(
+          : route._tag === "Billing"
+            ? selected.run(
+                remember,
                 AppNavigation.Billing.replace({
                   search: {
-                    ...($.props.route.search.tab !== undefined
-                      ? { tab: $.props.route.search.tab }
+                    ...(route.search.tab !== undefined
+                      ? { tab: route.search.tab }
                       : {}),
                     org: orgId,
                   },
                 }).pipe(Command.asNoop),
               )
-            : $.evolve({ selectedOrgId: orgId }),
+            : selected.run(remember);
+      },
       SyncedRouteOrg: ({ orgId }) =>
         orgId !== null ? $.evolve({ selectedOrgId: orgId }) : $.model,
       ToggledTheme: () => $.emit(AuthAppEvents.ToggledTheme()),
@@ -1153,6 +1171,7 @@ export const App = Html.component({
               userName: session.user.name,
               userEmail: session.user.email,
               sessionId: session.session.id,
+              activeOrganizationId: session.session.activeOrganizationId,
               modules,
               theme: model.theme,
             },
