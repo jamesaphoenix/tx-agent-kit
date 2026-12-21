@@ -44,6 +44,14 @@ export class AuthDirectory extends Context.Service<AuthDirectory>()(
               .where(eq(user.id, userId))
               .limit(1),
           ).pipe(Effect.map((rows) => rows[0]?.email)),
+        findUserEmailVerified: (userId: string) =>
+          attempt(() =>
+            db
+              .select({ email: user.email, emailVerified: user.emailVerified })
+              .from(user)
+              .where(eq(user.id, userId))
+              .limit(1),
+          ).pipe(Effect.map((rows) => rows[0])),
         listApiKeys: (tenantId: string) =>
           attempt(() =>
             db

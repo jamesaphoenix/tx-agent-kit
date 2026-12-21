@@ -35,12 +35,16 @@ export const systemAdministrator = (env: EdgeEnv, actor: Actor) =>
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
     if (!allowedEmails?.length) return false;
-    const email = yield* inControl(
+    const found = yield* inControl(
       env,
-      AuthDirectory.use((s) => s.findUserEmail(actor.userId)),
+      AuthDirectory.use((s) => s.findUserEmailVerified(actor.userId)),
       AuthDirectory.Live,
     );
-    return Boolean(email && allowedEmails.includes(email.toLowerCase()));
+    if (!found || !allowedEmails.includes(found.email.toLowerCase()))
+      return false;
+    // Sign-up is open, so a listed address proves nothing until verified.
+    // Local runtimes have no verification flow and are reachable only by the developer.
+    return found.emailVerified || env.ENVIRONMENT === "local";
   });
 
 /**
