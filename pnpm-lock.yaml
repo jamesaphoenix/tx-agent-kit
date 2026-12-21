@@ -229,6 +229,9 @@ importers:
       '@better-auth/oauth-provider':
         specifier: 1.7.6
         version: 1.7.6(@better-auth/core@1.7.6(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(better-auth@1.7.6(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4(@opentelemetry/api@1.9.1)(@types/mssql@9.1.9(@azure/core-client@1.10.1))(@types/pg@8.23.1)(effect@4.2.1)(mssql@11.0.1(@azure/core-client@1.10.1))(pg@8.23.1)(postgres@3.4.8)(zod@4.6.7))(next@16.2.3(@opentelemetry/api@1.9.1)(@playwright/test@1.60.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(pg@8.23.1)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@25.6.0)(happy-dom@21.0.4)(jsdom@29.0.2(@noble/hashes@2.5.1))(msw@2.13.3(@types/node@25.6.0)(typescript@5.9.3))(vite@7.3.2(@types/node@25.6.0)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.1))))(better-call@1.4.0(zod@4.6.7))
+      '@sentry/browser':
+        specifier: ^10.78.2
+        version: 10.78.2
       '@stripe/stripe-js':
         specifier: ^9.17.0
         version: 9.17.0
@@ -259,6 +262,9 @@ importers:
       lucide:
         specifier: ^1.86.0
         version: 1.94.0
+      posthog-js:
+        specifier: ^1.467.3
+        version: 1.467.3(react@19.2.5)
       shadcn:
         specifier: ^4.21.0
         version: 4.24.1(babel-plugin-macros@3.1.0)
@@ -2304,6 +2310,15 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
+  '@posthog/browser-common@0.16.15':
+    resolution: {integrity: sha512-9YrdLom/iJe2Ly/HUYnHUwXp9PX2hISZym31PoscXAqrqDWgyTJi7tqH1Ghisq9E0oH3j3/STtx934JLhiLy6A==}
+
+  '@posthog/core@1.74.1':
+    resolution: {integrity: sha512-OTUJvP0UNvIKsrdlbKDswik6oH9AyyCKGbfekdvgqMrEcxrQ3NlAJopP2zyS6rfOLbE6ct8C4GNgRGVx1Dg2Fw==}
+
+  '@posthog/types@1.430.2':
+    resolution: {integrity: sha512-lArG9BNKELOS0nf2POs5muxeouUjc8ZkLx/Dy5dVk0dLoL5v8UygaySyGfMdTlw9GsbLRspNVw+0Ctz86rYwCA==}
+
   '@protobufjs/aspromise@1.1.2':
     resolution: {integrity: sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ==}
 
@@ -2497,6 +2512,34 @@ packages:
 
   '@sec-ant/readable-stream@0.4.1':
     resolution: {integrity: sha512-831qok9r2t8AlxLko40y2ebgSDhenenCatLVeW/uBtnHPyhHOvG0C7TvfgecV+wHzIm5KUICgzmVpWS+IMEAeg==}
+
+  '@sentry/browser-utils@10.78.2':
+    resolution: {integrity: sha512-2eXFJy5/KACsgXeg240Sx5Ozk99kOE74bUAfTF/S/AAsNuNseE9kL3DMNk+XJo8Ml21ROSMChAMuzw+6u+AfZg==}
+    engines: {node: '>=18'}
+
+  '@sentry/browser@10.78.2':
+    resolution: {integrity: sha512-SW3zRyXUVGBfJm7BONNHvcsnibCr1ejXOktZ3UyAKFNYrk58uUZqrYHExIlQARNGRxZnNXMpSCM95kJmAkjMyg==}
+    engines: {node: '>=18'}
+
+  '@sentry/conventions@0.16.0':
+    resolution: {integrity: sha512-fO9PLmHdVURcSPUpWCItWAtgKiMwGdJHbovoSEyLplX5sxs2ugvI4CBPTrkkgqhObnZOD0CnWBKDzSVQYBKEyQ==}
+    engines: {node: '>=14'}
+
+  '@sentry/core@10.78.2':
+    resolution: {integrity: sha512-UPFVVa58zPFkvKgjW/GfE1oEHLKyp+BX2O61nD3TCr/JJXkjcZjYGrWE6ukhenyiA0OjhXL5zh9rZ/Nrpnom5g==}
+    engines: {node: '>=18'}
+
+  '@sentry/feedback@10.78.2':
+    resolution: {integrity: sha512-IifRvguCHZZwWmZgIdk2hE0yPqE7TmgboYnFykNjwQaagDciXndkO/qS11FhbpR0bXEyPSlZIDE24ZiLJ3LbVg==}
+    engines: {node: '>=18'}
+
+  '@sentry/replay-canvas@10.78.2':
+    resolution: {integrity: sha512-1E9CHH1Ov3AlmCSLuVF8uaqC6fVVmW6MwgGuPW9B/iY+GP9Jaz+wDlzGZoLNTuE8gLZmf90nnE3Kip3H8z/iCA==}
+    engines: {node: '>=18'}
+
+  '@sentry/replay@10.78.2':
+    resolution: {integrity: sha512-QvaYm+sQwN+ZuKjCWxR0JpSvhTvAKIcP80VNWcRUk1sL7bmKPxu+fZ7aa1cbg8Yvi/Gmj6cLbj4uk5uZrua/XA==}
+    engines: {node: '>=18'}
 
   '@shadcn/registry@0.3.1':
     resolution: {integrity: sha512-qxnhhXyx96qmxOmfyTThT26Cpk9HbHZPwpwKDPKG5NFVXXyTKmr07xNT42UYl2oRQa6eLNIo0978zyjAAY36rw==}
@@ -2789,6 +2832,9 @@ packages:
 
   '@types/statuses@2.0.6':
     resolution: {integrity: sha512-xMAgYwceFhRA2zY+XbEA7mxYbA093wdiW8Vu6gZPGWy9cmOyU9XesH1tNcEWsKFd5Vzrqx5T3D38PWx1FIIXkA==}
+
+  '@types/trusted-types@2.0.7':
+    resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
 
   '@types/validate-npm-package-name@4.0.2':
     resolution: {integrity: sha512-lrpDziQipxCEeK5kWxvljWYhUvOiB2A9izZd9B2AFarYAkqZshb4lPbRs7zKEic6eGtH8V/2qJW+dPp9OtF6bw==}
@@ -3174,6 +3220,9 @@ packages:
     resolution: {integrity: sha512-ei8Aos7ja0weRpFzJnEA9UHJ/7XQmqglbRwnf2ATjcB9Wq874VKH9kfjjirM6UhU2/E5fFYadylyhFldcqSidQ==}
     engines: {node: '>=18'}
 
+  core-js@3.52.0:
+    resolution: {integrity: sha512-mlIMGqd1XxzbdIJzEYnhj5V/z4ciyZ4V4xsw13z2ZINqviuET66XPGcqsUIWd4pcu7DIc9Ar/p9iwZV6PNDviA==}
+
   cors@2.8.6:
     resolution: {integrity: sha512-tJtZBBHA6vjIAaF6EnIaq6laBBP9aq/Y3ouVJjEfoHbRBcHBAHYcMh/w8LDrk2PvIMMq8gmopa5D4V8RmbrxGw==}
     engines: {node: '>= 0.10'}
@@ -3244,6 +3293,9 @@ packages:
   diff@8.0.4:
     resolution: {integrity: sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw==}
     engines: {node: '>=0.3.1'}
+
+  dompurify@3.5.2:
+    resolution: {integrity: sha512-RvrJuC66vrhoj+qX7KJCM8b4831WYkav0NakRZhnAT283CIBYTfl87wAkqO6r9OPKJDoaNcMexNQRIDW94azOg==}
 
   dotenv@17.4.2:
     resolution: {integrity: sha512-nI4U3TottKAcAD9LLud4Cb7b2QztQMUEfHbvhTH09bqXTxnSie8WnjPALV/WMCrJZ6UV/qHJ6L03OqO3LcdYZw==}
@@ -3550,6 +3602,9 @@ packages:
     peerDependenciesMeta:
       picomatch:
         optional: true
+
+  fflate@0.4.9:
+    resolution: {integrity: sha512-zdxgIEddhfsyCaWpJ2SdXEP8ZMrKJ6+5jl4OupODcywU0IhRk6gdXuVGcPICyfx2H97hVK7xmJtRLPjkxAX8Vw==}
 
   figures@6.1.0:
     resolution: {integrity: sha512-d+l3qxjSesT4V7v2fh+QnmFnUWv9lSpjarhShNTgBOfA0ttejbQUAlHLitbjkoRiDulW0OPoQPYIGhIC8ohejg==}
@@ -4441,9 +4496,28 @@ packages:
     resolution: {integrity: sha512-d+JFcLM17njZaOLkv6SCev7uoLaBtfK86vMUXhW1Z4glPWh4jozno9APvW/XKFJ3CCxVoC7OL38BqRydtu5nGg==}
     engines: {node: '>=12'}
 
+  posthog-js@1.467.3:
+    resolution: {integrity: sha512-zE64XV3YNgP1fYL5caY4f/bW//GaGTSaCJn6rSj5RSE5OIzszriFHoAd+QNTg8AWfYgWQ0O7SGgKef66YLnFag==}
+    peerDependencies:
+      '@types/react': '>=16.8.0'
+      react: '>=16.8.0'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      react:
+        optional: true
+
   powershell-utils@0.2.1:
     resolution: {integrity: sha512-C+y9x90UElAddDZmV4qOx9W53B61PO7cIqWz2dQsWlwswuq4mr8NEwytdGKboYbQlGZ3awrkTeNvcZiZNHnQ8A==}
     engines: {node: '>=20'}
+
+  preact@10.29.8:
+    resolution: {integrity: sha512-ej2aVZ+vZ8WO7tvlQWRM9N63A0KzF9q4mWJfDUHgYaIofWY9hu74QdnQrjoPMmZi2/nZ5gN0bJCQF49xQqx09Q==}
+    peerDependencies:
+      preact-render-to-string: '>=5'
+    peerDependenciesMeta:
+      preact-render-to-string:
+        optional: true
 
   prettier@3.8.1:
     resolution: {integrity: sha512-UOnG6LftzbdaHZcKoPFtOcCKztrQ57WkHDeRD9t/PTQtmT0NHSeWWepj6pS0z/N7+08BHFDQVUrfmfMRcZwbMg==}
@@ -5078,6 +5152,12 @@ packages:
   watchpack@2.8.1:
     resolution: {integrity: sha512-mZ6sbis7A4vftGDR/uoFvAveEMnang//rKk2WB0B34GtXt+p6yMS7lx23s7BozLpFRPlvHoLhjgI6CXns7w5Pg==}
     engines: {node: '>=10.13.0'}
+
+  web-vitals@6.2.1:
+    resolution: {integrity: sha512-rLcLXA2sx6+9dE88NHFubwTtGxpK4yYBLj6qHPdFoCaLr0cXGb4efOqtKLlm4loGA4OEKHIQKMKzZkKyOh5ctw==}
+
+  web-vitals@6.2.3:
+    resolution: {integrity: sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A==}
 
   webidl-conversions@8.0.1:
     resolution: {integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==}
@@ -6691,6 +6771,22 @@ snapshots:
       playwright: 1.60.0
     optional: true
 
+  '@posthog/browser-common@0.16.15':
+    dependencies:
+      '@posthog/core': 1.74.1
+      '@posthog/types': 1.430.2
+      dompurify: 3.5.2
+      fflate: 0.4.9
+      preact: 10.29.8
+    transitivePeerDependencies:
+      - preact-render-to-string
+
+  '@posthog/core@1.74.1':
+    dependencies:
+      '@posthog/types': 1.430.2
+
+  '@posthog/types@1.430.2': {}
+
   '@protobufjs/aspromise@1.1.2': {}
 
   '@protobufjs/base64@1.1.2': {}
@@ -6814,6 +6910,40 @@ snapshots:
     optional: true
 
   '@sec-ant/readable-stream@0.4.1': {}
+
+  '@sentry/browser-utils@10.78.2':
+    dependencies:
+      '@sentry/conventions': 0.16.0
+      '@sentry/core': 10.78.2
+
+  '@sentry/browser@10.78.2':
+    dependencies:
+      '@sentry/browser-utils': 10.78.2
+      '@sentry/conventions': 0.16.0
+      '@sentry/core': 10.78.2
+      '@sentry/feedback': 10.78.2
+      '@sentry/replay': 10.78.2
+      '@sentry/replay-canvas': 10.78.2
+
+  '@sentry/conventions@0.16.0': {}
+
+  '@sentry/core@10.78.2':
+    dependencies:
+      '@sentry/conventions': 0.16.0
+
+  '@sentry/feedback@10.78.2':
+    dependencies:
+      '@sentry/core': 10.78.2
+
+  '@sentry/replay-canvas@10.78.2':
+    dependencies:
+      '@sentry/core': 10.78.2
+      '@sentry/replay': 10.78.2
+
+  '@sentry/replay@10.78.2':
+    dependencies:
+      '@sentry/browser-utils': 10.78.2
+      '@sentry/core': 10.78.2
 
   '@shadcn/registry@0.3.1':
     dependencies:
@@ -7175,6 +7305,9 @@ snapshots:
   '@types/shimmer@1.2.0': {}
 
   '@types/statuses@2.0.6':
+    optional: true
+
+  '@types/trusted-types@2.0.7':
     optional: true
 
   '@types/validate-npm-package-name@4.0.2': {}
@@ -7560,6 +7693,8 @@ snapshots:
   cookie@1.1.1:
     optional: true
 
+  core-js@3.52.0: {}
+
   cors@2.8.6:
     dependencies:
       object-assign: 4.1.1
@@ -7623,6 +7758,10 @@ snapshots:
   detect-libc@2.1.2: {}
 
   diff@8.0.4: {}
+
+  dompurify@3.5.2:
+    optionalDependencies:
+      '@types/trusted-types': 2.0.7
 
   dotenv@17.4.2: {}
 
@@ -7872,6 +8011,8 @@ snapshots:
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
       picomatch: 4.0.7
+
+  fflate@0.4.9: {}
 
   figures@6.1.0:
     dependencies:
@@ -8721,7 +8862,25 @@ snapshots:
   postgres@3.4.8:
     optional: true
 
+  posthog-js@1.467.3(react@19.2.5):
+    dependencies:
+      '@posthog/browser-common': 0.16.15
+      '@posthog/core': 1.74.1
+      '@posthog/types': 1.430.2
+      core-js: 3.52.0
+      dompurify: 3.5.2
+      fflate: 0.4.9
+      preact: 10.29.8
+      web-vitals: 6.2.3
+      web-vitals-soft-navs: web-vitals@6.2.1
+    optionalDependencies:
+      react: 19.2.5
+    transitivePeerDependencies:
+      - preact-render-to-string
+
   powershell-utils@0.2.1: {}
+
+  preact@10.29.8: {}
 
   prettier@3.8.1: {}
 
@@ -9472,6 +9631,10 @@ snapshots:
   watchpack@2.8.1:
     dependencies:
       graceful-fs: 4.2.11
+
+  web-vitals@6.2.1: {}
+
+  web-vitals@6.2.3: {}
 
   webidl-conversions@8.0.1:
     optional: true

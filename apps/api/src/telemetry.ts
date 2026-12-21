@@ -1,5 +1,6 @@
 import { Data, Effect, Metric } from "effect";
 import {
+  captureServerException,
   currentTrace,
   fromCause,
   observe,
@@ -106,13 +107,18 @@ export async function observeHttp(
       headers,
       ...(request.body !== null ? { duplex: "half" as const } : {}),
     };
+    let unhandledError: { readonly type: string; readonly message: string; readonly stack?: string } | undefined;
     let response = yield* Effect.tryPromise({
       try: () => handler(new Request(request, requestInit)),
       catch: fromCause,
     }).pipe(
       Effect.withSpan("http.handler"),
-      Effect.catch(() =>
-        Effect.succeed(
+      Effect.catch((error) => {
+        unhandledError = {
+          type: error._tag,
+          message: error.message,
+        };
+        return Effect.succeed(
           Response.json(
             {
               code: "unavailable",
@@ -120,8 +126,8 @@ export async function observeHttp(
             },
             { status: 503 },
           ),
-        ),
-      ),
+        );
+      }),
     );
     const attributes = {
       "http.request.method": method,
@@ -162,6 +168,18 @@ export async function observeHttp(
           : Effect.logInfo("HTTP request completed");
     yield* log.pipe(Effect.annotateLogs(attributes));
     if (response.status >= 500) {
+      yield* Effect.promise(() =>
+        captureServerException(config, {
+          errorType: unhandledError?.type ?? "HttpServerError",
+          message:
+            unhandledError?.message ??
+            `HTTP ${response.status} on ${method} ${route}`,
+          route,
+          method,
+          statusCode: response.status,
+          trace: carrier,
+        }),
+      );
       if (response.body !== null) {
         yield* Effect.promise(() => response.body!.cancel().catch(() => {}));
       }

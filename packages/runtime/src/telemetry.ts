@@ -29,6 +29,11 @@ export interface TelemetryConfig {
   OTEL_ALLOW_INSECURE_INTERNAL?: string;
   allowInsecureInternal?: boolean;
   ENVIRONMENT?: string;
+  RELEASE_COMMIT?: string;
+  POSTHOG_API_KEY?: string;
+  POSTHOG_HOST?: string;
+  SENTRY_DSN?: string;
+  SENTRY_SPOTLIGHT?: string;
 }
 
 export const TraceState = Context.Reference<string>(
