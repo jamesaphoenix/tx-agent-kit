@@ -2,7 +2,11 @@ import { Effect, Exit, Layer } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { describe, expect, it, vi } from "vitest";
 import { operations } from "@tx-agent-kit/application";
-import { executeRemoteOperation } from "./transport";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { NodeServices } from "@effect/platform-node";
+import { executeRemoteOperation, writeCliProfile } from "./transport";
 
 const createWorkspace = operations.find((op) => op.id === "createWorkspace");
 if (!createWorkspace) throw new Error("No createWorkspace operation");
@@ -152,5 +156,31 @@ describe("CLI remote Effect HttpClient transport", () => {
       }
     }
     expect(spy).toHaveBeenCalledOnce();
+  });
+});
+
+// writeFileString's mode only applies when the file is created, so a profile file that already
+// existed with 0644 (an older CLI, a copy, a umask) kept a world-readable bearer token.
+describe("writeCliProfile", () => {
+  it("leaves the token file readable only by the owner, even when it already existed", async () => {
+    const home = mkdtempSync(join(tmpdir(), "factorify-cli-home-"));
+    const previousHome = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      const dir = join(home, ".config/tx-agent-kit");
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, "prod.json");
+      writeFileSync(file, "{}\n");
+      chmodSync(file, 0o644);
+      await Effect.runPromise(
+        writeCliProfile("prod", { url: "https://cp.example.com", token: "secret-token" }).pipe(
+          Effect.provide(NodeServices.layer),
+        ),
+      );
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+    } finally {
+      process.env.HOME = previousHome;
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
