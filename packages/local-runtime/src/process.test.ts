@@ -1,6 +1,7 @@
-import { access, mkdtemp, rm } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Duration, Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { LocalRuntimeLive, ProcessSupervisor } from "./index";
@@ -89,4 +90,46 @@ describe("ProcessSupervisor", () => {
     }
     expect(alive).toBe(false);
   });
+
+  // runMain interrupts on SIGINT and SIGTERM only. A closed terminal sends SIGHUP, whose default
+  // action exits at once without finalizers, so detached children such as wrangler and vite were
+  // left running.
+  it("stops supervised children when the main process receives SIGHUP", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "local-runtime-hangup-"));
+    const pidFile = join(dir, "child.pid");
+    const main = spawn(
+      process.execPath,
+      ["--import", "tsx", join(import.meta.dirname, "fixtures/hangup-main.ts"), pidFile],
+      { cwd: resolve(import.meta.dirname, "../../.."), stdio: "ignore" },
+    );
+    const exited = new Promise((done) => main.once("exit", done));
+    let childPid = 0;
+    const isAlive = (pid: number): boolean => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      const deadline = Date.now() + 10_000;
+      while (childPid === 0) {
+        if (Date.now() > deadline) throw new Error("supervised child did not start");
+        childPid = Number(await readFile(pidFile, "utf8").catch(() => "0"));
+        await new Promise((done) => setTimeout(done, 25));
+      }
+      main.kill("SIGHUP");
+      await exited;
+      const stopBy = Date.now() + 3_000;
+      while (isAlive(childPid) && Date.now() < stopBy) {
+        await new Promise((done) => setTimeout(done, 25));
+      }
+      expect(isAlive(childPid)).toBe(false);
+    } finally {
+      main.kill("SIGKILL");
+      if (childPid > 0 && isAlive(childPid)) process.kill(childPid, "SIGKILL");
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
 });

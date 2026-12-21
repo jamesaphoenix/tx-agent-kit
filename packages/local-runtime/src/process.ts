@@ -52,6 +52,15 @@ export const commandOutput = (
     }),
   );
 
+/**
+ * NodeRuntime.runMain interrupts on SIGINT and SIGTERM only. A closed terminal sends SIGHUP,
+ * whose default action exits without running finalizers, so detached supervised process groups
+ * kept running. Call this before runMain to re-raise SIGHUP as SIGTERM.
+ */
+export const stopOnHangup = (): void => {
+  process.on("SIGHUP", () => process.kill(process.pid, "SIGTERM"));
+};
+
 export interface RunCommandOptions {
   readonly cwd?: string | undefined;
   readonly env?: Readonly<Record<string, string>> | undefined;
