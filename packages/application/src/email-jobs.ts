@@ -54,6 +54,7 @@ export const sendPendingEmails = (
       }>(),
     );
     let sent = 0;
+    let skipped = 0;
     for (const email of results) {
       const preference = yield* attempt(() =>
         database
@@ -94,8 +95,6 @@ export const sendPendingEmails = (
         sent++;
         continue;
       }
-      if (!env.RESEND_API_KEY || !env.EMAIL_FROM)
-        return yield* failure("invalid", "Resend is not configured");
       // Resend only retains idempotency keys for 24h. Transition expired rows out of pending so they cannot starve the shard.
       if (Date.now() - email.created_at > EMAIL_IDEMPOTENCY_WINDOW_MS) {
         yield* attempt(() =>
@@ -113,6 +112,10 @@ export const sendPendingEmails = (
             tenantId: email.tenant_id,
           },
         );
+        continue;
+      }
+      if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+        skipped++;
         continue;
       }
       const optOut =
@@ -219,7 +222,12 @@ export const sendPendingEmails = (
       );
       sent++;
     }
-    return { sent };
+    if (skipped > 0)
+      yield* Effect.logWarning(
+        "Email delivery is not configured; pending sends are held",
+        { skipped },
+      );
+    return { sent, skipped };
   });
 /** Lifecycle nudges to one person stay at least this far apart, across campaigns. */
 const LIFECYCLE_GAP_MS = 24 * 60 * 60 * 1000;

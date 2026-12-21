@@ -290,7 +290,7 @@ it("expires >23h pending emails, marks 4xx Resend failures failed, and continues
         org.id,
       ),
     );
-    expect(result).toEqual({ sent: 1 });
+    expect(result).toEqual({ sent: 1, skipped: 0 });
     expect(seenIdempotencyKeys).not.toContain(expiredId);
     expect(seenIdempotencyKeys).toEqual([
       invalidId,
@@ -362,7 +362,7 @@ it("expires >23h pending emails, marks 4xx Resend failures failed, and continues
         org.id,
       ),
     );
-    expect(authRes).toEqual({ sent: 0 });
+    expect(authRes).toEqual({ sent: 0, skipped: 0 });
     expect(authKeys).toEqual([authFailA]);
   } finally {
     authTransport.mockRestore();

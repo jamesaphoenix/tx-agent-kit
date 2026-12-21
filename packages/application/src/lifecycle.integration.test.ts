@@ -315,3 +315,38 @@ it("forwards domain events to PostHog under the organization, attributed to its 
   });
   expect(JSON.stringify(body)).not.toContain(email);
 });
+
+it("holds pending sends when Resend is not configured, and still expires stale ones", async () => {
+  const { tenantId, email } = await fixture();
+  const pending = async (createdAt: number) => {
+    const id = crypto.randomUUID();
+    await db
+      .prepare(
+        "INSERT INTO email_sends (id, tenant_id, recipient, subject, body, status, created_at) VALUES (?, ?, ?, 'Hello', 'Body', 'pending', ?)",
+      )
+      .bind(id, tenantId, email, createdAt)
+      .run();
+    return id;
+  };
+  const status = (id: string) =>
+    db
+      .prepare("SELECT status FROM email_sends WHERE id = ?")
+      .bind(id)
+      .first<{ status: string }>();
+  const fresh = await pending(Date.now());
+  const stale = await pending(Date.now() - DAY_MS);
+  const transport = vi
+    .spyOn(globalThis, "fetch")
+    .mockRejectedValue(new Error("External effects forbidden"));
+
+  const { RESEND_API_KEY: _key, EMAIL_FROM: _from, ...base } = env;
+  const result = await run(
+    sendPendingEmails(db, { ...base, ENVIRONMENT: "staging" }),
+  );
+
+  expect(result.sent).toBe(0);
+  expect(result.skipped).toBeGreaterThan(0);
+  expect(transport).not.toHaveBeenCalled();
+  expect(await status(fresh)).toEqual({ status: "pending" });
+  expect(await status(stale)).toEqual({ status: "expired" });
+});
