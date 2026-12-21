@@ -1,0 +1,81 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Router } from "effect/ui";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
+import { App } from "@/app";
+import { UiError } from "@/lib/errors";
+import { AppRoute } from "@/routes";
+import { defaultTestSession, makeWebTestEnv } from "@/testing";
+
+const sessionUnavailable = new UiError({
+  code: "AuthError",
+  message: "Session service unavailable.",
+});
+
+describe("App session handling", () => {
+  it.effect(
+    "keeps a signed-in user on their page when a session refetch fails",
+    () =>
+      Effect.gen(function* () {
+        let sessionCalls = 0;
+        const env = makeWebTestEnv({
+          url: "/settings/profile",
+          auth: {
+            getSession: () =>
+              sessionCalls++ === 0
+                ? Effect.succeed(defaultTestSession)
+                : Effect.fail(sessionUnavailable),
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.expect(HtmlLocator.label("Full name")).toExist();
+
+          // Saving the profile invalidates the session, and the refetch fails.
+          yield* play.type(HtmlLocator.label("Full name"), "Jordan Updated");
+          yield* play.submit(Locator.tag("form"));
+          yield* play.expect(Locator.text("Profile updated.")).toExist();
+          expect(sessionCalls).toBeGreaterThan(1);
+
+          yield* play
+            .expect(Locator.text("Sign in required to access this workspace."))
+            .toBeAbsent();
+          yield* play.expect(HtmlLocator.label("Full name")).toExist();
+        }).pipe(env.provide);
+      }),
+  );
+
+  it.effect(
+    "offers a retry, not sign-in, when the first session load fails",
+    () =>
+      Effect.gen(function* () {
+        let sessionCalls = 0;
+        const env = makeWebTestEnv({
+          url: "/settings/profile",
+          auth: {
+            getSession: () =>
+              sessionCalls++ === 0
+                ? Effect.fail(sessionUnavailable)
+                : Effect.succeed(defaultTestSession),
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play
+            .expect(Locator.text("Session service unavailable."))
+            .toExist();
+          yield* play
+            .expect(Locator.text("Sign in required to access this workspace."))
+            .toBeAbsent();
+
+          yield* play.click(HtmlLocator.role("button", { name: "Retry" }));
+          yield* play.expect(HtmlLocator.label("Full name")).toExist();
+          expect(sessionCalls).toBe(2);
+        }).pipe(env.provide);
+      }),
+  );
+});
