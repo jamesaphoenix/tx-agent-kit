@@ -1,11 +1,15 @@
-import type { Layer } from "effect";
-import type {
-  EmailFeedbackSessionResponseSchema,
-  FeedbackRatingSchema,
-  FeedbackReportSchema,
-  PrivateFeedbackItemsResponseSchema,
-  PrivateFeedbackRankingsResponseSchema,
-  PrivateFeedbackSummaryResponseSchema,
+import { Schema, type Layer } from "effect";
+import {
+  FeedbackTriageUpdateRequestSchema,
+  SubmitEmailFeedbackInput,
+  SubmitFeedbackReportInput,
+  UpsertFeedbackRatingInput,
+  type EmailFeedbackSessionResponseSchema,
+  type FeedbackRatingSchema,
+  type FeedbackReportSchema,
+  type PrivateFeedbackItemsResponseSchema,
+  type PrivateFeedbackRankingsResponseSchema,
+  type PrivateFeedbackSummaryResponseSchema,
 } from "@tx-agent-kit/application/api";
 import { makeEdgeClientLive, type EdgeClient } from "@/lib/edge-client";
 
@@ -517,8 +521,11 @@ export function createDefaultEdgeTestState(
   };
 }
 
-function parseBody<T>(raw: string | null): T {
-  return JSON.parse(raw ?? "{}") as T;
+function parseBody<S extends Schema.Codec<object>>(
+  schema: S,
+  raw: string | null,
+): S["Type"] {
+  return Schema.decodeSync(Schema.fromJsonString(schema))(raw ?? "{}");
 }
 
 /**
@@ -654,13 +661,9 @@ export function EdgeClientTest(
     const adminTriageMatch =
       /^\/api\/admin\/feedback\/items\/([^/]+)\/([^/]+)$/.exec(p);
     if (adminTriageMatch && method === "PATCH") {
-      const source = decodeURIComponent(adminTriageMatch[1]!);
-      const id = decodeURIComponent(adminTriageMatch[2]!);
-      const patch = parseBody<{
-        status?: "new" | "reviewed" | "resolved" | "ignored";
-        triageNote?: string | null;
-        linearIssueUrl?: string | null;
-      }>(body);
+      const source = decodeURIComponent(adminTriageMatch[1]);
+      const id = decodeURIComponent(adminTriageMatch[2]);
+      const patch = parseBody(FeedbackTriageUpdateRequestSchema, body);
       const found = state.adminFeedbackItems.find(
         (item) => item.source === source && item.id === id,
       );
@@ -700,7 +703,7 @@ export function EdgeClientTest(
     // Organizations
     if (method === "GET" && p === "/api/organizations") return jsonResponse(state.organizations);
     if (method === "POST" && p === "/api/organizations") {
-      const data = parseBody<{ name: string; slug: string }>(body);
+      const data = parseBody(Schema.Struct({ name: Schema.String, slug: Schema.String }), body);
       const id = nextId("org");
       state.organizations.push({ id, name: data.name, role: "owner" });
       state.workspaces.push({
@@ -715,9 +718,9 @@ export function EdgeClientTest(
     }
     const orgMatch = /^\/api\/organizations\/([^/]+)$/.exec(p);
     if (orgMatch) {
-      const orgId = orgMatch[1]!;
+      const orgId = orgMatch[1];
       if (method === "PATCH") {
-        const data = parseBody<{ name: string }>(body);
+        const data = parseBody(Schema.Struct({ name: Schema.String }), body);
         const found = state.organizations.find((o) => o.id === orgId);
         if (found) found.name = data.name;
         return jsonResponse({ id: orgId, name: data.name });
@@ -744,12 +747,12 @@ export function EdgeClientTest(
     if (wsRoot) {
       if (method === "GET") return jsonResponse(state.workspaces);
       if (method === "POST") {
-        const data = parseBody<{ name: string }>(body);
+        const data = parseBody(Schema.Struct({ name: Schema.String }), body);
         const created = {
           id: nextId("ws"),
           name: data.name,
           memberCount: 1,
-          organizationId: wsRoot[1]!,
+          organizationId: wsRoot[1],
           createdAt: iso,
           updatedAt: null,
         };
@@ -759,7 +762,7 @@ export function EdgeClientTest(
     }
     const wsItem = /^\/api\/organizations\/[^/]+\/workspaces\/([^/]+)$/.exec(p);
     if (wsItem) {
-      const wsId = wsItem[1]!;
+      const wsId = wsItem[1];
       if (method === "GET") {
         const found = state.workspaces.find((w) => w.id === wsId);
         return found
@@ -767,7 +770,7 @@ export function EdgeClientTest(
           : errorResponse("NotFoundError", "Workspace not found", 404);
       }
       if (method === "PATCH") {
-        const data = parseBody<{ name: string }>(body);
+        const data = parseBody(Schema.Struct({ name: Schema.String }), body);
         const found = state.workspaces.find((w) => w.id === wsId);
         if (!found) return errorResponse("NotFoundError", "Workspace not found", 404);
         found.name = data.name;
@@ -789,9 +792,9 @@ export function EdgeClientTest(
     }
     const memItem = /^\/api\/organizations\/[^/]+\/members\/([^/]+)$/.exec(p);
     if (memItem) {
-      const memberId = memItem[1]!;
+      const memberId = memItem[1];
       if (method === "PATCH") {
-        const data = parseBody<{ role: string }>(body);
+        const data = parseBody(Schema.Struct({ role: Schema.String }), body);
         const found = state.members.find((m) => m.id === memberId);
         if (found) found.role = data.role;
         return jsonResponse({ ok: true });
@@ -805,10 +808,17 @@ export function EdgeClientTest(
     if (invRoot) {
       if (method === "GET") return jsonResponse(state.invitations);
       if (method === "POST") {
-        const data = parseBody<{ email: string; role?: string; workspaceId?: string }>(body);
+        const data = parseBody(
+          Schema.Struct({
+            email: Schema.String,
+            role: Schema.optional(Schema.String),
+            workspaceId: Schema.optional(Schema.String),
+          }),
+          body,
+        );
         const created = {
           id: nextId("inv"),
-          organizationId: invRoot[1]!,
+          organizationId: invRoot[1],
           email: data.email,
           role: data.role ?? "member",
           teamId: data.workspaceId ?? null,
@@ -834,7 +844,7 @@ export function EdgeClientTest(
     if (/^\/api\/organizations\/[^/]+\/api-keys$/.test(p)) {
       if (method === "GET") return jsonResponse(state.apiKeys);
       if (method === "POST") {
-        const data = parseBody<{ name: string }>(body);
+        const data = parseBody(Schema.Struct({ name: Schema.String }), body);
         const id = nextId("key");
         const secret = `tk_live_${id}_secret`;
         state.apiKeys.push({
@@ -859,10 +869,10 @@ export function EdgeClientTest(
     if (featRoot) {
       if (method === "GET") return jsonResponse(state.features);
       if (method === "POST") {
-        const data = parseBody<{ title: string; description: string }>(body);
+        const data = parseBody(Schema.Struct({ title: Schema.String, description: Schema.String }), body);
         const created = {
           id: nextId("feat"),
-          tenantId: featRoot[1]!,
+          tenantId: featRoot[1],
           title: data.title,
           description: data.description,
           status: "planned" as const,
@@ -877,7 +887,7 @@ export function EdgeClientTest(
     if (featVote && method === "POST") return jsonResponse({ ok: true });
     const featItem = /^\/api\/organizations\/[^/]+\/features\/([^/]+)$/.exec(p);
     if (featItem && method === "PATCH") {
-      const data = parseBody<{ status: FeatureStatusValue }>(body);
+      const data = parseBody(Schema.Struct({ status: Schema.Literals(["open", "planned", "in_progress", "done"]) }), body);
       const found = state.features.find((f) => f.id === featItem[1]);
       if (!found) return errorResponse("NotFoundError", "Feature not found", 404);
       found.status = data.status;
@@ -892,11 +902,7 @@ export function EdgeClientTest(
       return jsonResponse(state.emailFeedbackSession);
     }
     if (method === "POST" && p === "/v1/email/feedback") {
-      const data = parseBody<{
-        token: string;
-        reason: string;
-        details?: string | null;
-      }>(body);
+      const data = parseBody(SubmitEmailFeedbackInput, body);
       if (!data.token || data.token === "invalid") {
         return errorResponse("ValidationError", "Invalid or expired feedback link.", 400);
       }
@@ -921,13 +927,7 @@ export function EdgeClientTest(
       });
     }
     if (method === "POST" && p === "/api/feedback/reports") {
-      const data = parseBody<{
-        category: "bug" | "feedback" | "feature_request";
-        message: string;
-        route?: string | null;
-        viewport?: string | null;
-        posthogReplayUrl?: string | null;
-      }>(body);
+      const data = parseBody(SubmitFeedbackReportInput, body);
       const created = {
         id: nextId("rep"),
         category: data.category,
@@ -946,13 +946,7 @@ export function EdgeClientTest(
       return jsonResponse(created);
     }
     if (method === "POST" && p === "/api/feedback/ratings") {
-      const data = parseBody<{
-        surface: string;
-        targetKey: string;
-        rating: number;
-        reasonTag?: string | null;
-        note?: string | null;
-      }>(body);
+      const data = parseBody(UpsertFeedbackRatingInput, body);
       const created = {
         id: nextId("rat"),
         surface: data.surface,
@@ -971,7 +965,7 @@ export function EdgeClientTest(
     if (method === "GET" && p === "/api/feedback") return jsonResponse(state.feedback);
     if (method === "GET" && p === "/api/feedback/access") return jsonResponse(state.feedbackAccess);
     if (method === "POST" && p === "/api/feedback") {
-      const data = parseBody<{ title: string; description: string }>(body);
+      const data = parseBody(Schema.Struct({ title: Schema.String, description: Schema.String }), body);
       const created = {
         id: nextId("fb"),
         title: data.title,
@@ -997,10 +991,10 @@ export function EdgeClientTest(
     }
     const fbComments = /^\/api\/feedback\/([^/]+)\/comments$/.exec(p);
     if (fbComments) {
-      const fbId = fbComments[1]!;
+      const fbId = fbComments[1];
       if (method === "GET") return jsonResponse(state.feedbackComments[fbId] ?? []);
       if (method === "POST") {
-        const data = parseBody<{ body: string }>(body);
+        const data = parseBody(Schema.Struct({ body: Schema.String }), body);
         const created = {
           id: nextId("cmt"),
           requestId: fbId,
@@ -1015,9 +1009,7 @@ export function EdgeClientTest(
     }
     const fbItem = /^\/api\/feedback\/([^/]+)$/.exec(p);
     if (fbItem && method === "PATCH") {
-      const data = parseBody<{
-        status: "open" | "planned" | "in_progress" | "done" | "declined";
-      }>(body);
+      const data = parseBody(Schema.Struct({ status: Schema.Literals(["open", "planned", "in_progress", "done", "declined"]) }), body);
       const found = state.feedback.find((f) => f.id === fbItem[1]);
       if (found) found.status = data.status;
       return jsonResponse({ ok: true });
@@ -1034,7 +1026,7 @@ export function EdgeClientTest(
       return jsonResponse(state.usage);
     }
     if (method === "PATCH" && /^\/api\/organizations\/[^/]+\/credits\/cap$/.test(p)) {
-      const data = parseBody<{ amount: number | null }>(body);
+      const data = parseBody(Schema.Struct({ amount: Schema.NullOr(Schema.Number) }), body);
       state.creditAccount = { ...state.creditAccount, spendCap: data.amount };
       return jsonResponse(state.creditAccount);
     }
@@ -1048,11 +1040,10 @@ export function EdgeClientTest(
       return jsonResponse(state.recharge);
     }
     if (method === "PATCH" && /^\/api\/organizations\/[^/]+\/billing\/recharge$/.test(p)) {
-      const data = parseBody<{
-        enabled: boolean;
-        threshold: number;
-        monthlyLimitCents: number;
-      }>(body);
+      const data = parseBody(
+        Schema.Struct({ enabled: Schema.Boolean, threshold: Schema.Number, monthlyLimitCents: Schema.Number }),
+        body,
+      );
       state.recharge = { ...state.recharge, ...data };
       return jsonResponse({ ok: true });
     }
@@ -1075,7 +1066,7 @@ export function EdgeClientTest(
     }
     const notifItem = /^\/api\/organizations\/[^/]+\/notifications\/([^/]+)$/.exec(p);
     if (notifItem && method === "PATCH") {
-      const data = parseBody<{ read: boolean }>(body);
+      const data = parseBody(Schema.Struct({ read: Schema.Boolean }), body);
       const found = state.notifications.find((n) => n.id === notifItem[1]);
       if (found) found.readAt = data.read ? now : null;
       return jsonResponse({ ok: true });
@@ -1089,7 +1080,7 @@ export function EdgeClientTest(
     if (/^\/api\/organizations\/[^/]+\/email\/preferences$/.test(p)) {
       if (method === "GET") return jsonResponse(state.emailPreferences);
       if (method === "PATCH") {
-        const data = parseBody<{ subscribed: boolean }>(body);
+        const data = parseBody(Schema.Struct({ subscribed: Schema.Boolean }), body);
         state.emailPreferences = state.emailPreferences.map((pref) => ({
           ...pref,
           unsubscribedAt: data.subscribed ? null : now,
@@ -1106,17 +1097,22 @@ export function EdgeClientTest(
     if (campRoot) {
       if (method === "GET") return jsonResponse(state.campaigns);
       if (method === "POST") {
-        const data = parseBody<{
-          name: string;
-          trigger: string;
-          steps: Array<{ delayMs: number; subject: string; body: string }>;
-        }>(body);
+        const data = parseBody(
+          Schema.Struct({
+            name: Schema.String,
+            trigger: Schema.String,
+            steps: Schema.Array(
+              Schema.Struct({ delayMs: Schema.Number, subject: Schema.String, body: Schema.String }),
+            ),
+          }),
+          body,
+        );
         const created = {
           id: nextId("camp"),
-          tenantId: campRoot[1]!,
+          tenantId: campRoot[1],
           name: data.name,
           trigger: data.trigger,
-          steps: data.steps,
+          steps: [...data.steps],
           createdAt: now,
         };
         state.campaigns.unshift(created);
@@ -1132,14 +1128,13 @@ export function EdgeClientTest(
     if (autoRoot) {
       if (method === "GET") return jsonResponse(state.automations);
       if (method === "POST") {
-        const data = parseBody<{
-          name: string;
-          action: string;
-          intervalMs: number;
-        }>(body);
+        const data = parseBody(
+          Schema.Struct({ name: Schema.String, action: Schema.String, intervalMs: Schema.Number }),
+          body,
+        );
         const created = {
           id: nextId("auto"),
-          tenantId: autoRoot[1]!,
+          tenantId: autoRoot[1],
           name: data.name,
           action: data.action,
           intervalMs: data.intervalMs,
@@ -1153,11 +1148,11 @@ export function EdgeClientTest(
     }
     const autoRuns = /^\/api\/organizations\/[^/]+\/automations\/([^/]+)\/runs$/.exec(p);
     if (autoRuns && method === "GET") {
-      return jsonResponse(state.automationRuns[autoRuns[1]!] ?? []);
+      return jsonResponse(state.automationRuns[autoRuns[1]] ?? []);
     }
     const autoItem = /^\/api\/organizations\/[^/]+\/automations\/([^/]+)$/.exec(p);
     if (autoItem && method === "PATCH") {
-      const data = parseBody<{ enabled: boolean }>(body);
+      const data = parseBody(Schema.Struct({ enabled: Schema.Boolean }), body);
       const found = state.automations.find((a) => a.id === autoItem[1]);
       if (found) found.enabled = data.enabled;
       return jsonResponse({ ok: true });
@@ -1169,16 +1164,19 @@ export function EdgeClientTest(
     }
     const njBudget = /^\/api\/organizations\/[^/]+\/native-jobs\/([^/]+)\/budget$/.exec(p);
     if (njBudget && method === "GET") {
-      const found = state.nativeBudgets[njBudget[1]!];
+      const found = state.nativeBudgets[njBudget[1]];
       return found
         ? jsonResponse(found)
         : errorResponse("NotFoundError", "Budget not found", 404);
     }
     const njApprove = /^\/api\/organizations\/[^/]+\/native-jobs\/([^/]+)\/budget\/approve$/.exec(p);
     if (njApprove && method === "POST") {
-      const found = state.nativeBudgets[njApprove[1]!];
+      const found = state.nativeBudgets[njApprove[1]];
       if (!found) return errorResponse("NotFoundError", "Budget not found", 404);
-      const data = parseBody<{ requestId: string; newBudgetCredits: number }>(body);
+      const data = parseBody(
+        Schema.Struct({ requestId: Schema.String, newBudgetCredits: Schema.Number }),
+        body,
+      );
       found.budget = {
         ...found.budget,
         limitCredits: data.newBudgetCredits,
@@ -1194,25 +1192,24 @@ export function EdgeClientTest(
     }
     const njReject = /^\/api\/organizations\/[^/]+\/native-jobs\/([^/]+)\/budget\/reject$/.exec(p);
     if (njReject && method === "POST") {
-      const found = state.nativeBudgets[njReject[1]!];
+      const found = state.nativeBudgets[njReject[1]];
       if (!found) return errorResponse("NotFoundError", "Budget not found", 404);
-      const data = parseBody<{ requestId: string }>(body);
-      let rejected = found.requests[0]!;
-      found.requests = found.requests.map((r) => {
-        if (r.id === data.requestId) {
-          rejected = { ...r, status: "rejected" as const };
-          return rejected;
-        }
-        return r;
-      });
+      const data = parseBody(Schema.Struct({ requestId: Schema.String }), body);
+      const request = found.requests.find((r) => r.id === data.requestId);
+      if (!request) return errorResponse("NotFoundError", "Budget request not found", 404);
+      const rejected = { ...request, status: "rejected" as const };
+      found.requests = found.requests.map((r) => (r.id === rejected.id ? rejected : r));
       found.budget = { ...found.budget, status: "closed" };
       return jsonResponse(rejected);
     }
     const njReconcile = /^\/api\/organizations\/[^/]+\/native-jobs\/([^/]+)\/budget\/reconcile$/.exec(p);
     if (njReconcile && method === "POST") {
-      const found = state.nativeBudgets[njReconcile[1]!];
+      const found = state.nativeBudgets[njReconcile[1]];
       if (!found) return errorResponse("NotFoundError", "Budget not found", 404);
-      const data = parseBody<{ actionId: string; actualCredits: number }>(body);
+      const data = parseBody(
+        Schema.Struct({ actionId: Schema.String, actualCredits: Schema.Number }),
+        body,
+      );
       found.budget = {
         ...found.budget,
         spentCredits: found.budget.spentCredits + data.actualCredits,

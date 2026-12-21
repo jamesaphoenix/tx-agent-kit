@@ -19,6 +19,7 @@ const Cassette = Schema.Struct({
   interactions: Schema.Array(Interaction),
 });
 type Interaction = typeof Interaction.Type;
+const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 export interface HttpVcrOptions {
   readonly path: string;
   readonly mode: "record" | "replay";
@@ -90,7 +91,7 @@ export async function createHttpVcr(options: HttpVcrOptions) {
     const raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     if (type.includes("json"))
       return canonicalJson(
-        scrub(Schema.decodeUnknownSync(Schema.Json)(JSON.parse(raw))),
+        scrub(decodeJson(raw)),
       );
     if (type.includes("application/x-www-form-urlencoded"))
       return canonicalJson(scrub(Object.fromEntries(new URLSearchParams(raw))));
@@ -100,8 +101,8 @@ export async function createHttpVcr(options: HttpVcrOptions) {
   let interactions: Interaction[] =
     options.mode === "replay"
       ? [
-          ...Schema.decodeUnknownSync(Cassette)(
-            JSON.parse(await readFile(options.path, "utf8")),
+          ...Schema.decodeSync(Schema.fromJsonString(Cassette))(
+            await readFile(options.path, "utf8"),
           ).interactions,
         ]
       : [];
@@ -232,7 +233,7 @@ export async function createHttpVcr(options: HttpVcrOptions) {
         ...item,
         request: canonicalJson(
           scrub(
-            Schema.decodeUnknownSync(Schema.Json)(JSON.parse(item.request)),
+            decodeJson(item.request),
           ),
         ),
         response: {

@@ -4,7 +4,7 @@ import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 
 export const TraceContextSchema = Schema.Struct({
   traceparent: Schema.String,
-  tracestate: Schema.optional(Schema.String),
+  tracestate: Schema.optionalKey(Schema.String),
 });
 
 export const DomainEventSchema = Schema.Struct({

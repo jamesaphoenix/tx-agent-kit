@@ -48,9 +48,7 @@ it("redacts credentials in URLs, headers and JSON while retaining model usage an
       },
     });
     const original = await recorder.fetch(request());
-    expect(
-      ((await original.json()) as { access_token: string }).access_token,
-    ).toBe("response-secret");
+    expect(await original.json()).toHaveProperty("access_token", "response-secret");
     await recorder.save();
     const text = await readFile(path, "utf8");
     for (const secret of [
@@ -74,17 +72,11 @@ it("redacts credentials in URLs, headers and JSON while retaining model usage an
     const response = await replay.fetch(request());
     expect(response.status).toBe(202);
     expect(response.headers.get("retry-after")).toBe("3");
-    expect(
-      (
-        (await response.json()) as {
-          usage: {
-            prompt_tokens: number;
-            completion_tokens: number;
-            total_tokens: number;
-          };
-        }
-      ).usage,
-    ).toEqual({ prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 });
+    expect(await response.json()).toHaveProperty("usage", {
+      prompt_tokens: 12,
+      completion_tokens: 8,
+      total_tokens: 20,
+    });
     replay.assertComplete();
     await expect(replay.fetch(request())).rejects.toThrow("Unmatched");
     expect(calls).toBe(1);

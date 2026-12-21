@@ -26,7 +26,7 @@ import {
   ValidationError,
   toHttpError,
 } from "@tx-agent-kit/runtime/errors";
-import { Context, Effect, FileSystem, Layer, Path, Scheduler } from "effect";
+import { Context, Effect, FileSystem, Layer, Path, Scheduler, Schema } from "effect";
 import {
   Etag,
   HttpPlatform,
@@ -94,13 +94,7 @@ interface ParsedListQuery {
 const parseListQueryFromRequest = Effect.gen(function* () {
   const req = yield* HttpServerRequest.HttpServerRequest;
   const searchParams = new URL(req.url, "http://localhost").searchParams;
-  const out: {
-    limit?: number;
-    cursor?: string;
-    offset?: number;
-    sortBy?: string;
-    sortOrder?: "asc" | "desc";
-  } = {};
+  const out: { -readonly [K in keyof ParsedListQuery]: ParsedListQuery[K] } = {};
   const rawLimit = searchParams.get("limit");
   if (rawLimit !== null) {
     if (!/^\d+$/.test(rawLimit)) {
@@ -144,23 +138,24 @@ const parseListQueryFromRequest = Effect.gen(function* () {
     }
     out.sortOrder = rawSortOrder;
   }
-  return out as ParsedListQuery;
+  return out;
 });
 
-const runPublicList = <
-  Op extends Operation,
-  Base extends Omit<Op["input"]["Type"], keyof ParsedListQuery>,
->(
-  operation: Op,
-  base: Base,
-) =>
-  Effect.flatMap(parseListQueryFromRequest, (query) =>
-    runPublic(operation, { ...base, ...query } as Op["input"]["Type"]),
+/** A list route merges its path params with the parsed query string; the operation's input schema checks the merge. */
+const listInput = <Op extends Operation>(operation: Op, merged: object) =>
+  Schema.decodeUnknownEffect(Schema.toType(operation.input))(merged).pipe(
+    Effect.mapError((error) => new ValidationError({ message: error.message })),
   );
 
-const runAuthedList = <Op extends Operation, Base extends object>(
+const runPublicList = <Op extends Operation>(operation: Op, base: object) =>
+  parseListQueryFromRequest.pipe(
+    Effect.flatMap((query) => listInput(operation, { ...base, ...query })),
+    Effect.flatMap((input) => runPublic(operation, input)),
+  );
+
+const runAuthedList = <Op extends Operation>(
   operation: Op,
-  base: Base,
+  base: object,
   queryDef?: {
     readonly fromSearchParams: (
       input: URLSearchParams | string,
@@ -177,13 +172,11 @@ const runAuthedList = <Op extends Operation, Base extends object>(
               (err) => new ValidationError({ message: err.message }),
             ),
           );
-        return yield* runAuthed(operation, {
-          ...base,
-          ...parsed,
-        } as Op["input"]["Type"]);
+        return yield* runAuthed(operation, yield* listInput(operation, { ...base, ...parsed }));
       })
-    : Effect.flatMap(parseListQueryFromRequest, (query) =>
-        runAuthed(operation, { ...base, ...query } as Op["input"]["Type"]),
+    : parseListQueryFromRequest.pipe(
+        Effect.flatMap((query) => listInput(operation, { ...base, ...query })),
+        Effect.flatMap((input) => runAuthed(operation, input)),
       );
 
 // Pre-build the Effect HttpApi router and Web handler ONCE at module scope.

@@ -1,9 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { Prompt } from "effect/cli";
 import { NodeServices } from "@effect/platform-node";
 import { Pool } from "pg";
+import { causeCode } from "@tx-agent-kit/local-runtime/errors";
 import {
   redactDatabaseUrl,
   redactDatabaseUrlsInText,
@@ -15,13 +16,27 @@ import {
   type PostgresBinding,
 } from "./postgres-connections";
 
-export type Environment = "local" | "staging" | "prod";
+const EnvironmentSchema = Schema.Literals(["local", "staging", "prod"]);
+export type Environment = typeof EnvironmentSchema.Type;
+export const isEnvironment = Schema.is(EnvironmentSchema);
+const NativeAuthSchema = Schema.Literals(["none", "api-key", "mtls"]);
+export const isNativeAuth = Schema.is(NativeAuthSchema);
+const NativeConfigurationSchema = Schema.Struct({
+  address: Schema.String,
+  namespace: Schema.String,
+  tls: Schema.Boolean,
+  auth: NativeAuthSchema,
+  dispatcherUrl: Schema.String,
+  apiUrl: Schema.String,
+  queuePrefix: Schema.String,
+  recoverySeconds: Schema.Number,
+});
 
 export interface NativeConfiguration {
   address: string;
   namespace: string;
   tls: boolean;
-  auth: "none" | "api-key" | "mtls";
+  auth: typeof NativeAuthSchema.Type;
   dispatcherUrl: string;
   apiUrl: string;
   queuePrefix: string;
@@ -34,6 +49,20 @@ export interface ExecutionConfiguration {
   environments: Partial<Record<Environment, NativeConfiguration>>;
 }
 
+const decodeExecution = Schema.decodeOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      version: Schema.Literal(1),
+      temporal: Schema.NullOr(Schema.Boolean),
+      environments: Schema.Struct({
+        local: Schema.optionalKey(NativeConfigurationSchema),
+        staging: Schema.optionalKey(NativeConfigurationSchema),
+        prod: Schema.optionalKey(NativeConfigurationSchema),
+      }),
+    }),
+  ),
+);
+
 export const emptyExecution = (): ExecutionConfiguration => ({
   version: 1,
   temporal: null,
@@ -43,25 +72,20 @@ export const emptyExecution = (): ExecutionConfiguration => ({
 export async function readExecution(
   root: string,
 ): Promise<ExecutionConfiguration> {
-  let value: ExecutionConfiguration;
+  let text: string;
   try {
-    value = JSON.parse(
-      await readFile(join(root, "execution.config.json"), "utf8"),
-    );
+    text = await readFile(join(root, "execution.config.json"), "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return emptyExecution();
-    }
+    if (causeCode(error) === "ENOENT") return emptyExecution();
     throw error;
   }
-  if (
-    value.version !== 1 ||
-    ![true, false, null].includes(value.temporal) ||
-    !value.environments
-  ) {
-    throw new Error("Invalid execution.config.json");
-  }
-  return value;
+  const value = decodeExecution(text);
+  if (Option.isNone(value)) throw new Error("Invalid execution.config.json");
+  return {
+    version: value.value.version,
+    temporal: value.value.temporal,
+    environments: { ...value.value.environments },
+  };
 }
 
 export function resolveSetup(

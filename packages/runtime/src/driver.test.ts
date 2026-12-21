@@ -1,5 +1,5 @@
-import { EventEmitter } from "node:events";
-import type { Pool, PoolClient } from "pg";
+import type { EventEmitter } from "node:events";
+import { Client, Pool } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import {
   DatabaseBinding,
@@ -11,23 +11,11 @@ import {
 function makeFakePool(
   query: (sql: string) => Promise<{ rows: never[]; rowCount: number }>,
   release: (destroy?: boolean) => void,
-  emitter: EventEmitter = new EventEmitter(),
 ): { readonly pool: Pool; readonly clientEmitter: EventEmitter } {
-  const fakeClient = new Proxy(emitter as EventEmitter & PoolClient, {
-    get: (target, prop) => {
-      if (prop === "query") return query;
-      if (prop === "release") return release;
-      const value = Reflect.get(target, prop);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-  const on = vi.fn();
-  const connect = vi.fn(async () => fakeClient);
-  const pool = new Proxy({} as Pool, {
-    get: (_target, prop) =>
-      prop === "on" ? on : prop === "connect" ? connect : undefined,
-  });
-  return { pool, clientEmitter: emitter };
+  // Real pg objects that never connect: only the calls a transaction makes are replaced.
+  const client = Object.assign(new Client(), { query, release });
+  const pool = Object.assign(new Pool(), { connect: async () => client });
+  return { pool, clientEmitter: client };
 }
 
 describe("Postgres DatabaseBinding.transaction", () => {

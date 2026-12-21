@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile, access } from "node:fs/promises";
 import { dirname } from "node:path";
+import { causeCode } from "@tx-agent-kit/local-runtime/errors";
 import {
   domainApiTest,
   domainExtensions,
@@ -12,6 +13,20 @@ import {
   type DomainScope,
 } from "./domain-templates";
 import { command } from "./process";
+import { Schema } from "effect";
+
+const decodeManifest = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.StructWithRest(
+      Schema.Struct({
+        dependencies: Schema.optionalKey(
+          Schema.Record(Schema.String, Schema.String),
+        ),
+      }),
+      [Schema.Record(Schema.String, Schema.Json)],
+    ),
+  ),
+);
 
 const [name, ...args] = process.argv.slice(2);
 if (!name || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name))
@@ -52,7 +67,7 @@ try {
   await access(directory);
   throw new Error("Domain already exists");
 } catch (e) {
-  if ((e as { code?: string }).code !== "ENOENT") throw e;
+  if (causeCode(e) !== "ENOENT") throw e;
 }
 
 const operationsFile = "packages/application/src/operations.ts";
@@ -407,11 +422,15 @@ await writeFile(
 for (const file of [
   "packages/application/package.json",
   "packages/db/package.json",
-  "apps/api/package.json",
 ]) {
-  const data = JSON.parse(await readFile(file, "utf8"));
-  data.dependencies[`@tx-agent-kit/${name}`] = "workspace:*";
-  await writeFile(file, JSON.stringify(data, null, 2) + "\n");
+  const { dependencies = {}, ...manifest } = decodeManifest(
+    await readFile(file, "utf8"),
+  );
+  const next = {
+    ...manifest,
+    dependencies: { ...dependencies, [`@tx-agent-kit/${name}`]: "workspace:*" },
+  };
+  await writeFile(file, JSON.stringify(next, null, 2) + "\n");
 }
 
 console.log(

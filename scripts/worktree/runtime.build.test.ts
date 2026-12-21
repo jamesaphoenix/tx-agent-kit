@@ -4,6 +4,12 @@ import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { promisify } from "node:util";
 import { open, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Option, Schema } from "effect";
+import { causeCode } from "@tx-agent-kit/local-runtime/errors";
+import {
+  DevelopmentRuntimeSchema,
+  type DevelopmentRuntime,
+} from "@tx-agent-kit/local-runtime/state";
 import {
   git,
   managedWorktree,
@@ -11,13 +17,38 @@ import {
   removeWorktree,
 } from "./lifecycle";
 const exec = promisify(execFile);
+interface Fixture {
+  branch: string;
+  path: string;
+  child?: ChildProcess;
+  runtime?: DevelopmentRuntime;
+}
+const decodeRuntime = Schema.decodeOption(
+  Schema.fromJsonString(DevelopmentRuntimeSchema),
+);
+const decodeToken = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ token: Schema.String })),
+);
+const decodeUser = Schema.decodeUnknownSync(
+  Schema.Struct({ user: Schema.Struct({ id: Schema.String }) }),
+);
+const decodeBalance = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({ data: Schema.Struct({ balance: Schema.Number }) }),
+  ),
+);
+const runtimeOf = (fixture: Fixture) => {
+  const runtime = fixture.runtime;
+  assert.ok(runtime, `Runtime for ${fixture.branch} is not ready`);
+  return runtime;
+};
 async function stopOwnedChild(child: ChildProcess | undefined) {
   if (!child?.pid || child.exitCode !== null || child.signalCode !== null)
     return;
   try {
     process.kill(-child.pid, "SIGTERM");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    if (causeCode(error) !== "ESRCH") throw error;
   }
   const deadline = Date.now() + 15000;
   while (child.exitCode === null && child.signalCode === null) {
@@ -55,8 +86,8 @@ test(
           sha,
           "--no-setup",
         ]);
-        const entry = await managedWorktree(root, branch),
-          fixture = { branch, path: entry.path } as (typeof fixtures)[number];
+        const entry = await managedWorktree(root, branch);
+        const fixture: Fixture = { branch, path: entry.path };
         fixtures.push(fixture);
         await command(["worktree", "setup", branch]);
         await mkdir(join(root, "state/evidence"), { recursive: true });
@@ -76,12 +107,14 @@ test(
         await log.close();
         const deadline = Date.now() + 90000;
         while (Date.now() < deadline) {
-          const runtime = JSON.parse(
-            await readFile(
-              join(entry.path, "state/runtime.json"),
-              "utf8",
-            ).catch(() => "null"),
-          ) as typeof fixture.runtime;
+          const runtime = Option.getOrUndefined(
+            decodeRuntime(
+              await readFile(
+                join(entry.path, "state/runtime.json"),
+                "utf8",
+              ).catch(() => "null"),
+            ),
+          );
           if (runtime) {
             const response = await request(runtime.api + "/api/health").catch(
               () => undefined,
@@ -103,9 +136,9 @@ test(
         );
       }
       for (const [index, fixture] of fixtures.entries()) {
-        const context = JSON.parse(
+        const context = decodeToken(
           await readFile(join(fixture.path, "state/worktree.json"), "utf8"),
-        ) as { token: string };
+        );
         const log = await readFile(
           join(
             root,
@@ -119,17 +152,18 @@ test(
         );
       }
       const [a, b] = fixtures;
-      assert.notEqual(a.runtime!.api, b.runtime!.api);
-      assert.notEqual(a.runtime!.web, b.runtime!.web);
+      assert.notEqual(runtimeOf(a).api, runtimeOf(b).api);
+      assert.notEqual(runtimeOf(a).web, runtimeOf(b).web);
       const accounts = await Promise.all(
         fixtures.map(async (fixture) => {
+          const runtime = runtimeOf(fixture);
           const response = await request(
-            fixture.runtime!.api + "/api/auth/sign-up/email",
+            runtime.api + "/api/auth/sign-up/email",
             {
               method: "POST",
               headers: {
                 "content-type": "application/json",
-                origin: fixture.runtime!.web,
+                origin: runtime.web,
               },
               body: JSON.stringify({
                 name: "Isolation check",
@@ -142,10 +176,7 @@ test(
           const cookies = response.headers
             .getSetCookie()
             .map((cookie) => cookie.split(";")[0]);
-          const body = (await response.json()) as {
-            user: { id: string };
-            token: string;
-          };
+          const body = decodeUser(await response.json());
           return {
             id: body.user.id,
             cookie: cookies.join("; "),
@@ -159,41 +190,35 @@ test(
         "Cookies must be worktree-specific across localhost ports",
       );
       for (let index = 0; index < fixtures.length; index++) {
-        const response = await request(
-          fixtures[index].runtime!.api + "/api/auth/get-session",
-          { headers: { cookie: accounts[index].cookie } },
-        );
-        const session = (await response.json()) as { user: { id: string } };
+        const api = runtimeOf(fixtures[index]).api;
+        const response = await request(api + "/api/auth/get-session", {
+          headers: { cookie: accounts[index].cookie },
+        });
+        const session = decodeUser(await response.json());
         assert.equal(session.user.id, accounts[index].id);
-        const foreign = await request(
-          fixtures[index].runtime!.api + "/api/auth/get-session",
-          { headers: { cookie: accounts[1 - index].cookie } },
-        );
+        const foreign = await request(api + "/api/auth/get-session", {
+          headers: { cookie: accounts[1 - index].cookie },
+        });
         assert.equal(await foreign.json(), null);
         const result = await command(
           ["--silent", "cli", "credits", "balance"],
           fixtures[index].path,
         );
-        assert.equal(
-          (JSON.parse(result.stdout) as { data: { balance: number } }).data
-            .balance,
-          1000,
-        );
+        assert.equal(decodeBalance(result.stdout).data.balance, 1000);
       }
       await stopWorktree(root, a.branch);
       await git(a.path, ["restore", "--staged", "--worktree", "."]);
       await removeWorktree(root, a.branch, { yes: true, mergedInto: sha });
       a.path = "";
-      assert.equal((await request(b.runtime!.api + "/api/health")).status, 200);
+      assert.equal(
+        (await request(runtimeOf(b).api + "/api/health")).status,
+        200,
+      );
       const surviving = await command(
         ["--silent", "cli", "credits", "balance"],
         b.path,
       );
-      assert.equal(
-        (JSON.parse(surviving.stdout) as { data: { balance: number } }).data
-          .balance,
-        1000,
-      );
+      assert.equal(decodeBalance(surviving.stdout).data.balance, 1000);
     } finally {
       for (const fixture of fixtures)
         if (fixture.path) {

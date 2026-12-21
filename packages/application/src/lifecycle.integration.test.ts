@@ -1,7 +1,7 @@
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import type Stripe from "stripe";
-import { afterEach, expect, it, vi } from "vitest";
+import { Schema } from "effect";
+import { afterEach, assert, expect, it, vi } from "vitest";
 import { createApplication } from "./application";
 import { applyStripeEvent } from "./billing-events";
 import { sendPendingEmails, sweepCampaigns } from "./email-jobs";
@@ -12,6 +12,7 @@ import {
   notifyEventRecipient,
 } from "./event-jobs";
 import { captureDomainEvent } from "./lifecycle-jobs";
+import { stripeEvent } from "./testing";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const db = env.SHARD_0;
@@ -89,20 +90,14 @@ const sends = async (tenantId: string) =>
       .all<{ id: string; subject: string; body: string }>()
   ).results;
 
-const stripeEvent = <Data>(created: number, data: Data) =>
-  ({
-    id: crypto.randomUUID(),
-    object: "event",
-    api_version: null,
-    livemode: false,
-    pending_webhooks: 0,
-    request: null,
-    type: "customer.subscription.updated",
-    created,
-    data: { object: data },
-  }) as Stripe.Event;
+const ResendRequest = Schema.Struct({
+  to: Schema.String,
+  text: Schema.String,
+  headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+});
+const decodeRequest = Schema.decodeSync(Schema.fromJsonString(ResendRequest));
 
-const stripeSubscription = (
+const stripeSubscription = async (
   tenantId: string,
   status: string,
   options: {
@@ -116,14 +111,17 @@ const stripeSubscription = (
   return run(
     applyStripeEvent(
       env,
-      stripeEvent(created, {
+      await run(
+        stripeEvent("customer.subscription.updated", {
+        object: "subscription",
         id: options.id ?? `sub_${tenantId}`,
         customer: `cus_${tenantId}`,
         created: created - (options.ageDays ?? 0) * 24 * 60 * 60,
         status,
         metadata: { tenantId },
         items: { data: [{ price: { id: "price_test" } }] },
-      }),
+        }, created),
+      ),
     ),
   );
 };
@@ -137,8 +135,8 @@ it("welcomes a new owner once, replacing the generic update email", async () => 
 
   const sent = await sends(tenantId);
   expect(sent).toHaveLength(1);
-  expect(sent[0]!.id.startsWith("lifecycle:")).toBe(true);
-  expect(sent[0]!.body).toContain("Ada");
+  expect(sent[0]?.id.startsWith("lifecycle:")).toBe(true);
+  expect(sent[0]?.body).toContain("Ada");
 });
 
 it("sends activation nudges a day apart, then finishes", async () => {
@@ -210,7 +208,7 @@ it("LIFECYCLE_EMAILS=off enrolls nobody and keeps the generic email", async () =
   await sweep(off);
   const sent = await sends(tenantId);
   expect(sent).toHaveLength(1);
-  expect(sent[0]!.id.startsWith("lifecycle:")).toBe(false);
+  expect(sent[0]?.id.startsWith("lifecycle:")).toBe(false);
 });
 
 it("thanks a new subscriber once and never a long-standing one", async () => {
@@ -259,10 +257,9 @@ it("adds opt-out links to the outgoing message only, and honours them", async ()
   const { app, tenantId, email } = await fixture();
   await deliver(tenantId, "organization.created");
   await sweep();
-  const requests: { to: string; text: string; headers?: Record<string, string> }[] =
-    [];
+  const requests: Array<typeof ResendRequest.Type> = [];
   vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
-    requests.push(JSON.parse(String(init?.body)));
+    requests.push(decodeRequest(String(init?.body)));
     return Promise.resolve(Response.json({ id: "email-fixture" }));
   });
   const live = {
@@ -279,13 +276,14 @@ it("adds opt-out links to the outgoing message only, and honours them", async ()
     )
     .bind(tenantId, email)
     .first<{ token: string }>();
-  const token = stored!.token;
+  assert(stored);
+  const { token } = stored;
   expect(request?.text).toContain(`/unsubscribe/${token}?org=${tenantId}`);
   expect(request?.headers).toEqual({
     "List-Unsubscribe": `<${new URL(`/api/unsubscribe/${tenantId}/${token}`, env.APP_URL).toString()}>`,
     "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
   });
-  expect((await sends(tenantId))[0]!.body).not.toContain(token);
+  expect((await sends(tenantId))[0]?.body).not.toContain(token);
 
   await run(app.execute("unsubscribe", { tenantId, token }));
   await ageSends(tenantId);

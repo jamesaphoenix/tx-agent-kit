@@ -174,7 +174,7 @@ describe("postgres-connections", () => {
         POSTGRES_SHARD_1_URL: "postgres://u:p@127.0.0.1:5432/shard_1",
       });
     } catch (error) {
-      caught = error as Error;
+      if (error instanceof Error) caught = error;
     }
     expect(caught).toBeInstanceOf(Error);
     expect(caught?.message).toContain("POSTGRES_CONTROL_DB_URL");

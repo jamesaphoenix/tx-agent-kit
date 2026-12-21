@@ -4,15 +4,37 @@ import { tmpdir } from "node:os";
 import { resolve, dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
+import { Schema } from "effect";
+
+const decodeJsonObject = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject));
+const decodeJsPlugins = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ jsPlugins: Schema.Array(Schema.String) })),
+);
+/** The repository's .oxlintrc.json with its plugin paths made absolute, for a fixture copy. */
+const fixtureOxlintConfig = async (root: string): Promise<string> => {
+  const text = await readFile(join(root, ".oxlintrc.json"), "utf8");
+  return JSON.stringify({
+    ...decodeJsonObject(text),
+    jsPlugins: decodeJsPlugins(text).jsPlugins.map((path) => resolve(root, path)),
+  });
+};
+const decodeOxlintReport = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      diagnostics: Schema.Array(
+        Schema.Struct({
+          code: Schema.String,
+          filename: Schema.String,
+          message: Schema.String,
+          labels: Schema.Array(Schema.Struct({ span: Schema.Struct({ line: Schema.Number }) })),
+        }),
+      ),
+    }),
+  ),
+);
 
 it("loads the configured plugin in real Oxlint and reports named rules at source locations", async () => {
   const root = resolve(import.meta.dirname, "../../..");
-  const config = JSON.parse(
-    await readFile(join(root, ".oxlintrc.json"), "utf8"),
-  ) as {
-    jsPlugins: string[];
-    rules: Record<string, string>;
-  };
   const fixture = await mkdtemp(join(tmpdir(), "agent-kit-lint-"));
   try {
     await mkdir(join(fixture, "packages/domains/notes/src"), {
@@ -25,13 +47,7 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
       join(fixture, "pnpm-workspace.yaml"),
       "packages:\n  - packages/domains/*\n",
     );
-    await writeFile(
-      join(fixture, ".oxlintrc.json"),
-      JSON.stringify({
-        ...config,
-        jsPlugins: config.jsPlugins.map((path) => resolve(root, path)),
-      }),
-    );
+    await writeFile(join(fixture, ".oxlintrc.json"), await fixtureOxlintConfig(root));
     await writeFile(
       join(fixture, "packages/domains/notes/src/service.ts"),
       "// Boundary fixture\nthrow new Error('bad');\nexport type Handler = () => Promise<any>;\nexport const list = (db: { select: () => { from: (t: object) => { offset: (n: number) => object } } }, t: object) => db.select().from(t).offset(10);\n",
@@ -52,7 +68,7 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
       join(fixture, "packages/application/src/operation.ts"),
       "export type Handler = () => Promise<any>;\nexport const raw = (db: { select: () => { from: (t: object) => object } }, t: object) => db.select().from(t);\n",
     );
-    // Tests and the vendor callback boundary keep their deliberate exceptions.
+    // Explicit `any` is banned everywhere, including tests and the auth vendor boundary.
     await writeFile(
       join(fixture, "packages/application/src/auth.ts"),
       "export type VendorInput = any;\n",
@@ -82,19 +98,13 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
     );
     expect(result.error).toBeUndefined();
     expect(result.status, result.stderr || result.stdout).toBe(1);
-    const output = JSON.parse(result.stdout) as {
-      diagnostics: {
-        code: string;
-        filename: string;
-        labels: { span: { line: number } }[];
-      }[];
-    };
-    expect(output.diagnostics).toHaveLength(8);
+    const output = decodeOxlintReport(result.stdout);
+    expect(output.diagnostics).toHaveLength(10);
     expect(
       output.diagnostics.filter((diagnostic) =>
         diagnostic.code.includes("no-explicit-any"),
       ),
-    ).toHaveLength(2);
+    ).toHaveLength(4);
     expect(
       output.diagnostics.some((diagnostic) =>
         diagnostic.code.includes("enforce-drizzle-list-query"),
@@ -164,6 +174,14 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
       join(fixture, "packages/application/src/operation.ts"),
       "export type Handler = () => Promise<{ id: string }>;\n",
     );
+    await writeFile(
+      join(fixture, "packages/application/src/auth.ts"),
+      "export type VendorInput = { readonly id: string };\n",
+    );
+    await writeFile(
+      join(fixture, "packages/domains/notes/src/service.integration.test.ts"),
+      "export type FixtureInput = { readonly id: string };\n",
+    );
     const valid = spawnSync(
       process.execPath,
       [binary, "apps", "packages", "--deny-warnings"],
@@ -177,17 +195,6 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
 
 it("enforces tiered agent-kit/max-file-lines with SOLID/DRY/KISS and subagent guidance", async () => {
   const root = resolve(import.meta.dirname, "../../..");
-  const config = JSON.parse(
-    await readFile(join(root, ".oxlintrc.json"), "utf8"),
-  ) as {
-    jsPlugins: string[];
-    rules: Record<string, string | ReadonlyArray<string | { maxLines?: number; tier?: string }>>;
-    overrides?: ReadonlyArray<{
-      files?: ReadonlyArray<string>;
-      excludeFiles?: ReadonlyArray<string>;
-      rules?: Record<string, string | ReadonlyArray<string | { maxLines?: number; tier?: string }>>;
-    }>;
-  };
   const fixture = await mkdtemp(join(tmpdir(), "agent-kit-max-lines-"));
   try {
     await mkdir(join(fixture, "packages/domains/notes/src"), { recursive: true });
@@ -196,13 +203,7 @@ it("enforces tiered agent-kit/max-file-lines with SOLID/DRY/KISS and subagent gu
       join(fixture, "pnpm-workspace.yaml"),
       "packages:\n  - packages/domains/*\n",
     );
-    await writeFile(
-      join(fixture, ".oxlintrc.json"),
-      JSON.stringify({
-        ...config,
-        jsPlugins: config.jsPlugins.map((path) => resolve(root, path)),
-      }),
-    );
+    await writeFile(join(fixture, ".oxlintrc.json"), await fixtureOxlintConfig(root));
     const lines = (n: number) =>
       Array.from({ length: n }, (_, i) => `export const v${i} = ${i};`).join("\n") + "\n";
 
@@ -224,9 +225,7 @@ it("enforces tiered agent-kit/max-file-lines with SOLID/DRY/KISS and subagent gu
       { cwd: fixture, encoding: "utf8", timeout: 20_000 },
     );
     expect(result.status, result.stderr || result.stdout).toBe(1);
-    const output = JSON.parse(result.stdout) as {
-      diagnostics: Array<{ code: string; filename: string; message: string }>;
-    };
+    const output = decodeOxlintReport(result.stdout);
     const maxLineDiags = output.diagnostics.filter((d) =>
       d.code.includes("max-file-lines"),
     );

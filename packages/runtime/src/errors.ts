@@ -209,14 +209,13 @@ export function toHttpError(error: DomainError | AppError): AppError {
 
 function jsonCause<Cause>(cause: Cause): Schema.JsonObject | undefined {
   try {
-    const value = JSON.parse(
+    return Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(
       JSON.stringify(
         cause instanceof Error
           ? { ...cause, name: cause.name, message: cause.message }
           : cause,
       ),
     );
-    return Schema.decodeUnknownSync(Schema.JsonObject)(value);
   } catch {
     return undefined;
   }

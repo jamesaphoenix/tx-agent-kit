@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { Schema } from "effect";
 import { Pool } from "pg";
 import { lock } from "proper-lockfile";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -74,9 +75,9 @@ beforeAll(async () => {
 
   for (let index = 0; index < paths.length; index++) {
     fixtures.push({
-      root: paths[index]!,
-      context: contexts[index]!,
-      postgres: provisioned[index]!,
+      root: paths[index],
+      context: contexts[index],
+      postgres: provisioned[index],
     });
   }
 });
@@ -87,11 +88,15 @@ afterAll(async () => {
   }
   if (repoRoot) {
     await stopSharedInfrastructure(repoRoot).catch(() => {});
-    const server = JSON.parse(
+    const server = Schema.decodeSync(
+      Schema.fromJsonString(
+        Schema.NullOr(Schema.Struct({ container: Schema.String })),
+      ),
+    )(
       await readFile(join(repoRoot, "state/shared/postgres.json"), "utf8").catch(
         () => "null",
       ),
-    ) as { container: string } | null;
+    );
     if (server) {
       await exec("docker", ["rm", "-fv", server.container]).catch(() => {});
     }
@@ -103,9 +108,9 @@ it("provisions isolated roles, schemas, prefixes, and ports on one shared Postgr
   const [alpha, beta] = fixtures;
   expect(alpha).toBeDefined();
   expect(beta).toBeDefined();
-  expect(alpha!.postgres.container).toBe(beta!.postgres.container);
-  expect(alpha!.context.prefix).not.toBe(beta!.context.prefix);
-  expect(alpha!.context.schema).not.toBe(beta!.context.schema);
+  expect(alpha.postgres.container).toBe(beta.postgres.container);
+  expect(alpha.context.prefix).not.toBe(beta.context.prefix);
+  expect(alpha.context.schema).not.toBe(beta.context.schema);
 
   const allPorts = fixtures.flatMap((fixture) =>
     Object.values(fixture.context.ports).filter(
@@ -113,8 +118,8 @@ it("provisions isolated roles, schemas, prefixes, and ports on one shared Postgr
     ),
   );
   expect(new Set(allPorts).size).toBe(allPorts.length);
-  expect(alpha!.context.ports.devtoolsMcp).toBeTypeOf("number");
-  expect(beta!.context.ports.devtoolsMcp).toBeTypeOf("number");
+  expect(alpha.context.ports.devtoolsMcp).toBeTypeOf("number");
+  expect(beta.context.ports.devtoolsMcp).toBeTypeOf("number");
 
   // Concurrent inserts with identical primary keys stay isolated per schema.
   await Promise.all(
@@ -148,10 +153,10 @@ it("provisions isolated roles, schemas, prefixes, and ports on one shared Postgr
   }
 
   // Role permissions deny cross-schema reads across sibling worktrees.
-  const alphaPool = new Pool({ connectionString: alpha!.postgres.urls.SHARD_0 });
+  const alphaPool = new Pool({ connectionString: alpha.postgres.urls.SHARD_0 });
   try {
     await expect(
-      alphaPool.query(`SELECT * FROM "${beta!.context.schema}".domain_events`),
+      alphaPool.query(`SELECT * FROM "${beta.context.schema}".domain_events`),
     ).rejects.toThrow("permission denied");
   } finally {
     await alphaPool.end();
@@ -160,14 +165,14 @@ it("provisions isolated roles, schemas, prefixes, and ports on one shared Postgr
 
 it("refuses shared infrastructure stop during active work and retains data across restart", async () => {
   const [alpha] = fixtures;
-  const runtimePath = join(alpha!.root, "state/runtime.json");
+  const runtimePath = join(alpha.root, "state/runtime.json");
   await writeFile(
     runtimePath,
     JSON.stringify({
-      root: alpha!.context.root,
+      root: alpha.context.root,
       pid: process.pid,
-      api: `http://127.0.0.1:${alpha!.context.ports.api}`,
-      web: `http://localhost:${alpha!.context.ports.web}`,
+      api: `http://127.0.0.1:${alpha.context.ports.api}`,
+      web: `http://localhost:${alpha.context.ports.web}`,
     }),
   );
   try {
@@ -178,7 +183,7 @@ it("refuses shared infrastructure stop during active work and retains data acros
     await rm(runtimePath, { force: true });
   }
 
-  const release = await lock(join(alpha!.root, "state"), { realpath: false });
+  const release = await lock(join(alpha.root, "state"), { realpath: false });
   try {
     await expect(stopSharedInfrastructure(repoRoot)).rejects.toThrow("CLI/setup");
   } finally {
@@ -186,9 +191,9 @@ it("refuses shared infrastructure stop during active work and retains data acros
   }
 
   await stopSharedInfrastructure(repoRoot);
-  const restarted = await ensureWorktreePostgres(alpha!.root);
-  alpha!.postgres = restarted;
-  fixtures[1]!.postgres = await ensureWorktreePostgres(fixtures[1]!.root);
+  const restarted = await ensureWorktreePostgres(alpha.root);
+  alpha.postgres = restarted;
+  fixtures[1].postgres = await ensureWorktreePostgres(fixtures[1].root);
   const pool = new Pool({ connectionString: restarted.urls.SHARD_0 });
   try {
     const result = await pool.query(
@@ -202,11 +207,11 @@ it("refuses shared infrastructure stop during active work and retains data acros
 
 it("recovers interrupted worktree and shared Postgres metadata without losing rows", async () => {
   const [alpha] = fixtures;
-  const worktreeFile = join(alpha!.root, "state/worktree-postgres.json");
+  const worktreeFile = join(alpha.root, "state/worktree-postgres.json");
   const worktreeBefore = await readFile(worktreeFile, "utf8");
   await rm(worktreeFile);
   try {
-    const resumed = await ensureWorktreePostgres(alpha!.root);
+    const resumed = await ensureWorktreePostgres(alpha.root);
     const pool = new Pool({ connectionString: resumed.urls.SHARD_0 });
     try {
       const result = await pool.query(
@@ -224,7 +229,7 @@ it("recovers interrupted worktree and shared Postgres metadata without losing ro
   const sharedBefore = await readFile(sharedFile, "utf8");
   await rm(sharedFile);
   try {
-    const resumed = await ensureWorktreePostgres(alpha!.root);
+    const resumed = await ensureWorktreePostgres(alpha.root);
     const pool = new Pool({ connectionString: resumed.urls.SHARD_0 });
     try {
       const result = await pool.query(
@@ -241,10 +246,10 @@ it("recovers interrupted worktree and shared Postgres metadata without losing ro
 
 it("removes one worktree's Postgres schemas without impacting sibling worktrees", async () => {
   const [alpha, beta] = fixtures;
-  await removeWorktreePostgres(beta!.root);
-  expect(await readWorktreePostgres(beta!.root)).toBeUndefined();
+  await removeWorktreePostgres(beta.root);
+  expect(await readWorktreePostgres(beta.root)).toBeUndefined();
 
-  const pool = new Pool({ connectionString: alpha!.postgres.urls.SHARD_0 });
+  const pool = new Pool({ connectionString: alpha.postgres.urls.SHARD_0 });
   try {
     const result = await pool.query(
       "SELECT 1 FROM domain_events WHERE id='same'",

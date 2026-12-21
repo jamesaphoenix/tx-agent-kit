@@ -9,7 +9,7 @@ import {
   ApplicationFailure,
 } from "@temporalio/workflow";
 import type { NativeMessage } from "@tx-agent-kit/runtime";
-import type { NativeJobRow } from "@tx-agent-kit/native-jobs";
+import type { NativeJobRow } from "@tx-agent-kit/application/api";
 import type { Activities } from "./activities";
 export const budgetApproved =
   defineSignal<[string, TraceCarrier?]>("budget-approved");

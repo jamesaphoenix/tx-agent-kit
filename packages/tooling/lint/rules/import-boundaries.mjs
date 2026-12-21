@@ -1,11 +1,12 @@
 // @ts-check
 import { relative, resolve, sep } from "node:path";
-import { domainNames, fileContext, staticString } from "../context.mjs";
+import { appPackageNames, domainNames, domainPackageNames, fileContext, staticString } from "../context.mjs";
 
+/** Table subpaths only the database registry (packages/db) imports. */
 const INTERNAL_SCHEMA_SUBPATH =
   /^@tx-agent-kit\/[^/]+\/schema(?:\.internal|\/internal)$/;
 const PUBLIC_API_SUBPATH = /^@tx-agent-kit\/[^/]+\/api$/;
-const BROWSER_SAFE_RUNTIME_SUBPATHS = new Set([
+const BROWSER_SAFE_SUBPATHS = new Set([
   "@tx-agent-kit/runtime/errors",
   "@tx-agent-kit/runtime/json",
   "@tx-agent-kit/runtime/url",
@@ -13,7 +14,47 @@ const BROWSER_SAFE_RUNTIME_SUBPATHS = new Set([
 const PUBLIC_SERVER_SUBPATHS = new Set([
   "@tx-agent-kit/query/drizzle",
   "@tx-agent-kit/runtime/schema",
+  // Barrel-free local-runtime modules. Scripts that vitest.integration.config.ts loads run under
+  // Node's own ESM loader, which cannot resolve the runtime barrel's extensionless imports.
+  "@tx-agent-kit/local-runtime/errors",
+  "@tx-agent-kit/local-runtime/state",
 ]);
+/** Apps whose bundles run in the browser. */
+const BROWSER_APP = /^apps\/web\//;
+/** App source: a thin adapter that reaches domains only through @tx-agent-kit/application. */
+const APP_SOURCE = /^apps\/[^/]+\/src\//;
+
+/**
+ * Imports only point down: packages/domains -> packages/application -> apps. Tooling is exempt,
+ * it inspects every layer.
+ * @param {string} path
+ */
+function layerOf(path) {
+  if (path.startsWith("apps/")) return 3;
+  if (path.startsWith("packages/application/")) return 2;
+  if (/^packages\/(?:config|query|runtime)\//.test(path)) return 0;
+  if (path.startsWith("packages/") && !path.startsWith("packages/tooling/")) return 1;
+  return undefined;
+}
+
+/** @param {Iterable<string>} subpaths */
+const applicationSubpaths = (subpaths) =>
+  [...subpaths].filter((subpath) => subpath.startsWith("@tx-agent-kit/application/"));
+
+/**
+ * The domain package a bare specifier imports, or undefined for anything else. A test may still
+ * import a domain's /testing row builders, which the `testing` check already keeps out of
+ * production code.
+ * @param {string} specifier
+ * @param {ReadonlySet<string>} domainPackages
+ * @param {boolean} testFile
+ */
+function importedDomain(specifier, domainPackages, testFile) {
+  const packageName = /^(@[^/]+\/[^/]+|[^@./][^/]*)/.exec(specifier)?.[1];
+  if (packageName === undefined || !domainPackages.has(packageName)) return undefined;
+  if (testFile && specifier === `${packageName}/testing`) return undefined;
+  return packageName;
+}
 
 /** @type {import('../types.ts').Rule} */
 const rule = {
@@ -22,7 +63,7 @@ const rule = {
     schema: [],
     docs: {
       description:
-        "Keep package APIs public, schemas inert and browser imports client-only.",
+        "Keep package APIs public, schemas inert, browser imports client-only and apps off domain packages.",
     },
     messages: {
       testing:
@@ -34,13 +75,41 @@ const rule = {
         "Import another domain through its public package API, not {{specifier}}.",
       escape: "Domain relative import escapes its package: {{specifier}}.",
       client:
-        "Server dependency {{specifier}} cannot be imported by the web app.",
+        "Server dependency {{specifier}} cannot be imported by a browser app.",
+      domain:
+        "Apps reach domains only through @tx-agent-kit/application. Import what {{specifier}} provides from {{replacement}}, adding a re-export or use case there if it is missing.",
+      upward:
+        "Imports flow packages/domains -> packages/application -> apps, so {{specifier}} cannot be imported here. Move what both sides need down a layer.",
       registry:
         "The database registry must import table-only /schema exports, not {{specifier}}.",
     },
   },
   create(context) {
     const { root, path, owner } = fileContext(context);
+    const browserApp = BROWSER_APP.test(path);
+    const appSource = APP_SOURCE.test(path);
+    const domainPackages = domainPackageNames(root);
+    const layer = layerOf(path);
+    const appPackages = appPackageNames(root);
+    /** @param {string} specifier */
+    const importsUpward = (specifier) => {
+      if (layer === undefined || layer === 3) return false;
+      const target = specifier.startsWith(".")
+        ? relative(root, resolve(root, path, "..", specifier)).split(sep).join("/") + "/"
+        : undefined;
+      const packageName = /^@[^/]+\/[^/]+/.exec(specifier)?.[0] ?? "";
+      const imported =
+        target !== undefined
+          ? target.startsWith("packages/domains/") ? 1 : layerOf(target)
+          : appPackages.has(packageName)
+            ? 3
+            : packageName === "@tx-agent-kit/application"
+              ? 2
+              : domainPackages.has(packageName)
+                ? 1
+                : 0;
+      return imported !== undefined && imported > layer;
+    };
     const serverPackages = new Set([
       "runtime",
       "db",
@@ -69,22 +138,32 @@ const rule = {
           /\.(?:faker|msw)(?:\.ts)?$/.test(specifier))
       )
         messageId = "testing";
+      if (messageId === undefined && importsUpward(specifier)) messageId = "upward";
       if (messageId) {
         context.report({ node, messageId, data: { specifier } });
         return;
       }
       const isPublicApiSubpath = PUBLIC_API_SUBPATH.test(specifier);
-      const isBrowserSafeRuntime = BROWSER_SAFE_RUNTIME_SUBPATHS.has(specifier);
+      const isBrowserSafe = BROWSER_SAFE_SUBPATHS.has(specifier);
       const isInternalSchemaSubpath = INTERNAL_SCHEMA_SUBPATH.test(specifier);
       const isPublicServerSubpath = PUBLIC_SERVER_SUBPATHS.has(specifier);
       const isTestingSubpath =
         specifier === "@tx-agent-kit/testing/postgres" ||
         /^@tx-agent-kit\/[^/]+\/testing$/.test(specifier);
 
+      const domain = appSource
+        ? importedDomain(specifier, domainPackages, testFile)
+        : undefined;
+      const replacement = browserApp
+        ? ["@tx-agent-kit/application/api", ...applicationSubpaths(BROWSER_SAFE_SUBPATHS)].join(" or ")
+        : isPublicApiSubpath
+          ? "@tx-agent-kit/application/api"
+          : ["@tx-agent-kit/application", ...applicationSubpaths(PUBLIC_SERVER_SUBPATHS)].join(" or ");
+
       if (
-        path.startsWith("apps/web/") &&
+        browserApp &&
         !isPublicApiSubpath &&
-        !isBrowserSafeRuntime &&
+        !isBrowserSafe &&
         (specifier === "drizzle-orm" ||
           specifier.startsWith("drizzle-orm/") ||
           specifier === "@tx-agent-kit/query/drizzle" ||
@@ -100,16 +179,15 @@ const rule = {
         messageId = "registry";
       else if (
         owner &&
-        (specifier === "@tx-agent-kit/application" ||
-          (specifier === "@tx-agent-kit/runtime" &&
-            (path.endsWith("/schema.ts") ||
-              path.endsWith("/schema.internal.ts"))))
+        specifier === "@tx-agent-kit/runtime" &&
+        (path.endsWith("/schema.ts") || path.endsWith("/schema.internal.ts"))
       )
         messageId = "executable";
+      else if (domain !== undefined) messageId = "domain";
       else if (
         /^@tx-agent-kit\/[^/]+\//.test(specifier) &&
         !isPublicApiSubpath &&
-        !isBrowserSafeRuntime &&
+        !isBrowserSafe &&
         !isPublicServerSubpath &&
         !/^@tx-agent-kit\/[^/]+\/schema$/.test(specifier) &&
         !(isInternalSchemaSubpath && path.startsWith("packages/db/src/")) &&
@@ -124,17 +202,20 @@ const rule = {
           destination,
         )?.[1];
         if (
-          path.startsWith("apps/web/") &&
+          browserApp &&
           /^packages\/(?:application|runtime|local-runtime|db|domains)\//.test(
             destination,
           )
         )
           messageId = "client";
+        else if (appSource && destination.startsWith("packages/domains/"))
+          messageId = "domain";
         else if (targetDomain && targetDomain !== owner) messageId = "relative";
         else if (owner && !destination.startsWith(`packages/domains/${owner}/`))
           messageId = "escape";
       }
-      if (messageId) context.report({ node, messageId, data: { specifier } });
+      if (messageId)
+        context.report({ node, messageId, data: { specifier, replacement } });
     };
     return {
       ImportDeclaration: (node) => check(node.source),

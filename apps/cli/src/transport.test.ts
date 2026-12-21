@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { operations } from "@tx-agent-kit/application";
 import { executeRemoteOperation } from "./transport";
 
-const operation = operations.find((op) => op.id === "createWorkspace")!;
+const createWorkspace = operations.find((op) => op.id === "createWorkspace");
+if (!createWorkspace) throw new Error("No createWorkspace operation");
+const operation = createWorkspace;
 
 const mockHttpClient = (
   handler: (

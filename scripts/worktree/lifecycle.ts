@@ -5,7 +5,8 @@ import { cp, mkdir, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { activeRuntime, worktreeSuffix } from "@tx-agent-kit/local-runtime";
-import { assertNativeStopped } from "../native-runtime-lock";
+import { causeCode } from "@tx-agent-kit/local-runtime/errors";
+import { assertNativeStopped, decodePidFile } from "../native-runtime-lock";
 import { stopWorktreePostgres, removeWorktreePostgres } from "./postgres";
 import {
   readWorktreeContext,
@@ -109,7 +110,9 @@ export async function removeWorktree(
     );
   if (await git(entry.path, ["status", "--porcelain"]))
     throw new Error("Refusing to remove dirty worktree");
-  await git(primary, ["merge-base", "--is-ancestor", entry.head!, base]).catch(
+  const head = entry.head;
+  if (head === undefined) throw new Error("Worktree has no HEAD; checkout retained");
+  await git(primary, ["merge-base", "--is-ancestor", head, base]).catch(
     () => {
       throw new Error(`Worktree is not merged into ${base}`);
     },
@@ -118,7 +121,7 @@ export async function removeWorktree(
     throw new Error("Stop the worktree development runtime before removal");
   const state = join(entry.path, "state");
   await assertNativeStopped(entry.path).catch((error) => {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (causeCode(error) !== "ENOENT") throw error;
   });
   for (const path of [
     join(entry.path, "state.lock"),
@@ -138,7 +141,7 @@ export async function removeWorktree(
   const archive = join(
     primary,
     "state/worktree-archives",
-    `${branch.replaceAll("/", "-")}-${entry.head!.slice(0, 12)}`,
+    `${branch.replaceAll("/", "-")}-${head.slice(0, 12)}`,
   );
   const result = { ...entry, mergedInto: base, archive, removed: options.yes };
   if (!options.yes) return result;
@@ -153,7 +156,7 @@ export async function removeWorktree(
       try {
         await writeFile(
           join(state, "removing.json"),
-          JSON.stringify({ root: entry.path, head: entry.head }),
+          JSON.stringify({ root: entry.path, head }),
           { mode: 0o600 },
         );
         // Retain diagnostic artifacts, never copy local credentials, database files or unrelated state.
@@ -162,11 +165,11 @@ export async function removeWorktree(
           await cp(join(state, directory), join(archive, directory), {
             recursive: true,
           }).catch((error) => {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            if (causeCode(error) !== "ENOENT") throw error;
           });
         }
         await removeWorktreePostgres(entry.path);
-        if ((await git(entry.path, ["rev-parse", "HEAD"])) !== entry.head)
+        if ((await git(entry.path, ["rev-parse", "HEAD"])) !== head)
           throw new Error(
             "Worktree HEAD changed during removal; checkout retained",
           );
@@ -179,13 +182,13 @@ export async function removeWorktree(
           "update-ref",
           "-d",
           `refs/heads/${branch}`,
-          entry.head!,
+          head,
         ]);
         return result;
       } finally {
         if (!released)
           await release().catch((error) => {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            if (causeCode(error) !== "ENOENT") throw error;
           });
       }
     },
@@ -201,11 +204,7 @@ export async function stopWorktree(root: string, branch?: string) {
   for (const file of await readdir(join(entry.path, "state")).catch(() => []))
     if (/^native-\d+\.json$/.test(file))
       pids.add(
-        (
-          JSON.parse(
-            await readFile(join(entry.path, "state", file), "utf8"),
-          ) as { pid: number }
-        ).pid,
+        decodePidFile(await readFile(join(entry.path, "state", file), "utf8")).pid,
       );
   const verified: number[] = [];
   for (const pid of pids) {
@@ -214,7 +213,7 @@ export async function stopWorktree(root: string, branch?: string) {
     try {
       process.kill(pid, 0);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ESRCH") continue;
+      if (causeCode(error) === "ESRCH") continue;
       throw error;
     }
     const command = (await exec("ps", ["-p", String(pid), "-o", "command="]))

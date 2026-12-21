@@ -14,7 +14,7 @@ import {
   type EdgeEnv,
   type JsonObject,
 } from "@tx-agent-kit/runtime";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import Stripe from "stripe";
 import {
   inControl,
@@ -31,6 +31,19 @@ const RECHARGE_PROCESSING_LEASE_MS = RECHARGE_COOLDOWN_MS;
 type ChargeWithInvoice = Stripe.Charge & {
   readonly invoice?: string | { readonly id: string } | null;
 };
+
+// A card error's serialised cause carries the failed PaymentIntent; read only the fields used here.
+const decodeCardErrorCause = Schema.decodeUnknownOption(
+  Schema.Struct({
+    payment_intent: Schema.optionalKey(
+      Schema.Struct({
+        id: Schema.String,
+        status: Schema.String,
+        client_secret: Schema.NullOr(Schema.String),
+      }),
+    ),
+  }),
+);
 
 const isCreditKind = (kind: string | undefined) =>
   kind === "credits" || kind === "recharge";
@@ -67,14 +80,17 @@ export const applyStripeEvent = (env: EdgeEnv, event: Stripe.Event) =>
     Effect.gen(function* () {
       const billing = yield* Billing;
       if (yield* billing.hasWebhookEvent(event.id)) return;
-      if (event.type.startsWith("customer.subscription.")) {
-        const sub = event.data.object as Stripe.Subscription,
+      if (
+        event.type.startsWith("customer.subscription.") &&
+        event.data.object.object === "subscription"
+      ) {
+        const sub = event.data.object,
           tenantId = sub.metadata.tenantId;
         if (!tenantId)
           return yield* failure("invalid", "Subscription organization metadata missing");
         const accepted = yield* billing.upsertSubscription({
           tenantId,
-          stripeCustomerId: reference(sub.customer)!,
+          stripeCustomerId: typeof sub.customer === "string" ? sub.customer : sub.customer.id,
           stripeSubscriptionId: sub.id,
           status: sub.status,
           priceId: sub.items.data[0]?.price.id ?? null,
@@ -131,7 +147,7 @@ export const applyStripeEvent = (env: EdgeEnv, event: Stripe.Event) =>
         event.type === "checkout.session.completed" ||
         event.type === "checkout.session.async_payment_succeeded"
       ) {
-        const session = event.data.object as Stripe.Checkout.Session;
+        const session = event.data.object;
         if (
           session.mode === "payment" &&
           session.payment_status === "paid" &&
@@ -167,7 +183,7 @@ export const applyStripeEvent = (env: EdgeEnv, event: Stripe.Event) =>
           });
         }
       } else if (event.type === "charge.refunded") {
-        const charge = event.data.object as ChargeWithInvoice;
+        const charge: ChargeWithInvoice = event.data.object;
         const paymentIntentId = reference(charge.payment_intent);
         const purchase = paymentIntentId
           ? yield* billing.findCreditPurchaseByIntent(paymentIntentId)
@@ -222,15 +238,15 @@ export const applyStripeEvent = (env: EdgeEnv, event: Stripe.Event) =>
         event.type === "charge.dispute.created" ||
         event.type === "charge.dispute.closed"
       ) {
-        const dispute = event.data.object as Stripe.Dispute;
+        const dispute = event.data.object;
         const paymentIntentId = reference(dispute.payment_intent);
         const purchase = paymentIntentId
           ? yield* billing.findCreditPurchaseByIntent(paymentIntentId)
           : undefined;
         if (!purchase) {
-          const expandedCharge =
+          const expandedCharge: ChargeWithInvoice | undefined =
             typeof dispute.charge === "object" && dispute.charge !== null
-              ? (dispute.charge as ChargeWithInvoice)
+              ? dispute.charge
               : undefined;
           const disputeKind = dispute.metadata?.kind;
           const chargeKind = expandedCharge?.metadata?.kind;
@@ -266,19 +282,19 @@ export const applyStripeEvent = (env: EdgeEnv, event: Stripe.Event) =>
             : "billing.dispute_resolved",
         );
       } else if (event.type === "invoice.payment_failed") {
-        const invoice = event.data.object as Stripe.Invoice;
+        const invoice = event.data.object;
         const sub = yield* billing.findSubscriptionByCustomer(
           reference(invoice.customer) ?? "",
         );
         if (sub)
           yield* notify(env, sub.tenantId, event.id, "billing.payment_failed");
       } else if (event.type === "payment_intent.succeeded") {
-        const intent = event.data.object as Stripe.PaymentIntent;
+        const intent = event.data.object;
         if (intent.metadata.kind === "recharge") {
           yield* recordRecharge(env, intent);
         }
       } else if (event.type === "payment_intent.payment_failed") {
-        const intent = event.data.object as Stripe.PaymentIntent;
+        const intent = event.data.object;
         if (intent.metadata.kind === "recharge") {
           yield* billing.markRechargePaymentFailed(
             intent.metadata.tenantId,
@@ -524,10 +540,9 @@ export const rechargeSweep = (
               .pipe(
                 Effect.catch((error) =>
                   Effect.gen(function* () {
-                    const value = error.cause as
-                      | Stripe.errors.StripeCardError
-                      | undefined;
-                    const failedIntent = value?.payment_intent;
+                    const failedIntent = Option.getOrUndefined(
+                      decodeCardErrorCause(error.cause),
+                    )?.payment_intent;
                     const requiresAction =
                       failedIntent?.status === "requires_action";
                     yield* billing.setRechargePending(pref.tenantId, {

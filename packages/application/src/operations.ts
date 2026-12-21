@@ -53,9 +53,18 @@ export const operations = [
 export type OperationById = { [D in Operation as D["id"]]: D };
 export type OperationId = keyof OperationById;
 
-export const operationsById = Object.fromEntries(
-  operations.map((operation) => [operation.id, operation]),
-) as OperationById;
+// TypeScript cannot infer a keyed object built at runtime, so the overload states
+// the result type and the body builds it: each entry is stored under its own id.
+function indexById<const Ops extends ReadonlyArray<{ readonly id: string }>>(
+  ops: Ops,
+): { [O in Ops[number] as O["id"]]: O };
+function indexById(
+  ops: ReadonlyArray<{ readonly id: string }>,
+): Readonly<Record<string, { readonly id: string }>> {
+  return Object.fromEntries(ops.map((operation) => [operation.id, operation]));
+}
+
+export const operationsById: OperationById = indexById(operations);
 
 type Definition = (typeof operations)[number];
 type OperationOutputs = { [D in Definition as D["id"]]: D["output"]["Type"] };

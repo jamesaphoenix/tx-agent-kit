@@ -3,6 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { controlOwnership, tenantOwnership } from "@tx-agent-kit/db";
 import { getTableName } from "drizzle-orm";
+import { Schema } from "effect";
 import { operations, resources } from "@tx-agent-kit/application";
 import { repositoryRoot } from "./context.mjs";
 import { checkCrudContracts } from "./crud-contracts";
@@ -70,16 +71,22 @@ const manifestDirs = [
   ...domains.map((name) => `packages/domains/${name}`),
 ];
 
+const decodeManifest = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      name: Schema.String,
+      dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+      exports: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+    }),
+  ),
+);
+
 const manifests = await Promise.all(
   manifestDirs.map(async (directory) => ({
     directory,
-    manifest: JSON.parse(
+    manifest: decodeManifest(
       await readFile(join(root, directory, "package.json"), "utf8"),
-    ) as {
-      name: string;
-      dependencies?: Record<string, string>;
-      exports?: Record<string, string>;
-    },
+    ),
   })),
 );
 

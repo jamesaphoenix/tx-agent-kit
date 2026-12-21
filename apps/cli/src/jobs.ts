@@ -11,13 +11,13 @@ import {
   sweepAutomations,
   sweepCampaigns,
   type Actor,
-  type createApplication,
 } from "@tx-agent-kit/application";
 import { type LocalRuntimeFailure } from "@tx-agent-kit/local-runtime";
 import { type AppEnv, type DomainError } from "@tx-agent-kit/runtime";
+import type { LocalApp } from "./local";
 
 export interface DrainLocalJobsInput {
-  readonly app: Pick<ReturnType<typeof createApplication>, "execute">;
+  readonly app: LocalApp;
   readonly env: AppEnv;
   readonly actor: Actor;
   readonly context: {

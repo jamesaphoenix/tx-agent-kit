@@ -23,8 +23,9 @@ it("discovers exported symbols from schema.internal.ts and flags browser/API lea
     path: "packages/domains/auth/src/schema.internal.ts",
     exportedSymbols: ["secretTokens", "session", "verification"],
   });
+  if (record === undefined) throw new Error("expected an internal table record");
 
-  const clean = checkInternalTableLeaks([record!], [
+  const clean = checkInternalTableLeaks([record], [
     {
       path: "packages/domains/auth/src/api.ts",
       content: `import { user } from "./schema"; export const AuthApi = user;`,
@@ -40,7 +41,7 @@ it("discovers exported symbols from schema.internal.ts and flags browser/API lea
   ]);
   expect(clean).toEqual([]);
 
-  const leaked = checkInternalTableLeaks([record!], [
+  const leaked = checkInternalTableLeaks([record], [
     {
       path: "packages/domains/auth/src/api.ts",
       content: `import { session } from "./schema.internal";`,

@@ -6,7 +6,6 @@ import {
   protocolRoutes,
 } from "@tx-agent-kit/application";
 import {
-  DatabaseBinding,
   createMemoryKv,
   createMemoryObjectStore,
   createNoopQueue,
@@ -14,9 +13,64 @@ import {
   run,
   type AppEnv,
 } from "@tx-agent-kit/runtime";
-import type Stripe from "stripe";
+import { offlineDatabase } from "@tx-agent-kit/runtime/testing";
+import {
+  EmailFeedbackSessionResponseSchema,
+  FeedbackTriageUpdateResponseSchema,
+  PrivateFeedbackItemsResponseSchema,
+  PrivateFeedbackRankingsResponseSchema,
+  PrivateFeedbackSummaryResponseSchema,
+} from "@tx-agent-kit/application/api";
+import { stripeEvent } from "@tx-agent-kit/application/testing";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { createApiFetchHandler } from "./index";
+
+// Rows the code under test inserts; decoding them checks the columns it writes.
+const TriageRow = Schema.Struct({
+  source: Schema.Literals(["feature_request", "support_report", "email_exit", "stripe_cancel"]),
+  itemId: Schema.String,
+  status: Schema.Literals(["new", "reviewed", "resolved", "ignored"]),
+  triageNote: Schema.NullOr(Schema.String),
+  linearIssueUrl: Schema.NullOr(Schema.String),
+  updatedBy: Schema.NullOr(Schema.String),
+  updatedAt: Schema.Number,
+});
+const EmailResponseRow = Schema.Struct({
+  id: Schema.String,
+  userId: Schema.String,
+  email: Schema.NullOr(Schema.String),
+  source: Schema.Literals(["trial_exit", "cancellation", "check_in"]),
+  reason: Schema.String,
+  details: Schema.NullOr(Schema.String),
+  createdAt: Schema.Number,
+  updatedAt: Schema.Number,
+});
+const CancellationRow = Schema.Struct({
+  id: Schema.String,
+  stripeSubscriptionId: Schema.String,
+  userId: Schema.NullOr(Schema.String),
+  organizationId: Schema.String,
+  reason: Schema.NullOr(Schema.String),
+  feedback: Schema.NullOr(Schema.String),
+  comment: Schema.NullOr(Schema.String),
+  canceledAt: Schema.NullOr(Schema.Number),
+  createdAt: Schema.Number,
+  updatedAt: Schema.Number,
+});
+const WebhookEventRow = Schema.Struct({
+  id: Schema.String,
+  type: Schema.String,
+  createdAt: Schema.Number,
+});
+const SubscriptionRow = Schema.Struct({
+  tenantId: Schema.String,
+  stripeCustomerId: Schema.String,
+  stripeSubscriptionId: Schema.NullOr(Schema.String),
+  status: Schema.String,
+  priceId: Schema.NullOr(Schema.String),
+  updatedAt: Schema.Number,
+});
 
 interface FakeFeedbackStore {
   users: Array<{ id: string; email: string; name: string }>;
@@ -43,28 +97,8 @@ interface FakeFeedbackStore {
     createdAt: number;
     updatedAt: number;
   }>;
-  feedback_email_responses: Array<{
-    id: string;
-    userId: string;
-    email: string | null;
-    source: "trial_exit" | "cancellation" | "check_in";
-    reason: string;
-    details: string | null;
-    createdAt: number;
-    updatedAt: number;
-  }>;
-  feedback_cancellation_details: Array<{
-    id: string;
-    stripeSubscriptionId: string;
-    userId: string | null;
-    organizationId: string;
-    reason: string | null;
-    feedback: string | null;
-    comment: string | null;
-    canceledAt: number | null;
-    createdAt: number;
-    updatedAt: number;
-  }>;
+  feedback_email_responses: Array<typeof EmailResponseRow.Type>;
+  feedback_cancellation_details: Array<typeof CancellationRow.Type>;
   feedback_ratings: Array<{
     id: string;
     surface: string;
@@ -76,60 +110,45 @@ interface FakeFeedbackStore {
     createdAt: number;
     updatedAt: number;
   }>;
-  feedback_triage_states: Array<{
-    source: "feature_request" | "support_report" | "email_exit" | "stripe_cancel";
-    itemId: string;
-    status: "new" | "reviewed" | "resolved" | "ignored";
-    triageNote: string | null;
-    linearIssueUrl: string | null;
-    updatedBy: string | null;
-    updatedAt: number;
-  }>;
-  billing_webhook_events: Array<{ id: string; type: string; createdAt: number }>;
-  subscriptions: Array<{
-    tenantId: string;
-    stripeCustomerId: string;
-    stripeSubscriptionId: string | null;
-    status: string;
-    priceId: string | null;
-    updatedAt: number;
-  }>;
+  feedback_triage_states: Array<typeof TriageRow.Type>;
+  billing_webhook_events: Array<typeof WebhookEventRow.Type>;
+  subscriptions: Array<typeof SubscriptionRow.Type>;
 }
 
 function tableKeyFromDrizzleTable(tbl: object): string {
   for (const sym of Object.getOwnPropertySymbols(tbl)) {
     if (String(sym).includes("drizzle:Name")) {
-      const value = (tbl as Record<symbol, string>)[sym];
+      const value: string | undefined = Reflect.get(tbl, sym);
       if (typeof value === "string") return value;
     }
   }
   return "";
 }
 
-function makeFakeControlDb(store: FakeFeedbackStore): DatabaseBinding {
-  const getTableRows = (name: string): Array<Record<string, string | number | boolean | null>> => {
+function makeFakeControlDb(store: FakeFeedbackStore) {
+  const getTableRows = (name: string): readonly object[] => {
     switch (name) {
       case "user":
-        return store.users as Array<Record<string, string | number | boolean | null>>;
+        return store.users;
       case "feedback_requests":
         return store.feedback_requests.map((r) => ({
           ...r,
           voteCount: r.voteCount ?? 0,
         }));
       case "feedback_reports":
-        return store.feedback_reports as Array<Record<string, string | number | boolean | null>>;
+        return store.feedback_reports;
       case "feedback_email_responses":
-        return store.feedback_email_responses as Array<Record<string, string | number | boolean | null>>;
+        return store.feedback_email_responses;
       case "feedback_cancellation_details":
-        return store.feedback_cancellation_details as Array<Record<string, string | number | boolean | null>>;
+        return store.feedback_cancellation_details;
       case "feedback_ratings":
-        return store.feedback_ratings as Array<Record<string, string | number | boolean | null>>;
+        return store.feedback_ratings;
       case "feedback_triage_states":
-        return store.feedback_triage_states as Array<Record<string, string | number | boolean | null>>;
+        return store.feedback_triage_states;
       case "billing_webhook_events":
-        return store.billing_webhook_events as Array<Record<string, string | number | boolean | null>>;
+        return store.billing_webhook_events;
       case "subscriptions":
-        return store.subscriptions as Array<Record<string, string | number | boolean | null>>;
+        return store.subscriptions;
       default:
         return [];
     }
@@ -155,7 +174,7 @@ function makeFakeControlDb(store: FakeFeedbackStore): DatabaseBinding {
         values: (row: Record<string, string | number | boolean | null>) => {
           const applyInsert = () => {
             if (name === "feedback_triage_states") {
-              const typed = row as FakeFeedbackStore["feedback_triage_states"][number];
+              const typed = Schema.decodeUnknownSync(TriageRow)(row);
               const idx = store.feedback_triage_states.findIndex(
                 (item) =>
                   item.source === typed.source && item.itemId === typed.itemId,
@@ -163,7 +182,7 @@ function makeFakeControlDb(store: FakeFeedbackStore): DatabaseBinding {
               if (idx >= 0) store.feedback_triage_states[idx] = typed;
               else store.feedback_triage_states.push(typed);
             } else if (name === "feedback_email_responses") {
-              const typed = row as FakeFeedbackStore["feedback_email_responses"][number];
+              const typed = Schema.decodeUnknownSync(EmailResponseRow)(row);
               const idx = store.feedback_email_responses.findIndex(
                 (item) =>
                   item.userId === typed.userId && item.source === typed.source,
@@ -172,7 +191,7 @@ function makeFakeControlDb(store: FakeFeedbackStore): DatabaseBinding {
               else store.feedback_email_responses.push(typed);
             } else if (name === "feedback_cancellation_details") {
               const typed =
-                row as FakeFeedbackStore["feedback_cancellation_details"][number];
+                Schema.decodeUnknownSync(CancellationRow)(row);
               const idx = store.feedback_cancellation_details.findIndex(
                 (item) =>
                   item.stripeSubscriptionId === typed.stripeSubscriptionId,
@@ -181,10 +200,10 @@ function makeFakeControlDb(store: FakeFeedbackStore): DatabaseBinding {
               else store.feedback_cancellation_details.push(typed);
             } else if (name === "billing_webhook_events") {
               store.billing_webhook_events.push(
-                row as FakeFeedbackStore["billing_webhook_events"][number],
+                Schema.decodeUnknownSync(WebhookEventRow)(row),
               );
             } else if (name === "subscriptions") {
-              const typed = row as FakeFeedbackStore["subscriptions"][number];
+              const typed = Schema.decodeUnknownSync(SubscriptionRow)(row);
               const idx = store.subscriptions.findIndex(
                 (s) => s.tenantId === typed.tenantId,
               );
@@ -231,7 +250,7 @@ function makeFakeControlDb(store: FakeFeedbackStore): DatabaseBinding {
   };
 
   return Object.assign(
-    Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+    offlineDatabase(),
     { client },
   );
 }
@@ -374,16 +393,9 @@ describe("Private Feedback API, Email Feedback routes, and Stripe cancellation c
       ),
     );
     expect(summaryRes.status).toBe(200);
-    const summary = (await summaryRes.json()) as {
-      app: string;
-      totals: { totalItems: number; untriagedCount: number };
-      highlights: {
-        latestNegative: Array<{
-          actorEmail: string | null;
-          actorName: string | null;
-        }>;
-      };
-    };
+    const summary = Schema.decodeUnknownSync(PrivateFeedbackSummaryResponseSchema)(
+      await summaryRes.json(),
+    );
     expect(summary.app).toBe("starter-app");
     expect(summary.totals.totalItems).toBe(2);
     expect(summary.totals.untriagedCount).toBe(2);
@@ -400,15 +412,9 @@ describe("Private Feedback API, Email Feedback routes, and Stripe cancellation c
       ),
     );
     expect(itemsRes.status).toBe(200);
-    const itemsPayload = (await itemsRes.json()) as {
-      app: string;
-      totalMatching: number;
-      items: Array<{
-        id: string;
-        actorEmail: string | null;
-        actorName: string | null;
-      }>;
-    };
+    const itemsPayload = Schema.decodeUnknownSync(PrivateFeedbackItemsResponseSchema)(
+      await itemsRes.json(),
+    );
     expect(itemsPayload.totalMatching).toBe(1);
     expect(itemsPayload.items[0]?.actorEmail).toBe("alice@example.com");
     expect(itemsPayload.items[0]?.actorName).toBe("Alice Founder");
@@ -420,12 +426,9 @@ describe("Private Feedback API, Email Feedback routes, and Stripe cancellation c
       }),
     );
     expect(rankingsRes.status).toBe(200);
-    const rankings = (await rankingsRes.json()) as {
-      app: string;
-      kind: string;
-      totalVotes: number;
-      items: Array<{ key: string; averageRating: number }>;
-    };
+    const rankings = Schema.decodeUnknownSync(PrivateFeedbackRankingsResponseSchema)(
+      await rankingsRes.json(),
+    );
     expect(rankings.app).toBe("starter-app");
     expect(rankings.kind).toBe("ratings");
     expect(rankings.totalVotes).toBe(1);
@@ -448,12 +451,9 @@ describe("Private Feedback API, Email Feedback routes, and Stripe cancellation c
       ),
     );
     expect(triageRes.status).toBe(200);
-    const triaged = (await triageRes.json()) as {
-      updated: boolean;
-      status: string;
-      triageNote: string | null;
-      linearIssueUrl: string | null;
-    };
+    const triaged = Schema.decodeUnknownSync(FeedbackTriageUpdateResponseSchema)(
+      await triageRes.json(),
+    );
     expect(triaged.updated).toBe(true);
     expect(triaged.status).toBe("resolved");
     expect(triaged.triageNote).toBe("Fixed responsive chart overflow");
@@ -499,11 +499,9 @@ describe("Private Feedback API, Email Feedback routes, and Stripe cancellation c
       ),
     );
     expect(goodGet.status).toBe(200);
-    const session = (await goodGet.json()) as {
-      valid: boolean;
-      source: string;
-      reasons: Array<{ reason: string }>;
-    };
+    const session = Schema.decodeUnknownSync(EmailFeedbackSessionResponseSchema)(
+      await goodGet.json(),
+    );
     expect(session.valid).toBe(true);
     expect(session.source).toBe("trial_exit");
     expect(session.reasons.length).toBeGreaterThan(0);
@@ -530,33 +528,23 @@ describe("Private Feedback API, Email Feedback routes, and Stripe cancellation c
   it("captures Stripe subscription.cancellation_details in applyStripeEvent", async () => {
     const store = makeSeedStore();
     const env = makeEnv(store);
-    const buildEvent = <Data>(type: Stripe.Event.Type, data: Data) =>
-      ({
-        id: "evt_cancel_1",
-        object: "event",
-        api_version: null,
-        livemode: false,
-        pending_webhooks: 0,
-        request: null,
-        type,
-        created: 1_760_000_000,
-        data: { object: data },
-      }) as Stripe.Event;
-
-    const event = buildEvent("customer.subscription.updated", {
-      id: "sub_123",
-      customer: "cus_123",
-      status: "active",
-      cancel_at_period_end: true,
-      canceled_at: 1_760_000_000,
-      metadata: { tenantId: "org-1", userId: "user-1" },
-      items: { data: [{ price: { id: "price_pro" } }] },
-      cancellation_details: {
-        reason: "cancellation_requested",
-        feedback: "missing_features",
-        comment: "Needed SSO before renewing.",
-      },
-    });
+    const event = await run(
+      stripeEvent("customer.subscription.updated", {
+        object: "subscription",
+        id: "sub_123",
+        customer: "cus_123",
+        status: "active",
+        cancel_at_period_end: true,
+        canceled_at: 1_760_000_000,
+        metadata: { tenantId: "org-1", userId: "user-1" },
+        items: { data: [{ price: { id: "price_pro" } }] },
+        cancellation_details: {
+          reason: "cancellation_requested",
+          feedback: "missing_features",
+          comment: "Needed SSO before renewing.",
+        },
+      }, 1_760_000_000),
+    );
 
     await run(applyStripeEvent(env, event));
 

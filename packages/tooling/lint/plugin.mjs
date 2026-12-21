@@ -11,8 +11,10 @@ import importBoundaries from "./rules/import-boundaries.mjs";
 import maxFileLines from "./rules/max-file-lines.mjs";
 import noPerRequestRouterBuild from "./rules/no-per-request-router-build.mjs";
 import noRawDbOutsideDomains from "./rules/no-raw-db-outside-domains.mjs";
+import noRawSql from "./rules/no-raw-sql.mjs";
 import observedCallback from "./rules/observed-callback.mjs";
 import operationPolicy from "./rules/operation-policy.mjs";
+import schemaDecoders from "./rules/schema-decoders.mjs";
 import validatedInput from "./rules/validated-input.mjs";
 import workspaceEscape from "./rules/workspace-escape.mjs";
 
@@ -31,8 +33,10 @@ export default {
     "max-file-lines": maxFileLines,
     "no-per-request-router-build": noPerRequestRouterBuild,
     "no-raw-db-outside-domains": noRawDbOutsideDomains,
+    "no-raw-sql": noRawSql,
     "observed-callback": observedCallback,
     "operation-policy": operationPolicy,
+    "schema-decoders": schemaDecoders,
     "validated-input": validatedInput,
     "workspace-escape": workspaceEscape,
   },

@@ -26,10 +26,11 @@ const Response = Schema.Struct({
   ),
 });
 it("joins real Temporal workflow and activity spans to Effect spans through the Collector", async () => {
-  const urls = JSON.parse(process.env.OTEL_TEST_URLS!) as {
-    collector: string;
-    jaeger: string;
-  };
+  const urls = Schema.decodeUnknownSync(
+    Schema.fromJsonString(
+      Schema.Struct({ collector: Schema.String, jaeger: Schema.String }),
+    ),
+  )(process.env.OTEL_TEST_URLS);
   process.env.OTEL_EXPORTER_OTLP_ENDPOINT = urls.collector;
   const telemetry = await nativeTelemetry();
   const temporal = await TestWorkflowEnvironment.createLocal();

@@ -48,7 +48,7 @@ function captureClientContext(): {
     Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
       ? `${width}x${height}`
       : undefined;
-  const ph = (window as WindowWithPostHog).posthog;
+  const { posthog: ph }: WindowWithPostHog = window;
   const rawReplay =
     getSessionReplayUrl() ??
     (typeof ph?.get_session_replay_url === "function"

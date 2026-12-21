@@ -9,10 +9,24 @@ import {
   type WorktreeContext,
 } from "./context";
 import { check } from "proper-lockfile";
+import { Schema } from "effect";
+import { causeCode } from "@tx-agent-kit/local-runtime/errors";
 import { activeRuntime } from "@tx-agent-kit/local-runtime";
 import { assertNativeStopped } from "../native-runtime-lock";
 
 const exec = promisify(execFile);
+
+const decodeSharedPostgresOwner = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.NullOr(
+      Schema.Struct({
+        container: Schema.String,
+        project: Schema.String,
+        root: Schema.String,
+      }),
+    ),
+  ),
+);
 
 /** Explicit host operation, never called by worktree stop/remove. */
 export async function stopSharedInfrastructure(root: string) {
@@ -32,12 +46,12 @@ export async function stopSharedInfrastructure(root: string) {
     }
 
     const path = join(identity.shared, "postgres.json");
-    const postgres = JSON.parse(
+    const postgres = decodeSharedPostgresOwner(
       await readFile(path, "utf8").catch((error) => {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return "null";
+        if (causeCode(error) === "ENOENT") return "null";
         throw error;
       }),
-    ) as { container: string; project: string; root: string } | null;
+    );
 
     if (postgres) {
       const label = (

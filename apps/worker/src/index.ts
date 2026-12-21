@@ -60,7 +60,6 @@ import {
   retryStartup,
   superviseWorker,
   type NativeLog,
-  type Thrown,
 } from "./resilience";
 import { nativeSpan, nativeTelemetry } from "./telemetry";
 
@@ -101,13 +100,7 @@ const SUPPORTED_EVENT_TYPES = [...supportedEvents];
 let temporalRuntimeInstalled = false;
 
 function bindingConnectionKey(database: DatabaseBinding): string | undefined {
-  const connectionString = (
-    database as {
-      readonly pool?: {
-        readonly options?: { readonly connectionString?: string };
-      };
-    }
-  ).pool?.options?.connectionString;
+  const connectionString = database.pool?.options?.connectionString;
   return typeof connectionString === "string" && connectionString.length > 0
     ? normalizeDatabaseUrlKey(connectionString)
     : undefined;
@@ -151,7 +144,7 @@ export function uniqueShards(
   }
 
   return ordered.map((entry) => ({
-    databaseId: entry.databaseIds[0]!,
+    databaseId: entry.databaseIds[0],
     databaseIds: entry.databaseIds,
     database: entry.database,
   }));
@@ -495,7 +488,7 @@ export async function drainPendingEvents(
           log("WARN", "Outbox domain event processing failed", {
             databaseId,
             eventId: row.id,
-            ...failureAttributes(error as Thrown),
+            ...failureAttributes(error),
           });
         }
       }
@@ -517,7 +510,7 @@ export async function drainPendingEvents(
         failed += 1;
         log("WARN", "Native job creation outbox drain failed", {
           databaseId,
-          ...failureAttributes(error as Thrown),
+          ...failureAttributes(error),
         });
         break;
       }
@@ -529,7 +522,7 @@ export async function drainPendingEvents(
       } catch (error) {
         log("WARN", "Post-event email flush failed", {
           databaseId,
-          ...failureAttributes(error as Thrown),
+          ...failureAttributes(error),
         });
       }
     }
@@ -571,7 +564,7 @@ export async function runMaintenanceSweep(
       log("WARN", "Worker maintenance step failed", {
         step,
         databaseId,
-        ...failureAttributes(error as Thrown),
+        ...failureAttributes(error),
       });
       return undefined;
     }
@@ -755,7 +748,7 @@ export async function startOutboxNotifier(options: {
       options.onNotify();
     } catch (error) {
       options.log("WARN", "Outbox LISTEN connection failed; reconnecting", {
-        ...failureAttributes(error as Thrown),
+        ...failureAttributes(error),
       });
       scheduleReconnect();
     }
@@ -888,7 +881,7 @@ async function startTemporalWorkers(options: {
       nativeListeners.push(
         await startListener({
           connectionString: group.connectionString,
-          databaseId: group.databaseIds[0]!,
+          databaseId: group.databaseIds[0],
           recoverySeconds: options.config.recoverySeconds,
           deliver: async (message) => {
             const { placement } = await withNativeDatabase(
@@ -1047,7 +1040,7 @@ export async function startBackgroundWorker(
         } catch (error) {
           totalFailed += 1;
           log("ERROR", "Outbox drain cycle failed", {
-            ...failureAttributes(error as Thrown),
+            ...failureAttributes(error),
           });
         }
       }
@@ -1085,7 +1078,7 @@ export async function startBackgroundWorker(
     maintenancePromise = runMaintenanceStep({ includePrune })
       .catch((error) => {
         log("ERROR", "Maintenance sweep failed", {
-          ...failureAttributes(error as Thrown),
+          ...failureAttributes(error),
         });
         return {
           shards: 0,
@@ -1169,7 +1162,7 @@ export async function startBackgroundWorker(
           return;
         }
         log("ERROR", "Temporal workers failed to start", {
-          ...failureAttributes(error as Thrown),
+          ...failureAttributes(error),
         });
         options.onFatal?.(1);
       });
@@ -1459,7 +1452,7 @@ const isMain =
 if (isMain) {
   void runCli().catch((error) => {
     nativeProcessLog("ERROR", "Failed to start background worker", {
-      ...failureAttributes(error as Thrown),
+      ...failureAttributes(error),
     });
     process.exit(1);
   });

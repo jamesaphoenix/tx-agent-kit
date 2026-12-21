@@ -3,7 +3,7 @@ import { Metering } from "./metering";
 import { dbLayer } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";
-import { expect,it } from "vitest";
+import { assert,expect,it } from "vitest";
 const live=Metering.Live.pipe(Layer.provideMerge(Credits.Live));
 const execute=<A,E>(tenantId:string,program:Effect.Effect<A,E,Metering|Credits>)=>Effect.runPromise(program.pipe(Effect.provide(live.pipe(Layer.provide(dbLayer(env.CONTROL_DB,env.SHARD_0,tenantId))))));
 const policy={id:"test-v1",creditsPerUsd:"100",markupBasisPoints:10000};
@@ -13,7 +13,8 @@ it("allocates atomically, records actual usage once and charges incurred usage o
  await execute(tenant,Metering.use(s=>s.open(job,40,policy,Date.now()+60000)));
  const results=await Promise.all(Array.from({length:10},(_,i)=>execute(tenant,Metering.use(s=>s.allocate(job,String(i),"model",10)))));
  expect(results.filter(r=>r!==null)).toHaveLength(4);
- const allocated=results.find(result=>result!==null)!;
+ const allocated=results.find(result=>result!==null);
+ assert.exists(allocated);
  const actionId=allocated.actionId;
  const action=await execute(tenant,Metering.use(s=>s.claim(job,actionId)));
  await execute(tenant,Metering.use(s=>s.record(job,actionId,action.claimToken,{credits:7,providerReference:"call-0",providerCostUsd:"0.07",result:{ok:true}})));
@@ -71,15 +72,18 @@ it("releases the reserved increase credits if the approval batch fails", async (
 
   // Inject a tenant binding whose batch fails AFTER credits.reserve succeeds.
   let batchCalls = 0;
-  const flakyTenant = Object.create(env.SHARD_0) as typeof env.SHARD_0;
-  flakyTenant.prepare = env.SHARD_0.prepare.bind(env.SHARD_0);
-  flakyTenant.batch = (statements) => {
-    batchCalls++;
-    if (batchCalls === 2) {
-      return Promise.reject(new Error("simulated approval batch failure"));
-    }
-    return env.SHARD_0.batch(statements);
-  };
+  const flakyTenant = new Proxy(env.SHARD_0, {
+    get: (shard, property) => {
+      const member = Reflect.get(shard, property);
+      if (typeof member !== "function") return member;
+      return property === "batch"
+        ? (statements: Parameters<typeof shard.batch>[0]) =>
+            ++batchCalls === 2
+              ? Promise.reject(new Error("simulated approval batch failure"))
+              : shard.batch(statements)
+        : member.bind(shard);
+    },
+  });
   const flakyLayer = Metering.Live.pipe(
     Layer.provideMerge(Credits.Live),
     Layer.provide(dbLayer(env.CONTROL_DB, flakyTenant, tenant)),

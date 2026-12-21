@@ -149,16 +149,9 @@ export interface TableFactory<
   ) => Effect.Effect<InferSelectModel<TTable>, FactoryError>;
 }
 
-type SynthesizedColumnValue =
-  | string
-  | number
-  | bigint
-  | boolean
-  | Date
-  | Uint8Array
-  | null
-  | ReadonlyArray<never>
-  | Readonly<Record<string, never>>;
+// A value destined for one column. Overrides and column defaults can be any
+// column data, so built records are decoded with the table schema before use.
+type ColumnData = AnyColumn["_"]["data"];
 
 function readColumnStringLength(column: AnyColumn): number | undefined {
   const desc = Object.getOwnPropertyDescriptor(column, "length");
@@ -195,7 +188,9 @@ function synthesizeColumnValue(
   column: AnyColumn,
   seq: number,
   mode: "insert" | "row",
-): { readonly include: boolean; readonly value?: SynthesizedColumnValue } {
+):
+  | { readonly include: true; readonly value: ColumnData }
+  | { readonly include: false } {
   // Nullable columns ALWAYS default to null unless explicitly overridden.
   // Never synthesize fake foreign keys for nullable *Id columns.
   if (!column.notNull) {
@@ -213,19 +208,22 @@ function synthesizeColumnValue(
     column.default !== undefined &&
     !(column.default instanceof SQL)
   ) {
-    return { include: true, value: column.default as SynthesizedColumnValue };
+    return { include: true, value: column.default };
   }
 
-  // JS defaultFn declared on the column (e.g. $defaultFn).
+  // JS defaultFn declared on the column (e.g. $defaultFn); a SQL result is
+  // treated like a SQL default and synthesised below.
   if (typeof column.defaultFn === "function") {
-    return { include: true, value: column.defaultFn() as SynthesizedColumnValue };
+    const value = column.defaultFn();
+    if (!(value instanceof SQL)) return { include: true, value };
   }
 
   const { type, constraint } = extractExtendedColumnType(column);
   const maxLength = readColumnStringLength(column);
 
-  if (column.enumValues !== undefined && column.enumValues.length > 0) {
-    return { include: true, value: column.enumValues[0]! };
+  const [firstEnumValue] = column.enumValues ?? [];
+  if (firstEnumValue !== undefined) {
+    return { include: true, value: firstEnumValue };
   }
 
   if (type === "boolean" || column.columnType === "PgBoolean") {
@@ -321,19 +319,15 @@ function synthesizeColumnValue(
 function readDefinedProperty(
   source: object | undefined,
   key: string,
-): { readonly present: boolean; readonly value?: SynthesizedColumnValue } {
+):
+  | { readonly present: true; readonly value: ColumnData }
+  | { readonly present: false } {
   if (source === undefined) return { present: false };
   const desc = Object.getOwnPropertyDescriptor(source, key);
   if (desc === undefined || desc.value === undefined) {
     return { present: false };
   }
-  return { present: true, value: desc.value as SynthesizedColumnValue };
-}
-
-function deriveTableArbitrary<TInsert>(
-  schema: Schema.Top,
-): Arbitrary.Arbitrary<TInsert> {
-  return Arbitrary.schema(schema) as Arbitrary.Arbitrary<TInsert>;
+  return { present: true, value: desc.value };
 }
 
 export function makeTableFactory<
@@ -347,34 +341,35 @@ export function makeTableFactory<
   const columns = getTableColumns(table);
   const insertSchema = createInsertSchema(table);
   const selectSchema = createSelectSchema(table);
-  const arbitrary = deriveTableArbitrary<InferInsertModel<TTable>>(
-    Schema.isSchema(insertSchema) ? insertSchema : Schema.Struct({}),
-  );
+  const arbitrary: Arbitrary.Arbitrary<InferInsertModel<TTable>> =
+    Arbitrary.schema(insertSchema);
+  const decodeInsert = Schema.decodeUnknownSync(Schema.toType(insertSchema));
+  const decodeRow = Schema.decodeUnknownSync(Schema.toType(selectSchema));
 
   const buildRecord = (
     mode: "insert" | "row",
     overrides?: FactoryOverridesInput<TTable, TRequired>,
-  ): Record<string, SynthesizedColumnValue> => {
+  ): Record<string, ColumnData> => {
     const seq = nextTestSeq();
     const configuredDefaults = config?.defaults?.(seq);
     const configuredRowDefaults =
       mode === "row" ? config?.rowDefaults?.(seq) : undefined;
-    const record: Record<string, SynthesizedColumnValue> = {};
+    const record: Record<string, ColumnData> = {};
 
     for (const [key, column] of Object.entries(columns)) {
       const fromOverride = readDefinedProperty(overrides, key);
       if (fromOverride.present) {
-        record[key] = fromOverride.value!;
+        record[key] = fromOverride.value;
         continue;
       }
       const fromRowDefault = readDefinedProperty(configuredRowDefaults, key);
       if (fromRowDefault.present) {
-        record[key] = fromRowDefault.value!;
+        record[key] = fromRowDefault.value;
         continue;
       }
       const fromDefault = readDefinedProperty(configuredDefaults, key);
       if (fromDefault.present) {
-        record[key] = fromDefault.value!;
+        record[key] = fromDefault.value;
         continue;
       }
       const synthesized = synthesizeColumnValue(
@@ -385,7 +380,7 @@ export function makeTableFactory<
         mode,
       );
       if (synthesized.include) {
-        record[key] = synthesized.value!;
+        record[key] = synthesized.value;
       }
     }
 
@@ -396,14 +391,14 @@ export function makeTableFactory<
     ...args: FactoryOverridesArgs<TTable, TRequired>
   ): InferInsertModel<TTable> => {
     const overrides = args[0];
-    return buildRecord("insert", overrides) as InferInsertModel<TTable>;
+    return decodeInsert(buildRecord("insert", overrides));
   };
 
   const buildRow = (
     ...args: FactoryOverridesArgs<TTable, TRequired>
   ): InferSelectModel<TTable> => {
     const overrides = args[0];
-    return buildRecord("row", overrides) as InferSelectModel<TTable>;
+    return decodeRow(buildRecord("row", overrides));
   };
 
   const buildMany = (
@@ -417,7 +412,7 @@ export function makeTableFactory<
         typeof overridesInput === "function"
           ? overridesInput(index)
           : overridesInput;
-      items.push(buildRecord("insert", resolved) as InferInsertModel<TTable>);
+      items.push(decodeInsert(buildRecord("insert", resolved)));
     }
     return items;
   };

@@ -998,7 +998,7 @@ it("backs off poison native.job.created events in event_deliveries without starv
     .first<{ status: string; attempts: number; next_attempt_at: number }>();
   expect(backedOffRow?.status).toBe("pending");
   expect(backedOffRow?.attempts).toBe(1);
-  expect(backedOffRow!.next_attempt_at).toBeGreaterThan(now);
+  expect(backedOffRow?.next_attempt_at).toBeGreaterThan(now);
 
   // Third drain with limit=1 MUST skip both poison events and process the valid job!
   const thirdDrain = await run(drainNativeCreatedEvents(testEnv, env.SHARD_0, 1));
@@ -1020,7 +1020,7 @@ it("backs off poison native.job.created events in event_deliveries without starv
     .first<{ status: string; attempts: number; next_attempt_at: number }>();
   expect(retriedRow?.status).toBe("pending");
   expect(retriedRow?.attempts).toBe(2);
-  expect(retriedRow!.next_attempt_at).toBeGreaterThanOrEqual(now + 110_000);
+  expect(retriedRow?.next_attempt_at).toBeGreaterThanOrEqual(now + 110_000);
 });
 
 it("allows NativeJobs.complete(..., 'failed', ...) from awaiting_approval while still rejecting 'succeeded'", async () => {

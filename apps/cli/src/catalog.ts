@@ -35,7 +35,7 @@ export const groupCliOperations = (
   return groups;
 };
 
-export interface CliOperationSummary {
+interface CliOperationSummary {
   readonly command: string;
   readonly id: string;
   readonly method: Operation["method"];

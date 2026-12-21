@@ -7,10 +7,10 @@ import {
 import { Effect, Schema } from "effect";
 import { op } from "../operation";
 import {
-  actor,
   feature,
   Ok,
   Resource,
+  signedIn,
   Tenant,
   TenantList,
   toListQueryInput,
@@ -25,9 +25,10 @@ export const featuresOperations = [
     Schema.Array(Feature),
     (c, i) =>
       feature(c, i, (s) =>
-        s
-          .listPage(toListQueryInput(i, FeatureListQuery))
-          .pipe(Effect.map((page) => [...page.items])),
+        toListQueryInput(i, FeatureListQuery).pipe(
+          Effect.flatMap((query) => s.listPage(query)),
+          Effect.map((page) => [...page.items]),
+        ),
       ),
     {
       effects: {
@@ -46,13 +47,14 @@ export const featuresOperations = [
     "/api/organizations/:tenantId/features",
     Tenant.pipe(Schema.fieldsAssign(CreateFeature.fields)),
     Feature,
-    (c, i) =>
+    signedIn((c, i) =>
       feature(c, i, (s) =>
-        s.create(actor(c).userId, {
+        s.create(c.actor.userId, {
           title: i.title,
           description: i.description,
         }),
       ).pipe(Effect.map((result) => result.feature)),
+    ),
     {
       effects: {
         readOnly: false,
@@ -70,7 +72,7 @@ export const featuresOperations = [
     "/api/organizations/:tenantId/features/:id/vote",
     Resource,
     Ok,
-    (c, i) => feature(c, i, (s) => s.vote(actor(c).userId, i.id)),
+    signedIn((c, i) => feature(c, i, (s) => s.vote(c.actor.userId, i.id))),
     {
       effects: {
         readOnly: false,
@@ -88,10 +90,11 @@ export const featuresOperations = [
     "/api/organizations/:tenantId/features/:id",
     Resource.pipe(Schema.fieldsAssign(UpdateFeatureStatus.fields)),
     Feature,
-    (c, i) =>
-      feature(c, i, (s) => s.setStatus(actor(c).userId, i.id, i.status)).pipe(
+    signedIn((c, i) =>
+      feature(c, i, (s) => s.setStatus(c.actor.userId, i.id, i.status)).pipe(
         Effect.map((result) => result.feature),
       ),
+    ),
     {
       effects: {
         readOnly: false,

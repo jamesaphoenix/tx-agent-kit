@@ -70,9 +70,10 @@ export const creditsOperations = [
     Schema.Array(LedgerEntry),
     (c, i) =>
       credit(c, i, (s) =>
-        s
-          .ledgerPage(toListQueryInput(i, CreditLedgerListQuery))
-          .pipe(Effect.map((page) => [...page.items])),
+        toListQueryInput(i, CreditLedgerListQuery).pipe(
+          Effect.flatMap((query) => s.ledgerPage(query)),
+          Effect.map((page) => [...page.items]),
+        ),
       ),
     {
       effects: {
@@ -93,9 +94,10 @@ export const creditsOperations = [
     Schema.Array(UsageRecord),
     (c, i) =>
       credit(c, i, (s) =>
-        s
-          .usagePage(toListQueryInput(i, UsageRecordListQuery))
-          .pipe(Effect.map((page) => [...page.items])),
+        toListQueryInput(i, UsageRecordListQuery).pipe(
+          Effect.flatMap((query) => s.usagePage(query)),
+          Effect.map((page) => [...page.items]),
+        ),
       ),
     {
       effects: {

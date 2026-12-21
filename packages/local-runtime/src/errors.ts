@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import type * as PlatformError from "effect/PlatformError";
 
 export class LocalRuntimeError extends Schema.TaggedError<LocalRuntimeError>()(
@@ -64,22 +64,18 @@ export const formatErrorMessage = (error: {
     ? error.message
     : String(error);
 
-export const causeMessage = (cause: object | string | number | boolean | null | undefined): string => {
+/** Message of a thrown value, whatever was thrown. */
+export const causeMessage = <T>(cause: T): string => {
   if (cause instanceof Error) return cause.message;
   if (typeof cause === "string") return cause;
-  if (cause && typeof cause === "object" && "message" in cause) {
-    const maybeMessage = Reflect.get(cause, "message");
-    if (typeof maybeMessage === "string") return maybeMessage;
+  if (Predicate.hasProperty(cause, "message") && typeof cause.message === "string") {
+    return cause.message;
   }
   return String(cause);
 };
 
-export const causeCode = (
-  cause: object | string | number | boolean | null | undefined,
-): string | undefined => {
-  if (cause && typeof cause === "object" && "code" in cause) {
-    const maybeCode = Reflect.get(cause, "code");
-    if (typeof maybeCode === "string") return maybeCode;
-  }
-  return undefined;
-};
+/** Node-style string `code` of a thrown value, if it has one. */
+export const causeCode = <T>(cause: T): string | undefined =>
+  Predicate.hasProperty(cause, "code") && typeof cause.code === "string"
+    ? cause.code
+    : undefined;

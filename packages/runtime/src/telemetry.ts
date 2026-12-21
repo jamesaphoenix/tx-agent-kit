@@ -1,6 +1,7 @@
 import { safeOtlpSerialization } from "./telemetry-serialization";
 import { reportTelemetryExport } from "./telemetry-diagnostics";
 import { isLocalhostUrl } from "./url";
+import { scopeHash } from "@tx-agent-kit/query";
 import {
   Cause,
   Context,
@@ -130,19 +131,6 @@ export interface CachedTelemetry {
 
 const MAX_TELEMETRY_CACHE_ENTRIES = 32;
 const telemetryCache = new Map<string, CachedTelemetry>();
-const FNV1A_64_OFFSET = 0xcbf29ce484222325n;
-const FNV1A_64_PRIME = 0x100000001b3n;
-const FNV1A_64_MASK = 0xffffffffffffffffn;
-
-function hashTelemetrySignature(parts: readonly string[]): string {
-  const bytes = new TextEncoder().encode(JSON.stringify(parts));
-  let hash = FNV1A_64_OFFSET;
-  for (let i = 0; i < bytes.length; i++) {
-    hash ^= BigInt(bytes[i]!);
-    hash = (hash * FNV1A_64_PRIME) & FNV1A_64_MASK;
-  }
-  return hash.toString(16).padStart(16, "0");
-}
 
 const telemetryHttpClientLayer = Layer.effect(
   HttpClient.HttpClient,
@@ -276,7 +264,7 @@ export function resolveTelemetry(
   const clientId = headers?.["CF-Access-Client-Id"] ?? "";
   const clientSecret = headers?.["CF-Access-Client-Secret"] ?? "";
 
-  const signature = hashTelemetrySignature([
+  const signature = scopeHash([
     baseUrl,
     serviceName,
     serviceVersion,

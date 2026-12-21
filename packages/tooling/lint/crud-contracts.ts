@@ -1,10 +1,11 @@
+const actions = ["list", "get", "create", "update", "remove"] as const;
 const methods = {
   list: "GET",
   get: "GET",
   create: "POST",
   update: "PATCH",
   remove: "DELETE",
-} as const;
+} as const satisfies Record<(typeof actions)[number], string>;
 export function checkCrudContracts(
   operations: readonly {
     id: string;
@@ -24,7 +25,7 @@ export function checkCrudContracts(
     if (names.has(resource.name))
       failures.push(`Duplicate CRUD resource: ${resource.name}`);
     names.add(resource.name);
-    for (const action of Object.keys(methods) as (keyof typeof methods)[]) {
+    for (const action of actions) {
       const id = resource.operations[action],
         operation = operations.find((o) => o.id === id);
       if (!operation)

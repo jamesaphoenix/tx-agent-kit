@@ -10,7 +10,14 @@ import { required } from "@tx-agent-kit/runtime";
 import { Effect, Schema } from "effect";
 import { inControl, inTenant } from "../context";
 import { op } from "../operation";
-import { actor, ID, Ok, Tenant, TenantList, toListQueryInput } from "./shared";
+import {
+  ID,
+  Ok,
+  signedIn,
+  Tenant,
+  TenantList,
+  toListQueryInput,
+} from "./shared";
 
 export const emailOperations = [
   op(
@@ -43,9 +50,10 @@ export const emailOperations = [
         c.env,
         i.tenantId,
         Email.use((s) =>
-          s
-            .previewsPage(toListQueryInput(i, EmailSendListQuery))
-            .pipe(Effect.map((page) => [...page.items])),
+          toListQueryInput(i, EmailSendListQuery).pipe(
+            Effect.flatMap((query) => s.previewsPage(query)),
+            Effect.map((page) => [...page.items]),
+          ),
         ),
         Email.Live,
       ),
@@ -66,11 +74,11 @@ export const emailOperations = [
     "/api/organizations/:tenantId/email/preferences",
     Tenant,
     Schema.Array(EmailPreferencePublicSchema),
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         const email = yield* inControl(
           c.env,
-          AuthDirectory.use((s) => s.findUserEmail(actor(c).userId)),
+          AuthDirectory.use((s) => s.findUserEmail(c.actor.userId)),
           AuthDirectory.Live,
         );
         const currentEmail = yield* required(email, "User not found.");
@@ -81,6 +89,7 @@ export const emailOperations = [
           Email.Live,
         );
       }),
+    ),
     {
       effects: {
         readOnly: true,
@@ -97,11 +106,11 @@ export const emailOperations = [
     "/api/organizations/:tenantId/email/preferences",
     Schema.Struct({ tenantId: ID, subscribed: Schema.Boolean }),
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         const email = yield* inControl(
           c.env,
-          AuthDirectory.use((s) => s.findUserEmail(actor(c).userId)),
+          AuthDirectory.use((s) => s.findUserEmail(c.actor.userId)),
           AuthDirectory.Live,
         );
         const currentEmail = yield* required(email, "User not found.");
@@ -112,6 +121,7 @@ export const emailOperations = [
           Email.Live,
         );
       }),
+    ),
     {
       effects: {
         readOnly: false,

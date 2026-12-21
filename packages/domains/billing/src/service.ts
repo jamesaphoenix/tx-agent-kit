@@ -198,7 +198,7 @@ export class Billing extends Context.Service<Billing>()(
             const session = yield* payments.createCheckoutSession({
               mode: mode === "topup" ? "payment" : "subscription",
               customer: activeSub.stripeCustomerId,
-              line_items: [{ price: price!, quantity: 1 }],
+              line_items: [{ price: yield* required(price, "Billing price is not configured."), quantity: 1 }],
               client_reference_id: tenantId,
               ...(mode === "topup"
                 ? {

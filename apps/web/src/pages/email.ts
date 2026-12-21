@@ -17,21 +17,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatErrorMessage } from "@/lib/errors";
+import { formatEventLabel } from "@/lib/event-label";
 import {
   EmailPreferencesQuery,
   EmailPreviewsQuery,
   EmailQuery,
   SetEmailPreferencesCommand,
 } from "@/queries";
-
-function formatEmailSubject(raw: string): string {
-  const match = /^([a-z][a-z0-9_-]*):\s*([a-z0-9_ -]+)$/.exec(raw.trim());
-  if (!match) return raw;
-  const domain = match[1]!;
-  const action = match[2]!.replaceAll("_", " ").trim();
-  const label = action.includes(" ") ? action : `${domain} ${action}`;
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
 
 const EmailMessage = UiSchema.TaggedEnum({
   ToggledSubscription: { checked: Schema.Boolean },
@@ -202,7 +194,7 @@ export const EmailPage = Html.component({
                         .key(send.id)
                         .children(
                           TableCell(h).children(send.recipient),
-                          TableCell(h).children(formatEmailSubject(send.subject)),
+                          TableCell(h).children(formatEventLabel(send.subject)),
                           TableCell(h).children(
                             Badge(h, {
                               variant: "secondary",

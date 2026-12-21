@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { PostHogConfig } from "posthog-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_POSTHOG_HOST,
@@ -15,13 +16,7 @@ import {
 
 interface InitCall {
   readonly key: string;
-  readonly options: {
-    readonly api_host?: string;
-    readonly capture_pageview?: boolean;
-    readonly disable_session_recording?: boolean;
-    readonly person_profiles?: string;
-    readonly session_recording?: { readonly maskAllInputs?: boolean };
-  };
+  readonly options: Partial<PostHogConfig>;
 }
 
 function createFakePostHog() {
@@ -79,7 +74,7 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
     const fake = createFakePostHog();
     _setProductAnalyticsTestOverrides({
       env: { environment: "test" },
-      loader: async () => fake.mock as never,
+      loader: async () => fake.mock,
     });
 
     expect(isProductAnalyticsConfigured()).toBe(false);
@@ -109,7 +104,7 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
     window.history.replaceState({}, "", pathname);
     _setProductAnalyticsTestOverrides({
       env: { key: "phc_test", environment: "test" },
-      loader: async () => fake.mock as never,
+      loader: async () => fake.mock,
     });
 
     expect(isSessionReplayAllowedPath(pathname)).toBe(false);
@@ -141,7 +136,7 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
     window.history.replaceState({}, "", pathname);
     _setProductAnalyticsTestOverrides({
       env: { key: "phc_test", environment: "test" },
-      loader: async () => fake.mock as never,
+      loader: async () => fake.mock,
     });
 
     expect(isSessionReplayAllowedPath(pathname)).toBe(true);
@@ -156,7 +151,7 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
     window.history.replaceState({}, "", "/blog/a-small-start");
     _setProductAnalyticsTestOverrides({
       env: { key: "phc_test", environment: "test" },
-      loader: async () => fake.mock as never,
+      loader: async () => fake.mock,
     });
 
     captureProductPageview("/blog/a-small-start", "");
@@ -190,7 +185,7 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
     window.history.replaceState({}, "", "/");
     _setProductAnalyticsTestOverrides({
       env: { key: "phc_test", environment: "test" },
-      loader: async () => fake.mock as never,
+      loader: async () => fake.mock,
     });
 
     captureProductPageview("/", "");

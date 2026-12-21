@@ -1,11 +1,11 @@
 import { makeEdgeClient } from "@tx-agent-kit/application/api";
 import type { JsonValue } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, expect, it } from "vitest";
 import {
   createApiFetchHandler,
   startApiServer,
@@ -68,8 +68,8 @@ const signup = async () => {
   });
   expect(response.status).toBe(200);
   const cookie = response.headers.get("set-cookie")?.split(";")[0];
-  expect(cookie).toBeTruthy();
-  return cookie!;
+  assert(cookie, "sign-up sets a session cookie");
+  return cookie;
 };
 
 it("serves GET /health, SPA fallbacks, and /sitemap.xml over real Node HTTP", async () => {
@@ -282,17 +282,18 @@ it("returns complete workspace contracts after a fresh signin and supports expli
     cookie,
   );
   expect(response.status).toBe(200);
-  const org = (await response.json()) as { id: string };
+  const org = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(
+    await response.json(),
+  );
   const created = await call(
     `/api/organizations/${org.id}/workspaces`,
     { name: "Prototype" },
     cookie,
   );
   expect(created.status).toBe(200);
-  const workspace = (await created.json()) as {
-    id: string;
-    memberCount: number;
-  };
+  const workspace = Schema.decodeUnknownSync(
+    Schema.Struct({ id: Schema.String, memberCount: Schema.Number }),
+  )(await created.json());
   expect(workspace.memberCount).toBe(0);
   const delivery = await call(
     `/api/organizations/${org.id}/email/delivery`,

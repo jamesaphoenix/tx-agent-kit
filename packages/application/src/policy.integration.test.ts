@@ -1,6 +1,6 @@
 import { env } from "@tx-agent-kit/runtime/testing";
 import { run, type Actor } from "@tx-agent-kit/runtime";
-import { expect, it } from "vitest";
+import { assert, expect, it } from "vitest";
 import { createApplication } from "./application";
 import { operations } from "./operations";
 const setup = async () => {
@@ -34,7 +34,8 @@ const setup = async () => {
     const principal = await run(
       app.authenticate(new Headers({ authorization: `Bearer ${created.key}` })),
     );
-    return { created, actor: principal! };
+    assert.exists(principal);
+    return { created, actor: principal };
   };
   return { app, actor, org, key };
 };
@@ -117,10 +118,11 @@ it("permits scoped key management but prevents finite-to-live and cross-organiza
   const principal = await run(
     app.authenticate(new Headers({ authorization: `Bearer ${legacy.key}` })),
   );
+  assert.exists(principal);
   expect(
     (
       await run(
-        app.execute("getCreditAccount", { tenantId: org.id }, principal!),
+        app.execute("getCreditAccount", { tenantId: org.id }, principal),
       )
     ).tenantId,
   ).toBe(org.id);
@@ -152,20 +154,23 @@ it("rechecks current role after discovery, including owner and system administra
       admin,
     ),
   );
-  const principal = (await run(
+  const principal = await run(
     app.authenticate(new Headers({ authorization: `Bearer ${created.key}` })),
-  ))!;
+  );
+  assert.exists(principal);
   const before = await run(app.execute("getCapabilities", {}, principal));
   expect(before.some((op) => op.id === "createApiKey")).toBe(true);
   expect(before.some((op) => op.id === "deleteOrganization")).toBe(false);
   const members = await run(
     app.execute("listMembers", { tenantId: org.id }, actor),
   );
+  const adminMember = members.find((row) => row.userId === admin.userId);
+  assert.exists(adminMember);
   await app.auth.api.updateMemberRole({
     headers: actor.headers,
     body: {
       organizationId: org.id,
-      memberId: members.find((row) => row.userId === admin.userId)!.id,
+      memberId: adminMember.id,
       role: "member",
     },
   });
@@ -210,13 +215,15 @@ it("rechecks current role after discovery, including owner and system administra
 });
 it("applies exclusions to discovery and blocks direct excluded API execution", async () => {
   const { app, actor, org } = await setup(),
-    operation = operations.find((op) => op.id === "getCreditAccount")!;
+    operation = operations.find((op) => op.id === "getCreditAccount");
+  assert.exists(operation);
   const original = operation.surfaces;
   try {
     operation.surfaces = { mcp: "Available through HTTP and CLI only" };
     const capability = (
       await run(app.execute("getCapabilities", { tenantId: org.id }, actor))
-    ).find((op) => op.id === operation.id)!;
+    ).find((op) => op.id === operation.id);
+    assert.exists(capability);
     expect(capability.surfaces).not.toContain("mcp");
     expect(capability.surfaces).toContain("cli");
     operation.surfaces = { api: "Internal application operation only" };

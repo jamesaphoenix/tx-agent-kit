@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SPOTLIGHT_URL,
@@ -77,14 +78,27 @@ describe("server Sentry envelope reporting", () => {
     expect(requests[0]?.headers["x-sentry-auth"]).toContain("sentry_key=pub123");
     const lines = (requests[0]?.body ?? "").split("\n");
     expect(lines).toHaveLength(3);
-    const payload = JSON.parse(lines[2] ?? "{}") as {
-      event_id: string;
-      environment: string;
-      release: string;
-      tags: Record<string, string>;
-      exception: { values: Array<{ type: string; value: string }> };
-      contexts: { trace: { trace_id: string; span_id: string } };
-    };
+    const payload = Schema.decodeSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          event_id: Schema.String,
+          environment: Schema.String,
+          release: Schema.String,
+          tags: Schema.Record(Schema.String, Schema.String),
+          exception: Schema.Struct({
+            values: Schema.Array(
+              Schema.Struct({ type: Schema.String, value: Schema.String }),
+            ),
+          }),
+          contexts: Schema.Struct({
+            trace: Schema.Struct({
+              trace_id: Schema.String,
+              span_id: Schema.String,
+            }),
+          }),
+        }),
+      ),
+    )(lines[2] ?? "");
     expect(payload.event_id).toBe(eventId);
     expect(payload.environment).toBe("staging");
     expect(payload.release).toBe("abc1234");

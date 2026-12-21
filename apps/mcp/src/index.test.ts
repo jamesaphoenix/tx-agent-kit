@@ -1,5 +1,6 @@
 import { createConnection } from "node:net";
 import { PassThrough } from "node:stream";
+import { Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import {
   createMcpFetchHandler,
@@ -7,6 +8,23 @@ import {
   startMcpStdioServer,
   type McpEnv,
 } from "./index";
+
+const decodeToolCall = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      result: Schema.optional(
+        Schema.Struct({
+          tools: Schema.optional(Schema.Array(Schema.Struct({ name: Schema.String }))),
+          isError: Schema.optional(Schema.Boolean),
+          content: Schema.optional(Schema.Array(Schema.Struct({ text: Schema.String }))),
+        }),
+      ),
+      error: Schema.optional(Schema.Json),
+    }),
+  ),
+);
+const readToolCall = async (response: Response) =>
+  decodeToolCall(await response.text());
 
 describe("Node MCP server", () => {
   it("skips redundant /api/identity pre-flight and propagates W3C trace headers", async () => {
@@ -169,9 +187,7 @@ describe("Node MCP server", () => {
         }),
       );
       expect(response.status).toBe(200);
-      const body = (await response.json()) as {
-        result?: { isError?: boolean; content?: { text: string }[] };
-      };
+      const body = await readToolCall(response);
       expect(body.result?.isError).toBe(true);
       // Only /api/capabilities should be called; the forged path must never hit the API.
       expect(calls).toEqual(["/api/capabilities"]);
@@ -280,9 +296,7 @@ describe("Node MCP server", () => {
       ),
     );
     expect(mismatchRes.status).toBe(200);
-    const mismatchPayload = (await mismatchRes.json()) as {
-      result?: { isError?: boolean; content?: { text: string }[] };
-    };
+    const mismatchPayload = await readToolCall(mismatchRes);
     expect(mismatchPayload.result?.isError).toBe(true);
     expect(mismatchPayload.result?.content?.[0]?.text).toContain('"status":400');
     expect(forwardedBodies).toHaveLength(0);
@@ -316,10 +330,11 @@ describe("Node MCP server", () => {
     );
     expect(autoRes.status).toBe(200);
     expect(forwardedBodies).toHaveLength(1);
-    expect(new URL(forwardedBodies[0]!.url).pathname).toBe(
+    const [forwarded] = forwardedBodies;
+    expect(new URL(forwarded?.url ?? "").pathname).toBe(
       "/api/organizations/org-pinned/invitations",
     );
-    expect(JSON.parse(forwardedBodies[0]!.body)).toEqual({
+    expect(JSON.parse(forwarded?.body ?? "")).toEqual({
       email: "user@example.test",
       workspaceId: "ws-pinned",
     });
@@ -372,9 +387,7 @@ describe("Node MCP server", () => {
         }),
       });
       expect(response.status).toBe(200);
-      const payload = (await response.json()) as {
-        result?: { isError?: boolean; content?: { text: string }[] };
-      };
+      const payload = await readToolCall(response);
       expect(payload.result?.isError).toBe(false);
       expect(JSON.parse(payload.result?.content?.[0]?.text ?? "{}")).toEqual({
         tenantId: "org-1",
@@ -455,10 +468,8 @@ describe("Node MCP server", () => {
         })}\n`,
       );
       await waitForLines(1);
-      const listed = JSON.parse(lines[0]!) as {
-        result: { tools: { name: string }[] };
-      };
-      expect(listed.result.tools.map((t) => t.name)).toEqual([
+      const listed = decodeToolCall(lines[0]);
+      expect(listed.result?.tools?.map((t) => t.name)).toEqual([
         "credits_getCreditAccount",
       ]);
 
@@ -472,11 +483,9 @@ describe("Node MCP server", () => {
         })}\n`,
       );
       await waitForLines(2);
-      const called = JSON.parse(lines[1]!) as {
-        result: { isError: boolean; content: { text: string }[] };
-      };
-      expect(called.result.isError).toBe(false);
-      expect(JSON.parse(called.result.content[0]!.text)).toEqual({
+      const called = decodeToolCall(lines[1]);
+      expect(called.result?.isError).toBe(false);
+      expect(JSON.parse(called.result?.content?.[0]?.text ?? "{}")).toEqual({
         tenantId: "org-stdio",
         balance: 77,
       });
@@ -494,10 +503,8 @@ describe("Node MCP server", () => {
         })}\n`,
       );
       await waitForLines(3);
-      const rejected = JSON.parse(lines[2]!) as {
-        result: { isError: boolean };
-      };
-      expect(rejected.result.isError).toBe(true);
+      const rejected = decodeToolCall(lines[2]);
+      expect(rejected.result?.isError).toBe(true);
       expect(
         seenUrls.some((url) => url.includes("/api/organizations/org-other")),
       ).toBe(false);
@@ -578,8 +585,8 @@ describe("Node MCP server", () => {
       }),
     );
     expect(emptyQueryRes.status).toBe(200);
-    expect(new URL(seenUrls[0]!).searchParams.get("tenantId")).toBeNull();
-    expect(new URL(seenUrls[0]!).searchParams.get("workspaceId")).toBeNull();
+    expect(new URL(seenUrls[0]).searchParams.get("tenantId")).toBeNull();
+    expect(new URL(seenUrls[0]).searchParams.get("workspaceId")).toBeNull();
   });
 
   it("rejects empty Origin header with 403 and non-/mcp paths with 404", async () => {
@@ -740,9 +747,7 @@ describe("Node MCP server", () => {
         }),
       );
       expect(response.status).toBe(200);
-      const payload = (await response.json()) as {
-        result?: { isError?: boolean; content?: { text: string }[] };
-      };
+      const payload = await readToolCall(response);
       expect(payload.result?.isError).toBe(true);
       expect(payload.result?.content?.[0]?.text).toContain("plain JSON object");
     }
@@ -850,10 +855,8 @@ describe("Node MCP server", () => {
       method: "tools/list",
     });
     expect(listRes.status).toBe(200);
-    const listBody = (await listRes.json()) as {
-      result: { tools: { name: string }[] };
-    };
-    const listedNames = listBody.result.tools.map((t) => t.name);
+    const listBody = await readToolCall(listRes);
+    const listedNames = listBody.result?.tools?.map((t) => t.name);
     expect(listedNames).not.toContain("workspace_createWorkspace");
     expect(listedNames).toContain("workspace_getWorkspace");
     expect(listedNames).toContain("workspace_deleteWorkspace");
@@ -869,10 +872,7 @@ describe("Node MCP server", () => {
       },
     });
     expect(createRes.status).toBe(200);
-    const createBody = (await createRes.json()) as {
-      error?: { message: string };
-      result?: { isError?: boolean };
-    };
+    const createBody = await readToolCall(createRes);
     expect(createBody.error ?? createBody.result?.isError).toBeTruthy();
 
     // 3. workspace_deleteWorkspace({ id: "ws-2" }) is rejected against pinned ws-1.
@@ -886,9 +886,7 @@ describe("Node MCP server", () => {
       },
     });
     expect(deleteRes.status).toBe(200);
-    const deleteBody = (await deleteRes.json()) as {
-      result?: { isError?: boolean; content?: { text: string }[] };
-    };
+    const deleteBody = await readToolCall(deleteRes);
     expect(deleteBody.result?.isError).toBe(true);
     expect(deleteBody.result?.content?.[0]?.text).toContain("selected MCP context");
 
@@ -903,9 +901,7 @@ describe("Node MCP server", () => {
       },
     });
     expect(assignRes.status).toBe(200);
-    const assignBody = (await assignRes.json()) as {
-      result?: { isError?: boolean };
-    };
+    const assignBody = await readToolCall(assignRes);
     expect(assignBody.result?.isError).toBe(true);
     expect(forwarded).toHaveLength(0);
 
@@ -920,9 +916,7 @@ describe("Node MCP server", () => {
       },
     });
     expect(getRes.status).toBe(200);
-    const getBody = (await getRes.json()) as {
-      result?: { isError?: boolean };
-    };
+    const getBody = await readToolCall(getRes);
     expect(getBody.result?.isError).toBe(false);
     expect(forwarded).toEqual([
       { method: "GET", pathname: "/api/organizations/org-1/workspaces/ws-1" },
@@ -1021,10 +1015,8 @@ describe("Node MCP server", () => {
       }),
     );
     expect(listRes.status).toBe(200);
-    const listed = (await listRes.json()) as {
-      result: { tools: { name: string }[] };
-    };
-    expect(listed.result.tools.map((t) => t.name)).toEqual([
+    const listed = await readToolCall(listRes);
+    expect(listed.result?.tools?.map((t) => t.name)).toEqual([
       "credits_getCreditAccount",
     ]);
 
@@ -1049,10 +1041,7 @@ describe("Node MCP server", () => {
       }),
     );
     expect(createOrgRes.status).toBe(200);
-    const createOrgBody = (await createOrgRes.json()) as {
-      error?: { message: string };
-      result?: { isError?: boolean };
-    };
+    const createOrgBody = await readToolCall(createOrgRes);
     expect(createOrgBody.error ?? createOrgBody.result?.isError).toBeTruthy();
     expect(forwarded).toHaveLength(0);
 
@@ -1073,10 +1062,8 @@ describe("Node MCP server", () => {
       }),
     );
     expect(queryListRes.status).toBe(200);
-    const queryListed = (await queryListRes.json()) as {
-      result: { tools: { name: string }[] };
-    };
-    expect(queryListed.result.tools.map((t) => t.name)).toContain(
+    const queryListed = await readToolCall(queryListRes);
+    expect(queryListed.result?.tools?.map((t) => t.name)).toContain(
       "organizations_createOrganization",
     );
   });

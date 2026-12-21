@@ -5,12 +5,14 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { Option, Schema } from "effect";
 import {
+  CapabilitySchema,
   deriveMcpTools,
   type CapabilityRecord,
   type McpToolDefinition,
 } from "@tx-agent-kit/application/api";
-import { traceCarrier, type JsonValue } from "@tx-agent-kit/runtime";
+import { traceCarrier } from "@tx-agent-kit/runtime";
 import {
   createServer,
   type IncomingMessage,
@@ -23,6 +25,15 @@ import { pathToFileURL } from "node:url";
 
 // Derive MCP tools dynamically from EdgeApi + operationCatalog once at startup.
 const tools = deriveMcpTools();
+
+const decodeJsonOption = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
+const decodeCapabilities = Schema.decodeOption(
+  Schema.fromJsonString(Schema.Array(CapabilitySchema)),
+);
+
+const decodeToolArguments = Schema.decodeUnknownOption(
+  Schema.Record(Schema.String, Schema.Json),
+);
 
 const FORWARDED_AUTH_HEADERS = ["authorization", "cookie", "x-api-key"] as const;
 const MAX_MCP_BODY_BYTES = 256 * 1024;
@@ -108,7 +119,7 @@ const isPlainObject = (
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return false;
   }
-  const proto = Object.getPrototypeOf(value) as object | null;
+  const proto: object | null = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 };
 
@@ -191,8 +202,20 @@ async function discoverCapabilities(options: {
   if (!discovery.ok) {
     return { ok: false, response: discovery };
   }
-  const capabilities = (await discovery.json()) as CapabilityRecord[];
-  return { ok: true, tools: filterAvailableTools(capabilities, options.pinned) };
+  const capabilities = decodeCapabilities(await discovery.text());
+  if (Option.isNone(capabilities)) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: "Capability discovery returned an invalid response" },
+        { status: 502 },
+      ),
+    };
+  }
+  return {
+    ok: true,
+    tools: filterAvailableTools(capabilities.value, options.pinned),
+  };
 }
 
 async function executeToolCall(options: {
@@ -347,9 +370,9 @@ function buildServer(options: {
     const available = await options.loadAvailable();
     return executeToolCall({
       name: params.name,
-      rawArguments: params.arguments as
-        | Record<string, object | string | number | boolean | null | undefined>
-        | undefined,
+      rawArguments: Option.getOrUndefined(
+        decodeToolArguments(params.arguments),
+      ),
       available,
       pinned: options.pinned,
       apiOrigin: options.apiOrigin,
@@ -522,16 +545,10 @@ export function createMcpFetchHandler(
       bounded.request.method.toUpperCase() === "POST" &&
       bounded.bodyText !== undefined
     ) {
-      let parsed: JsonValue | undefined;
-      let parseSucceeded = false;
-      try {
-        parsed = JSON.parse(bounded.bodyText) as JsonValue;
-        parseSucceeded = true;
-      } catch {
-        // Invalid JSON falls through to the MCP transport for a clean JSON-RPC parse error.
-      }
-      if (parseSucceeded) {
-        if (Array.isArray(parsed)) {
+      // Invalid JSON falls through to the MCP transport for a clean JSON-RPC parse error.
+      const parsed = decodeJsonOption(bounded.bodyText);
+      if (Option.isSome(parsed)) {
+        if (Array.isArray(parsed.value)) {
           return Response.json(
             { error: "JSON-RPC batch requests are not supported." },
             { status: 400 },

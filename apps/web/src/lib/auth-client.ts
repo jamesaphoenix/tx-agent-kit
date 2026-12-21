@@ -142,6 +142,10 @@ function isoDate(value: Date | string | number | undefined): string {
   return new Date(0).toISOString();
 }
 
+const DeviceErrorBodySchema = Schema.fromJsonString(
+  Schema.Struct({ error_description: Schema.optional(Schema.String) }),
+);
+
 export const AuthClientLive: Layer.Layer<AuthClient> = Layer.sync(
   AuthClient,
   () => {
@@ -409,13 +413,10 @@ export const AuthClientLive: Layer.Layer<AuthClient> = Layer.sync(
             "Invalid device code.",
           );
           if (!review.ok) {
-            const payload = yield* runAuth(
-              () =>
-                review.json() as Promise<{
-                  readonly error_description?: string | undefined;
-                }>,
-              "Invalid device code.",
-            ).pipe(Effect.catch(() => Effect.succeed({ error_description: undefined })));
+            const payload = yield* runAuth(() => review.text(), "Invalid device code.").pipe(
+              Effect.flatMap(Schema.decodeEffect(DeviceErrorBodySchema)),
+              Effect.catch(() => Effect.succeed({ error_description: undefined })),
+            );
             return yield* new UiError({
                 code: "InvalidDeviceCode",
                 message: payload.error_description ?? "Invalid device code.",

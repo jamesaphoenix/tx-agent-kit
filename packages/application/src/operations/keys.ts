@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { inControl } from "../context";
 import { canDelegate, normalizeGrants } from "../policy";
 import { op } from "../operation";
-import { actor, ID, Name, Ok, Resource, Tenant } from "./shared";
+import { ID, Name, Ok, Resource, signedIn, Tenant } from "./shared";
 
 export const keysOperations = [
   op(
@@ -47,7 +47,7 @@ export const keysOperations = [
       operations: Schema.Array(ID).pipe(Schema.check(Schema.isMinLength(1))),
     }),
     Schema.Struct({ id: ID, key: ID }),
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         const eligible = (c.policyCatalog ?? []).filter(
           (operation) =>
@@ -56,8 +56,8 @@ export const keysOperations = [
         const grants = normalizeGrants(i.operations, eligible);
         if (
           grants.length !== new Set(i.operations).size ||
-          (actor(c).credential &&
-            !canDelegate(actor(c).permissions ?? [], grants, eligible))
+          (c.actor.credential &&
+            !canDelegate(c.actor.permissions ?? [], grants, eligible))
         )
           return yield* failure(
               "invalid",
@@ -68,16 +68,16 @@ export const keysOperations = [
             body: {
               configId: "organization",
               organizationId: i.tenantId,
-              userId: actor(c).userId,
+              userId: c.actor.userId,
               name: i.name,
               expiresIn: i.expiresIn,
               permissions: { api: grants },
-              metadata: { createdBy: actor(c).userId },
+              metadata: { createdBy: c.actor.userId },
             },
           }),
         );
         return { id: key.id, key: key.key };
-      }),
+      })),
     {
       effects: {
         readOnly: false,
@@ -95,7 +95,7 @@ export const keysOperations = [
     "/api/organizations/:tenantId/api-keys/:id",
     Resource,
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         const key = yield* inControl(
           c.env,
@@ -106,12 +106,12 @@ export const keysOperations = [
           return yield* failure("not_found", "API key not found.");
         yield* attempt(() =>
           c.auth.api.deleteApiKey({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: { configId: "organization", keyId: i.id },
           }),
         );
         return { ok: true };
-      }),
+      })),
     {
       effects: {
         readOnly: false,

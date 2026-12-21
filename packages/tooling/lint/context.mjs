@@ -1,5 +1,5 @@
 // @ts-check
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 /** @type {Map<string, string>} */
@@ -7,6 +7,9 @@ const repoRootCache = new Map();
 
 /** @type {Map<string, readonly string[]>} */
 const domainNamesCache = new Map();
+
+/** @type {Map<string, ReadonlySet<string>>} */
+const domainPackagesCache = new Map();
 
 /** @param {string} cwd */
 export function repositoryRoot(cwd) {
@@ -50,8 +53,54 @@ export function domainNames(root) {
   return names;
 }
 
+/**
+ * The package names whose source lives in packages/domains/*, read from each domain's package.json.
+ * @param {string} root
+ */
+export function domainPackageNames(root) {
+  const key = resolve(root);
+  const cached = domainPackagesCache.get(key);
+  if (cached !== undefined) return cached;
+  const names = new Set(
+    domainNames(key).flatMap((directory) => {
+      const manifest = join(key, "packages/domains", directory, "package.json");
+      if (!existsSync(manifest)) return [];
+      const { name } = JSON.parse(readFileSync(manifest, "utf8"));
+      return typeof name === "string" ? [name] : [];
+    }),
+  );
+  domainPackagesCache.set(key, names);
+  return names;
+}
+
+/** @type {Map<string, ReadonlySet<string>>} */
+const appPackagesCache = new Map();
+
+/**
+ * Package names of the deployable apps under apps/.
+ * @param {string} root
+ */
+export function appPackageNames(root) {
+  const key = resolve(root);
+  const cached = appPackagesCache.get(key);
+  if (cached !== undefined) return cached;
+  const apps = join(key, "apps");
+  const names = new Set(
+    (existsSync(apps) ? readdirSync(apps) : []).flatMap((directory) => {
+      const manifest = join(apps, directory, "package.json");
+      if (!existsSync(manifest)) return [];
+      const { name } = JSON.parse(readFileSync(manifest, "utf8"));
+      return typeof name === "string" ? [name] : [];
+    }),
+  );
+  appPackagesCache.set(key, names);
+  return names;
+}
+
 export function clearDomainNamesCache() {
+  appPackagesCache.clear();
   domainNamesCache.clear();
+  domainPackagesCache.clear();
   repoRootCache.clear();
 }
 

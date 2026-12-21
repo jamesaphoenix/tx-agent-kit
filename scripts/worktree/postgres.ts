@@ -4,6 +4,8 @@ import { randomBytes, createHmac } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Pool } from "pg";
+import { Predicate, Schema } from "effect";
+import { causeCode } from "@tx-agent-kit/local-runtime/errors";
 import {
   ensureWorktreeContext,
   readWorktreeContext,
@@ -12,36 +14,53 @@ import {
 } from "./context";
 const exec = promisify(execFile);
 const bindings = ["CONTROL_DB", "SHARD_0", "SHARD_1"] as const;
-export interface WorktreePostgres {
-  version: 2;
-  container: string;
-  root: string;
-  schema: string;
-  role: string;
-  urls: Record<string, string>;
-}
+const WorktreePostgresSchema = Schema.Struct({
+  version: Schema.Literal(2),
+  container: Schema.String,
+  root: Schema.String,
+  schema: Schema.String,
+  role: Schema.String,
+  urls: Schema.Record(Schema.String, Schema.String),
+});
+export type WorktreePostgres = typeof WorktreePostgresSchema.Type;
+const isSharedSchemaDescriptor = Schema.is(Schema.Struct({ version: Schema.Literal(2) }));
+const decodeWorktreePostgres = Schema.decodeUnknownSync(WorktreePostgresSchema);
 interface SharedPostgres {
   container: string;
   root: string;
   project: string;
   base: string;
 }
+const decodeSharedPostgres = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      container: Schema.String,
+      root: Schema.String,
+      project: Schema.String,
+      base: Schema.String,
+    }),
+  ),
+);
+const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
+const decodeContainerEnv = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
 export async function readWorktreePostgres(
   root: string,
 ): Promise<WorktreePostgres | undefined> {
-  let value: WorktreePostgres;
+  let text: string;
   try {
-    value = JSON.parse(
-      await readFile(join(root, "state/worktree-postgres.json"), "utf8"),
-    );
+    text = await readFile(join(root, "state/worktree-postgres.json"), "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if (causeCode(error) === "ENOENT") return;
     throw error;
   }
-  if (value.version !== 2)
+  const json = decodeJson(text);
+  if (!isSharedSchemaDescriptor(json))
     throw new Error(
       "Legacy Postgres data retained. Explicitly reset this worktree's local database before shared-schema setup; see docs/WORKTREES.md",
     );
+  const value = decodeWorktreePostgres(json);
   const context = await readWorktreeContext(root);
   if (
     !context ||
@@ -77,7 +96,9 @@ async function containerOwner(container: string): Promise<string | undefined> {
   } catch (error) {
     if (
       /No such (object|container)/i.test(
-        (error as Error & { stderr?: string }).stderr ?? "",
+        Predicate.hasProperty(error, "stderr") && typeof error.stderr === "string"
+          ? error.stderr
+          : "",
       )
     )
       return undefined;
@@ -116,9 +137,9 @@ async function ensureShared(root: string) {
     let server: SharedPostgres;
     let created = false;
     try {
-      server = JSON.parse(await readFile(path, "utf8"));
+      server = decodeSharedPostgres(await readFile(path, "utf8"));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (causeCode(error) !== "ENOENT") throw error;
       const container = `tx-agent-kit-shared-${identity.project}`;
       const owner = await containerOwner(container);
       let password: string;
@@ -127,7 +148,7 @@ async function ensureShared(root: string) {
           throw new Error(
             "Refusing to read credentials from an unrelated container",
           );
-        const environment = JSON.parse(
+        const environment = decodeContainerEnv(
           (
             await exec("docker", [
               "inspect",
@@ -136,7 +157,7 @@ async function ensureShared(root: string) {
               container,
             ])
           ).stdout,
-        ) as string[];
+        );
         password =
           environment
             .find((value) => value.startsWith("POSTGRES_PASSWORD="))
@@ -188,12 +209,10 @@ async function ensureShared(root: string) {
       await verifyShared(server, identity);
     }
     await exec("docker", ["start", server.container]);
-    const port = (
+    const mapping = (
       await exec("docker", ["port", server.container, "5432/tcp"])
-    ).stdout
-      .trim()
-      .split(":")
-      .at(-1)!;
+    ).stdout.trim();
+    const port = mapping.slice(mapping.lastIndexOf(":") + 1);
     const url = new URL(server.base);
     url.port = port;
     server.base = url.toString().replace(/\/$/, "");
@@ -318,9 +337,9 @@ export async function removeWorktreePostgres(root: string) {
   const value = await readWorktreePostgres(root);
   if (!value) return;
   await withSharedLock(root, "postgres", async (identity) => {
-    const server = JSON.parse(
+    const server = decodeSharedPostgres(
       await readFile(join(identity.shared, "postgres.json"), "utf8"),
-    ) as SharedPostgres;
+    );
     await verifyShared(server, identity);
     for (const binding of bindings) {
       const pool = new Pool({

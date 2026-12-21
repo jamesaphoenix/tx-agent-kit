@@ -1,12 +1,13 @@
 import { supportedEvents } from "@tx-agent-kit/application";
 import {
-  DatabaseBinding,
+  type DatabaseBinding,
   createMemoryKv,
   createMemoryObjectStore,
   createNoopQueue,
   createNoopWorkflow,
   type AppEnv,
 } from "@tx-agent-kit/runtime";
+import { offlineDatabase } from "@tx-agent-kit/runtime/testing";
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import { resolveOptionalPostgresUrls } from "./config";
@@ -24,10 +25,15 @@ import {
   type OutboxListenClient,
 } from "./index";
 
+/** A text[] query parameter; anything else binds no values. */
+const stringList = (
+  param: string | number | readonly string[] | undefined,
+): readonly string[] => (typeof param === "object" ? param : []);
+
 const makeUnitEnv = (overrides?: Partial<AppEnv>): AppEnv => ({
-  CONTROL_DB: {} as DatabaseBinding,
-  SHARD_0: {} as DatabaseBinding,
-  SHARD_1: {} as DatabaseBinding,
+  CONTROL_DB: offlineDatabase(),
+  SHARD_0: offlineDatabase(),
+  SHARD_1: offlineDatabase(),
   JOBS: createNoopQueue(),
   EVENTS: createNoopWorkflow(),
   MAINTENANCE: createNoopWorkflow(),
@@ -173,8 +179,10 @@ describe("Unified background worker", () => {
       { id: "evt-3", tenant_id: "t-1", type: "organization.created" },
     ];
     const sharedShard = Object.assign(
-      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      offlineDatabase(),
       {
+        // No pool: the drain falls back to prepared statements.
+        pool: {},
         prepare: vi.fn((sql: string) => ({
           bind: vi.fn(() => ({
             all: vi.fn(async () => ({
@@ -233,8 +241,8 @@ describe("Unified background worker", () => {
       async (sql: string, params?: readonly (string | number | readonly string[])[]) => {
         executedSqls.push(sql);
         if (sql.includes("FROM domain_events")) {
-          const types = params?.[0] as readonly string[];
-          const excluded = new Set((params?.[1] as readonly string[]) ?? []);
+          const types = stringList(params?.[0]);
+          const excluded = new Set(stringList(params?.[1]));
           const limit = Number(params?.[3] ?? 50);
           seenTypeFilters.push(types);
           const typeSet = new Set(types);
@@ -248,7 +256,7 @@ describe("Unified background worker", () => {
     );
 
     const shardWithPool = Object.assign(
-      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      offlineDatabase(),
       {
         pool: { query: poolQuery },
         prepare: vi.fn(() => ({
@@ -298,7 +306,7 @@ describe("Unified background worker", () => {
   });
 
   it("includes shard-1 in uniqueShards databaseIds for shared bindings and normalized connection keys", () => {
-    const shared = Object.create(DatabaseBinding.prototype) as DatabaseBinding;
+    const shared = offlineDatabase();
     const sameBindingShards = uniqueShards(
       makeUnitEnv({ SHARD_0: shared, SHARD_1: shared }),
     );
@@ -306,7 +314,7 @@ describe("Unified background worker", () => {
     expect(sameBindingShards[0]?.databaseIds).toEqual(["shard-0", "shard-1"]);
 
     const shard0Alias = Object.assign(
-      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      offlineDatabase(),
       {
         pool: {
           options: {
@@ -316,7 +324,7 @@ describe("Unified background worker", () => {
       },
     );
     const shard1Alias = Object.assign(
-      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      offlineDatabase(),
       {
         pool: {
           options: {
@@ -407,17 +415,17 @@ describe("Unified background worker", () => {
       // Wait for client 0 heartbeat to be in-flight.
       await firstHeartbeatReady;
       // Disconnect client 0 and wait for replacement client 1 to complete LISTEN.
-      clients[0]!.emitError(new Error("postgres restarted"));
+      clients[0].emitError(new Error("postgres restarted"));
       await secondConnected;
 
       expect(clients).toHaveLength(2);
-      const client1EndCountBefore = clients[1]!.endCalls;
+      const client1EndCountBefore = clients[1].endCalls;
 
       // Now fail client 0's stale heartbeat; it must NOT close client 1.
       rejectFirstHeartbeat(new Error("stale heartbeat timeout"));
       await new Promise((resolve) => setTimeout(resolve, 40));
 
-      expect(clients[1]!.endCalls).toBe(client1EndCountBefore);
+      expect(clients[1].endCalls).toBe(client1EndCountBefore);
     } finally {
       await notifier.close();
     }
@@ -563,7 +571,7 @@ describe("Unified background worker", () => {
         return { rows: [] };
       }
       if (sql.includes("INSERT INTO event_deliveries") && sql.includes("FROM domain_events")) {
-        const types = new Set(params[0] as readonly string[]);
+        const types = new Set(stringList(params[0]));
         for (const evt of domainEvents) {
           if (evt.published_at !== null || !types.has(evt.type)) continue;
           const id = `${evt.tenant_id}:worker:${evt.id}`;
@@ -588,8 +596,8 @@ describe("Unified background worker", () => {
         const leaseUntil = Number(params[0]);
         const claimToken = String(params[1]);
         const now = Number(params[2]);
-        const excluded = new Set(params[3] as readonly string[]);
-        const types = new Set(params[4] as readonly string[]);
+        const excluded = new Set(stringList(params[3]));
+        const types = new Set(stringList(params[4]));
         const limit = Number(params[5]);
         const candidates = [...deliveries.values()]
           .filter((d) => {
@@ -614,7 +622,8 @@ describe("Unified background worker", () => {
           d.next_attempt_at = leaseUntil;
           const evt = domainEvents.find(
             (e) => e.id === d.event_id && e.tenant_id === d.tenant_id,
-          )!;
+          );
+            if (!evt) throw new Error("A delivery must reference a known event");
           return {
             id: d.event_id,
             tenant_id: d.tenant_id,
@@ -641,7 +650,7 @@ describe("Unified background worker", () => {
     };
 
     const transactionalShard = Object.assign(
-      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      offlineDatabase(),
       {
         pool: {
           query: vi.fn(
@@ -749,7 +758,7 @@ describe("Unified background worker", () => {
     >();
 
     const db = Object.assign(
-      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      offlineDatabase(),
       {
         pool: {
           query: vi.fn(
@@ -760,7 +769,7 @@ describe("Unified background worker", () => {
                 sql.includes("attempts = event_deliveries.attempts + 1")
               ) {
                 const id = String(params[0]);
-                const status = params[3] as "pending" | "dead";
+                const status = params[3] === "dead" ? "dead" : "pending";
                 const initialNextAttemptAt = Number(params[4]);
                 const now = Number(params[5]);
                 const initialDelay = Number(params[6]);
@@ -843,8 +852,10 @@ describe("Unified background worker", () => {
 
   it("continues draining remaining native.job.created batches when 1 event in a full batch fails", async () => {
     const emptyShard = Object.assign(
-      Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+      offlineDatabase(),
       {
+        // No pool: the drain falls back to prepared statements.
+        pool: {},
         prepare: vi.fn(() => ({
           bind: vi.fn(() => ({ all: vi.fn(async () => ({ results: [] })) })),
           all: vi.fn(async () => ({ results: [] })),

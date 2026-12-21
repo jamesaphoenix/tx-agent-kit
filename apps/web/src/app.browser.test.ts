@@ -2,18 +2,19 @@ import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
+import { Schema } from "effect";
 import { chromium } from "playwright";
 
-interface RuntimeManifest {
-  readonly root: string;
-  readonly web: string;
-}
+const RuntimeManifest = Schema.Struct({
+  root: Schema.String,
+  web: Schema.String,
+});
 
 const root = resolve(import.meta.dirname, "../../..");
 
-async function readRuntime(): Promise<RuntimeManifest> {
+async function readRuntime(): Promise<typeof RuntimeManifest.Type> {
   const raw = await readFile(resolve(root, "state/runtime.json"), "utf8");
-  const parsed = JSON.parse(raw) as RuntimeManifest;
+  const parsed = Schema.decodeSync(Schema.fromJsonString(RuntimeManifest))(raw);
   assert.equal(parsed.root, root);
   assert.ok(["localhost", "127.0.0.1"].includes(new URL(parsed.web).hostname));
   return parsed;

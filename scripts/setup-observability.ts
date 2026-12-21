@@ -1,30 +1,52 @@
 import { project } from "../project.config";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Schema } from "effect";
+import { causeCode } from "@tx-agent-kit/local-runtime/errors";
 import { mergeSecretTemplate, type Environment } from "./setup-lib";
 
-export type TelemetryMode = "console" | "local" | "gcp" | "off";
+const TelemetryModeSchema = Schema.Literals(["console", "local", "gcp", "off"]);
+export type TelemetryMode = typeof TelemetryModeSchema.Type;
+export const isTelemetryMode = Schema.is(TelemetryModeSchema);
+interface TelemetrySetting {
+  mode: TelemetryMode;
+  endpoint?: string;
+}
 
 export interface ObservabilityConfiguration {
   version: 1;
-  environments: Partial<
-    Record<Environment, { mode: TelemetryMode; endpoint?: string }>
-  >;
+  environments: Partial<Record<Environment, TelemetrySetting>>;
 }
+
+const TelemetrySettingSchema = Schema.Struct({
+  mode: TelemetryModeSchema,
+  endpoint: Schema.optionalKey(Schema.String),
+});
+const decodeObservability = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      version: Schema.Literal(1),
+      environments: Schema.Struct({
+        local: Schema.optionalKey(TelemetrySettingSchema),
+        staging: Schema.optionalKey(TelemetrySettingSchema),
+        prod: Schema.optionalKey(TelemetrySettingSchema),
+      }),
+    }),
+  ),
+);
 
 export const readObservability = async (
   root: string,
 ): Promise<ObservabilityConfiguration> => {
+  let text: string;
   try {
-    return JSON.parse(
-      await readFile(join(root, "observability.config.json"), "utf8"),
-    );
+    text = await readFile(join(root, "observability.config.json"), "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return { version: 1, environments: {} };
-    }
+    if (causeCode(error) === "ENOENT") return { version: 1, environments: {} };
     throw error;
   }
+  const { version, environments } = decodeObservability(text);
+  return { version, environments: { ...environments } };
 };
 
 export function validateObservability(

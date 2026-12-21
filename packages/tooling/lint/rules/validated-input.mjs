@@ -5,8 +5,6 @@ import { fileContext, memberName, staticString } from "../context.mjs";
 const BOUNDARIES = new Set([
   "packages/application/src/operation.ts",
   "packages/application/src/application.ts",
-  "packages/runtime/src/native.ts",
-  "apps/api/src/native-bridge.ts",
   "apps/cli/src/local.ts",
 ]);
 
@@ -20,7 +18,6 @@ const VALIDATOR_NAMES = new Set([
   "decodeUnknownEither",
   "decodeUnknownExit",
   "decodeUnknownPromise",
-  "validNativeMessage",
 ]);
 
 const COMMENT_ANCHOR_TYPES = new Set([
@@ -104,7 +101,7 @@ function isValidatorCallee(expr, validatorBindings) {
 
 /**
  * Determine whether a CallExpression invokes a recognized decoder/validator on `targetName`.
- * Supports direct calls (`validNativeMessage(body)`), bound decoders (`decodeNativeMessageOption(value)`),
+ * Supports bound decoders (`decodeNote(value)`),
  * member calls (`Schema.decodeUnknownSync(S)(raw)`), and curried calls (`decodeUnknownEffect(schema)(raw)`).
  * @param {import("../types.ts").AstNode} call
  * @param {string} targetName
@@ -114,7 +111,7 @@ function isValidatorCallOn(call, targetName, validatorBindings) {
   if (call.type !== "CallExpression") return false;
   const callee = call.callee;
 
-  // Direct call: validNativeMessage(body) or decodeNativeMessageOption(value) or Schema.decodeUnknownSync(schema, raw)
+  // Direct call: decodeNote(value) or Schema.decodeUnknownSync(schema, raw)
   if (
     isValidatorCallee(callee, validatorBindings) &&
     call.arguments.some((arg) => referencesIdentifier(arg, targetName))
@@ -135,13 +132,13 @@ function isValidatorCallOn(call, targetName, validatorBindings) {
 }
 
 /**
- * Check via AST whether `fn` validates or narrows `targetName` (never fooled by comments or strings).
+ * Check via AST whether `fn` decodes `targetName` with a schema (never fooled by comments or strings).
  * @param {import("../types.ts").AstNode} fn
  * @param {string} targetName
  * @param {ReadonlySet<string>} validatorBindings
  */
 function functionValidatesTarget(fn, targetName, validatorBindings) {
-  // 1. Enclosing function body invokes a real decoder/validator AST call on `targetName`.
+  // The enclosing function body invokes a real decoder/validator AST call on `targetName`.
   if ("body" in fn && fn.body) {
     let validated = false;
     walkAst(
@@ -154,45 +151,6 @@ function functionValidatesTarget(fn, targetName, validatorBindings) {
       },
     );
     if (validated) return true;
-  }
-
-  // 2. Type-predicate guard function with manual runtime checks:
-  // `function validNativeMessage(value: unknown): value is NativeMessage`
-  if ("returnType" in fn && fn.returnType && typeof fn.returnType === "object") {
-    let narrowsTarget = false;
-    walkAst(
-      /** @type {import("../types.ts").AstNode} */ (fn.returnType),
-      (current) => {
-        if (
-          current.type === "TSTypePredicate" &&
-          current.parameterName?.type === "Identifier" &&
-          current.parameterName.name === targetName
-        ) {
-          narrowsTarget = true;
-          return true;
-        }
-      },
-    );
-    if (narrowsTarget && "body" in fn && fn.body) {
-      let hasRuntimeCheck = false;
-      walkAst(
-        /** @type {import("../types.ts").AstNode} */ (fn.body),
-        (current) => {
-          if (
-            (current.type === "UnaryExpression" &&
-              current.operator === "typeof" &&
-              referencesIdentifier(current.argument, targetName)) ||
-            (current.type === "BinaryExpression" &&
-              (current.operator === "in" || current.operator === "instanceof") &&
-              referencesIdentifier(current.right, targetName))
-          ) {
-            hasRuntimeCheck = true;
-            return true;
-          }
-        },
-      );
-      if (hasRuntimeCheck) return true;
-    }
   }
 
   return false;

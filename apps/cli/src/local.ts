@@ -6,6 +6,8 @@ import {
   operations,
   type Actor,
   type Operation,
+  type OperationById,
+  type OperationId,
   type OperationResult,
 } from "@tx-agent-kit/application";
 import {
@@ -21,7 +23,6 @@ import {
   resolveShutdownTimeoutMs,
   type DevelopmentRuntime,
   type LocalPersona,
-  type LocalPersonaContext,
   type LocalRuntimeFailure,
   type ResetLocalOutcome,
   type SeedPersonaOutcome,
@@ -36,13 +37,24 @@ import {
 } from "@tx-agent-kit/runtime";
 import {
   RemoteTransportError,
+  JsonInputRecordSchema,
   executeInternalRemoteOperation,
 } from "./transport";
 
-export type LocalContext = LocalPersonaContext;
+/** Operation input as the CLI builds it: JSON fields, absent ones left undefined. */
+type LocalOperationInput = Readonly<Record<string, JsonValue | undefined>>;
+
+/** What a CLI session runs operations through: the local application, or the worktree API. */
+export interface LocalApp {
+  readonly execute: <Id extends OperationId>(
+    id: Id,
+    input: LocalOperationInput,
+    actor?: Actor,
+  ) => Effect.Effect<OperationById[Id]["output"]["Type"], DomainError>;
+}
 
 export interface LocalSession {
-  readonly app: Pick<ReturnType<typeof createApplication>, "execute">;
+  readonly app: LocalApp;
   readonly env: AppEnv | undefined;
   readonly actor: Actor;
   readonly context: {
@@ -54,6 +66,15 @@ export interface LocalSession {
   readonly save: () => Effect.Effect<void, LocalRuntimeError>;
   readonly disposeRuntime?: () => Effect.Effect<void, never>;
 }
+
+/** The catch handler for a rejected promise: a LocalRuntimeError carrying whatever was thrown. */
+export const localFailure =
+  (code: string, prefix = "") =>
+  <C>(cause: C): LocalRuntimeError =>
+    new LocalRuntimeError({
+      code,
+      message: `${prefix}${causeMessage(typeof cause === "object" ? cause : String(cause))}`,
+    });
 
 let disposeTimedOut = false;
 
@@ -110,11 +131,7 @@ const tryAuth = <A>(
 ): Effect.Effect<A, LocalRuntimeError> =>
   Effect.tryPromise({
     try: fn,
-    catch: (cause) =>
-      new LocalRuntimeError({
-        code: "LOCAL_AUTH_FAILED",
-        message: `${label}: ${causeMessage(cause as Error)}`,
-      }),
+    catch: localFailure("LOCAL_AUTH_FAILED", `${label}: `),
   });
 
 export interface SeedApplication {
@@ -312,12 +329,13 @@ const ensurePersonaSetup = (
           }),
         );
       }
-      if (mutableContext.workspaceId) {
+      const workspaceId = mutableContext.workspaceId;
+      if (workspaceId) {
         const teamAttempt = yield* tryAuth("addTeamMember", () =>
           app.auth.api.addTeamMember({
             headers,
             body: {
-              teamId: mutableContext.workspaceId!,
+              teamId: workspaceId,
               userId: login.user.id,
               organizationId: mutableContext.tenantId,
             },
@@ -386,11 +404,7 @@ export const withLocal = <A, E, R>(
       }
       yield* Effect.tryPromise({
         try: () => assertLocalEndpoint(apiBase, identityOpt.value.id),
-        catch: (cause) =>
-          new LocalRuntimeError({
-            code: "LOCAL_ENDPOINT_MISMATCH",
-            message: causeMessage(cause as Error),
-          }),
+        catch: localFailure("LOCAL_ENDPOINT_MISMATCH"),
       });
 
       const contextOpt = yield* state.readPersonaContext(root, persona);
@@ -467,28 +481,26 @@ export const withLocal = <A, E, R>(
         headers: new Headers({ authorization: `Bearer ${token}` }),
       };
 
-      const execute: ReturnType<typeof createApplication>["execute"] = <
-        Id extends string,
-      >(
-        id: Id,
-        // unknown-input: raw CLI input is decoded before forwarding to the local worktree API.
-        raw: unknown,
-      ) =>
-        Effect.gen(function* () {
+      // A lookup by id cannot carry Id through to the decoded output, so the overload states
+      // the per-operation result type the implementation decodes with that operation's schema.
+      function execute<Id extends OperationId>(id: Id, input: LocalOperationInput): Effect.Effect<OperationById[Id]["output"]["Type"], DomainError>;
+      function execute(id: string, input: LocalOperationInput): Effect.Effect<OperationResult<string>, DomainError> {
+        return Effect.gen(function* () {
           const op: Operation | undefined = operations.find(
             (entry) => entry.id === id,
           );
           if (!op) {
             return yield* failure("not_found", "Unknown operation");
           }
-          const input = yield* Schema.decodeUnknownEffect(op.input)(raw).pipe(
+          const validated = yield* Schema.decodeUnknownEffect(op.input)(input).pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(JsonInputRecordSchema)),
             Effect.mapError(() => failure("invalid", "Invalid command input")),
           );
           const result = yield* executeInternalRemoteOperation(
             apiBase,
             token,
             op,
-            input as Readonly<Record<string, JsonValue | undefined>>,
+            validated,
           ).pipe(
             Effect.provideService(HttpClient.HttpClient, http),
             Effect.mapError((error) =>
@@ -500,7 +512,8 @@ export const withLocal = <A, E, R>(
               failure("unavailable", "Invalid API result"),
             ),
           );
-        }) as Effect.Effect<OperationResult<Id>, DomainError>;
+        });
+      }
 
       const save = (): Effect.Effect<void, LocalRuntimeError> =>
         state.writePersonaContext(root, persona, {
@@ -675,11 +688,7 @@ export const seedLocalPersonas = (
             }
             yield* Effect.tryPromise({
               try: () => assertLocalEndpoint(apiBase, identityOpt.value.id),
-              catch: (cause) =>
-                new LocalRuntimeError({
-                  code: "LOCAL_ENDPOINT_MISMATCH",
-                  message: causeMessage(cause as Error),
-                }),
+              catch: localFailure("LOCAL_ENDPOINT_MISMATCH"),
             });
             // Serialize concurrent `dev seed` invocations without deadlocking against `pnpm dev`'s `state` lock.
             yield* processes.acquireDirectoryLock(path.join(root, "state/seed"), {

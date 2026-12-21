@@ -142,7 +142,7 @@ export class LocalInfra extends Context.Service<
           const entries = yield* fs.readDirectory(dir).pipe(
             Effect.catch((error) =>
               isPlatformNotFound(error)
-                ? Effect.succeed([] as string[])
+                ? Effect.succeed<ReadonlyArray<string>>([])
                 : Effect.fail(
                     new LocalRuntimeError({
                       code: "FS_READDIR_FAILED",
@@ -379,7 +379,7 @@ export class LocalInfra extends Context.Service<
                 new ReadinessTimeoutError({
                   label: "local-endpoint",
                   url,
-                  message: causeMessage(cause as Error),
+                  message: causeMessage(cause),
                 }),
             }).pipe(Effect.result);
             if (check._tag === "Success") return;

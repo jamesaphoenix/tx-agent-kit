@@ -65,6 +65,7 @@ it.skipIf(!postgresConfigured)(
       );
       await run(nativeJob(env, tenantId, (s) => s.ready(jobId)));
       temporal = await TestWorkflowEnvironment.createTimeSkipping();
+      const { client } = temporal;
       const config: NativeConfig = {
         environment: "local",
         project: "tx-agent-kit",
@@ -98,12 +99,12 @@ it.skipIf(!postgresConfigured)(
       });
       await worker.runUntil(async () => {
         await dispatchNative(
-          temporal!.client,
+          client,
           config,
           message,
           await loadDispatch(config, message),
         );
-        const result = await temporal!.client.workflow
+        const result = await client.workflow
           .getHandle(`native-activity:native:${tenantId}:${jobId}`)
           .result();
         expect(result).toEqual({ ok: true, target: "rendering" });

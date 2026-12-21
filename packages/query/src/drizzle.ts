@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
 import {
   and,
   asc,
@@ -25,6 +25,8 @@ import {
 import {
   canonicalizeFilters,
   defineListQuery,
+  hasOwnKey,
+  isOneOf,
   MAX_SORTS,
   QueryError,
   QueryExecutionError,
@@ -121,6 +123,22 @@ export type ExtractFilterSpecs<TTableFilters extends TableFilterSpecRecord> = {
   readonly [K in keyof TTableFilters]: TTableFilters[K]["filter"];
 };
 
+interface FilterOfEntry extends Struct.Lambda {
+  <Entry extends TableFilterFieldSpec>(entry: Entry): Entry["filter"];
+  readonly "~lambda.out": this["~lambda.in"] extends TableFilterFieldSpec
+    ? this["~lambda.in"]["filter"]
+    : never;
+}
+
+const filterOfEntry = Struct.lambda<FilterOfEntry>((entry) => entry.filter);
+
+interface ColumnOfEntry extends Struct.Lambda {
+  (entry: TableFilterFieldSpec): AnyColumn;
+  readonly "~lambda.out": AnyColumn;
+}
+
+const columnOfEntry = Struct.lambda<ColumnOfEntry>((entry) => entry.column);
+
 export type SortColumnRecord = Readonly<Record<string, AnyColumn>>;
 
 export interface TableListQuerySpec<
@@ -132,7 +150,7 @@ export interface TableListQuerySpec<
   readonly defaultLimit?: number | undefined;
   readonly maxLimit?: number | undefined;
   readonly maxOffset?: number | undefined;
-  readonly defaultSort: SortSpec<NoInfer<Extract<keyof TSortable, string>>>;
+  readonly defaultSort: SortSpec<NoInfer<keyof TSortable & string>>;
   readonly sortable: TSortable;
   readonly filters: TFilters;
 }
@@ -504,8 +522,7 @@ function buildKeysetPredicate(
   dialect: SqlDialect,
 ): SQL {
   const branches: Array<SQL> = [];
-  for (let i = 0; i < entries.length; i++) {
-    const current = entries[i]!;
+  for (const [i, current] of entries.entries()) {
     const nullsFirst =
       dialect === "pg"
         ? current.sqlOrder === "desc"
@@ -527,20 +544,19 @@ function buildKeysetPredicate(
     }
     if (strictTerm === undefined) continue;
 
-    const conjuncts: Array<SQL> = [];
-    for (let j = 0; j < i; j++) {
-      const prev = entries[j]!;
-      conjuncts.push(
+    const conjuncts: Array<SQL> = entries
+      .slice(0, i)
+      .map((prev) =>
         prev.value === null ? isNull(prev.column) : eq(prev.column, prev.value),
       );
-    }
     conjuncts.push(strictTerm);
-    const branch = conjuncts.length === 1 ? conjuncts[0]! : and(...conjuncts);
+    const branch = conjuncts.length === 1 ? strictTerm : and(...conjuncts);
     if (branch !== undefined) branches.push(branch);
   }
 
-  if (branches.length === 0) return sql`1 = 0`;
-  if (branches.length === 1) return branches[0]!;
+  const [onlyBranch] = branches;
+  if (onlyBranch === undefined) return sql`1 = 0`;
+  if (branches.length === 1) return onlyBranch;
   return or(...branches) ?? sql`1 = 0`;
 }
 
@@ -683,7 +699,6 @@ export function compileListQuery<
     }
 
     // 4. Validate and normalize effective sorts
-    const sortableSet = new Set<string>(def.sortable);
     const effectiveSorts: Array<SortSpec<SortKey>> = [];
     if (rawInput.sorts !== undefined && rawInput.sorts.length > 0) {
       if (rawInput.sorts.length > MAX_SORTS) {
@@ -694,10 +709,11 @@ export function compileListQuery<
       }
       const seenFields = new Set<string>();
       for (const sortItem of rawInput.sorts) {
-        if (!sortableSet.has(sortItem.field)) {
+        const field = sortItem.field;
+        if (!isOneOf(def.sortable, field)) {
           return yield* new QueryError({
             code: "INVALID_SORT",
-            message: `Field "${sortItem.field}" is not sortable`,
+            message: `Field "${field}" is not sortable`,
           });
         }
         if (sortItem.order !== "asc" && sortItem.order !== "desc") {
@@ -708,22 +724,19 @@ export function compileListQuery<
         }
         const normalizedOrder: SortDirection =
           sortItem.order === "asc" ? "asc" : "desc";
-        if (seenFields.has(sortItem.field)) {
+        if (seenFields.has(field)) {
           return yield* new QueryError({
             code: "INVALID_SORT",
-            message: `Duplicate sort field "${sortItem.field}"`,
+            message: `Duplicate sort field "${field}"`,
           });
         }
-        seenFields.add(sortItem.field);
-        effectiveSorts.push({
-          field: sortItem.field as SortKey,
-          order: normalizedOrder,
-        });
+        seenFields.add(field);
+        effectiveSorts.push({ field, order: normalizedOrder });
       }
     } else {
       const sortBy = rawInput.sortBy ?? def.defaultSort.field;
       const sortOrder = rawInput.sortOrder ?? def.defaultSort.order;
-      if (!sortableSet.has(sortBy)) {
+      if (!isOneOf(def.sortable, sortBy)) {
         return yield* new QueryError({
           code: "INVALID_SORT",
           message: `Field "${sortBy}" is not sortable`,
@@ -737,10 +750,7 @@ export function compileListQuery<
       }
       const normalizedOrder: SortDirection =
         sortOrder === "asc" ? "asc" : "desc";
-      effectiveSorts.push({
-        field: sortBy as SortKey,
-        order: normalizedOrder,
-      });
+      effectiveSorts.push({ field: sortBy, order: normalizedOrder });
     }
 
     // Verify all sort columns exist in mapping
@@ -766,15 +776,14 @@ export function compileListQuery<
             message: `Filter field "${filterKey}" is not supported`,
           });
         }
-        const fieldSpec = def.filters[filterKey]!;
-        if (!Object.hasOwn(mapping.filterColumns, filterKey)) {
+        const fieldSpec: FilterFieldSpec = def.filters[filterKey];
+        if (!hasOwnKey(mapping.filterColumns, filterKey)) {
           return yield* new QueryError({
             code: "INVALID_FILTER",
             message: `Filter field "${filterKey}" is not mapped to a column`,
           });
         }
-        const column =
-          mapping.filterColumns[filterKey as Extract<keyof TFilters, string>]!;
+        const column = mapping.filterColumns[filterKey];
         if (fieldSpec.kind === "text") {
           const decoded = yield* Schema.decodeUnknownEffect(fieldSpec.schema)(
             rawFilterValue,
@@ -891,9 +900,10 @@ export function compileListQuery<
     }
 
     // 8. Build logical sort tuple ALWAYS ending with idColumn tie-breaker
-    const primaryOrder: SortDirection = effectiveSorts[0]!.order;
+    // effectiveSorts always holds at least one entry: explicit sorts or the default.
+    const primaryOrder: SortDirection = effectiveSorts[0].order;
     const lastSortColumn =
-      mapping.sortColumns[effectiveSorts[effectiveSorts.length - 1]!.field]!;
+      mapping.sortColumns[effectiveSorts[effectiveSorts.length - 1].field];
     const endsWithIdColumn = lastSortColumn === mapping.idColumn;
 
     interface OrderEntry {
@@ -906,7 +916,7 @@ export function compileListQuery<
       const sqlOrder =
         direction === "backward" ? flipDirection(s.order) : s.order;
       return {
-        column: mapping.sortColumns[s.field]!,
+        column: mapping.sortColumns[s.field],
         logicalOrder: s.order,
         sqlOrder,
       };
@@ -927,15 +937,15 @@ export function compileListQuery<
     );
 
     // 9. Compile keyset cursor or direct key seek predicate
+    const keySeekId = rawInput.afterId ?? rawInput.beforeId;
     let paginationPredicate: SQL | undefined;
     if (decodedCursor !== undefined) {
       const keysetEntries: Array<KeysetEntry> = [];
-      for (let i = 0; i < effectiveSorts.length; i++) {
-        const entry = orderEntries[i]!;
-        const coerced = yield* coerceCursorValueForColumn(
-          entry.column,
-          decodedCursor.values[i]!,
-        );
+      // The cursor tuple length was checked against effectiveSorts above, and
+      // orderEntries starts with one entry per effective sort.
+      for (const [i, value] of decodedCursor.values.entries()) {
+        const entry = orderEntries[i];
+        const coerced = yield* coerceCursorValueForColumn(entry.column, value);
         keysetEntries.push({
           column: entry.column,
           sqlOrder: entry.sqlOrder,
@@ -943,7 +953,7 @@ export function compileListQuery<
         });
       }
       if (!endsWithIdColumn) {
-        const idEntry = orderEntries[orderEntries.length - 1]!;
+        const idEntry = orderEntries[orderEntries.length - 1];
         const coercedId = yield* coerceCursorValueForColumn(
           idEntry.column,
           decodedCursor.id,
@@ -955,10 +965,10 @@ export function compileListQuery<
         });
       }
       paginationPredicate = buildKeysetPredicate(keysetEntries, dialect);
-    } else if (rawInput.afterId !== undefined || rawInput.beforeId !== undefined) {
+    } else if (keySeekId !== undefined) {
       const isIdOnlySort =
         effectiveSorts.length === 1 &&
-        mapping.sortColumns[effectiveSorts[0]!.field] === mapping.idColumn;
+        mapping.sortColumns[effectiveSorts[0].field] === mapping.idColumn;
       if (!isIdOnlySort) {
         return yield* new QueryError({
           code: "INVALID_CURSOR",
@@ -966,9 +976,8 @@ export function compileListQuery<
             "afterId and beforeId key seek require sorting solely by the id column",
         });
       }
-      const rawKeyId = rawInput.afterId ?? rawInput.beforeId!;
-      const idVal = yield* coerceIdForColumn(mapping.idColumn, rawKeyId);
-      const idLogicalOrder = orderEntries[orderEntries.length - 1]!.logicalOrder;
+      const idVal = yield* coerceIdForColumn(mapping.idColumn, keySeekId);
+      const idLogicalOrder = orderEntries[orderEntries.length - 1].logicalOrder;
       paginationPredicate =
         rawInput.afterId !== undefined
           ? idLogicalOrder === "asc"
@@ -1016,7 +1025,7 @@ export function compileListQuery<
     ];
     const sortCandidateKeysList: ReadonlyArray<ReadonlyArray<string>> =
       effectiveSorts.map((sortSpec) => {
-        const col = mapping.sortColumns[sortSpec.field]!;
+        const col = mapping.sortColumns[sortSpec.field];
         const propKey = resolveColumnPropertyKey(col);
         return [
           ...(propKey !== undefined ? [propKey] : []),
@@ -1048,9 +1057,9 @@ export function compileListQuery<
 
       let nextCursor: string | null = null;
       let prevCursor: string | null = null;
-      if (items.length > 0) {
-        const firstRow = items[0]!;
-        const lastRow = items[items.length - 1]!;
+      const firstRow = items[0];
+      const lastRow = items.at(-1);
+      if (firstRow !== undefined && lastRow !== undefined) {
         if (direction === "forward") {
           nextCursor = hasMore ? encodeRowCursor(lastRow, "forward") : null;
           prevCursor = hasStartingAnchor
@@ -1111,25 +1120,20 @@ export function defineTableListQuery<
   spec: TableListQuerySpec<TSortable, TFilters>,
 ): TableListQueryDefinition<
   TTable,
-  Extract<keyof TSortable, string>,
+  keyof TSortable & string,
   ExtractFilterSpecs<TFilters>
 > {
-  type SortKey = Extract<keyof TSortable, string>;
+  type SortKey = keyof TSortable & string;
   type FilterSpecs = ExtractFilterSpecs<TFilters>;
   type FilterKey = Extract<keyof FilterSpecs, string>;
 
-  const sortableKeys = Object.keys(spec.sortable) as Array<SortKey>;
-  const filterSpecsMutable: Record<string, FilterFieldSpec> = {};
-  const filterColumnsMutable: Record<string, AnyColumn> = {};
-  for (const [key, entry] of Object.entries(spec.filters)) {
-    filterSpecsMutable[key] = entry.filter;
-    filterColumnsMutable[key] = entry.column;
-  }
-  const filterSpecs = filterSpecsMutable as FilterSpecs;
-  const filterColumns = filterColumnsMutable as Readonly<
-    Record<FilterKey, AnyColumn>
-  >;
-  const sortColumns = spec.sortable as Readonly<Record<SortKey, AnyColumn>>;
+  const sortableKeys: Array<SortKey> = Struct.keys(spec.sortable);
+  const filterSpecs: FilterSpecs = Struct.map(spec.filters, filterOfEntry);
+  const filterColumns: Readonly<Record<FilterKey, AnyColumn>> = Struct.map(
+    spec.filters,
+    columnOfEntry,
+  );
+  const sortColumns: Readonly<Record<SortKey, AnyColumn>> = spec.sortable;
   const defaultDialect = inferDialect(spec.id);
 
   const baseDef = defineListQuery<SortKey, FilterSpecs>({
@@ -1174,12 +1178,6 @@ function toExecutionError<Cause>(_cause: Cause): QueryExecutionError {
   });
 }
 
-function isCustomScope<Row extends object>(
-  scope: RunListQueryScope | RunListQueryCustomScope<Row>,
-): scope is RunListQueryCustomScope<Row> {
-  return "from" in scope && typeof scope.from === "function";
-}
-
 export function runListQuery<
   TTable extends Table,
   SortKey extends string,
@@ -1219,12 +1217,37 @@ export function runListQuery<
   query: TableListQueryDefinition<NoInfer<TTable>, SortKey, TFilters>,
   rawInput: ListQueryCompileInput<NoInfer<SortKey>, NoInfer<TFilters>>,
   scope: RunListQueryScope | RunListQueryCustomScope<Row>,
-): Effect.Effect<ListPage<Row>, QueryError | QueryExecutionError> {
+): Effect.Effect<
+  ListPage<Row> | ListPage<TableRow<TTable>>,
+  QueryError | QueryExecutionError
+> {
   return Effect.gen(function* () {
     const compiled = yield* query.compile(rawInput, scope);
-    const selectFrom = isCustomScope(scope)
-      ? scope.from()
-      : (db.select().from(table) as DrizzleSelectFromChain<Row>);
+    const countTable = Effect.tryPromise({
+      try: () => Promise.resolve(db.$count(table, compiled.countWhere)),
+      catch: toExecutionError,
+    });
+    if (!("from" in scope)) {
+      return yield* fetchListPage(compiled, db.select().from(table), countTable);
+    }
+    const countFrom = scope.countFrom;
+    const count =
+      countFrom === undefined
+        ? countTable
+        : Effect.tryPromise({
+            try: () => Promise.resolve(countFrom().where(compiled.countWhere)),
+            catch: toExecutionError,
+          }).pipe(Effect.map((countRows) => countRows[0]?.count ?? 0));
+    return yield* fetchListPage(compiled, scope.from(), count);
+  });
+}
+
+function fetchListPage<Row extends object>(
+  compiled: CompiledListQuery,
+  selectFrom: DrizzleSelectFromChain<Row>,
+  count: Effect.Effect<number, QueryExecutionError>,
+): Effect.Effect<ListPage<Row>, QueryExecutionError> {
+  return Effect.gen(function* () {
     const rows = yield* Effect.tryPromise({
       try: () =>
         Promise.resolve(
@@ -1239,19 +1262,6 @@ export function runListQuery<
     if (!compiled.includeTotal) {
       return compiled.finalize<Row>(rows);
     }
-    if (isCustomScope(scope) && scope.countFrom) {
-      const countChain = scope.countFrom();
-      const countRows = yield* Effect.tryPromise({
-        try: () => Promise.resolve(countChain.where(compiled.countWhere)),
-        catch: toExecutionError,
-      });
-      const total = countRows[0]?.count ?? 0;
-      return compiled.finalize<Row>(rows, total);
-    }
-    const total = yield* Effect.tryPromise({
-      try: () => Promise.resolve(db.$count(table, compiled.countWhere)),
-      catch: toExecutionError,
-    });
-    return compiled.finalize<Row>(rows, total);
+    return compiled.finalize<Row>(rows, yield* count);
   });
 }

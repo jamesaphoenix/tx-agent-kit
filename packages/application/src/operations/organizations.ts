@@ -19,12 +19,12 @@ import { inControl, inTenant } from "../context";
 import { billingLayer } from "../layers";
 import { op } from "../operation";
 import {
-  actor,
   boot,
   ID,
   ListParams,
   Name,
   Ok,
+  signedIn,
   Tenant,
   TenantList,
   toListQueryInput,
@@ -38,19 +38,17 @@ export const organizationsOperations = [
     "/api/organizations",
     ListParams,
     Schema.Array(OrganizationSummary),
-    (c, i) =>
+    signedIn((c, i) =>
       inControl(
         c.env,
         Organizations.use((s) =>
-          s
-            .listPage(
-              actor(c).userId,
-              toListQueryInput(i, OrganizationListQuery),
-            )
-            .pipe(Effect.map((page) => [...page.items])),
+          toListQueryInput(i, OrganizationListQuery).pipe(
+            Effect.flatMap((query) => s.listPage(c.actor.userId, query)),
+            Effect.map((page) => [...page.items]),
+          ),
         ),
         Organizations.Live,
-      ),
+      )),
     {
       effects: {
         readOnly: true,
@@ -68,11 +66,11 @@ export const organizationsOperations = [
     "/api/organizations",
     Schema.Struct({ name: Name, slug: Name }),
     Schema.Struct({ id: ID, name: Name }),
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         const org = yield* attempt(() =>
           c.auth.api.createOrganization({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: { name: i.name, slug: i.slug },
           }),
         );
@@ -92,7 +90,7 @@ export const organizationsOperations = [
           Outbox.Live,
         );
         return org;
-      }),
+      })),
     {
       effects: {
         readOnly: false,
@@ -129,18 +127,18 @@ export const organizationsOperations = [
     "/api/organizations/:tenantId",
     Schema.Struct({ tenantId: ID, name: Name }),
     Schema.Struct({ id: ID, name: Name }),
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         const updated = yield* attempt(() =>
           c.auth.api.updateOrganization({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: { organizationId: i.tenantId, data: { name: i.name } },
           }),
         );
         if (!updated)
           return yield* failure("not_found", "Organization not found.");
         return updated;
-      }),
+      })),
     {
       effects: {
         readOnly: false,
@@ -159,7 +157,7 @@ export const organizationsOperations = [
     "/api/organizations/:tenantId",
     Tenant,
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         const { membership, subscription } = yield* inControl(
           c.env,
@@ -167,7 +165,7 @@ export const organizationsOperations = [
             const organizations = yield* Organizations;
             const billing = yield* Billing;
             const membership = yield* organizations.authorize(
-              actor(c).userId,
+              c.actor.userId,
               i.tenantId,
             );
             const [subscription] = yield* billing.subscription(i.tenantId);
@@ -187,12 +185,12 @@ export const organizationsOperations = [
             );
         yield* attempt(() =>
           c.auth.api.deleteOrganization({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: { organizationId: i.tenantId },
           }),
         );
         return { ok: true };
-      }),
+      })),
     {
       effects: {
         readOnly: false,
@@ -212,14 +210,14 @@ export const organizationsOperations = [
     "/api/organizations/:tenantId/transfer",
     Schema.Struct({ tenantId: ID, id: ID }),
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       inControl(
         c.env,
         Organizations.use((s) =>
-          s.transferOwnership(actor(c).userId, i.tenantId, i.id),
+          s.transferOwnership(c.actor.userId, i.tenantId, i.id),
         ),
         Organizations.Live,
-      ),
+      )),
     {
       effects: {
         readOnly: false,
@@ -239,20 +237,18 @@ export const organizationsOperations = [
     "/api/organizations/:tenantId/notifications",
     TenantList,
     Schema.Array(Notification),
-    (c, i) =>
+    signedIn((c, i) =>
       inTenant(
         c.env,
         i.tenantId,
         Effect.flatMap(Audit, (s) =>
-          s
-            .notificationsPage(
-              actor(c).userId,
-              toListQueryInput(i, NotificationListQuery),
-            )
-            .pipe(Effect.map((page) => [...page.items])),
+          toListQueryInput(i, NotificationListQuery).pipe(
+            Effect.flatMap((query) => s.notificationsPage(c.actor.userId, query)),
+            Effect.map((page) => [...page.items]),
+          ),
         ),
         Audit.Live,
-      ),
+      )),
     {
       effects: {
         readOnly: true,
@@ -275,9 +271,10 @@ export const organizationsOperations = [
         c.env,
         i.tenantId,
         Effect.flatMap(Audit, (s) =>
-          s
-            .auditLogPage(toListQueryInput(i, AuditLogListQuery))
-            .pipe(Effect.map((page) => [...page.items])),
+          toListQueryInput(i, AuditLogListQuery).pipe(
+            Effect.flatMap((query) => s.auditLogPage(query)),
+            Effect.map((page) => [...page.items]),
+          ),
         ),
         Audit.Live,
       ),

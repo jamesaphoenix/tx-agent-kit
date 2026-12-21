@@ -2,6 +2,17 @@ import { mkdir, rm, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assertWorktreeAvailable } from "./worktree/context";
 import { lock } from "proper-lockfile";
+import { Schema } from "effect";
+import { causeCode } from "@tx-agent-kit/local-runtime/errors";
+const decodeRuntimeOwner = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.NullOr(Schema.Struct({ root: Schema.String, pid: Schema.Number })),
+  ),
+);
+/** A native-<pid>.json marker written by ownNativeRuntime. */
+export const decodePidFile = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ pid: Schema.Number })),
+);
 export async function ownNativeRuntime(root = process.cwd()) {
   await assertWorktreeAvailable(root);
   const state = join(root, "state");
@@ -13,10 +24,10 @@ export async function ownNativeRuntime(root = process.cwd()) {
       retries: { retries: 20, factor: 1, minTimeout: 50, maxTimeout: 50 },
     });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ELOCKED") throw error;
-    const active = JSON.parse(
+    if (causeCode(error) !== "ELOCKED") throw error;
+    const active = decodeRuntimeOwner(
       await readFile(join(state, "runtime.json"), "utf8").catch(() => "null"),
-    ) as { root: string; pid: number } | null;
+    );
     if (!active || active.root !== root)
       throw new Error(
         "This worktree is being configured or its development runtime is still starting",
@@ -39,11 +50,11 @@ export async function assertNativeStopped(root: string) {
   for (const file of await readdir(join(root, "state"))) {
     if (!/^native-\d+\.json$/.test(file)) continue;
     const path = join(root, "state", file);
-    const value = JSON.parse(await readFile(path, "utf8")) as { pid: number };
+    const value = decodePidFile(await readFile(path, "utf8"));
     try {
       process.kill(value.pid, 0);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ESRCH") {
+      if (causeCode(error) === "ESRCH") {
         await rm(path, { force: true });
         continue;
       }

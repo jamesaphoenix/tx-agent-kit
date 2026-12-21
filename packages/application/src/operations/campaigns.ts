@@ -16,9 +16,10 @@ export const campaignsOperations = [
         c.env,
         i.tenantId,
         Campaigns.use((s) =>
-          s
-            .listPage(toListQueryInput(i, CampaignListQuery))
-            .pipe(Effect.map((page) => [...page.items])),
+          toListQueryInput(i, CampaignListQuery).pipe(
+            Effect.flatMap((query) => s.listPage(query)),
+            Effect.map((page) => [...page.items]),
+          ),
         ),
         Campaigns.Live,
       ),

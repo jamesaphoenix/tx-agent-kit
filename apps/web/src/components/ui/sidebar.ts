@@ -11,6 +11,15 @@ import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 
+// CSS anchor positioning properties, which TypeScript's DOM library does not
+// declare yet. Declaring them lets `Html.Style` accept them.
+declare global {
+  interface CSSStyleDeclaration {
+    anchorName: string
+    positionAnchor: string
+  }
+}
+
 /**
  * A composable, themeable and collapsible sidebar. `SidebarProvider` owns
  * whether it's open, toggles it with Cmd/Ctrl+B, and below the `md`
@@ -319,14 +328,11 @@ export const SidebarGroup = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
 
 const groupLabelClass = "text-sidebar-foreground/70 ring-sidebar-ring h-8 rounded-md px-2 text-xs font-medium transition-[margin,opacity] duration-200 ease-linear group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 flex shrink-0 items-center outline-hidden [&>svg]:shrink-0"
 
-/** A group's heading. Pass `element` to draw it as another tag, such as a collapsible's trigger. */
-export const SidebarGroupLabel = <Msg, E extends Html.Element<Msg, never, any, any, any> = Html.Element<Msg, never, any, HTMLDivElement, "div">>(
-  h: Html.H<Msg>,
-  options: ClassOption & { readonly element?: E | undefined } = {}
-) =>
-  ((options.element ?? h.div) as E)
+/** A group's heading. */
+export const SidebarGroupLabel = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
+  h.div
     .class(cn(groupLabelClass, options.class))
-    .attrs({ "data-slot": "sidebar-group-label", "data-sidebar": "group-label" }) as E
+    .attrs({ "data-slot": "sidebar-group-label", "data-sidebar": "group-label" })
 
 /** A button at the end of a group's heading, such as "Add project". */
 export const SidebarGroupAction = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
@@ -380,34 +386,32 @@ export const sidebarMenuButtonVariants = (
 const tooltipName = (text: string) => `--sidebar-tip-${text.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
 
 /**
- * An entry of the menu: a button by default, or the `element` you pass, such
- * as `h.a.attr("href", "#")`. `tooltip` names it beside the collapsed sidebar,
- * where only its icon shows.
+ * An entry of the menu, drawn as a button. `tooltip` names it beside the
+ * collapsed sidebar, where only its icon shows.
  */
-export const SidebarMenuButton = <Msg, E extends Html.Element<Msg, never, any, any, any> = Html.Element<Msg, never, any, HTMLButtonElement, "button">>(
+export const SidebarMenuButton = <Msg>(
   h: Html.H<Msg>,
   options: ClassOption & {
-    readonly element?: E | undefined
     readonly isActive?: boolean | undefined
     readonly variant?: SidebarMenuButtonVariant | undefined
     readonly size?: SidebarMenuButtonSize | undefined
     readonly tooltip?: string | undefined
   } = {}
 ) => {
-  const element = (options.element ?? h.button.attr("type", "button")) as E
   const anchor = options.tooltip === undefined ? undefined : tooltipName(options.tooltip)
-  const button = element
+  const button = h.button
+    .attr("type", "button")
     .class(cn(sidebarMenuButtonVariants(options), options.class))
     .attrs({
       "data-slot": "sidebar-menu-button",
       "data-sidebar": "menu-button",
       "data-size": options.size ?? "default",
       "data-active": options.isActive === true ? "" : undefined
-    }) as E
+    })
   if (options.tooltip === undefined) return button
   // The tooltip is anchored with CSS anchor positioning, so the sidebar's
   // overflow doesn't clip it; it shows only while the sidebar is collapsed.
-  return (button.style({ anchorName: anchor } as Html.Style) as E).forward((drawn) =>
+  return button.style({ anchorName: anchor }).forward((drawn) =>
     h.div.class("contents").children(
       drawn,
       h.span
@@ -415,7 +419,7 @@ export const SidebarMenuButton = <Msg, E extends Html.Element<Msg, never, any, a
           "data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs has-data-[slot=kbd]:pr-1.5 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-sm pointer-events-none invisible fixed z-50 w-fit bg-foreground text-background opacity-0 transition-opacity [position-area:right] ms-2 group-data-[collapsible=icon]:peer-hover/menu-button:visible group-data-[collapsible=icon]:peer-hover/menu-button:opacity-100 group-data-[collapsible=icon]:peer-focus-visible/menu-button:visible group-data-[collapsible=icon]:peer-focus-visible/menu-button:opacity-100"
         )
         .attrs({ role: "tooltip", "data-slot": "tooltip-content" })
-        .style({ positionAnchor: anchor } as Html.Style)
+        .style({ positionAnchor: anchor })
         .children(options.tooltip)
     )
   )

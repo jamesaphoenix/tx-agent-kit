@@ -87,8 +87,8 @@ export const DialogFooter = <Msg>(
   dialogOrOptions: DialogParts | ClassOption = {},
   options: ClassOption & { readonly showCloseButton?: boolean | undefined } = {}
 ) => {
-  const dialog = "trigger" in dialogOrOptions ? dialogOrOptions : undefined
-  const { class: className } = dialog === undefined ? (dialogOrOptions as ClassOption) : options
+  const [dialog, className] =
+    "trigger" in dialogOrOptions ? [dialogOrOptions, options.class] : [undefined, dialogOrOptions.class]
   return h.div
     .class(cn("bg-muted/50 -mx-4 -mb-4 rounded-b-xl border-t p-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className))
     .attr("data-slot", "dialog-footer")

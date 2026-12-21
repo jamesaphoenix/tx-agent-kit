@@ -85,9 +85,9 @@ describe("Feedback Growth Hub tokens and auth", () => {
 
     expect(linksA).toEqual(linksB);
     expect(linksA.length).toBeGreaterThanOrEqual(4);
-    const first = new URL(linksA[0]!.url);
+    const first = new URL(linksA[0].url);
     expect(first.pathname).toBe("/email/feedback");
-    expect(first.searchParams.get("reason")).toBe(linksA[0]!.reason);
+    expect(first.searchParams.get("reason")).toBe(linksA[0].reason);
     const verified = verifyEmailFeedbackToken(
       first.searchParams.get("token") ?? "",
       secret,

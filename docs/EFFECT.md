@@ -100,7 +100,7 @@ Worker Postgres activities receive the narrow `DatabaseEnv` capability, resolve 
 
 ## Concrete internal types
 
-`unknown` is restricted to reviewed incoming user/API declarations that decode or narrow data immediately. Operation handlers, services, results, persisted JSON, activity contracts and test fixtures carry concrete types. Dynamic JSON uses `JsonValue` or `JsonObject`, which reject functions, undefined values and non-JSON objects at validation. Project handlers should refine those JSON inputs into their own job contracts.
+`unknown` is restricted to reviewed incoming user/API declarations that decode data with an Effect Schema immediately. Do not assert types (`as T`, `!`, `any`) or check fields by hand: a schema, a narrowing check or a better declaration proves the type. Operation handlers, services, results, persisted JSON, activity contracts and test fixtures carry concrete types. Dynamic JSON uses `JsonValue` or `JsonObject`, which reject functions, undefined values and non-JSON objects at validation. Project handlers should refine those JSON inputs into their own job contracts.
 
 The operation catalog preserves each definition's input/output schema and derives the union of actual results for dynamic command lookup. Generic UI helpers retain their caller's result type instead of erasing it. Provider errors become typed `DomainError` failures with JSON-compatible causes. Native completion API requests decode status and result before calling services.
 

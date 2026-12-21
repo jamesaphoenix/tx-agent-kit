@@ -8,6 +8,7 @@ import {
 } from "@tx-agent-kit/application";
 import { nativeEventId, run, type JsonValue } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
+import { Schema } from "effect";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { startApiServer, type ApiServerHandle } from "./index";
 import { nativeBridge } from "./native-bridge";
@@ -97,7 +98,9 @@ it("authenticates native bridge calls over real HTTP and uses stored targets and
   });
   expect(response.status).toBe(200);
   expect(
-    ((await response.json()) as { job: { target: string } }).job.target,
+    Schema.decodeUnknownSync(
+      Schema.Struct({ job: Schema.Struct({ target: Schema.String }) }),
+    )(await response.json()).job.target,
   ).toBe("rendering");
 
   expect(

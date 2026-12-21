@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
 import type {} from "effect/http-api";
 
 export const MAX_FILTER_IN_ITEMS = 100;
@@ -147,7 +147,6 @@ export type NumberFilterValue = typeof NumberFilterSchema.Type;
 export const BooleanFilterSchema = Schema.Struct({
   eq: Schema.optional(Schema.Boolean),
 });
-export type BooleanFilterValue = typeof BooleanFilterSchema.Type;
 
 export const DateFilterSchema = Schema.Struct({
   eq: Schema.optional(IsoDateStringSchema),
@@ -172,11 +171,6 @@ function makeEnumFilterSchema<
 
 export type EnumFilterSchema<Values extends readonly [string, ...string[]]> =
   ReturnType<typeof makeEnumFilterSchema<Values>>;
-
-export type EnumFilterValue<Values extends readonly [string, ...string[]]> = {
-  readonly eq?: Values[number] | undefined;
-  readonly in?: ReadonlyArray<Values[number]> | undefined;
-};
 
 export interface TextFilterSpec {
   readonly kind: "text";
@@ -215,22 +209,13 @@ export type FilterFieldSpec =
 
 export type FilterSpecRecord = Readonly<Record<string, FilterFieldSpec>>;
 
-export type FilterFieldValue<Spec extends FilterFieldSpec> =
-  Spec extends TextFilterSpec
-    ? TextFilterValue
-    : Spec extends NumberFilterSpec
-      ? NumberFilterValue
-      : Spec extends BooleanFilterSpec
-        ? BooleanFilterValue
-        : Spec extends EnumFilterSpec<infer Values>
-          ? EnumFilterValue<Values>
-          : Spec extends DateFilterSpec
-            ? DateFilterValue
-            : never;
-
-export type FilterValues<TFilters extends FilterSpecRecord> = {
-  readonly [K in keyof TFilters]?: FilterFieldValue<TFilters[K]> | undefined;
+type FilterSchemaFields<TFilters extends FilterSpecRecord> = {
+  readonly [K in keyof TFilters]: Schema.optional<TFilters[K]["schema"]>;
 };
+
+/** Filter input, derived from the filter schemas so a decode proves the type. */
+export type FilterValues<TFilters extends FilterSpecRecord> =
+  Schema.Struct<FilterSchemaFields<TFilters>>["Type"];
 
 export const Filter = {
   text: (): TextFilterSpec => ({
@@ -304,8 +289,8 @@ export function scopeHash(parts: ScopeHashInput): string {
   const canonical = canonicalizeScopeValue(parts);
   const bytes = new TextEncoder().encode(canonical);
   let hash = FNV1A_64_OFFSET;
-  for (let i = 0; i < bytes.length; i++) {
-    hash ^= BigInt(bytes[i]!);
+  for (const byte of bytes) {
+    hash ^= BigInt(byte);
     hash = (hash * FNV1A_64_PRIME) & FNV1A_64_MASK;
   }
   return hash.toString(16).padStart(16, "0");
@@ -320,10 +305,9 @@ export function encodeBase64Url(input: string): string {
   if (bytes.length === 0) return "";
   const chunks: Array<string> = [];
   for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_SIZE) {
-    const end = Math.min(offset + BASE64_CHUNK_SIZE, bytes.length);
     let chunk = "";
-    for (let i = offset; i < end; i++) {
-      chunk += String.fromCharCode(bytes[i]!);
+    for (const byte of bytes.subarray(offset, offset + BASE64_CHUNK_SIZE)) {
+      chunk += String.fromCharCode(byte);
     }
     chunks.push(chunk);
   }
@@ -391,6 +375,8 @@ export function encodeCursor(payload: CursorPayloadInput): string {
   return encodeBase64Url(JSON.stringify(wire));
 }
 
+const decodeJsonText = Schema.decodeEffect(Schema.fromJsonString(Schema.Json));
+
 export function decodeCursor(
   token: string,
   expectedScopeHash: string,
@@ -403,14 +389,15 @@ export function decodeCursor(
       });
     }
     const jsonText = yield* decodeBase64Url(token);
-    const parsed = yield* Effect.try({
-      try: () => JSON.parse(jsonText) as Schema.Json,
-      catch: () =>
-        new QueryError({
-          code: "INVALID_CURSOR",
-          message: "Cursor token does not contain valid JSON",
-        }),
-    });
+    const parsed = yield* decodeJsonText(jsonText).pipe(
+      Effect.mapError(
+        () =>
+          new QueryError({
+            code: "INVALID_CURSOR",
+            message: "Cursor token does not contain valid JSON",
+          }),
+      ),
+    );
     const decoded = yield* Schema.decodeUnknownEffect(WireCursorSchema)(
       parsed,
     ).pipe(
@@ -490,9 +477,32 @@ export interface ListQueryInputShape<
   readonly includeTotal?: boolean | undefined;
 }
 
-type FilterSchemaFields<TFilters extends FilterSpecRecord> = {
-  readonly [K in keyof TFilters]: Schema.optional<TFilters[K]["schema"]>;
-};
+interface OptionalFilterSchema extends Struct.Lambda {
+  <Spec extends FilterFieldSpec>(spec: Spec): Schema.optional<Spec["schema"]>;
+  readonly "~lambda.out": this["~lambda.in"] extends FilterFieldSpec
+    ? Schema.optional<this["~lambda.in"]["schema"]>
+    : never;
+}
+
+const optionalFilterSchema = Struct.lambda<OptionalFilterSchema>((spec) =>
+  Schema.optional(spec.schema),
+);
+
+/** Narrows `key` to a key of `record`, proven by an own-property check. */
+export function hasOwnKey<K extends PropertyKey, V>(
+  record: Readonly<Record<K, V>>,
+  key: PropertyKey,
+): key is K {
+  return Object.hasOwn(record, key);
+}
+
+/** Narrows `value` to one of `values`, for parsing untyped strings into a literal union. */
+export function isOneOf<const T extends string>(
+  values: ReadonlyArray<T>,
+  value: string,
+): value is T {
+  return values.some((candidate) => candidate === value);
+}
 
 export function makePageSchema<ItemSchema extends Schema.Top>(
   itemSchema: ItemSchema,
@@ -576,16 +586,23 @@ function setOwnProperty<T extends object, V>(
   });
 }
 
-export function canonicalizeFilters<TFilters extends FilterSpecRecord>(
-  specs: TFilters,
-  filters: FilterValues<TFilters> | undefined,
+type FilterOperand = string | number | boolean | ReadonlyArray<string | number>;
+type FilterInput = {
+  readonly [field: string]:
+    | { readonly [op: string]: FilterOperand | undefined }
+    | undefined;
+};
+
+export function canonicalizeFilters(
+  specs: FilterSpecRecord,
+  filters: FilterInput | undefined,
 ): Record<string, Record<string, ScopeJson>> {
   const result: Record<string, Record<string, ScopeJson>> = {};
   if (!filters) return result;
   const specKeys = Object.keys(specs).sort();
   for (const key of specKeys) {
     if (!Object.hasOwn(filters, key)) continue;
-    const rawFilter = filters[key as keyof TFilters];
+    const rawFilter = filters[key];
     if (!rawFilter) continue;
     const normalizedOps: Record<string, ScopeJson> = {};
     const ops = Object.entries(rawFilter).sort(([a], [b]) =>
@@ -630,7 +647,6 @@ export function defineListQuery<
   const maxLimit = spec.maxLimit ?? DEFAULT_MAX_LIMIT;
   const maxOffset = spec.maxOffset ?? DEFAULT_MAX_OFFSET;
   const sortableList = [...spec.sortable];
-  const sortableSet = new Set<string>(sortableList);
 
   const sortFieldSchema = Schema.Literals(sortableList);
   const sortItemSchema = Schema.Struct({
@@ -638,13 +654,8 @@ export function defineListQuery<
     order: SortOrder,
   });
 
-  const filterFieldsMutable: Record<string, Schema.optional<Schema.Top>> = {};
-  for (const [key, fieldSpec] of Object.entries(spec.filters)) {
-    filterFieldsMutable[key] = Schema.optional(fieldSpec.schema);
-  }
-  const filtersSchema = Schema.Struct(
-    filterFieldsMutable as FilterSchemaFields<TFilters>,
-  );
+  const filtersSchema: Schema.Struct<FilterSchemaFields<TFilters>> =
+    Schema.Struct(Struct.map(spec.filters, optionalFilterSchema));
 
   const InputSchema = Schema.Struct({
     limit: Schema.optional(
@@ -686,10 +697,11 @@ export function defineListQuery<
       params.set("includeTotal", input.includeTotal ? "true" : "false");
     }
     if (input.filters !== undefined) {
+      const filters: FilterInput = input.filters;
       const filterKeys = Object.keys(spec.filters).sort();
       for (const field of filterKeys) {
-        if (!Object.hasOwn(input.filters, field)) continue;
-        const value = input.filters[field as keyof TFilters];
+        if (!Object.hasOwn(filters, field)) continue;
+        const value = filters[field];
         if (!value) continue;
         const opEntries = Object.entries(value).sort(([a], [b]) =>
           a < b ? -1 : a > b ? 1 : 0,
@@ -772,13 +784,13 @@ export function defineListQuery<
       let sortBy: SortKey | undefined;
       const rawSortBy = params.get("sortBy");
       if (rawSortBy !== null) {
-        if (!sortableSet.has(rawSortBy)) {
+        if (!isOneOf(sortableList, rawSortBy)) {
           return yield* new QueryError({
             code: "INVALID_SORT",
             message: `Field "${rawSortBy}" is not sortable`,
           });
         }
-        sortBy = rawSortBy as SortKey;
+        sortBy = rawSortBy;
       }
 
       let sortOrder: SortDirection | undefined;
@@ -814,7 +826,7 @@ export function defineListQuery<
           }
           const field = part.slice(0, colonIdx);
           const order = part.slice(colonIdx + 1);
-          if (!sortableSet.has(field)) {
+          if (!isOneOf(sortableList, field)) {
             return yield* new QueryError({
               code: "INVALID_SORT",
               message: `Field "${field}" is not sortable`,
@@ -826,7 +838,7 @@ export function defineListQuery<
               message: `Sort order "${order}" must be "asc" or "desc"`,
             });
           }
-          parsedSorts.push({ field: field as SortKey, order });
+          parsedSorts.push({ field, order });
         }
         sorts = parsedSorts;
       }
@@ -886,10 +898,10 @@ export function defineListQuery<
               message: `Filter field "${field}" is not supported`,
             });
           }
-          const fieldSpec = spec.filters[field]!;
+          const fieldSpec: FilterFieldSpec = spec.filters[field];
           const fieldObj: Record<string, ScopeJson> = {};
           for (const [op, rawValues] of opMap.entries()) {
-            const first = rawValues[0]!;
+            const first = rawValues[0];
             if (fieldSpec.kind === "text") {
               if (op === "eq" || op === "contains" || op === "startsWith") {
                 setOwnProperty(fieldObj, op, first);
@@ -1049,7 +1061,19 @@ export function defineListQuery<
       if (sortOrder !== undefined) result.sortOrder = sortOrder;
       if (sorts !== undefined) result.sorts = sorts;
       if (parsedFilters !== undefined) {
-        result.filters = parsedFilters as FilterValues<TFilters>;
+        // The checks above already enforce every rule in filtersSchema; decoding
+        // proves the typed shape rather than asserting it.
+        result.filters = yield* Schema.decodeUnknownEffect(filtersSchema)(
+          parsedFilters,
+        ).pipe(
+          Effect.mapError(
+            () =>
+              new QueryError({
+                code: "INVALID_FILTER",
+                message: "Filter parameters are invalid",
+              }),
+          ),
+        );
       }
       if (includeTotal !== undefined) result.includeTotal = includeTotal;
       return result;
