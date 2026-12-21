@@ -7,6 +7,8 @@ import { BrowserHost, BrowserRouter } from "effect/ui/html";
 import { App } from "@/app";
 import { AuthClientLive } from "@/lib/auth-client";
 import { EdgeClientLive } from "@/lib/edge-client";
+import { initializeProductAnalytics } from "@/lib/product-analytics";
+import { initializeWebSentry } from "@/lib/sentry";
 import { StripeServiceLive } from "@/lib/stripe-mount";
 import { AppServicesLayer } from "@/queries";
 import { AppRoute } from "@/routes";
@@ -14,6 +16,8 @@ import { AppRoute } from "@/routes";
 const rootElement = document.getElementById("root");
 
 if (rootElement) {
+  void initializeWebSentry();
+  void initializeProductAnalytics();
   const ServicesLive = AppServicesLayer.pipe(
     Layer.provide(EdgeClientLive),
     Layer.provide(AuthClientLive),

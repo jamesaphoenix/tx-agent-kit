@@ -74,7 +74,7 @@ it("enrolls matching event campaigns once, suppresses unsubscribed email and kee
       ),
     ),
   ).toEqual({ enrolled: 0 });
-  await run(sweepCampaigns(env.SHARD_0));
+  await run(sweepCampaigns(env.SHARD_0, enabled));
   const sends = await env.SHARD_0.prepare(
     "SELECT id,status FROM email_sends WHERE tenant_id = ?",
   )

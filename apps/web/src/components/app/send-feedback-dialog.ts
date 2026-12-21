@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatErrorMessage } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
 import { MessageCircleIcon } from "@/lib/icons";
+import { getSessionReplayUrl } from "@/lib/product-analytics";
 import { SubmitFeedbackReportCommand } from "@/queries";
 
 const ReportCategorySchema = Schema.Literals([
@@ -49,9 +50,10 @@ function captureClientContext(): {
       : undefined;
   const ph = (window as WindowWithPostHog).posthog;
   const rawReplay =
-    typeof ph?.get_session_replay_url === "function"
+    getSessionReplayUrl() ??
+    (typeof ph?.get_session_replay_url === "function"
       ? ph.get_session_replay_url()
-      : undefined;
+      : undefined);
   const posthogReplayUrl =
     typeof rawReplay === "string" && rawReplay.trim().length > 0
       ? rawReplay.trim().slice(0, 1000)

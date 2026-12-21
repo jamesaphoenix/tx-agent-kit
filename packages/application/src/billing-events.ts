@@ -24,6 +24,7 @@ import {
 } from "./context";
 import { billingLayer } from "./layers";
 
+const NEW_SUBSCRIPTION_SECONDS = 7 * 24 * 60 * 60;
 const RECHARGE_COOLDOWN_MS = 15 * 60_000;
 const RECHARGE_PROCESSING_LEASE_MS = RECHARGE_COOLDOWN_MS;
 
@@ -106,6 +107,19 @@ export const applyStripeEvent = (env: EdgeEnv, event: Stripe.Event) =>
                 : null,
           });
         }
+        // Keyed by subscription, so status flaps and renewals never repeat it.
+        // The age limit keeps long-standing subscribers from being thanked on their next webhook.
+        if (
+          accepted &&
+          (sub.status === "active" || sub.status === "trialing") &&
+          event.created - sub.created < NEW_SUBSCRIPTION_SECONDS
+        )
+          yield* notify(
+            env,
+            tenantId,
+            `${sub.id}:started`,
+            "billing.subscription_started",
+          );
         if (accepted && sub.status === "canceled")
           yield* notify(
             env,

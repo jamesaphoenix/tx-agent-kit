@@ -1,7 +1,27 @@
 import type { DatabaseBinding } from "@tx-agent-kit/runtime";
 import { attempt, failure, type EdgeEnv } from "@tx-agent-kit/runtime";
+import { findLifecycleCampaign, isLifecycleCampaignId } from "@tx-agent-kit/email";
 import { Effect, Schema } from "effect";
+import { renderLifecycleStep } from "./lifecycle-jobs";
 const EMAIL_IDEMPOTENCY_WINDOW_MS = 23 * 60 * 60 * 1000;
+
+/**
+ * Opt-out links, added only to the outgoing message: the token is a bearer secret and
+ * `email_sends` rows are readable through the preview API. The headers follow RFC 8058,
+ * so mail clients can POST the one-click URL without a session or page visit.
+ */
+const unsubscribeLinks = (env: EdgeEnv, tenantId: string, token: string) => {
+  const tenant = encodeURIComponent(tenantId);
+  const secret = encodeURIComponent(token);
+  const url = (path: string) => new URL(path, env.APP_URL).toString();
+  return {
+    pageUrl: url(`/unsubscribe/${secret}?org=${tenant}`),
+    headers: {
+      "List-Unsubscribe": `<${url(`/api/unsubscribe/${tenant}/${secret}`)}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    },
+  };
+};
 
 export const sendPendingEmails = (
   database: DatabaseBinding,
@@ -30,15 +50,15 @@ export const sendPendingEmails = (
     );
     let sent = 0;
     for (const email of results) {
-      const suppressed = yield* attempt(() =>
+      const preference = yield* attempt(() =>
         database
           .prepare(
-            "SELECT id FROM email_preferences WHERE tenant_id = ? AND recipient = ? AND unsubscribed_at IS NOT NULL",
+            "SELECT token, unsubscribed_at FROM email_preferences WHERE tenant_id = ? AND recipient = ?",
           )
           .bind(email.tenant_id, email.recipient)
-          .first(),
+          .first<{ token: string; unsubscribed_at: number | null }>(),
       );
-      if (suppressed) {
+      if (preference && preference.unsubscribed_at !== null) {
         yield* attempt(() =>
           database
             .prepare(
@@ -90,6 +110,8 @@ export const sendPendingEmails = (
         );
         continue;
       }
+      const optOut =
+        preference && unsubscribeLinks(env, email.tenant_id, preference.token);
       const response = yield* attempt(() =>
         fetch("https://api.resend.com/emails", {
           method: "POST",
@@ -102,7 +124,12 @@ export const sendPendingEmails = (
             from: env.EMAIL_FROM,
             to: email.recipient,
             subject: email.subject,
-            text: email.body,
+            ...(optOut
+              ? {
+                  text: `${email.body}\n\nUnsubscribe: ${optOut.pageUrl}`,
+                  headers: optOut.headers,
+                }
+              : { text: email.body }),
           }),
         }),
       ).pipe(
@@ -189,69 +216,171 @@ export const sendPendingEmails = (
     }
     return { sent };
   });
-export const sweepCampaigns = (database: DatabaseBinding) =>
+/** Lifecycle nudges to one person stay at least this far apart, across campaigns. */
+const LIFECYCLE_GAP_MS = 24 * 60 * 60 * 1000;
+
+/** Every campaign email needs a working opt-out, so create the recipient's token before queueing. */
+const ensureUnsubscribeToken = (
+  database: DatabaseBinding,
+  tenantId: string,
+  recipient: string,
+) =>
+  attempt(() =>
+    database
+      .prepare(
+        "INSERT INTO email_preferences (id, tenant_id, recipient, token) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+      )
+      .bind(crypto.randomUUID(), tenantId, recipient, crypto.randomUUID())
+      .run(),
+  );
+
+interface DueEnrollment {
+  readonly id: string;
+  readonly tenant_id: string;
+  readonly campaign_id: string;
+  readonly recipient: string;
+  readonly step: number;
+  readonly steps:
+    | string
+    | { delayMs: number; subject: string; body: string }[]
+    | null;
+}
+
+/** Resolve the due step, or null when the enrollment has nothing left to send. */
+const resolveDueStep = (env: EdgeEnv, row: DueEnrollment) =>
+  Effect.gen(function* () {
+    if (isLifecycleCampaignId(row.campaign_id)) {
+      const campaign = findLifecycleCampaign(row.campaign_id);
+      if (!campaign) return null;
+      const content = yield* renderLifecycleStep(
+        env,
+        row.tenant_id,
+        row.recipient,
+        campaign,
+        row.step,
+      );
+      return (
+        content && {
+          ...content,
+          nextDelayMs: campaign.steps[row.step + 1]?.delayMs,
+          spaced: (campaign.steps[row.step]?.delayMs ?? 0) > 0,
+        }
+      );
+    }
+    const steps = (
+      typeof row.steps === "string" ? JSON.parse(row.steps) : (row.steps ?? [])
+    ) as { delayMs: number; subject: string; body: string }[];
+    const current = steps[row.step];
+    return (
+      current && {
+        subject: current.subject,
+        body: current.body,
+        nextDelayMs: steps[row.step + 1]?.delayMs,
+        spaced: false,
+      }
+    );
+  });
+
+const advanceEnrollment = (
+  database: DatabaseBinding,
+  env: EdgeEnv,
+  row: DueEnrollment,
+  now: number,
+) =>
+  Effect.gen(function* () {
+    const step = yield* resolveDueStep(env, row);
+    if (!step) {
+      yield* attempt(() =>
+        database
+          .prepare(
+            "UPDATE email_enrollments SET completed_at = ? WHERE id = ? AND tenant_id = ?",
+          )
+          .bind(now, row.id, row.tenant_id)
+          .run(),
+      );
+      return;
+    }
+    if (step.spaced) {
+      const previous = yield* attempt(() =>
+        database
+          .prepare(
+            "SELECT created_at FROM email_sends WHERE tenant_id = ? AND recipient = ? AND id LIKE 'lifecycle:%' AND created_at > ? ORDER BY created_at DESC LIMIT 1",
+          )
+          .bind(row.tenant_id, row.recipient, now - LIFECYCLE_GAP_MS)
+          .first<{ created_at: number }>(),
+      );
+      if (previous) {
+        yield* attempt(() =>
+          database
+            .prepare(
+              "UPDATE email_enrollments SET next_step_at = ? WHERE id = ? AND tenant_id = ? AND step = ?",
+            )
+            .bind(
+              Number(previous.created_at) + LIFECYCLE_GAP_MS,
+              row.id,
+              row.tenant_id,
+              row.step,
+            )
+            .run(),
+        );
+        return;
+      }
+    }
+    yield* ensureUnsubscribeToken(database, row.tenant_id, row.recipient);
+    yield* attempt(() =>
+      database.batch([
+        database
+          .prepare(
+            "INSERT INTO email_sends (id, tenant_id, recipient, subject, body, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT DO NOTHING",
+          )
+          .bind(
+            `${row.id}:${row.step}`,
+            row.tenant_id,
+            row.recipient,
+            step.subject,
+            step.body,
+            now,
+          ),
+        database
+          .prepare(
+            "UPDATE email_enrollments SET step = ?, next_step_at = ?, completed_at = ? WHERE id = ? AND tenant_id = ? AND step = ?",
+          )
+          .bind(
+            row.step + 1,
+            now + (step.nextDelayMs ?? 0),
+            step.nextDelayMs === undefined ? now : null,
+            row.id,
+            row.tenant_id,
+            row.step,
+          ),
+      ]),
+    );
+  });
+
+/** Advance due enrollments. One failing recipient is logged and retried without blocking the rest. */
+export const sweepCampaigns = (database: DatabaseBinding, env: EdgeEnv) =>
   Effect.gen(function* () {
     const now = Date.now();
     const { results } = yield* attempt(() =>
       database
         .prepare(
-          "SELECT e.id, e.tenant_id, e.recipient, e.step, c.steps FROM email_enrollments e JOIN email_campaigns c ON c.id = e.campaign_id AND c.tenant_id = e.tenant_id WHERE e.completed_at IS NULL AND e.next_step_at <= ? LIMIT 50",
+          "SELECT e.id, e.tenant_id, e.campaign_id, e.recipient, e.step, c.steps FROM email_enrollments e LEFT JOIN email_campaigns c ON c.id = e.campaign_id AND c.tenant_id = e.tenant_id WHERE e.completed_at IS NULL AND e.next_step_at <= ? ORDER BY e.next_step_at, e.id LIMIT 50",
         )
         .bind(now)
-        .all<{
-          id: string;
-          tenant_id: string;
-          recipient: string;
-          step: number;
-          steps: string | { delayMs: number; subject: string; body: string }[];
-        }>(),
+        .all<DueEnrollment>(),
     );
+    let advanced = 0;
     for (const row of results) {
-      const steps = (typeof row.steps === "string" ? JSON.parse(row.steps) : row.steps) as {
-        delayMs: number;
-        subject: string;
-        body: string;
-      }[];
-      const current = steps[row.step];
-      if (!current) {
-        yield* attempt(() =>
-          database
-            .prepare(
-              "UPDATE email_enrollments SET completed_at = ? WHERE id = ? AND tenant_id = ?",
-            )
-            .bind(now, row.id, row.tenant_id)
-            .run(),
-        );
-        continue;
-      }
-      yield* attempt(() =>
-        database.batch([
-          database
-            .prepare(
-              "INSERT INTO email_sends (id, tenant_id, recipient, subject, body, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT DO NOTHING",
-            )
-            .bind(
-              `${row.id}:${row.step}`,
-              row.tenant_id,
-              row.recipient,
-              current.subject,
-              current.body,
-              now,
-            ),
-          database
-            .prepare(
-              "UPDATE email_enrollments SET step = ?, next_step_at = ?, completed_at = ? WHERE id = ? AND tenant_id = ? AND step = ?",
-            )
-            .bind(
-              row.step + 1,
-              now + (steps[row.step + 1]?.delayMs ?? 0),
-              row.step + 1 >= steps.length ? now : null,
-              row.id,
-              row.tenant_id,
-              row.step,
-            ),
-        ]),
+      advanced += yield* advanceEnrollment(database, env, row, now).pipe(
+        Effect.as(1),
+        Effect.catchTag("DomainError", (error) =>
+          Effect.logWarning("Campaign step failed; will retry", {
+            enrollmentId: row.id,
+            tenantId: row.tenant_id,
+            code: error.code,
+          }).pipe(Effect.as(0)),
+        ),
       );
     }
-    return { advanced: results.length };
+    return { advanced };
   });

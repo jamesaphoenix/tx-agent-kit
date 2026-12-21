@@ -73,9 +73,7 @@ export const drainLocalJobs = (
 
     const { database: db } = yield* resolveTenant(local.env, tenantId);
     const modules = parseEnabledModules(local.env.ENABLED_MODULES);
-    if (modules.includes("campaigns")) {
-      yield* sweepCampaigns(db);
-    }
+    yield* sweepCampaigns(db, local.env);
     if (modules.includes("automations")) {
       yield* sweepAutomations(db, local.env);
     }

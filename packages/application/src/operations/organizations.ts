@@ -12,6 +12,7 @@ import {
   Organizations,
   OrganizationSummary,
 } from "@tx-agent-kit/organization";
+import { eventRow, Outbox } from "@tx-agent-kit/outbox";
 import { attempt, failure } from "@tx-agent-kit/runtime";
 import { Effect, Layer, Schema } from "effect";
 import { inControl, inTenant } from "../context";
@@ -78,6 +79,18 @@ export const organizationsOperations = [
         if (!org)
           return yield* failure("unavailable", "Organization creation failed.");
         yield* boot(c, org.id);
+        const event = yield* eventRow(
+          org.id,
+          "organization.created",
+          {},
+          `${org.id}:organization.created`,
+        );
+        yield* inTenant(
+          c.env,
+          org.id,
+          Outbox.use((s) => s.recordEvent(event)),
+          Outbox.Live,
+        );
         return org;
       }),
     {

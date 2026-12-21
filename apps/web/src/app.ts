@@ -19,6 +19,11 @@ import { formatErrorMessage } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
 import { AlertCircleIcon } from "@/lib/icons";
 import { getNavItems, navItemToRoute } from "@/lib/nav-registry";
+import {
+  captureProductPageview,
+  syncProductAnalyticsIdentity,
+} from "@/lib/product-analytics";
+import { syncWebSentryUser } from "@/lib/sentry";
 import { AuthPage, PasswordRecoveryPage } from "@/pages/auth";
 import { CreditsPage } from "@/pages/credits";
 import { DashboardPage } from "@/pages/dashboard";
@@ -517,10 +522,22 @@ const WorkbenchMessage = UiSchema.TaggedEnum({
 
 const SyncTenantCommand = Command.make(
   "app/SyncTenant",
-  { args: { tenantId: Schema.String } },
-  ({ tenantId }) =>
+  {
+    args: {
+      tenantId: Schema.String,
+      userId: Schema.String,
+      userEmail: Schema.String,
+    },
+  },
+  ({ tenantId, userId, userEmail }) =>
     Effect.sync(() => {
       setActiveTenantId(tenantId);
+      syncProductAnalyticsIdentity({
+        userId,
+        email: userEmail,
+        organizationId: tenantId,
+      });
+      syncWebSentryUser(userId);
       return WorkbenchMessage.SyncedTenant();
     }),
 );
@@ -566,7 +583,11 @@ const TenantWorkbench = Html.component({
         ? $.props.route.search.workspace
         : null;
     return $.set({ selectedWorkspaceId: initialWorkspace }).run(
-      SyncTenantCommand.make({ tenantId: $.props.orgId }),
+      SyncTenantCommand.make({
+        tenantId: $.props.orgId,
+        userId: $.props.userId,
+        userEmail: $.props.userEmail,
+      }),
     );
   },
   update: ($, message) =>
@@ -816,9 +837,27 @@ const AppMessage = UiSchema.TaggedEnum({
 const ClearTenantCommand = Command.make("app/ClearTenant", {}, () =>
   Effect.sync(() => {
     setActiveTenantId(null);
+    syncProductAnalyticsIdentity(null);
+    syncWebSentryUser(null);
     return Component.noop;
   }),
 );
+
+const TrackPageviewCommand = Command.make(
+  "app/TrackPageview",
+  { args: { pathname: Schema.String, search: Schema.String } },
+  ({ pathname, search }) =>
+    Effect.sync(() => {
+      captureProductPageview(pathname, search);
+      return Component.noop;
+    }),
+);
+
+function currentBrowserPathname(): string {
+  return typeof window !== "undefined" && window.location?.pathname
+    ? window.location.pathname
+    : "/";
+}
 
 export const App = Html.component({
   name: "App",
@@ -850,11 +889,16 @@ export const App = Html.component({
       typeof window !== "undefined" && window.location?.search.length > 1
         ? window.location.search.slice(1)
         : "";
-    return {
+    return $.set({
       route: $.props.route,
       rawSearch: initialBrowserSearch,
       theme: "light" as const,
-    };
+    }).run(
+      TrackPageviewCommand.make({
+        pathname: currentBrowserPathname(),
+        search: initialBrowserSearch,
+      }),
+    );
   },
   head: ({ model }) => [
     Head.titleTemplate((title) =>
@@ -888,7 +932,12 @@ export const App = Html.component({
   update: ($, message) =>
     AppMessage.match(message, {
       RouteChanged: ({ route, rawSearch }) => {
-        const next = $.evolve({ route, rawSearch });
+        const next = $.evolve({ route, rawSearch }).run(
+          TrackPageviewCommand.make({
+            pathname: currentBrowserPathname(),
+            search: rawSearch,
+          }),
+        );
         if (isPublicRoute(route)) return next;
         const sessionResult = $.queries.session;
         if (
@@ -922,7 +971,10 @@ export const App = Html.component({
           ),
         ),
       SignedOut: () =>
-        $.run(AppNavigation.SignIn.replace().pipe(Command.asNoop)),
+        $.run(
+          ClearTenantCommand.make({}).pipe(Command.asNoop),
+          AppNavigation.SignIn.replace().pipe(Command.asNoop),
+        ),
       SessionUnauthenticated: () => {
         if (isPublicRoute($.model.route)) return $.model;
         const returnTo = routePathForReturnTo($.model.route);

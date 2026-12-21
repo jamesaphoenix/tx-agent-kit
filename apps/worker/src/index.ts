@@ -2,6 +2,7 @@ import { Client as TemporalClient, Connection } from "@temporalio/client";
 import { NativeConnection, Runtime, Worker } from "@temporalio/worker";
 import {
   drainNativeCreatedEvents,
+  captureDomainEvent,
   enrollEventCampaigns,
   eventRecipients,
   expiredReservations,
@@ -176,6 +177,7 @@ export function runEventJob(
           event,
           recipients,
         );
+        yield* captureDomainEvent(env, message.tenantId, event, recipients);
         yield* publishDomainEvent(env, message.tenantId, message.eventId);
         return {
           eventId: message.eventId,
@@ -582,7 +584,7 @@ export async function runMaintenanceSweep(
     if (emailResult) emailsSent += emailResult.sent;
 
     const campaignResult = await guard("sweepCampaigns", databaseId, () =>
-      run(sweepCampaigns(database)),
+      run(sweepCampaigns(database, env)),
     );
     if (campaignResult) campaignsAdvanced += campaignResult.advanced;
 
@@ -1272,6 +1274,12 @@ export function readWorkerOverrides(
     TEMPORAL_ENABLED: envSource.TEMPORAL_ENABLED,
     NATIVE_BRIDGE_SECRET: envSource.NATIVE_BRIDGE_SECRET,
     ENABLED_MODULES: envSource.ENABLED_MODULES,
+    LIFECYCLE_EMAILS: envSource.LIFECYCLE_EMAILS,
+    RELEASE_COMMIT: envSource.RELEASE_COMMIT,
+    POSTHOG_API_KEY: envSource.POSTHOG_API_KEY,
+    POSTHOG_HOST: envSource.POSTHOG_HOST,
+    SENTRY_DSN: envSource.SENTRY_DSN,
+    SENTRY_SPOTLIGHT: envSource.SENTRY_SPOTLIGHT,
     LOCAL_EXTERNAL_EFFECTS: envSource.LOCAL_EXTERNAL_EFFECTS,
     RESEND_API_KEY: envSource.RESEND_API_KEY,
     EMAIL_FROM: envSource.EMAIL_FROM,

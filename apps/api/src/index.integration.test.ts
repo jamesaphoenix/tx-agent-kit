@@ -313,3 +313,35 @@ it("returns complete workspace contracts after a fresh signin and supports expli
   expect(changed.status).toBe(200);
   expect(await changed.json()).toMatchObject({ name: "Renamed" });
 });
+
+it("accepts a mail client's one-click unsubscribe POST without a session", async () => {
+  const cookie = await signup();
+  const created = await call(
+    "/api/organizations",
+    { name: "One click", slug: `one-click-${crypto.randomUUID()}` },
+    cookie,
+  );
+  expect(created.status).toBe(200);
+  const org: { id: string } = await created.json();
+  const token = crypto.randomUUID();
+  await env.SHARD_0.prepare(
+    "INSERT INTO email_preferences (id, tenant_id, recipient, token) VALUES (?, ?, ?, ?)",
+  )
+    .bind(crypto.randomUUID(), org.id, "one-click@example.test", token)
+    .run();
+
+  const path = `/api/unsubscribe/${org.id}/${token}`;
+  const init = {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "List-Unsubscribe=One-Click",
+  };
+  const response = await fetch(`${server.url}${path}`, init);
+  expect(response.status).toBe(200);
+  const preference = await env.SHARD_0.prepare(
+    "SELECT unsubscribed_at FROM email_preferences WHERE token = ?",
+  )
+    .bind(token)
+    .first<{ unsubscribed_at: number | null }>();
+  expect(preference?.unsubscribed_at).not.toBeNull();
+});

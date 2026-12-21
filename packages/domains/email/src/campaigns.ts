@@ -10,9 +10,14 @@ import {
   defineTableListQuery,
   runListQuery,
 } from "@tx-agent-kit/query/drizzle";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { CampaignListQuery, type CampaignRecord } from "./api";
+import {
+  isLifecycleCampaignId,
+  lifecycleCampaignId,
+  lifecycleCampaigns,
+} from "./lifecycle";
 import { campaigns } from "./schema";
 import { enrollments } from "./schema.internal";
 
@@ -47,6 +52,24 @@ export class Campaigns extends Context.Service<Campaigns>()(
   {
     make: Effect.gen(function* () {
       const { tenantId, tenantClient: db } = yield* Database;
+      /** One enrollment per campaign and recipient; replays and re-triggers are no-ops. */
+      const enrollOnce = (campaignId: string, email: string, delayMs: number) =>
+        attempt(() =>
+          db
+            .insert(enrollments)
+            .values({
+              // The prefix carries into email_sends ids, which identify lifecycle sends.
+              id: isLifecycleCampaignId(campaignId)
+                ? lifecycleCampaignId(crypto.randomUUID())
+                : crypto.randomUUID(),
+              tenantId,
+              campaignId,
+              recipient: email.toLowerCase(),
+              nextStepAt: Date.now() + delayMs,
+            })
+            .onConflictDoNothing()
+            .returning({ id: enrollments.id }),
+        ).pipe(Effect.map((rows) => rows.length));
       return {
         list: () =>
           attempt(() =>
@@ -102,18 +125,7 @@ export class Campaigns extends Context.Service<Campaigns>()(
               row.steps[0],
               "Campaign has no steps.",
             );
-            yield* attempt(() =>
-              db
-                .insert(enrollments)
-                .values({
-                  id: crypto.randomUUID(),
-                  tenantId,
-                  campaignId: id,
-                  recipient: email.toLowerCase(),
-                  nextStepAt: Date.now() + step.delayMs,
-                })
-                .onConflictDoNothing(),
-            );
+            yield* enrollOnce(id, email, step.delayMs);
             return { ok: true };
           }),
         enrollForTrigger: (
@@ -138,21 +150,47 @@ export class Campaigns extends Context.Service<Campaigns>()(
               const firstStep = campaign.steps[0];
               if (!firstStep) continue;
               for (const recipient of recipients.slice(0, 100)) {
-                const rows = yield* attempt(() =>
-                  db
-                    .insert(enrollments)
-                    .values({
-                      id: crypto.randomUUID(),
-                      tenantId,
-                      campaignId: campaign.id,
-                      recipient: recipient.email.toLowerCase(),
-                      nextStepAt: Date.now() + firstStep.delayMs,
-                    })
-                    .onConflictDoNothing()
-                    .returning({ id: enrollments.id }),
+                enrolled += yield* enrollOnce(
+                  campaign.id,
+                  recipient.email,
+                  firstStep.delayMs,
                 );
-                enrolled += rows.length;
               }
+            }
+            return enrolled;
+          }),
+        /** Apply one domain event to the code-defined lifecycle campaigns: exits first, then enrollments. */
+        applyLifecycleEvent: (
+          eventType: string,
+          owners: readonly { readonly email: string }[],
+        ) =>
+          Effect.gen(function* () {
+            const exits = lifecycleCampaigns
+              .filter((campaign) => campaign.cancelOn.includes(eventType))
+              .map((campaign) => lifecycleCampaignId(campaign.slug));
+            if (exits.length > 0)
+              yield* attempt(() =>
+                db
+                  .update(enrollments)
+                  .set({ completedAt: Date.now() })
+                  .where(
+                    and(
+                      eq(enrollments.tenantId, tenantId),
+                      inArray(enrollments.campaignId, exits),
+                      isNull(enrollments.completedAt),
+                    ),
+                  ),
+              );
+            let enrolled = 0;
+            for (const campaign of lifecycleCampaigns) {
+              const firstStep = campaign.steps[0];
+              if (campaign.trigger !== eventType || !firstStep) continue;
+              for (const owner of owners)
+                enrolled += yield* enrollOnce(
+                  lifecycleCampaignId(campaign.slug),
+                  owner.email,
+                  firstStep.delayMs,
+                );
             }
             return enrolled;
           }),

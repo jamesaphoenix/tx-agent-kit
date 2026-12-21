@@ -160,4 +160,28 @@ export type {
 export { observedCallback } from "./telemetry-boundary";
 export { reportTelemetryExport } from "./telemetry-diagnostics";
 
+export {
+  DEFAULT_POSTHOG_HOST,
+  captureServerEvent,
+  resolvePostHogHost,
+} from "./product-analytics";
+export type {
+  AnalyticsFetch,
+  ProductAnalyticsConfig,
+  ServerAnalyticsEvent,
+  ServerAnalyticsPropertyValue,
+} from "./product-analytics";
+
+export {
+  DEFAULT_SPOTLIGHT_URL,
+  captureServerException,
+  parseSentryDsn,
+} from "./sentry";
+export type {
+  ParsedSentryDsn,
+  SentryConfig,
+  SentryFetch,
+  ServerErrorCaptureInput,
+} from "./sentry";
+
 export { assertLocalEndpoint } from "./local-endpoint";

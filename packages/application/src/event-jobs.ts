@@ -1,5 +1,9 @@
 import { Audit } from "@tx-agent-kit/audit";
-import { Campaigns, Email } from "@tx-agent-kit/email";
+import {
+  Campaigns,
+  Email,
+  hasImmediateLifecycleEmail,
+} from "@tx-agent-kit/email";
 import { FeatureBoard } from "@tx-agent-kit/feature-board";
 import { Organizations } from "@tx-agent-kit/organization";
 import { Outbox } from "@tx-agent-kit/outbox";
@@ -13,6 +17,11 @@ import {
 import { Effect, Layer } from "effect";
 import { inControl, inTenant, withTenantLayer } from "./context";
 import { sendPendingEmails } from "./email-jobs";
+import {
+  captureDomainEvent,
+  isOwner,
+  lifecycleEnabled,
+} from "./lifecycle-jobs";
 
 export const supportedEvents = new Set([
   "feature.created",
@@ -32,6 +41,8 @@ export const supportedEvents = new Set([
   "billing.subscription_cancelled",
   "billing.recharge_requires_action",
   "billing.welcome_credit_granted",
+  "billing.subscription_started",
+  "lifecycle.activated",
   "lifecycle.signed_up",
   "lifecycle.trial_started",
   "lifecycle.churned",
@@ -77,7 +88,11 @@ export function eventRecipients(
       Organizations.use((s) => s.listMembersWithUsers(tenantId, 100)),
       Organizations.Live,
     );
-    const members = memberRows.map((m) => ({ id: m.userId, email: m.email }));
+    const members = memberRows.map((m) => ({
+      id: m.userId,
+      email: m.email,
+      role: m.role,
+    }));
     if (event.type !== "feature.status_changed") return members;
     if (!event.featureId)
       return yield* failure("invalid", "Invalid feature status event");
@@ -103,8 +118,16 @@ export function notifyEventRecipient(
   recipient: {
     id: string;
     email: string;
+    role?: string;
   },
 ) {
+  // lifecycle.* events only drive campaigns; they are not news for the organization.
+  if (event.type.startsWith("lifecycle.")) return Effect.void;
+  // An owner already receives the written lifecycle email instead of this generic one.
+  const hasLifecycleEmail =
+    lifecycleEnabled(env) &&
+    isOwner(recipient) &&
+    hasImmediateLifecycleEmail(event.type);
   return inTenant(
     env,
     tenantId,
@@ -113,6 +136,7 @@ export function notifyEventRecipient(
       const audit = yield* Audit;
       const email = yield* Email;
       yield* audit.notify(event.id, recipient.id, title);
+      if (hasLifecycleEmail) return;
       yield* email.enqueue(
         `${event.id}:${recipient.id}`,
         recipient.email,
@@ -130,20 +154,31 @@ export function enrollEventCampaigns(
   event: {
     type: string;
   },
-  recipients: {
-    email: string;
+  recipients: readonly {
+    readonly email: string;
+    readonly role?: string;
   }[],
 ) {
   return Effect.gen(function* () {
+    const lifecycle = lifecycleEnabled(env)
+      ? yield* inTenant(
+          env,
+          tenantId,
+          Campaigns.use((s) =>
+            s.applyLifecycleEvent(event.type, recipients.filter(isOwner)),
+          ),
+          Campaigns.Live,
+        )
+      : 0;
     if (!env.ENABLED_MODULES?.split(",").includes("campaigns"))
-      return { enrolled: 0 };
+      return { enrolled: lifecycle };
     const enrolled = yield* inTenant(
       env,
       tenantId,
       Campaigns.use((s) => s.enrollForTrigger(event.type, recipients)),
       Campaigns.Live,
     );
-    return { enrolled };
+    return { enrolled: lifecycle + enrolled };
   });
 }
 
@@ -212,6 +247,7 @@ export function drainTenantEvents(
               yield* notifyEventRecipient(env, tenantId, event, recipient);
             }
             yield* enrollEventCampaigns(env, tenantId, event, recipients);
+            yield* captureDomainEvent(env, tenantId, event, recipients);
             yield* publishDomainEvent(env, tenantId, row.id);
           }),
           "application.event",
