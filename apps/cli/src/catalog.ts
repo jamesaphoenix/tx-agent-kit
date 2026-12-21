@@ -100,7 +100,33 @@ const decodeJsonValueOption = Schema.decodeOption(
   Schema.fromJsonString(Schema.Json),
 );
 
-export const coerceCliFieldValue = (field: string, raw: string): JsonValue => {
+const decodeObjectSchema = Schema.decodeUnknownSync(
+  Schema.Struct({
+    properties: Schema.optionalKey(
+      Schema.Record(
+        Schema.String,
+        Schema.Struct({ type: Schema.optionalKey(Schema.Json) }),
+      ),
+    ),
+  }),
+);
+
+/** Input fields the operation declares as strings: their flag values are sent as typed text. */
+export const stringFieldNames = (operation: Operation): ReadonlySet<string> => {
+  const { properties = {} } = decodeObjectSchema(operationJsonSchemas(operation).input);
+  return new Set(
+    Object.entries(properties)
+      .filter(([, property]) => property.type === "string")
+      .map(([name]) => name),
+  );
+};
+
+export const coerceCliFieldValue = (
+  field: string,
+  raw: string,
+  stringFields?: ReadonlySet<string>,
+): JsonValue => {
+  if (stringFields?.has(field)) return raw;
   if (raw === "null") return null;
   if (raw === "true") return true;
   if (raw === "false") return false;

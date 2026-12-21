@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { operationsById } from "@tx-agent-kit/application";
-import { cliCatalog, coerceCliFieldValue } from "./catalog";
+import { cliCatalog, coerceCliFieldValue, stringFieldNames } from "./catalog";
 it("does not hide remote optional-module commands using local module configuration", () => {
   const operation = operationsById.createWorkspace;
   const remoteModule = { ...operation, module: "campaigns" };
@@ -21,4 +21,15 @@ it("keeps every id field a string while still coercing numeric fields", () => {
   }
   expect(coerceCliFieldValue("limit", "25")).toBe(25);
   expect(coerceCliFieldValue("paid", "true")).toBe(true);
+});
+
+// Flag values were typed from their text alone, so a string field could not hold text that looks
+// like JSON or a number: --evidence '[...]' sent an array and --evidence 42 a number, both refused.
+it("keeps a value as text when the operation declares the field a string", () => {
+  const strings = stringFieldNames(operationsById.reconcileNativeUsage);
+  expect(strings.has("evidence")).toBe(true);
+  expect(strings.has("actualCredits")).toBe(false);
+  expect(coerceCliFieldValue("evidence", '[{"id":"hook"}]', strings)).toBe('[{"id":"hook"}]');
+  expect(coerceCliFieldValue("evidence", "42", strings)).toBe("42");
+  expect(coerceCliFieldValue("actualCredits", "80", strings)).toBe(80);
 });

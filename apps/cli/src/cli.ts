@@ -38,6 +38,7 @@ import {
   camelToKebab,
   cliCatalog,
   coerceCliFieldValue,
+  stringFieldNames,
   findCliOperationById,
   groupCliOperations,
   kebabToCamel,
@@ -987,9 +988,10 @@ const makeDiscoveryGroupCommand = <const Name extends "ops" | "api">(
             });
         }
         const payload = yield* parseInputPayload(config.input);
+        const stringFields = stringFieldNames(op);
         for (const [rawKey, rawValue] of Object.entries(config.field)) {
           const key = kebabToCamel(rawKey);
-          payload[key] = coerceCliFieldValue(key, rawValue);
+          payload[key] = coerceCliFieldValue(key, rawValue, stringFields);
         }
         if (Option.isSome(shared.org)) {
           payload.tenantId = shared.org.value;
@@ -1243,9 +1245,10 @@ const buildOperationSubcommand = (
       Effect.gen(function* () {
         const shared = yield* rootBaseCommand;
         const payload = yield* parseInputPayload(config.input);
+        const stringFields = stringFieldNames(operation);
         for (const [fieldName, valueOpt] of Object.entries(config.fields)) {
           if (Option.isSome(valueOpt)) {
-            payload[fieldName] = coerceCliFieldValue(fieldName, valueOpt.value);
+            payload[fieldName] = coerceCliFieldValue(fieldName, valueOpt.value, stringFields);
           }
         }
         if (Option.isSome(shared.org)) {

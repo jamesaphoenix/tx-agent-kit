@@ -1198,7 +1198,13 @@ describe("tx-kit Effect 4 CLI", () => {
     await writeFile(join(repo, "state/worktree-postgres.json"), "not json");
     const harness = makeTestHarness(repo);
     await harness.run(["dev", "doctor", "--json"]);
-    const out = JSON.parse(harness.stdout()) as { ok: boolean; data: { ok: boolean } };
+    const out = decodeOutput(
+      Schema.Struct({
+        ok: Schema.Boolean,
+        data: Schema.Struct({ ok: Schema.Boolean }),
+      }),
+      harness.stdout(),
+    );
     expect(out.data.ok).toBe(false);
     expect(out.ok).toBe(false);
     expect(process.exitCode).toBe(1);
