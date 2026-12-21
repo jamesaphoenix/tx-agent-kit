@@ -45,6 +45,7 @@ export {
   type Actor,
 } from "./context";
 export { sendPendingEmails, sweepCampaigns } from "./email-jobs";
+export { captureDomainEvent } from "./lifecycle-jobs";
 export {
   getEmailFeedbackSessionByToken,
   getPrivateFeedbackRankings,

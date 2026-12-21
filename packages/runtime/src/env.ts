@@ -90,6 +90,8 @@ export interface AppEnv<Binding = DatabaseBinding>
   HOST?: string;
   LOCAL_EXTERNAL_EFFECTS?: string;
   ENABLED_MODULES?: string;
+  /** Lifecycle emails are on unless this is "off". */
+  LIFECYCLE_EMAILS?: string;
   SYSTEM_ADMIN_EMAILS?: string;
   STRIPE_TOPUP_PRICE_ID?: string;
   STRIPE_TOPUP_CREDITS?: string;
