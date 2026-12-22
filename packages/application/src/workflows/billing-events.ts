@@ -516,7 +516,7 @@ export const rechargeSweep = (
                     null,
                     stop ? "failed" : "idle",
                   );
-                  return yield* Effect.fail(error);
+                  return yield* error;
                 }),
               ),
             );
