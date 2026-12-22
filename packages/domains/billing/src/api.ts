@@ -93,9 +93,9 @@ export const billingCapabilities = (
   checkoutAvailable: Boolean(config.secret && config.priceId),
   topupAvailable: Boolean(
     config.secret &&
-    config.topupPriceId &&
-    Number.isSafeInteger(Number(config.topupCredits)) &&
-    Number(config.topupCredits) > 0,
+      config.topupPriceId &&
+      Number.isSafeInteger(Number(config.topupCredits)) &&
+      Number(config.topupCredits) > 0,
   ),
   portalAvailable: Boolean(config.secret && customerId),
   message: !config.secret
