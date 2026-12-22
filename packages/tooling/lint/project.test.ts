@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   checkDependencyCycles,
   checkDomainNames,
+  checkFeatureFolders,
   checkOwnership,
   schemaTables,
 } from "./project";
@@ -128,4 +129,33 @@ it("names each domain package after its folder and keeps the scope for domains",
       { directory: "packages/runtime", name: "@domains/runtime" },
     ]),
   ).toHaveLength(3);
+});
+
+it("wants a feature folder for each domain the features import, and allows extra ones", () => {
+  const billing = {
+    path: "billing/contract.ts",
+    content:
+      'import { Invoice } from "@domains/billing/api"; import { READ } from "../../platform/contract";',
+  };
+  const jobs = {
+    path: "native-jobs/operations.ts",
+    content:
+      'import { Billing } from "@domains/billing"; import { Credits } from "@domains/credits"; import type { Account } from "@domains/credits/api";',
+  };
+  const credits = {
+    path: "credits/operations.ts",
+    content: 'import { Credits } from "@domains/credits";',
+  };
+  expect(checkFeatureFolders([billing, jobs, credits])).toEqual([]);
+  expect(
+    checkFeatureFolders([
+      billing,
+      jobs,
+      { ...credits, path: "billing/operations.ts" },
+      { path: "jobs/contract.ts", content: 'export { Job } from "@domains/outbox/api";' },
+    ]),
+  ).toEqual([
+    "packages/application/src/features/credits is missing. Features import @domains/credits, so move its operations into a folder with that name, or rename the folder that holds them. Imported by: native-jobs/operations.ts, billing/operations.ts",
+    "packages/application/src/features/outbox is missing. Features import @domains/outbox, so move its operations into a folder with that name, or rename the folder that holds them. Imported by: jobs/contract.ts",
+  ]);
 });

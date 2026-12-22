@@ -69,6 +69,7 @@ platform/                     contract helpers, auth, context, permissions, Laye
 ```
 
 - Business rules live in `packages/domains`, not here.
+- A domain's operations live in the feature folder with the domain's name: if a feature imports `@domains/credits`, `features/credits` must exist. Extra folders are fine. Lint checks this.
 - A feature never imports another feature. Work that needs two of them goes in `workflows/`.
 - Index files list features and contain no logic.
 - Declare an operation once, in its contract, with the helpers in `platform/contract.ts`: `contract`, `listContract` and `bodyContract`, or their `root*` versions when the path has no parameters. The HTTP endpoint, the catalogue behind the CLI, the MCP tools and the web client derive from it. `operations.ts` attaches the server code with `implement(contract, handler)`.

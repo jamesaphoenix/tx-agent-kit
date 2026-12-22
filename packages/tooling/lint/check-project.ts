@@ -17,6 +17,7 @@ import { checkOperationPolicies } from "./operation-policy";
 import {
   checkDependencyCycles,
   checkDomainNames,
+  checkFeatureFolders,
   checkOwnership,
   schemaTables,
 } from "./project";
@@ -110,6 +111,17 @@ const factories = await Promise.all(
   }),
 );
 
+const featuresDirectory = join(root, "packages/application/src/features");
+const featureFiles = await Promise.all(
+  (await readdir(featuresDirectory, { recursive: true }))
+    // A test may use any domain's factories without serving its operations.
+    .filter((path) => path.endsWith(".ts") && !path.endsWith(".test.ts"))
+    .map(async (path) => ({
+      path,
+      content: await readFile(join(featuresDirectory, path), "utf8"),
+    })),
+);
+
 const [secretFailures, internalLeakFailures, suppressionFailures] =
   await Promise.all([
   scanHardcodedSecrets(root),
@@ -125,6 +137,7 @@ const failures = [
       name: manifest.name,
     })),
   ),
+  ...checkFeatureFolders(featureFiles),
   ...manifests
     .filter(
       ({ directory, manifest }) =>

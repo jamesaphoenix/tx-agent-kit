@@ -80,7 +80,7 @@ interface ModuleRef {
   readonly importedNames: readonly string[];
 }
 
-function collectModuleReferences(path: string, content: string): ModuleRef[] {
+export function collectModuleReferences(path: string, content: string): ModuleRef[] {
   const source = ts.createSourceFile(
     path,
     content,
