@@ -1,91 +1,69 @@
 # tx-agent-kit
 
-Agent-first TypeScript SaaS starter built on **Node.js 24**, **Effect 4.2.1**, **Postgres** (`drizzle-orm@1.0.0-rc.4`), **Temporal**, **Effect UI** (`shadcn-effect`), and a **CLI-driven** worktree-isolated workflow.
+A Node.js SaaS starter built on Effect 4.2.1 and Postgres. It ships with sign-up, organizations and workspaces, Stripe billing and credits, lifecycle emails, feedback, an admin area, Sentry and PostHog. The same operations work from the web app, the HTTP API, the command line and MCP.
 
-## Stack
+## Start
 
-- `apps/api`: Pure Node.js Effect `HttpApi` server (`startApiServer`, default port `4000`) serving `EdgeApi`, Better Auth, webhooks, `/health`, and built `apps/web/dist` static assets.
-- `apps/worker`: Pure Node.js outbox/maintenance runner and optional Temporal rendering/agent-runtime worker.
-- `apps/mcp`: Authenticated MCP stdio and HTTP servers derived directly from `EdgeApi`.
-- `apps/web`: Pure `effect/ui` + `shadcn-effect` + Tailwind CSS + Vite + `@effect/ui-devtools` MCP (zero React, zero Next.js).
-- `apps/cli`: Pure `effect/cli` + `@tx-agent-kit/local-runtime` + `effect/http` CLI executing directly against worktree Postgres (zero HTTP hop) or attaching to `pnpm dev` / explicit remote profiles.
-- `packages/domains/*`: Domain-owned Postgres Drizzle schemas (`/schema`, `/schema.internal`), browser-safe `/api` contracts, Effect 4 services, and `makeTableFactory` `/testing` factories.
-- `packages/application`: Cross-domain workflows, `EdgeApi`, `makeEdgeClient`, `deriveMcpTools`, and typed operation catalog.
-- `packages/runtime`: Pure Node `openNodeAppEnv`, `Database` / `ControlDatabase` Context services, typed errors, JSON/URL helpers, and OpenTelemetry primitives.
-- `packages/local-runtime`: Effect 4 worktree state, process supervisor, shared Docker Postgres schema isolation, local seeding, and read-only doctor.
-- `packages/db`, `packages/query`, `packages/testing`, `packages/config`, `packages/tooling/*`: Migrations registry, cursor pagination (`defineTableListQuery`), `makeTableFactory` + isolated Postgres schema harness, Oxlint + project invariant checker, and HTTP VCR.
-
-## Prerequisites
-
-| Tool | Version |
-| --- | --- |
-| Node.js | 24+ |
-| pnpm | 10.28+ (`corepack enable`) |
-| Docker | 24+ (for local shared Postgres and integration containers) |
-| 1Password CLI (`op`) | Optional, for staging/prod secret injection |
-
-## Quickstart
+You need Node.js 24, pnpm (`corepack enable`) and Docker. The 1Password CLI is only needed for staging and production secrets.
 
 ```sh
-pnpm install --frozen-lockfile
+pnpm install
+pnpm run setup
 pnpm infra:ensure
 pnpm dev
 ```
 
-Local endpoints (worktree-isolated ports, defaults shown):
-- Web: `http://localhost:3310`
-- API: `http://127.0.0.1:4000`
-- DevTools MCP: `http://127.0.0.1:4774/mcp`
+Setup asks whether you want Temporal and where telemetry goes. Agents run the same setup with flags: see [setup](docs/SETUP.md).
 
-## CLI-Driven Workflow
+`pnpm dev` starts the API, worker and web app, prints their addresses and seeds owner, admin and member accounts. The web app defaults to `http://localhost:3310` and the API to `http://127.0.0.1:4000`.
 
-```sh
-pnpm cli dev status --json       # strictly read-only status (ports, schema, DevTools MCP)
-pnpm cli dev doctor              # read-only worktree + Postgres diagnostics
-pnpm cli dev seed --all          # seed owner, admin, member personas
-pnpm cli ops list                # live authorised operations
-pnpm cli org list                # direct local Postgres execution (zero HTTP hop)
-pnpm cli jobs drain              # drain pending Postgres domain_events directly
-pnpm cli dev reset --yes         # reset isolated worktree Postgres schemas
-```
-
-## Common Commands
+The CLI works without a server:
 
 ```sh
-pnpm dev                 # supervise Node API + Worker + Vite Web + DevTools MCP
-pnpm build               # build apps/web production bundle
-pnpm start:api           # run production Node API server
-pnpm start:worker        # run production Node worker
-pnpm start:mcp           # run Node MCP server
-pnpm type-check          # strict TypeScript check (exactOptionalPropertyTypes, verbatimModuleSyntax)
-pnpm lint                # oxlint + project invariants + @effect/language-service diagnostics
-pnpm test                # unit, lint, and Effect UI (web) test suites
-pnpm test:frontend       # Effect UI Story/Play tests (no server or DB required)
-pnpm test:integration    # pure Node real-Postgres isolated-schema integration suite
-pnpm test:worker         # worker / Temporal native test suite
-pnpm verify:fast         # affected-package fast verification
-pnpm verify:pr           # parallel affected PR verification
-pnpm db:generate         # generate Postgres migrations via drizzle-kit
-pnpm db:migrate:local    # apply Postgres migrations to current worktree schemas
-pnpm factories:sync      # verify/sync test factory coverage across all tables
-pnpm agents:check        # verify docs/generated/agent-operations.{md,json}
-pnpm phoenix:up          # optional local Arize Phoenix UI + OTLP HTTP (:6006)
-pnpm phoenix:stop        # stop local Arize Phoenix container
+pnpm cli org list
+pnpm cli dev status --json       # ports, schema, inspector address
+pnpm cli dev doctor              # what is wrong with this checkout, changes nothing
+pnpm cli jobs drain              # run pending jobs now
+pnpm cli dev reset --yes         # delete this worktree's local data
 ```
 
-## Documentation
+Each Git worktree keeps its own data: `pnpm worktree:create feature/prototype`.
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Effect 4 Conventions](docs/EFFECT.md)
-- [Database (Postgres)](docs/DATABASE.md)
-- [CLI & Local Development](docs/CLI.md)
-- [Worktree Isolation](docs/WORKTREES.md)
-- [Setup](docs/SETUP.md)
-- [Deployment & Docker](docs/DEPLOYMENT.md)
-- [Temporal Workers](docs/TEMPORAL.md)
-- [Observability](docs/OBSERVABILITY.md)
-- [SaaS UI Guidelines](docs/SAAS-UI.md)
-- [CRUD & List Queries](docs/CRUD.md)
-- [Metered Jobs](docs/METERED-JOBS.md)
-- [Operation Policy](docs/OPERATION-POLICY.md)
-- [Harness & Verification](docs/HARNESS.md)
+## Add a feature
+
+```sh
+pnpm scaffold:domain tasks --scope workspace --fields title:text,completed:boolean
+pnpm db:generate
+pnpm factories:sync
+pnpm exec tsx scripts/generate-agent-instructions.ts
+```
+
+You get the table, service, API endpoints, CLI commands, MCP tools and integration tests. Write the business rules by hand. See [factories and CRUD](docs/CRUD.md).
+
+## Check it
+
+```sh
+pnpm test                # rules, services and web pages
+pnpm test:integration    # real Postgres
+pnpm test:worker         # worker and Temporal
+pnpm test:browser        # needs pnpm dev running
+pnpm lint
+pnpm type-check
+pnpm agents:check        # generated references are up to date
+pnpm verify:fast         # only the packages you changed
+```
+
+## Run it
+
+```sh
+pnpm build
+pnpm start:api
+pnpm start:worker
+pnpm start:mcp
+```
+
+See [deployment](docs/DEPLOYMENT.md) for Docker and releases.
+
+## Read more
+
+Start with the [architecture](docs/ARCHITECTURE.md). [AGENTS.md](AGENTS.md) has the folder layout, the coding rules and a table of every guide.

@@ -86,4 +86,22 @@ For automation, read a scoped organization key from an environment variable with
 pnpm cli auth login --profile staging --url https://staging.your-product.example --token-env PRODUCT_API_KEY
 ```
 
-See [operation policy](OPERATION-POLICY.md) for live discovery and [the harness](HARNESS.md) for worktree lifecycle, compact output, and HTTP recording/replay.
+## Compact check output
+
+```sh
+pnpm --silent check --label unit -- pnpm test
+pnpm --silent check --json --label types -- pnpm type-check
+pnpm --silent check --json --timeout-ms 60000 --label policy -- pnpm test policy.test.ts
+```
+
+Successful commands print one summary; failures also print the full retained log on stderr. JSON mode produces one stdout object with status, exact exit code, duration, log and summary artifact paths. Artifacts live in mode-600 files under `state/commands`. Arguments are passed directly without a shell and are not copied into summaries. Missing executables return 127, timeouts 124, and interruptions retain signal-derived status. Signals target the owned child process group so interrupted checks do not leave background runners behind. Do not run commands that intentionally print credentials through a diagnostic logger.
+
+## Inspect the running web app
+
+`pnpm dev` starts an Effect UI DevTools MCP server beside the web app. Get its address from `devtoolsMcpUrl` in `pnpm --silent cli dev status --json` (default `http://127.0.0.1:4774/mcp`, port set by `EFFECT_UI_DEVTOOLS_PORT`). Browsers with WebMCP reach the same tools through `navigator.modelContext`.
+
+An agent can read the message log, component state, commands and subscriptions, and dispatch messages into running components. The tools are left out of production builds.
+
+A terminal UI built with `@effect/ui-opentui` can report to the same inspector: provide `terminalDevToolsLayer()` from `@tx-agent-kit/local-runtime/devtools`. When Vite is not running, start the inspector with `pnpm exec effect-ui-devtools`.
+
+See [operation policy](OPERATION-POLICY.md) for live discovery, [worktrees](WORKTREES.md) for their lifecycle, and [http-vcr](../packages/tooling/http-vcr/README.md) for recorded provider calls.
