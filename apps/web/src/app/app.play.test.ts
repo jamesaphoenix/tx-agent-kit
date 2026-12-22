@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
@@ -23,6 +24,44 @@ const twoOrganizations = [
 const activeOrgName = Locator.text("Beta Labs").pipe(
   Locator.inside(Locator.attr("data-app-status", "true")),
 );
+
+describe("App lists", () => {
+  it.effect("opens the roadmap on its first page after paging through the feedback", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/feedback",
+        edge: {
+          feedback: Array.from({ length: 30 }, (_, index) => ({
+            id: `fb-${index}`,
+            title: `Idea ${index}`,
+            description: "",
+            status: "planned" as const,
+            userId: "user-1",
+            createdAt: 1_700_000_000_000 - index,
+            voteCount: 0,
+          })),
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Next" }));
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(Locator.text("Idea 29")).toExist();
+
+        const router = yield* Router.Router;
+        yield* router.push(AppRoute.Roadmap());
+        yield* TestClock.adjust("1 second");
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "Product roadmap" }))
+          .toExist();
+        yield* play.expect(Locator.text("Idea 0")).toExist();
+        expect(env.listRequests("/api/feedback").at(-1)).not.toHaveProperty("cursor");
+      }).pipe(env.provide);
+    }),
+  );
+
+});
 
 describe("App session handling", () => {
   it.effect(

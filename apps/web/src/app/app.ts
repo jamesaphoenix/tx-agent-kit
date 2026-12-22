@@ -227,6 +227,8 @@ export const App = Html.component({
           });
         case "Roadmap":
           return FeedbackPage(h, {
+            // Its own key, so a page or search in the feedback does not carry over.
+            key: "roadmap",
             props: { roadmap: true, embedded: false },
           });
         case "Blog":
