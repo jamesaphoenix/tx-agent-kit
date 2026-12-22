@@ -115,3 +115,19 @@ it("releases the reserved increase credits if the approval batch fails", async (
     .all<{ id: string }>();
   expect(held.results.map((r) => r.id)).toEqual([job]);
 });
+it("shows every action of a job, however many there are", async () => {
+  const tenant = crypto.randomUUID();
+  const job = crypto.randomUUID();
+  await execute(tenant, Credits.use((s) => s.grant("seed", 200)));
+  const actions = await execute(
+    tenant,
+    Metering.use((s) =>
+      Effect.gen(function* () {
+        yield* s.open(job, 150, policy, Date.now() + 60000);
+        for (let i = 0; i < 120; i++) yield* s.allocate(job, String(i), "model", 1);
+        return yield* s.publicActions(job);
+      }),
+    ),
+  );
+  expect(actions).toHaveLength(120);
+});

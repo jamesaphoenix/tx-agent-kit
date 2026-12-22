@@ -86,27 +86,20 @@ export class Outbox extends Context.Service<Outbox>()("@domains/outbox/service/O
             .values({ ...row, tenantId })
             .onConflictDoNothing(),
         ).pipe(Effect.asVoid),
-      pending: (
-        before = Date.now(),
-        limit = 50,
-        types?: readonly string[],
-      ) =>
+      /** Every event of these types that still has to be published, oldest first. */
+      pending: (types: readonly string[]) =>
         attempt(() =>
           db
-            .select()
+            .select({ id: domainEvents.id })
             .from(domainEvents)
             .where(
               and(
                 eq(domainEvents.tenantId, tenantId),
                 isNull(domainEvents.publishedAt),
-                lt(domainEvents.createdAt, before),
-                ...(types && types.length > 0
-                  ? [inArray(domainEvents.type, [...types])]
-                  : []),
+                inArray(domainEvents.type, [...types]),
               ),
             )
-            .orderBy(asc(domainEvents.createdAt), asc(domainEvents.id))
-            .limit(limit),
+            .orderBy(asc(domainEvents.createdAt), asc(domainEvents.id)),
         ),
       published: (id: string) =>
         attempt(() =>

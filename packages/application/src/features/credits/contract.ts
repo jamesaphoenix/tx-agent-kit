@@ -1,6 +1,7 @@
 import {
   CommitCredits,
   CreditAccountSchema,
+  CreditBalanceSchema,
   CreditLedgerListQuery,
   LedgerEntrySchema,
   ReservationSchema,
@@ -30,7 +31,7 @@ export const getCreditAccount = contract("GET", {
   access: "member",
   effects: READ,
   params: tenantParams,
-  output: CreditAccountSchema,
+  output: CreditBalanceSchema,
 });
 
 export const getCreditLedger = listContract({

@@ -286,10 +286,7 @@ export class Billing extends Context.Service<Billing>()(
                 .where(eq(subscriptions.tenantId, tenantId)),
             );
             if (!sub) return [];
-            const invoices = yield* payments.listInvoices({
-              customer: sub.stripeCustomerId,
-              limit: 100,
-            });
+            const invoices = yield* payments.listInvoices(sub.stripeCustomerId);
             return invoices.map((x) => ({
               id: x.id,
               status: x.status,

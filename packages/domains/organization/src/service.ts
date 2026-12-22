@@ -191,13 +191,11 @@ export class Organizations extends Context.Service<Organizations>()(
           attempt(() =>
             db.select().from(member).where(eq(member.organizationId, tenantId)),
           ),
-        listMembersWithUsers: (tenantId: string, limit?: number) =>
-          attempt(() => {
-            const query = membersWithUsers().where(
-              eq(member.organizationId, tenantId),
-            );
-            return limit !== undefined ? query.limit(limit) : query;
-          }),
+        /** Every member, without a limit, so nobody misses a notice. */
+        listMembersWithUsers: (tenantId: string) =>
+          attempt(() =>
+            membersWithUsers().where(eq(member.organizationId, tenantId)),
+          ),
         /** Every owner and administrator, without a limit, so nobody who must know is left out. */
         listAdministratorsWithUsers: (tenantId: string) =>
           attempt(() =>

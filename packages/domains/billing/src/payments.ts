@@ -73,8 +73,9 @@ export class StripePayments extends Context.Service<
     readonly createCheckoutSession: (
       input: Stripe.Checkout.SessionCreateParams,
     ) => Effect.Effect<Pick<Stripe.Checkout.Session, "url">, DomainError>;
+    /** Every invoice of one customer, newest first. */
     readonly listInvoices: (
-      input: Stripe.InvoiceListParams,
+      customer: string,
     ) => Effect.Effect<ReadonlyArray<BillingInvoice>, DomainError>;
   }
 >()("@domains/billing/payments/StripePayments") {}
@@ -107,9 +108,12 @@ export const stripePaymentsLayer = (secret?: string) => {
       call((stripe) => stripe.billingPortal.sessions.create(input)),
     createCheckoutSession: (input) =>
       call((stripe) => stripe.checkout.sessions.create(input)),
-    listInvoices: (input) =>
-      call((stripe) => stripe.invoices.list(input)).pipe(
-        Effect.map((response) => response.data),
+    // The SDK reads page after page. It stops at 10,000, which no customer gets near.
+    listInvoices: (customer) =>
+      call((stripe) =>
+        stripe.invoices
+          .list({ customer, limit: 100 })
+          .autoPagingToArray({ limit: 10_000 }),
       ),
   });
 };

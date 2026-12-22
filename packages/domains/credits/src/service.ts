@@ -11,7 +11,7 @@ import {
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
 import { runListQuery } from "@tx-agent-kit/query/drizzle";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq, sum } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
   CreditLedgerListQuery,
@@ -487,6 +487,14 @@ export class Credits extends Context.Service<Credits>()(
                 : failure("unavailable", err.message),
             ),
           ),
+        /** All credits this organization ever used. */
+        usedCredits: () =>
+          attempt(() =>
+            db
+              .select({ total: sum(usageRecords.amount).mapWith(Number) })
+              .from(usageRecords)
+              .where(eq(usageRecords.tenantId, tenantId)),
+          ).pipe(Effect.map(([row]) => row?.total ?? 0)),
         freeze: (frozen: boolean) =>
           attempt(() =>
             db

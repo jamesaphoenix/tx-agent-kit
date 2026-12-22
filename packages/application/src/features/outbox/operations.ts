@@ -7,7 +7,7 @@ import * as contract from "./contract";
 
 export const jobsOperations = {
   drainJobs: implement(contract.drainJobs, (c, i) =>
-    drainTenantEvents(c.env, i.tenantId, 100).pipe(Effect.as({ ok: true })),
+    drainTenantEvents(c.env, i.tenantId).pipe(Effect.as({ ok: true })),
   ),
   listJobs: implement(contract.listJobs, (c, i) =>
     inTenant(

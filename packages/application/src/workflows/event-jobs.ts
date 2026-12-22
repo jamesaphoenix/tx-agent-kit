@@ -90,7 +90,7 @@ export function eventRecipients(
         // Billing news is for the people who can act on it, and none of them may miss it.
         event.type.startsWith("billing.")
           ? s.listAdministratorsWithUsers(tenantId)
-          : s.listMembersWithUsers(tenantId, 100),
+          : s.listMembersWithUsers(tenantId),
       ),
       Organizations.Live,
     );
@@ -106,7 +106,7 @@ export function eventRecipients(
     const voters = yield* inTenant(
       env,
       tenantId,
-      FeatureBoard.use((s) => s.voters(featureId, 100)),
+      FeatureBoard.use((s) => s.voters(featureId)),
       FeatureBoard.Live,
     );
     const ids = new Set(voters.map((v) => v.userId));
@@ -216,7 +216,6 @@ export interface DrainTenantEventsResult {
 export function drainTenantEvents(
   env: EdgeEnv,
   tenantId: string,
-  limit = 100,
 ): Effect.Effect<DrainTenantEventsResult, DomainError> {
   return Effect.gen(function* () {
     const { rows, database } = yield* withTenantLayer(
@@ -225,12 +224,8 @@ export function drainTenantEvents(
       Outbox.Live,
       (_placement, database) =>
         Effect.gen(function* () {
-          const outbox = yield* Outbox;
-          const rows = yield* outbox.pending(
-            Number.MAX_SAFE_INTEGER,
-            limit,
-            [...supportedEvents],
-          );
+          // None of these is a native.* event, so this never hijacks a Temporal delivery.
+          const rows = yield* Outbox.use((s) => s.pending([...supportedEvents]));
           return { rows, database };
         }),
     );
@@ -238,11 +233,7 @@ export function drainTenantEvents(
     let processed = 0;
     let failed = 0;
 
-    // Exclude native.* events (matching apps/worker) so drainJobs never hijacks Temporal deliveries.
     for (const row of rows) {
-      if (row.type.startsWith("native.") || !supportedEvents.has(row.type)) {
-        continue;
-      }
       const outcome = yield* Effect.gen(function* () {
         const event = yield* loadDomainEvent(env, tenantId, row.id);
         const trace: TraceCarrier | undefined = event.traceContext ?? undefined;

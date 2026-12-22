@@ -13,7 +13,13 @@ const credit = <A>(
 ) => inTenant(c.env, i.tenantId, Credits.use(fn), Credits.Live);
 
 export const creditsOperations = {
-  getCreditAccount: implement(contract.getCreditAccount, (c, i) => credit(c, i, (s) => s.account())),
+  getCreditAccount: implement(contract.getCreditAccount, (c, i) =>
+    credit(c, i, (s) =>
+      Effect.gen(function* () {
+        return { ...(yield* s.account()), usedCredits: yield* s.usedCredits() };
+      }),
+    ),
+  ),
   getCreditLedger: implement(contract.getCreditLedger, (c, i) =>
     credit(c, i, (s) => s.ledgerPage(i)),
   ),

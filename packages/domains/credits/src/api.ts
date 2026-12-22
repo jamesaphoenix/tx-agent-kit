@@ -32,6 +32,11 @@ export const CreditAccountSchema = publicRecord(
   },
 );
 
+/** An account together with all credits it ever used. */
+export const CreditBalanceSchema = CreditAccountSchema.pipe(
+  Schema.fieldsAssign({ usedCredits: Schema.Finite }),
+);
+
 export const LedgerEntrySchema = publicRecord(
   createSelectSchema(creditLedger),
   {

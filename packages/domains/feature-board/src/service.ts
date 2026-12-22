@@ -44,7 +44,8 @@ export class FeatureBoard extends Context.Service<FeatureBoard>()(
                 : failure("unavailable", err.message),
             ),
           ),
-        voters: (featureId: string, limit = 100) =>
+        /** Every voter, without a limit, so nobody misses news about the feature. */
+        voters: (featureId: string) =>
           attempt(() =>
             db
               .select({ userId: votes.userId })
