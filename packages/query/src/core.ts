@@ -717,7 +717,9 @@ export function defineListQuery<
   const { sorts: _sorts, filters: _filters, ...paging } = InputSchema.fields;
   const QuerySchema = Schema.Struct({
     ...paging,
-    sorts: Schema.optional(Schema.String),
+    sorts: Schema.optional(
+      Schema.String.annotate({ description: "field:asc or field:desc, separated by commas" }),
+    ),
     ...Object.fromEntries(
       Object.entries(spec.filters).flatMap(([field, { schema }]) =>
         Object.entries(schema.fields).map(([op, value]) => [`filter.${field}.${op}`, value]),
