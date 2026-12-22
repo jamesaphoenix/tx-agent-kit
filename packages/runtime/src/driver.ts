@@ -34,7 +34,7 @@ queryTypes.setTypeParser(20, parseInteger);
 queryTypes.setTypeParser(1700, parseNumeric);
 
 interface BatchQuery {
-  toSQL(): Pick<ReturnType<SQL["toQuery"]>, "sql" | "params">;
+  toSQL: () => Pick<ReturnType<SQL["toQuery"]>, "sql" | "params">;
 }
 
 export type DatabaseClient = NodePgDatabase & {

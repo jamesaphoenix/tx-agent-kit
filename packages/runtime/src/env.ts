@@ -44,8 +44,8 @@ export interface KeyValueStore {
 
 export interface ObjectStoreItem {
   readonly body: ReadableStream<Uint8Array> | null;
-  arrayBuffer(): Promise<ArrayBuffer>;
-  text(): Promise<string>;
+  arrayBuffer: () => Promise<ArrayBuffer>;
+  text: () => Promise<string>;
   readonly customMetadata?: Record<string, string>;
 }
 

@@ -1481,11 +1481,11 @@ export interface NodeWritableResponse {
   readonly headersSent?: boolean;
   readonly destroyed: boolean;
   readonly writableEnded: boolean;
-  setHeader(name: string, value: string | readonly string[]): void;
-  write(chunk: Uint8Array): boolean;
-  end(): void;
-  once(event: string, listener: () => void): void;
-  off(event: string, listener: () => void): void;
+  setHeader: (name: string, value: string | readonly string[]) => void;
+  write: (chunk: Uint8Array) => boolean;
+  end: () => void;
+  once: (event: string, listener: () => void) => void;
+  off: (event: string, listener: () => void) => void;
 }
 
 function waitForDrainOrClose(res: NodeWritableResponse): Promise<boolean> {

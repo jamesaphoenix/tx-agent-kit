@@ -183,37 +183,37 @@ export interface DrizzleOffsetChain<Row>
 
 export interface DrizzleLimitChain<Row>
   extends PromiseLike<ReadonlyArray<Row>> {
-  offset(offset: number): DrizzleOffsetChain<Row>;
+  offset: (offset: number) => DrizzleOffsetChain<Row>;
 }
 
 export interface DrizzleOrderByChain<Row>
   extends PromiseLike<ReadonlyArray<Row>> {
-  limit(limit: number): DrizzleLimitChain<Row>;
+  limit: (limit: number) => DrizzleLimitChain<Row>;
 }
 
 export interface DrizzleWhereChain<Row>
   extends PromiseLike<ReadonlyArray<Row>> {
-  orderBy(...columns: Array<SQL>): DrizzleOrderByChain<Row>;
-  limit(limit: number): DrizzleLimitChain<Row>;
+  orderBy: (...columns: Array<SQL>) => DrizzleOrderByChain<Row>;
+  limit: (limit: number) => DrizzleLimitChain<Row>;
 }
 
 export interface DrizzleSelectFromChain<Row>
   extends PromiseLike<ReadonlyArray<Row>> {
-  where(where: SQL | undefined): DrizzleWhereChain<Row>;
-  orderBy(...columns: Array<SQL>): DrizzleOrderByChain<Row>;
+  where: (where: SQL | undefined) => DrizzleWhereChain<Row>;
+  orderBy: (...columns: Array<SQL>) => DrizzleOrderByChain<Row>;
 }
 
 export interface DrizzleCountFromChain {
-  where(
+  where: (
     where: SQL | undefined,
-  ): PromiseLike<ReadonlyArray<{ readonly count: number }>>;
+  ) => PromiseLike<ReadonlyArray<{ readonly count: number }>>;
 }
 
 export interface DrizzleListDatabase<TTable extends Table> {
-  select(): {
-    from(table: TTable): DrizzleSelectFromChain<TableRow<TTable>>;
+  select: () => {
+    from: (table: TTable) => DrizzleSelectFromChain<TableRow<TTable>>;
   };
-  $count(source: TTable, filters?: SQL): PromiseLike<number>;
+  $count: (source: TTable, filters?: SQL) => PromiseLike<number>;
 }
 
 export interface RunListQueryScope extends TableQueryScope {}

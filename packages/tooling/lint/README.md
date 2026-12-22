@@ -37,8 +37,10 @@ The root `.oxlintrc.json` loads `plugin.mjs`. Custom rules visit the AST already
 | `typescript/consistent-type-assertions` | `error`                         | No `as T` or `<T>x` anywhere, tests included; `as const` is allowed |
 | `typescript/no-non-null-assertion`      | `error`                         | No `x!`; narrow or assert the value exists |
 | `typescript/no-explicit-any`            | `error`                         | No explicit `any` anywhere, tests included |
+| `typescript/no-unsafe-function-type`    | `error`                         | No `Function` type; write the parameters and the result |
+| `typescript/method-signature-style`     | `error`                         | Write `save: (note: Note) => void`, not `save(note: Note): void`. TypeScript lets the method form accept an implementation that takes fewer inputs |
 | `typescript/no-unsafe-*`                | `error`                         | Type-aware: a value typed `any` by a library cannot be returned, assigned, passed, called or read in production code. Tests are exempt because Vitest matchers return `any` |
-| `agent-kit/no-type-escapes`             | `error`                         | No written type predicate, `!` on a declaration, overload or `declare`. `legacy` lists the files whose overloads a library's shape requires; `packages/query/src/narrow.ts` holds the only predicates |
+| `agent-kit/no-type-escapes`             | `error`                         | No written type predicate, `!` on a declaration, overload or `declare`, and no import that reaches Effect's `cast` or `hole`. `legacy` lists the files whose overloads a library's shape requires; `packages/query/src/narrow.ts` holds the only predicates |
 
 Each custom rule has a co-located `*.test.ts` using Oxlint's native RuleTester. `plugin.test.ts` also invokes the real CLI with the real configuration against disposable files, proving registration, diagnostics, native-rule scope and nested-directory execution. Preserve these assertions when changing enforcement.
 

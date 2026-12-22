@@ -635,14 +635,14 @@ export async function runMaintenanceSweep(
 }
 
 export interface OutboxListenClient {
-  onError(listener: () => void): void;
-  onEnd(listener: () => void): void;
-  onNotification(listener: (channel: string) => void): void;
-  connect(): Promise<void>;
-  query(
+  onError: (listener: () => void) => void;
+  onEnd: (listener: () => void) => void;
+  onNotification: (listener: (channel: string) => void) => void;
+  connect: () => Promise<void>;
+  query: (
     text: string,
-  ): Promise<{ readonly rows: readonly { readonly channel?: string }[] }>;
-  end(): Promise<void>;
+  ) => Promise<{ readonly rows: readonly { readonly channel?: string }[] }>;
+  end: () => Promise<void>;
 }
 
 function wrapPgListenClient(pgClient: PgClient): OutboxListenClient {
