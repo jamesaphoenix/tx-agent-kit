@@ -67,4 +67,18 @@ Both PostHog and Sentry are built into the stack as optional, env-gated integrat
 - **Web PostHog (`apps/web/src/lib/product-analytics.ts`)**: lazily imports `posthog-js` only when `VITE_POSTHOG_KEY` is set (default EU host `https://eu.i.posthog.com`). Session replay is gated at the SDK level (`disable_session_recording` + `startSessionRecording`/`stopSessionRecording`) so replays only run on funnel pages (`/pricing`, `/sign-up`, `/sign-in`, `/forgot-password`, `/reset-password`, `/invite/*`, `/authorize`, `/device`, `/onboarding`) and for signed-in users, never on logged-out public website/SEO pages (`/`, `/blog/*`, `/feedback`, `/roadmap`, `/changelog`, `/terms`, `/privacy`, `/unsubscribe/*`). Inputs are masked (`maskAllInputs: true`) and active replay URLs flow into the Feedback Growth Hub dialog.
 - **Server PostHog (`packages/runtime/src/product-analytics.ts`)**: `captureServerEvent` posts to PostHog's HTTP `/capture/` endpoint when `POSTHOG_API_KEY` is configured and swallows transport failures.
 - **Web Sentry (`apps/web/src/lib/sentry.ts`)**: lazily imports `@sentry/browser` when `VITE_SENTRY_DSN` or `VITE_SENTRY_SPOTLIGHT=true` is set, with `sendDefaultPii: false`, query-string stripping in `beforeSend`, and user ID syncing on sign-in/sign-out.
-- **Server Sentry (`packages/runtime/src/sentry.ts` + `apps/api/src/middleware/telemetry.ts`)**: `captureServerException` reports 5xx and unhandled HTTP failures via Sentry's Envelope API (or local Spotlight when `SENTRY_SPOTLIGHT=true`), redacting secrets with `redactTelemetry` and attaching the active W3C `trace_id`/`span_id`.
+- **Server Sentry (`packages/runtime/src/sentry.ts`)**: when `SENTRY_DSN` is set, `captureServerException` sends failures via Sentry's Envelope API (or local Spotlight when `SENTRY_SPOTLIGHT=true`), redacting secrets with `redactTelemetry` and attaching the active W3C `trace_id`/`span_id`. The API reports 5xx and unhandled failures. Background work reports a failure once, after its last retry, as listed below.
+
+### Background failures in Sentry
+
+| Error type | What happened |
+| --- | --- |
+| `WorkerStepFailed` | A step the worker repeats failed five runs in a row. The `step` tag names it, such as `sendPendingEmails` or `drainPendingEvents`. It is reported again only after it has worked in between |
+| `EventDeliveryFailed` | An outbox event failed for five days and will not be tried again. The `event` tag names its type |
+| `EmailExpired` | Email stayed unsent for 23 hours and was dropped |
+| `NativeJobFailed` | A Temporal job failed its last attempt |
+| `NativeJobUnfinished` | No worker finished a ready Temporal job before its deadline |
+| `NativeDeliveryFailed` | Temporal did not accept a job event for five days |
+| `NativeProcessFailed` | The worker process could not start, or stopped with an error |
+
+These reports carry fixed text, a step or target name and an error code. Never add an error message, address or tenant ID: `redactTelemetry` removes credentials, not personal data.
