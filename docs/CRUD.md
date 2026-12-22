@@ -58,7 +58,7 @@ To read a list, here 50 open rows by title:
 - Send the same input with `cursor` set to `nextCursor` for the next page, or to `prevCursor` for the one before. Each is null when there is no such page.
 - A cursor belongs to one scope (`tenantId` / `workspaceId`), sort and set of filters. After changing any of them, start again without a cursor. Otherwise the API answers 400.
 - An unknown query parameter is a 400 too, so a misspelled filter never returns unfiltered rows.
-- Server code that must reach every row, such as a notice to all members, calls `readEveryPage`.
+- A client that needs every row, such as the organization switcher, calls `readEveryPage`. Server code that must reach every row, such as a notice to all members, uses a query without a limit.
 
 ## Web and tests
 
