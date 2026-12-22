@@ -1,8 +1,15 @@
+import { Automations } from "@domains/automation";
 import { Billing, canStillBill } from "@domains/billing";
+import { Campaigns } from "@domains/email";
 import { Organizations } from "@domains/organization";
 import { attempt, failure } from "@tx-agent-kit/runtime";
 import { Effect, Layer } from "effect";
-import { inControl, type SignedInContext } from "../platform/context";
+import {
+  inControl,
+  inTenant,
+  placeTenant,
+  type SignedInContext,
+} from "../platform/context";
 import { billingLayer } from "../platform/layers";
 
 /** Delete an organization for its owner, refusing while a subscription still bills for it. */
@@ -26,6 +33,26 @@ export const deleteOrganization = (c: SignedInContext, tenantId: string) =>
         "conflict",
         "Cancel the subscription before deleting the organization.",
       );
+    // Nobody can turn these off once the organization is gone, so they go first. If a step
+    // fails, the organization is still there and its owner can delete it again.
+    yield* inControl(
+      c.env,
+      Billing.use((s) => s.disableRecharge(tenantId)),
+      billingLayer(c.env),
+    );
+    // An organization whose creation stopped halfway has no tenant database yet.
+    yield* placeTenant(c.env, tenantId, c.env.DEFAULT_SHARD);
+    yield* inTenant(
+      c.env,
+      tenantId,
+      Effect.gen(function* () {
+        const automations = yield* Automations;
+        const campaigns = yield* Campaigns;
+        yield* automations.pauseAll();
+        yield* campaigns.cancelAll();
+      }),
+      Layer.mergeAll(Automations.Live, Campaigns.Live),
+    );
     yield* attempt(() =>
       c.auth.api.deleteOrganization({
         headers: c.actor.headers,

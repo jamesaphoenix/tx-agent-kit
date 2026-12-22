@@ -70,6 +70,34 @@ export class Campaigns extends Context.Service<Campaigns>()(
             .onConflictDoNothing()
             .returning({ id: enrollments.id }),
         ).pipe(Effect.map((rows) => rows.length));
+      /** End one campaign, or every campaign without an id, together with what it still has to send. */
+      const stop = (id?: string) => {
+        const now = Date.now();
+        return attempt(() =>
+          db.batch([
+            db
+              .update(campaigns)
+              .set({ cancelledAt: now })
+              .where(
+                and(
+                  eq(campaigns.tenantId, tenantId),
+                  id === undefined ? undefined : eq(campaigns.id, id),
+                  isNull(campaigns.cancelledAt),
+                ),
+              ),
+            db
+              .update(enrollments)
+              .set({ completedAt: now })
+              .where(
+                and(
+                  eq(enrollments.tenantId, tenantId),
+                  id === undefined ? undefined : eq(enrollments.campaignId, id),
+                  isNull(enrollments.completedAt),
+                ),
+              ),
+          ]),
+        );
+      };
       return {
         list: () =>
           attempt(() =>
@@ -197,33 +225,8 @@ export class Campaigns extends Context.Service<Campaigns>()(
             }
             return enrolled;
           }),
-        cancel: (id: string) => {
-          const now = Date.now();
-          return attempt(() =>
-            db.batch([
-              db
-                .update(campaigns)
-                .set({ cancelledAt: now })
-                .where(
-                  and(
-                    eq(campaigns.tenantId, tenantId),
-                    eq(campaigns.id, id),
-                    isNull(campaigns.cancelledAt),
-                  ),
-                ),
-              db
-                .update(enrollments)
-                .set({ completedAt: now })
-                .where(
-                  and(
-                    eq(enrollments.tenantId, tenantId),
-                    eq(enrollments.campaignId, id),
-                    isNull(enrollments.completedAt),
-                  ),
-                ),
-            ]),
-          ).pipe(Effect.as({ ok: true }));
-        },
+        cancel: (id: string) => stop(id).pipe(Effect.as({ ok: true })),
+        cancelAll: () => stop().pipe(Effect.asVoid),
       };
     }),
   },

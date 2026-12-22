@@ -124,6 +124,13 @@ export class Automations extends Context.Service<Automations>()(
                 and(eq(automations.tenantId, tenantId), eq(automations.id, id)),
               ),
           ).pipe(Effect.as({ ok: true })),
+        pauseAll: () =>
+          attempt(() =>
+            db
+              .update(automations)
+              .set({ enabled: false })
+              .where(eq(automations.tenantId, tenantId)),
+          ).pipe(Effect.asVoid),
         history: (id: string) =>
           attempt(() =>
             db

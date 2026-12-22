@@ -321,6 +321,13 @@ export class Billing extends Context.Service<Billing>()(
             );
             return { ok: true };
           }),
+        disableRecharge: (tenantId: string) =>
+          attempt(() =>
+            db
+              .update(billingPreferences)
+              .set({ enabled: false })
+              .where(eq(billingPreferences.tenantId, tenantId)),
+          ).pipe(Effect.asVoid),
         publicKey: () =>
           Effect.succeed({ key: config.STRIPE_PUBLISHABLE_KEY ?? null }),
         history: (tenantId: string) =>
