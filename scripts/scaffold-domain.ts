@@ -154,8 +154,8 @@ const Resource = Schema.Struct({
   id: Schema.String${scopeFields},
 });
 
-export const ${id}Operations = [
-  op(
+export const ${id}Operations = {
+  ${id}_list: op(
     "${id}_list",
     "${name} list",
     "GET",
@@ -186,7 +186,7 @@ export const ${id}Operations = [
       group: "${id}",
     },
   ),
-  op(
+  ${id}_get: op(
     "${id}_get",
     "${name} get",
     "GET",
@@ -214,7 +214,7 @@ export const ${id}Operations = [
       group: "${id}",
     },
   ),
-  op(
+  ${id}_create: op(
     "${id}_create",
     "${name} create",
     "POST",
@@ -242,7 +242,7 @@ export const ${id}Operations = [
       group: "${id}",
     },
   ),
-  op(
+  ${id}_update: op(
     "${id}_update",
     "${name} update",
     "PATCH",
@@ -270,7 +270,7 @@ export const ${id}Operations = [
       group: "${id}",
     },
   ),
-  op(
+  ${id}_remove: op(
     "${id}_remove",
     "${name} remove",
     "DELETE",
@@ -298,7 +298,7 @@ export const ${id}Operations = [
       group: "${id}",
     },
   ),
-];
+};
 ${generated.resource}`,
 );
 

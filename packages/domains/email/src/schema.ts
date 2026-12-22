@@ -1,6 +1,7 @@
 import {
   index,
   integer,
+  json,
   table,
   text,
   uniqueIndex,
@@ -47,7 +48,7 @@ export const campaigns = table(
     tenantId: text("tenant_id").notNull(),
     name: text("name").notNull(),
     trigger: text("trigger").notNull(),
-    steps: text("steps", { mode: "json" })
+    steps: json("steps")
       .$type<{ delayMs: number; subject: string; body: string }[]>()
       .notNull(),
     createdAt: integer("created_at").notNull(),

@@ -19,8 +19,8 @@ import {
   toListQueryInput,
 } from "./shared";
 
-export const emailOperations = [
-  op(
+export const emailOperations = {
+  getEmailDeliveryStatus: op(
     "getEmailDeliveryStatus",
     "email status",
     "GET",
@@ -38,7 +38,7 @@ export const emailOperations = [
       admin: true,
     },
   ),
-  op(
+  emailPreviews: op(
     "emailPreviews",
     "email previews",
     "GET",
@@ -67,7 +67,7 @@ export const emailOperations = [
       admin: true,
     },
   ),
-  op(
+  emailPreferences: op(
     "emailPreferences",
     "email preferences",
     "GET",
@@ -99,7 +99,7 @@ export const emailOperations = [
       },
     },
   ),
-  op(
+  setEmailPreferences: op(
     "setEmailPreferences",
     "email subscribe",
     "PATCH",
@@ -131,4 +131,4 @@ export const emailOperations = [
       },
     },
   ),
-];
+};

@@ -54,7 +54,7 @@ describe("domain-templates", () => {
     ];
     const schema = domainSchemaSource("fixture_notes", "workspace", fields);
     expect(schema).toContain('workspaceId: text("workspace_id").notNull()');
-    expect(schema).toContain('published: integer("published", { mode: "boolean" }).notNull()');
+    expect(schema).toContain('published: boolean("published").notNull()');
 
     const ext = domainExtensions(
       "fixture-notes",

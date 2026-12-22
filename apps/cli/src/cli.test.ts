@@ -22,10 +22,8 @@ import {
 import type {
   Capability,
   Operation,
-  OperationById,
-  OperationId,
 } from "@tx-agent-kit/application";
-import type { DomainError, JsonValue } from "@tx-agent-kit/runtime";
+import type { JsonValue } from "@tx-agent-kit/runtime";
 import { env as testEnv } from "@tx-agent-kit/runtime/testing";
 import {
   CliCommandError,
@@ -282,21 +280,17 @@ const makeTestHarness = (
 const decodeOutput = <A>(schema: Schema.Decoder<A>, text: string): A =>
   Schema.decodeUnknownSync(Schema.fromJsonString(schema))(text);
 
-/** Answers the operations seeding calls: nothing exists yet, and each create returns its id. */
-const seedExecute = (
+/** Nothing exists yet, and each create returns its id. */
+const seedOrganizations = (
   organizationId: string,
   workspaceId: string,
-): SeedApplication["execute"] => {
-  function execute<Id extends OperationId>(
-    id: Id,
-  ): Effect.Effect<OperationById[Id]["output"]["Type"], DomainError>;
-  function execute(id: string) {
-    if (id === "createOrganization") return Effect.succeed({ id: organizationId });
-    if (id === "createWorkspace") return Effect.succeed({ id: workspaceId });
-    return Effect.succeed(id.startsWith("list") ? [] : {});
-  }
-  return execute;
-};
+): SeedApplication["organizations"] => ({
+  list: () => Effect.succeed([]),
+  create: () => Effect.succeed({ id: organizationId }),
+  listWorkspaces: () => Effect.succeed([]),
+  createWorkspace: () => Effect.succeed({ id: workspaceId }),
+  listMembers: () => Effect.succeed([]),
+});
 
 describe("tx-kit Effect 4 CLI", () => {
   const tempDirs: string[] = [];
@@ -904,7 +898,7 @@ describe("tx-kit Effect 4 CLI", () => {
             addTeamMember: async () => ({ ok: true }),
           },
         },
-        execute: seedExecute("org_live", "ws_live"),
+        organizations: seedOrganizations("org_live", "ws_live"),
         seedLocalCredits: (tenantId: string) =>
           Effect.succeed({
             account: {
@@ -1156,7 +1150,7 @@ describe("tx-kit Effect 4 CLI", () => {
             addTeamMember: async () => ({ ok: true }),
           },
         },
-        execute: seedExecute("org_race", "ws_race"),
+        organizations: seedOrganizations("org_race", "ws_race"),
         seedLocalCredits: (tenantId: string) =>
           Effect.succeed({
             account: {

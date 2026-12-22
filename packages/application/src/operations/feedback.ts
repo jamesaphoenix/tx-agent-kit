@@ -14,8 +14,8 @@ import { inControl } from "../context";
 import { op } from "../operation";
 import { Empty, ID, Ok, signedIn, systemAdmin } from "./shared";
 
-export const feedbackOperations = [
-  op(
+export const feedbackOperations = {
+  getFeedbackAccess: op(
     "getFeedbackAccess",
     "feedback access",
     "GET",
@@ -42,7 +42,7 @@ export const feedbackOperations = [
       group: "feedback",
     },
   ),
-  op(
+  createFeedback: op(
     "createFeedback",
     "feedback create",
     "POST",
@@ -66,7 +66,7 @@ export const feedbackOperations = [
       group: "feedback",
     },
   ),
-  op(
+  voteFeedback: op(
     "voteFeedback",
     "feedback vote",
     "POST",
@@ -90,7 +90,7 @@ export const feedbackOperations = [
       group: "feedback",
     },
   ),
-  op(
+  unvoteFeedback: op(
     "unvoteFeedback",
     "feedback unvote",
     "DELETE",
@@ -114,7 +114,7 @@ export const feedbackOperations = [
       group: "feedback",
     },
   ),
-  op(
+  feedbackStatus: op(
     "feedbackStatus",
     "feedback status",
     "PATCH",
@@ -152,7 +152,7 @@ export const feedbackOperations = [
       group: "feedback",
     },
   ),
-  op(
+  commentFeedback: op(
     "commentFeedback",
     "feedback comment",
     "POST",
@@ -182,7 +182,7 @@ export const feedbackOperations = [
       group: "feedback",
     },
   ),
-  op(
+  submitFeedbackReport: op(
     "submitFeedbackReport",
     "feedback report",
     "POST",
@@ -206,7 +206,7 @@ export const feedbackOperations = [
       group: "feedback",
     },
   ),
-  op(
+  upsertFeedbackRating: op(
     "upsertFeedbackRating",
     "feedback rate",
     "POST",
@@ -230,4 +230,4 @@ export const feedbackOperations = [
       group: "feedback",
     },
   ),
-];
+};

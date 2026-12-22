@@ -16,8 +16,8 @@ import {
   TenantList,
   toListQueryInput,
 } from "./shared";
-export const automationsOperations = [
-  op(
+export const automationsOperations = {
+  listAutomations: op(
     "listAutomations",
     "automations list",
     "GET",
@@ -47,7 +47,7 @@ export const automationsOperations = [
       module: "automations",
     },
   ),
-  op(
+  createAutomation: op(
     "createAutomation",
     "automations create",
     "POST",
@@ -80,7 +80,7 @@ export const automationsOperations = [
       module: "automations",
     },
   ),
-  op(
+  pauseAutomation: op(
     "pauseAutomation",
     "automations pause",
     "PATCH",
@@ -105,7 +105,7 @@ export const automationsOperations = [
       module: "automations",
     },
   ),
-  op(
+  automationHistory: op(
     "automationHistory",
     "automations history",
     "GET",
@@ -135,4 +135,4 @@ export const automationsOperations = [
       module: "automations",
     },
   ),
-];
+};

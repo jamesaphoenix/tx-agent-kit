@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect";
 import { op } from "../operation";
 import { Empty } from "./shared";
-export const healthOperations = [
-  op(
+export const healthOperations = {
+  health: op(
     "health",
     "health",
     "GET",
@@ -21,4 +21,4 @@ export const healthOperations = [
       public: true,
     },
   ),
-];
+};

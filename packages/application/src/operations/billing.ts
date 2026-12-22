@@ -12,8 +12,35 @@ import { billingLayer } from "../layers";
 import { op } from "../operation";
 import { Ok, Tenant } from "./shared";
 
-export const billingOperations = [
+/** The three Stripe pages differ only by mode; each answers with the URL to send the browser to. */
+const stripePage = <Mode extends "checkout" | "portal" | "topup">(mode: Mode) =>
   op(
+    mode,
+    `billing ${mode}`,
+    "POST",
+    `/api/organizations/:tenantId/billing/${mode}`,
+    Tenant,
+    Schema.Struct({ url: Schema.String }),
+    (c, i) =>
+      inControl(
+        c.env,
+        Billing.use((s) => s.checkout(i.tenantId, mode)),
+        billingLayer(c.env),
+      ),
+    {
+      effects: {
+        readOnly: false,
+        billable: false,
+        destructive: false,
+        idempotent: false,
+      },
+      admin: true,
+      group: "billing",
+    },
+  );
+
+export const billingOperations = {
+  getSubscription: op(
     "getSubscription",
     "billing subscription",
     "GET",
@@ -36,7 +63,7 @@ export const billingOperations = [
       group: "billing",
     },
   ),
-  op(
+  getBillingCapabilities: op(
     "getBillingCapabilities",
     "billing capabilities",
     "GET",
@@ -59,33 +86,10 @@ export const billingOperations = [
       group: "billing",
     },
   ),
-  ...(["checkout", "portal", "topup"] as const).map((mode) =>
-    op(
-      mode,
-      `billing ${mode}`,
-      "POST",
-      `/api/organizations/:tenantId/billing/${mode}`,
-      Tenant,
-      Schema.Struct({ url: Schema.String }),
-      (c, i) =>
-        inControl(
-          c.env,
-          Billing.use((s) => s.checkout(i.tenantId, mode)),
-          billingLayer(c.env),
-        ),
-      {
-        effects: {
-          readOnly: false,
-          billable: false,
-          destructive: false,
-          idempotent: false,
-        },
-        admin: true,
-        group: "billing",
-      },
-    ),
-  ),
-  op(
+  checkout: stripePage("checkout"),
+  portal: stripePage("portal"),
+  topup: stripePage("topup"),
+  getRecharge: op(
     "getRecharge",
     "billing recharge",
     "GET",
@@ -109,7 +113,7 @@ export const billingOperations = [
       group: "billing",
     },
   ),
-  op(
+  updateRecharge: op(
     "updateRecharge",
     "billing recharge-settings",
     "PATCH",
@@ -133,7 +137,7 @@ export const billingOperations = [
       group: "billing",
     },
   ),
-  op(
+  getStripePublicKey: op(
     "getStripePublicKey",
     "billing public-key",
     "GET",
@@ -156,7 +160,7 @@ export const billingOperations = [
       group: "billing",
     },
   ),
-  op(
+  billingHistory: op(
     "billingHistory",
     "billing history",
     "GET",
@@ -180,4 +184,4 @@ export const billingOperations = [
       group: "billing",
     },
   ),
-];
+};

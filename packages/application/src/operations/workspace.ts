@@ -16,8 +16,8 @@ import {
   workspace,
 } from "./shared";
 
-export const workspaceOperations = [
-  op(
+export const workspaceOperations = {
+  listWorkspaces: op(
     "listWorkspaces",
     "workspace list",
     "GET",
@@ -44,7 +44,7 @@ export const workspaceOperations = [
       },
     },
   ),
-  op(
+  createWorkspace: op(
     "createWorkspace",
     "workspace create",
     "POST",
@@ -71,7 +71,7 @@ export const workspaceOperations = [
       admin: true,
     },
   ),
-  op(
+  listWorkspaceMembers: op(
     "listWorkspaceMembers",
     "workspace members",
     "GET",
@@ -95,7 +95,7 @@ export const workspaceOperations = [
       },
     },
   ),
-  op(
+  getWorkspace: op(
     "getWorkspace",
     "workspace get",
     "GET",
@@ -125,7 +125,7 @@ export const workspaceOperations = [
       },
     },
   ),
-  op(
+  updateWorkspace: op(
     "updateWorkspace",
     "workspace update",
     "PATCH",
@@ -156,7 +156,7 @@ export const workspaceOperations = [
       admin: true,
     },
   ),
-  op(
+  deleteWorkspace: op(
     "deleteWorkspace",
     "workspace delete",
     "DELETE",
@@ -184,7 +184,7 @@ export const workspaceOperations = [
       admin: true,
     },
   ),
-  op(
+  assignWorkspaceMember: op(
     "assignWorkspaceMember",
     "workspace assign",
     "POST",
@@ -229,7 +229,7 @@ export const workspaceOperations = [
       admin: true,
     },
   ),
-  op(
+  unassignWorkspaceMember: op(
     "unassignWorkspaceMember",
     "workspace unassign",
     "DELETE",
@@ -261,4 +261,4 @@ export const workspaceOperations = [
       admin: true,
     },
   ),
-];
+};

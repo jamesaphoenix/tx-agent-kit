@@ -1,4 +1,4 @@
-import { integer, table, text } from "@tx-agent-kit/runtime/schema";
+import { boolean, integer, table, text } from "@tx-agent-kit/runtime/schema";
 
 export const subscriptions = table("subscriptions", {
   tenantId: text("tenant_id").primaryKey(),
@@ -11,7 +11,7 @@ export const subscriptions = table("subscriptions", {
 
 export const billingPreferences = table("billing_preferences", {
   tenantId: text("tenant_id").primaryKey(),
-  enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
+  enabled: boolean("enabled").notNull().default(false),
   threshold: integer("threshold").notNull().default(200),
   monthlyLimitCents: integer("monthly_limit_cents").notNull().default(10000),
   lastAttemptAt: integer("last_attempt_at").notNull().default(0),

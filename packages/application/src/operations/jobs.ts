@@ -5,8 +5,8 @@ import { drainTenantEvents } from "../event-jobs";
 import { op } from "../operation";
 import { Ok, Tenant } from "./shared";
 
-export const jobsOperations = [
-  op(
+export const jobsOperations = {
+  drainJobs: op(
     "drainJobs",
     "jobs drain",
     "POST",
@@ -25,7 +25,7 @@ export const jobsOperations = [
       admin: true,
     },
   ),
-  op(
+  listJobs: op(
     "listJobs",
     "jobs list",
     "GET",
@@ -49,4 +49,4 @@ export const jobsOperations = [
       admin: true,
     },
   ),
-];
+};

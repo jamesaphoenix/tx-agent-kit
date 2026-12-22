@@ -3,12 +3,11 @@ import { Effect, FileSystem, Option, Path, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import {
   createApplication,
-  operations,
+  operationsById,
   type Actor,
   type Operation,
   type OperationById,
   type OperationId,
-  type OperationResult,
 } from "@tx-agent-kit/application";
 import {
   LOCAL_PERSONAS,
@@ -134,6 +133,28 @@ const tryAuth = <A>(
     catch: localFailure("LOCAL_AUTH_FAILED", `${label}: `),
   });
 
+interface Identified {
+  readonly id: string;
+}
+
+/** The organization operations seeding calls, naming only the fields it reads. */
+interface SeedOrganizations {
+  readonly list: (actor: Actor) => Effect.Effect<readonly Identified[], DomainError>;
+  readonly create: (actor: Actor) => Effect.Effect<Identified, DomainError>;
+  readonly listWorkspaces: (
+    tenantId: string,
+    actor: Actor,
+  ) => Effect.Effect<readonly Identified[], DomainError>;
+  readonly createWorkspace: (
+    tenantId: string,
+    actor: Actor,
+  ) => Effect.Effect<Identified, DomainError>;
+  readonly listMembers: (
+    tenantId: string,
+    actor: Actor,
+  ) => Effect.Effect<readonly { readonly userId: string }[], DomainError>;
+}
+
 export interface SeedApplication {
   readonly auth: {
     readonly api: {
@@ -170,11 +191,37 @@ export interface SeedApplication {
       }) => Promise<object>;
     };
   };
-  readonly execute: ReturnType<typeof createApplication>["execute"];
+  readonly organizations: SeedOrganizations;
   readonly seedLocalCredits: ReturnType<
     typeof createApplication
   >["seedLocalCredits"];
 }
+
+const seedApplication = (
+  app: ReturnType<typeof createApplication>,
+): SeedApplication => ({
+  auth: app.auth,
+  seedLocalCredits: app.seedLocalCredits,
+  organizations: {
+    list: (actor) => app.execute("listOrganizations", {}, actor),
+    create: (actor) =>
+      app.execute(
+        "createOrganization",
+        { name: "Development organization", slug: "development" },
+        actor,
+      ),
+    listWorkspaces: (tenantId, actor) =>
+      app.execute("listWorkspaces", { tenantId }, actor),
+    createWorkspace: (tenantId, actor) =>
+      app.execute(
+        "createWorkspace",
+        { tenantId, name: "Development workspace" },
+        actor,
+      ),
+    listMembers: (tenantId, actor) =>
+      app.execute("listMembers", { tenantId }, actor),
+  },
+});
 
 const ensurePersonaSetup = (
   app: SeedApplication,
@@ -259,21 +306,16 @@ const ensurePersonaSetup = (
     };
 
     if (persona === "owner") {
-      const orgs = yield* app.execute("listOrganizations", {}, actor);
+      const orgs = yield* app.organizations.list(actor);
       if (
         !mutableContext.tenantId ||
         !orgs.some((o) => o.id === mutableContext.tenantId)
       ) {
-        const org = yield* app.execute(
-          "createOrganization",
-          { name: "Development organization", slug: "development" },
-          actor,
-        );
+        const org = yield* app.organizations.create(actor);
         mutableContext.tenantId = org.id;
       }
-      const teams = yield* app.execute(
-        "listWorkspaces",
-        { tenantId: mutableContext.tenantId },
+      const teams = yield* app.organizations.listWorkspaces(
+        mutableContext.tenantId,
         actor,
       );
       mutableContext.workspaceId = teams.some(
@@ -282,12 +324,8 @@ const ensurePersonaSetup = (
         ? mutableContext.workspaceId
         : teams[0]?.id;
       if (!mutableContext.workspaceId) {
-        const row = yield* app.execute(
-          "createWorkspace",
-          {
-            tenantId: mutableContext.tenantId,
-            name: "Development workspace",
-          },
+        const row = yield* app.organizations.createWorkspace(
+          mutableContext.tenantId,
           actor,
         );
         mutableContext.workspaceId = row.id;
@@ -296,7 +334,8 @@ const ensurePersonaSetup = (
       yield* app.seedLocalCredits(mutableContext.tenantId, actor);
     } else {
       const ownerOpt = yield* state.readPersonaContext(root, "owner");
-      if (Option.isNone(ownerOpt)) {
+      const tenantId = Option.getOrUndefined(ownerOpt)?.tenantId;
+      if (Option.isNone(ownerOpt) || !tenantId) {
         return yield* new LocalRuntimeError({
           code: "OWNER_NOT_SEEDED",
           message: "Owner persona must be seeded before admin or member.",
@@ -311,18 +350,17 @@ const ensurePersonaSetup = (
       const headers = new Headers({
         authorization: `Bearer ${ownerLogin.token}`,
       });
-      mutableContext.tenantId = owner.tenantId;
+      mutableContext.tenantId = tenantId;
       mutableContext.workspaceId = owner.workspaceId;
-      const members = yield* app.execute(
-        "listMembers",
-        { tenantId: mutableContext.tenantId },
-        { userId: ownerLogin.user.id, headers },
-      );
+      const members = yield* app.organizations.listMembers(tenantId, {
+        userId: ownerLogin.user.id,
+        headers,
+      });
       if (!members.some((m) => m.userId === login.user.id)) {
         yield* tryAuth("addMember", () =>
           app.auth.api.addMember({
             body: {
-              organizationId: mutableContext.tenantId ?? "",
+              organizationId: tenantId,
               userId: login.user.id,
               role: persona === "admin" ? "admin" : "member",
             },
@@ -481,17 +519,20 @@ export const withLocal = <A, E, R>(
         headers: new Headers({ authorization: `Bearer ${token}` }),
       };
 
-      // A lookup by id cannot carry Id through to the decoded output, so the overload states
-      // the per-operation result type the implementation decodes with that operation's schema.
-      function execute<Id extends OperationId>(id: Id, input: LocalOperationInput): Effect.Effect<OperationById[Id]["output"]["Type"], DomainError>;
-      function execute(id: string, input: LocalOperationInput): Effect.Effect<OperationResult<string>, DomainError> {
-        return Effect.gen(function* () {
-          const op: Operation | undefined = operations.find(
-            (entry) => entry.id === id,
-          );
-          if (!op) {
-            return yield* failure("not_found", "Unknown operation");
-          }
+      const decodeOutput = <S extends Schema.Top & { readonly DecodingServices: never }>(
+        output: S,
+        result: JsonValue,
+      ): Effect.Effect<S["Type"], DomainError> =>
+        Schema.decodeUnknownEffect(output)(result).pipe(
+          Effect.mapError(() => failure("unavailable", "Invalid API result")),
+        );
+
+      const execute = <Id extends OperationId>(
+        id: Id,
+        input: LocalOperationInput,
+      ): Effect.Effect<OperationById[Id]["output"]["Type"], DomainError> =>
+        Effect.gen(function* () {
+          const op: Operation = operationsById[id];
           const validated = yield* Schema.decodeUnknownEffect(op.input)(input).pipe(
             Effect.flatMap(Schema.decodeUnknownEffect(JsonInputRecordSchema)),
             Effect.mapError(() => failure("invalid", "Invalid command input")),
@@ -503,17 +544,10 @@ export const withLocal = <A, E, R>(
             validated,
           ).pipe(
             Effect.provideService(HttpClient.HttpClient, http),
-            Effect.mapError((error) =>
-              failure("unavailable", error.message),
-            ),
+            Effect.mapError((error) => failure("unavailable", error.message)),
           );
-          return yield* Schema.decodeUnknownEffect(op.output)(result).pipe(
-            Effect.mapError(() =>
-              failure("unavailable", "Invalid API result"),
-            ),
-          );
+          return yield* decodeOutput(operationsById[id].output, result);
         });
-      }
 
       const save = (): Effect.Effect<void, LocalRuntimeError> =>
         state.writePersonaContext(root, persona, {
@@ -603,7 +637,12 @@ export const withLocal = <A, E, R>(
         );
 
         const app = createApplication(opened.env);
-        const setup = yield* ensurePersonaSetup(app, persona, root, state);
+        const setup = yield* ensurePersonaSetup(
+          seedApplication(app),
+          persona,
+          root,
+          state,
+        );
 
         return yield* action({
           app,
@@ -670,7 +709,9 @@ export const seedLocalPersonas = (
     );
 
     const openEnvFn = options?.openEnv ?? openNodeAppEnv;
-    const createAppFn = options?.createApp ?? createApplication;
+    const createAppFn =
+      options?.createApp ??
+      ((env: AppEnv) => seedApplication(createApplication(env)));
     const activeOpt = yield* state.readActiveRuntime(root);
 
     return yield* Effect.scoped(

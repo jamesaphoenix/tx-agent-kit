@@ -4,8 +4,8 @@ import { inControl } from "../context";
 import { op } from "../operation";
 import { signedIn, Tenant } from "./shared";
 
-export const permissionsOperations = [
-  op(
+export const permissionsOperations = {
+  getPermissions: op(
     "getPermissions",
     "permissions get",
     "GET",
@@ -36,4 +36,4 @@ export const permissionsOperations = [
       },
     },
   ),
-];
+};

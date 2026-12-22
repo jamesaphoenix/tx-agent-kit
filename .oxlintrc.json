@@ -41,14 +41,7 @@
     "agent-kit/no-type-escapes": [
       "error",
       {
-        "legacy": [
-          "apps/cli/src/cli.test.ts",
-          "apps/cli/src/local.ts",
-          "apps/web/src/components/ui/field.ts",
-          "packages/application/src/operations.ts",
-          "packages/query/src/drizzle.ts",
-          "packages/runtime/src/schema.ts"
-        ]
+        "legacy": []
       }
     ],
     "agent-kit/effect-ui": "error",

@@ -3,8 +3,8 @@ import { Effect, Schema } from "effect";
 import { inTenant } from "../context";
 import { op } from "../operation";
 import { ID, Ok } from "./shared";
-export const emailPublicOperations = [
-  op(
+export const emailPublicOperations = {
+  unsubscribe: op(
     "unsubscribe",
     "email unsubscribe",
     "POST",
@@ -30,4 +30,4 @@ export const emailPublicOperations = [
       group: "emailPublic",
     },
   ),
-];
+};

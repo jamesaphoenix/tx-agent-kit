@@ -16,8 +16,8 @@ import {
   workspace,
 } from "./shared";
 
-export const membersOperations = [
-  op(
+export const membersOperations = {
+  listMembers: op(
     "listMembers",
     "members list",
     "GET",
@@ -44,7 +44,7 @@ export const membersOperations = [
       },
     },
   ),
-  op(
+  updateMember: op(
     "updateMember",
     "members role",
     "PATCH",
@@ -72,7 +72,7 @@ export const membersOperations = [
       admin: true,
     },
   ),
-  op(
+  removeMember: op(
     "removeMember",
     "members remove",
     "DELETE",
@@ -100,7 +100,7 @@ export const membersOperations = [
       admin: true,
     },
   ),
-  op(
+  createInvitation: op(
     "createInvitation",
     "members invite",
     "POST",
@@ -145,4 +145,4 @@ export const membersOperations = [
       admin: true,
     },
   ),
-];
+};

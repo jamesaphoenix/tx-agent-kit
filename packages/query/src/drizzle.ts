@@ -1193,19 +1193,7 @@ function toExecutionError<Cause>(_cause: Cause): QueryExecutionError {
   });
 }
 
-export function runListQuery<
-  TTable extends Table,
-  SortKey extends string,
-  TFilters extends FilterSpecRecord,
-  Row extends object,
->(
-  db: DrizzleListDatabase<NoInfer<TTable>>,
-  table: TTable,
-  query: TableListQueryDefinition<NoInfer<TTable>, SortKey, TFilters>,
-  rawInput: ListQueryCompileInput<NoInfer<SortKey>, NoInfer<TFilters>>,
-  scope: RunListQueryCustomScope<Row>,
-): Effect.Effect<ListPage<Row>, QueryError | QueryExecutionError>;
-
+/** One page of a table's own rows. */
 export function runListQuery<
   TTable extends Table,
   SortKey extends string,
@@ -1216,39 +1204,35 @@ export function runListQuery<
   query: TableListQueryDefinition<NoInfer<TTable>, SortKey, TFilters>,
   rawInput: ListQueryCompileInput<NoInfer<SortKey>, NoInfer<TFilters>>,
   scope: RunListQueryScope,
-): Effect.Effect<
-  ListPage<TableRow<TTable>>,
-  QueryError | QueryExecutionError
->;
+): Effect.Effect<ListPage<TableRow<TTable>>, QueryError | QueryExecutionError> {
+  return runListQueryFrom(db, table, query, rawInput, {
+    ...scope,
+    from: () => db.select().from(table),
+  });
+}
 
-export function runListQuery<
+/** One page of rows from the select in `scope.from`, such as a join or chosen columns. */
+export function runListQueryFrom<
   TTable extends Table,
   SortKey extends string,
   TFilters extends FilterSpecRecord,
-  Row extends object = TableRow<TTable>,
+  Row extends object,
 >(
   db: DrizzleListDatabase<NoInfer<TTable>>,
   table: TTable,
   query: TableListQueryDefinition<NoInfer<TTable>, SortKey, TFilters>,
   rawInput: ListQueryCompileInput<NoInfer<SortKey>, NoInfer<TFilters>>,
-  scope: RunListQueryScope | RunListQueryCustomScope<Row>,
-): Effect.Effect<
-  ListPage<Row> | ListPage<TableRow<TTable>>,
-  QueryError | QueryExecutionError
-> {
+  scope: RunListQueryCustomScope<Row>,
+): Effect.Effect<ListPage<Row>, QueryError | QueryExecutionError> {
   return Effect.gen(function* () {
     const compiled = yield* query.compile(rawInput, scope);
-    const countTable = Effect.tryPromise({
-      try: () => Promise.resolve(db.$count(table, compiled.countWhere)),
-      catch: toExecutionError,
-    });
-    if (!("from" in scope)) {
-      return yield* fetchListPage(compiled, db.select().from(table), countTable);
-    }
     const countFrom = scope.countFrom;
     const count =
       countFrom === undefined
-        ? countTable
+        ? Effect.tryPromise({
+            try: () => Promise.resolve(db.$count(table, compiled.countWhere)),
+            catch: toExecutionError,
+          })
         : Effect.tryPromise({
             try: () => Promise.resolve(countFrom().where(compiled.countWhere)),
             catch: toExecutionError,

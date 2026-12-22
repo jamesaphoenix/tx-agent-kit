@@ -30,8 +30,8 @@ import {
   toListQueryInput,
 } from "./shared";
 
-export const organizationsOperations = [
-  op(
+export const organizationsOperations = {
+  listOrganizations: op(
     "listOrganizations",
     "org list",
     "GET",
@@ -59,7 +59,7 @@ export const organizationsOperations = [
       group: "organizations",
     },
   ),
-  op(
+  createOrganization: op(
     "createOrganization",
     "org create",
     "POST",
@@ -101,7 +101,7 @@ export const organizationsOperations = [
       group: "organizations",
     },
   ),
-  op(
+  bootstrapOrganization: op(
     "bootstrapOrganization",
     "org bootstrap",
     "POST",
@@ -120,7 +120,7 @@ export const organizationsOperations = [
       group: "organizations",
     },
   ),
-  op(
+  updateOrganization: op(
     "updateOrganization",
     "org update",
     "PATCH",
@@ -150,7 +150,7 @@ export const organizationsOperations = [
       group: "organizations",
     },
   ),
-  op(
+  deleteOrganization: op(
     "deleteOrganization",
     "org delete",
     "DELETE",
@@ -203,7 +203,7 @@ export const organizationsOperations = [
       group: "organizations",
     },
   ),
-  op(
+  transferOwnership: op(
     "transferOwnership",
     "org transfer",
     "POST",
@@ -230,7 +230,7 @@ export const organizationsOperations = [
       group: "organizations",
     },
   ),
-  op(
+  listNotifications: op(
     "listNotifications",
     "notifications list",
     "GET",
@@ -259,7 +259,7 @@ export const organizationsOperations = [
       group: "organizations",
     },
   ),
-  op(
+  listAuditLog: op(
     "listAuditLog",
     "audit list",
     "GET",
@@ -289,4 +289,4 @@ export const organizationsOperations = [
       group: "organizations",
     },
   ),
-];
+};

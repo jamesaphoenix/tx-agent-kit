@@ -1,8 +1,10 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   index,
   integer,
+  json,
   primaryKey,
   table,
   text,
@@ -14,7 +16,7 @@ export const creditAccounts = table(
   {
     tenantId: text("tenant_id").primaryKey(),
     balance: integer("balance").notNull().default(0),
-    frozen: integer("frozen", { mode: "boolean" }).notNull().default(false),
+    frozen: boolean("frozen").notNull().default(false),
     spendCap: integer("spend_cap"),
     createdAt: integer("created_at").notNull(),
   },
@@ -94,7 +96,7 @@ export const jobBudgets = table(
     })
       .notNull()
       .default("active"),
-    policy: text("policy", { mode: "json" })
+    policy: json("policy")
       .$type<import("./cost").PricingPolicy>()
       .notNull(),
     deadlineAt: integer("deadline_at").notNull(),

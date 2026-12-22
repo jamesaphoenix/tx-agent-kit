@@ -60,7 +60,7 @@ export function CommandFormView<Msg, R = never>(
     .children(
       FieldGroup(h).children(...fields),
       options.error !== undefined && options.error.length > 0
-        ? FieldError(h).children(options.error)
+        ? FieldError(h, { errors: [options.error] })
         : undefined,
       h.div.class("flex flex-wrap items-center gap-2").children(
         Button(h, {
