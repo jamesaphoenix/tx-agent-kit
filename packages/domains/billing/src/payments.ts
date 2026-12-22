@@ -31,9 +31,18 @@ export class StripePayments extends Context.Service<
     readonly intent: (
       id: string,
     ) => Effect.Effect<BillingPaymentIntent, DomainError>;
-    readonly charge: (
+    /** Make a payment without charging it, so its ID can be saved first. */
+    readonly createIntent: (
       input: Stripe.PaymentIntentCreateParams,
       key: string,
+    ) => Effect.Effect<BillingPaymentIntent, DomainError>;
+    /** Charge the saved card while the customer is away. Stripe charges one payment at most once. */
+    readonly confirmIntent: (
+      id: string,
+    ) => Effect.Effect<BillingPaymentIntent, DomainError>;
+    /** Stripe never charges a cancelled payment, not even when an earlier request arrives late. */
+    readonly cancelIntent: (
+      id: string,
     ) => Effect.Effect<BillingPaymentIntent, DomainError>;
     readonly createCustomer: (
       input: Stripe.CustomerCreateParams,
@@ -61,10 +70,13 @@ export const stripePaymentsLayer = (secret?: string) => {
     price: (id) => call((stripe) => stripe.prices.retrieve(id)),
     customer: (id) => call((stripe) => stripe.customers.retrieve(id)),
     intent: (id) => call((stripe) => stripe.paymentIntents.retrieve(id)),
-    charge: (input, key) =>
+    createIntent: (input, key) =>
       call((stripe) =>
         stripe.paymentIntents.create(input, { idempotencyKey: key }),
       ),
+    confirmIntent: (id) =>
+      call((stripe) => stripe.paymentIntents.confirm(id, { off_session: true })),
+    cancelIntent: (id) => call((stripe) => stripe.paymentIntents.cancel(id)),
     createCustomer: (input, key) =>
       call((stripe) => stripe.customers.create(input, { idempotencyKey: key })),
     createPortalSession: (input) =>

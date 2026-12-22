@@ -1,5 +1,7 @@
-// Test-only row builders backed by @tx-agent-kit/testing.
+// Test-only row builders backed by @tx-agent-kit/testing, and a Stripe double.
 import { makeTableFactory } from "@tx-agent-kit/testing";
+import { Effect, Layer } from "effect";
+import { StripePayments } from "./payments";
 import { billingPreferences, subscriptions } from "./schema";
 import {
   billingDisputes,
@@ -40,3 +42,21 @@ export const testFactories = {
   credit_purchases: createCreditPurchasesFactory,
   billing_disputes: createBillingDisputesFactory,
 };
+
+const unplanned = (call: string) => () => Effect.die(`Unplanned Stripe call: ${call}`);
+
+/** A Stripe double. A call the test did not plan for stops the test. */
+export const stripePaymentsTest = (calls: Partial<typeof StripePayments.Service>) =>
+  Layer.succeed(StripePayments, {
+    price: unplanned("price"),
+    customer: unplanned("customer"),
+    intent: unplanned("intent"),
+    createIntent: unplanned("createIntent"),
+    confirmIntent: unplanned("confirmIntent"),
+    cancelIntent: unplanned("cancelIntent"),
+    createCustomer: unplanned("createCustomer"),
+    createPortalSession: unplanned("createPortalSession"),
+    createCheckoutSession: unplanned("createCheckoutSession"),
+    listInvoices: unplanned("listInvoices"),
+    ...calls,
+  });

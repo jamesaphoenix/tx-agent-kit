@@ -5,7 +5,7 @@ import {
   required,
   type EdgeEnv,
 } from "@tx-agent-kit/runtime";
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
   billingCapabilities,
@@ -51,8 +51,8 @@ const _billingDtoParity: [
 ];
 void _billingDtoParity;
 
-const RECHARGE_COOLDOWN_MS = 15 * 60_000;
-const RECHARGE_PROCESSING_LEASE_MS = RECHARGE_COOLDOWN_MS;
+/** The shortest time between two automatic top-ups. It also covers a sweep that died while charging. */
+export const RECHARGE_COOLDOWN_MS = 15 * 60_000;
 
 export { billingCapabilities } from "./api";
 
@@ -489,11 +489,7 @@ export class Billing extends Context.Service<Billing>()(
               .from(billingPreferences)
               .where(eq(billingPreferences.enabled, true)),
           ),
-        claimRechargeAttempt: (
-          tenantId: string,
-          now: number,
-          cycleStartMs: number,
-        ) =>
+        claimRechargeAttempt: (tenantId: string, now: number) =>
           attempt(() =>
             db
               .update(billingPreferences)
@@ -503,93 +499,72 @@ export class Billing extends Context.Service<Billing>()(
                   eq(billingPreferences.tenantId, tenantId),
                   eq(billingPreferences.enabled, true),
                   isNull(billingPreferences.pendingPaymentIntentId),
-                  or(
-                    eq(billingPreferences.status, "idle"),
-                    and(
-                      eq(billingPreferences.status, "processing"),
-                      lt(
-                        billingPreferences.lastAttemptAt,
-                        now - RECHARGE_PROCESSING_LEASE_MS,
-                      ),
-                    ),
-                  ),
+                  inArray(billingPreferences.status, ["idle", "processing"]),
                   lt(
                     billingPreferences.lastAttemptAt,
-                    Math.min(cycleStartMs, now - RECHARGE_COOLDOWN_MS),
+                    now - RECHARGE_COOLDOWN_MS,
                   ),
                 ),
               )
               .returning({ tenantId: billingPreferences.tenantId }),
           ).pipe(Effect.map((rows) => rows.length > 0)),
-        resetRechargeIdle: (tenantId: string) =>
-          attempt(() =>
-            db
-              .update(billingPreferences)
-              .set({
-                status: "idle",
-                pendingPaymentIntentId: null,
-                clientSecret: null,
-              })
-              .where(
-                and(
-                  eq(billingPreferences.tenantId, tenantId),
-                  eq(billingPreferences.status, "processing"),
-                  isNull(billingPreferences.pendingPaymentIntentId),
-                ),
-              ),
-          ).pipe(Effect.asVoid),
-        markRechargeSucceeded: (tenantId: string, paymentIntentId: string) =>
-          attempt(() =>
-            db
-              .update(billingPreferences)
-              .set({
-                status: "idle",
-                pendingPaymentIntentId: null,
-                clientSecret: null,
-              })
-              .where(
-                and(
-                  eq(billingPreferences.tenantId, tenantId),
-                  sql`(${billingPreferences.pendingPaymentIntentId} = ${paymentIntentId} or ${billingPreferences.pendingPaymentIntentId} is null)`,
-                ),
-              ),
-          ).pipe(Effect.asVoid),
-        markRechargePaymentFailed: (
+        /**
+         * Save which payment this claim is about to charge. False means the claim is gone,
+         * or automatic top-up was turned off, so the payment must not be charged.
+         */
+        saveRechargeIntent: (
           tenantId: string,
+          claimedAt: number,
           paymentIntentId: string,
         ) =>
           attempt(() =>
             db
               .update(billingPreferences)
-              .set({
-                status: "failed",
-                pendingPaymentIntentId: null,
-                clientSecret: null,
-              })
+              .set({ pendingPaymentIntentId: paymentIntentId })
               .where(
                 and(
                   eq(billingPreferences.tenantId, tenantId),
-                  eq(billingPreferences.pendingPaymentIntentId, paymentIntentId),
+                  eq(billingPreferences.enabled, true),
+                  isNull(billingPreferences.pendingPaymentIntentId),
+                  eq(billingPreferences.status, "processing"),
+                  eq(billingPreferences.lastAttemptAt, claimedAt),
                 ),
-              ),
-          ).pipe(Effect.asVoid),
-        setRechargePending: (
+              )
+              .returning({ tenantId: billingPreferences.tenantId }),
+          ).pipe(Effect.map((rows) => rows.length > 0)),
+        /**
+         * End or pause an automatic top-up. It only touches the payment the caller means,
+         * or with null a claim that has no payment yet, so a late answer changes nothing.
+         */
+        settleRecharge: (
           tenantId: string,
-          input: {
-            readonly status: string;
-            readonly pendingPaymentIntentId: string | null;
-            readonly clientSecret: string | null;
-          },
+          paymentIntentId: string | null,
+          status: "idle" | "failed" | "requires_action",
+          clientSecret: string | null = null,
         ) =>
           attempt(() =>
             db
               .update(billingPreferences)
               .set({
-                status: input.status,
-                pendingPaymentIntentId: input.pendingPaymentIntentId,
-                clientSecret: input.clientSecret,
+                status,
+                pendingPaymentIntentId:
+                  status === "requires_action" ? paymentIntentId : null,
+                clientSecret,
               })
-              .where(eq(billingPreferences.tenantId, tenantId)),
+              .where(
+                and(
+                  eq(billingPreferences.tenantId, tenantId),
+                  paymentIntentId === null
+                    ? and(
+                        isNull(billingPreferences.pendingPaymentIntentId),
+                        eq(billingPreferences.status, "processing"),
+                      )
+                    : eq(
+                        billingPreferences.pendingPaymentIntentId,
+                        paymentIntentId,
+                      ),
+                ),
+              ),
           ).pipe(Effect.asVoid),
       };
     }),

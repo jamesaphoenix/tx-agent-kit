@@ -10,8 +10,8 @@ import {
 import {
   createBillingPreferencesFactory,
   createSubscriptionsFactory,
+  stripePaymentsTest,
 } from "./testing";
-import { StripePayments } from "./payments";
 import { Billing, BillingConfiguration, billingCapabilities } from "./service";
 
 function makeSubscriptionSelectStub(
@@ -122,12 +122,7 @@ describe("Billing service port and schema projections", () => {
         }),
       ),
       Layer.provide(
-        Layer.succeed(StripePayments, {
-          price: () => Effect.die("unused"),
-          customer: () => Effect.die("unused"),
-          intent: () => Effect.die("unused"),
-          charge: () => Effect.die("unused"),
-          createCustomer: () => Effect.die("unused"),
+        stripePaymentsTest({
           createPortalSession,
           createCheckoutSession,
           listInvoices,
