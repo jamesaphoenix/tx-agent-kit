@@ -45,7 +45,7 @@ export const canonicalUrl = (path: string) =>
 
 /**
  * First path segment of every web page that is not a public page. The API serves the web app for
- * these and answers 404 for anything else; apps/web/src/routes.test.ts fails if a route is missing.
+ * these and answers 404 for anything else; apps/web/src/lib/routes.test.ts fails if a route is missing.
  */
 const appPathSegments = new Set([
   "account",

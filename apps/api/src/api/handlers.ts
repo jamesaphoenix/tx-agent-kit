@@ -1,0 +1,72 @@
+import { EdgeApi } from "@tx-agent-kit/application/api";
+import { FileSystem, Layer, Path, Scheduler } from "effect";
+import { Etag, HttpPlatform, HttpRouter } from "effect/http";
+import { HttpApiBuilder } from "effect/http-api";
+import { AuthenticationLive } from "./authentication";
+import { adminHandlers } from "./admin";
+import { keysHandlers } from "./api-keys";
+import { authHandlers } from "./auth";
+import { automationsHandlers } from "./automations";
+import { billingHandlers, creditsHandlers } from "./billing";
+import { campaignsHandlers } from "./campaigns";
+import { emailHandlers, emailPublicHandlers } from "./email";
+import { featuresHandlers } from "./feature-board";
+import { feedbackHandlers, feedbackPublicHandlers } from "./feedback";
+import { healthHandlers } from "./health";
+import { jobsHandlers } from "./jobs";
+import { modulesPublicHandlers } from "./modules";
+import { nativeHandlers } from "./native-jobs";
+import { notificationsHandlers } from "./notifications";
+import { invitesHandlers, membersHandlers, organizationsHandlers, permissionsHandlers, workspaceHandlers } from "./organization";
+import { RequestValidationLive } from "./request-validation";
+// scaffold:api-handler-imports
+
+const SyncScheduler = Layer.succeed(
+  Scheduler.Scheduler,
+  new Scheduler.MixedScheduler("sync"),
+);
+
+const PlatformLayer = Layer.mergeAll(
+  Path.layer,
+  Etag.layer,
+  HttpPlatform.layer.pipe(Layer.provideMerge(FileSystem.layerNoop({}))),
+);
+
+const AllHandlers = Layer.mergeAll(
+  nativeHandlers,
+  authHandlers,
+  healthHandlers,
+  organizationsHandlers,
+  workspaceHandlers,
+  membersHandlers,
+  invitesHandlers,
+  permissionsHandlers,
+  creditsHandlers,
+  featuresHandlers,
+  notificationsHandlers,
+  billingHandlers,
+  jobsHandlers,
+  feedbackPublicHandlers,
+  feedbackHandlers,
+  emailHandlers,
+  emailPublicHandlers,
+  keysHandlers,
+  modulesPublicHandlers,
+  adminHandlers,
+  campaignsHandlers,
+  automationsHandlers,
+  // scaffold:all-handlers
+);
+
+// Build the router once when the Worker starts, never per request.
+const ApiLayer = HttpApiBuilder.layer(EdgeApi).pipe(
+  Layer.provide(AllHandlers),
+  Layer.provide(AuthenticationLive),
+  Layer.provide(RequestValidationLive),
+  Layer.provide(PlatformLayer),
+  Layer.provideMerge(SyncScheduler),
+);
+
+export const apiWebHandler = HttpRouter.toWebHandler(ApiLayer, {
+  disableLogger: true,
+});

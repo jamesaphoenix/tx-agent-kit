@@ -1,36 +1,36 @@
-import { adminOperations } from "./operations/admin";
-import { authOperations } from "./operations/auth";
-import { automationsOperations } from "./operations/automations";
-import { billingOperations } from "./operations/billing";
-import { campaignsOperations } from "./operations/campaigns";
-import { creditsOperations } from "./operations/credits";
-import { emailOperations } from "./operations/email";
-import { emailPublicOperations } from "./operations/email-public";
-import { featuresOperations } from "./operations/features";
-import { feedbackOperations } from "./operations/feedback";
-import { feedbackPublicOperations } from "./operations/feedback-public";
-import { healthOperations } from "./operations/health";
-import { invitesOperations } from "./operations/invites";
-import { jobsOperations } from "./operations/jobs";
-import { keysOperations } from "./operations/keys";
-import { membersOperations } from "./operations/members";
-import { modulesPublicOperations } from "./operations/modules-public";
-import { notificationsOperations } from "./operations/notifications";
-import { organizationsOperations } from "./operations/organizations";
-import { permissionsOperations } from "./operations/permissions";
-import { workspaceOperations } from "./operations/workspace";
-import { nativeJobsOperations } from "./operations/native-jobs";
+import { adminOperations } from "./features/admin/operations";
+import { keysOperations } from "./features/api-keys/operations";
+import { auditOperations } from "./features/audit/operations";
+import { authOperations } from "./features/auth/operations";
+import { automationsOperations } from "./features/automations/operations";
+import { billingOperations, creditsOperations } from "./features/billing/operations";
+import { campaignsOperations } from "./features/campaigns/operations";
+import { emailOperations, emailPublicOperations } from "./features/email/operations";
+import { featuresOperations } from "./features/feature-board/operations";
+import { feedbackOperations, feedbackPublicOperations } from "./features/feedback/operations";
+import { healthOperations } from "./features/health/operations";
+import { jobsOperations } from "./features/jobs/operations";
+import { modulesPublicOperations } from "./features/modules/operations";
+import { nativeOperations } from "./features/native-jobs/operations";
+import { notificationsOperations } from "./features/notifications/operations";
+import {
+  invitesOperations,
+  membersOperations,
+  organizationsOperations,
+  permissionsOperations,
+  workspaceOperations,
+} from "./features/organization/operations";
 // scaffold:imports
 
 /** Checks at compile time that every operation sits under its own id. */
 const keyedById = <Ops extends { readonly [Id in keyof Ops]: { readonly id: Id } }>(ops: Ops) => ops;
 
 export const operationsById = keyedById({
-  ...nativeJobsOperations,
-  // scaffold:operations
+  ...nativeOperations,
   ...authOperations,
   ...healthOperations,
   ...organizationsOperations,
+  ...auditOperations,
   ...workspaceOperations,
   ...membersOperations,
   ...invitesOperations,
@@ -49,6 +49,7 @@ export const operationsById = keyedById({
   ...adminOperations,
   ...campaignsOperations,
   ...automationsOperations,
+  // scaffold:operations
 });
 
 export type OperationById = typeof operationsById;

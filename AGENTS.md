@@ -40,7 +40,7 @@ Imports flow one way: `packages/domains/*` -> `packages/application` -> `apps/*`
 
 Split by feature, not by operation. A feature has the same name in every layer.
 
-**This is the agreed layout, and the code has not moved to it yet, so check what exists before you import.** Until a feature has moved, change it where it lives today (`apps/web/src/pages`, `apps/web/src/queries`, `apps/api/src/index.ts`, `packages/application/src/operations`). Move a whole feature in its own change, and do not mix a move with a behaviour change.
+The code matches the layout below, apart from the exception noted under `packages/application`. When you move code, do not mix the move with a behaviour change.
 
 ### `packages/domains/<name>`
 
@@ -53,7 +53,7 @@ Split by feature, not by operation. A feature has the same name in every layer.
 ```
 
 - Domains own their tables, business rules, typed errors and services. A domain may use another domain's public service, as long as the dependency graph has no cycles.
-- `pnpm scaffold:domain` creates a domain with its operations, API endpoints and tests. Write the business rules by hand.
+- `pnpm scaffold:domain` creates a domain with its contract, operations, handlers and tests. Write the business rules by hand.
 - Do not add ports, repositories or a Layer per use case without a concrete need.
 
 ### `packages/application/src`
@@ -63,13 +63,14 @@ features/<name>/
   contract.ts                 browser-safe: path, command, input, output, access, effects
   operations.ts               check access, call the domain, return
 workflows/                    work that spans several domains
-platform/                     auth, context, permissions, Layers
+platform/                     contract helpers, auth, context, permissions, Layers
 ```
 
 - Business rules live in `packages/domains`, not here.
+- Auth, context, permissions, Layers and the `*-jobs.ts` files still sit directly in `src`. Put new code in the folders above.
 - A feature never imports another feature. Work that needs two of them goes in `workflows/`.
 - Index files list features and contain no logic.
-- Declare an operation once, in its contract. The API, CLI, MCP tools and web client derive from it.
+- Declare an operation once, in its contract, with the helpers in `platform/contract.ts`: `contract`, `listContract` and `bodyContract`, or their `root*` versions when the path has no parameters. The HTTP endpoint, the catalogue behind the CLI, the MCP tools and the web client derive from it. `operations.ts` attaches the server code with `implement(contract, handler)`.
 
 ### `apps/web/src`
 
@@ -78,8 +79,10 @@ main.ts                       starts the app
 app/                          everything around the pages
   app.ts                      signed in or out, and which view to show
   workbench.ts                signed-in area, organization switching
-  shell.ts                    sidebar, header, page frame
-  routes.ts   navigation.ts
+  route-view.ts               the page for each signed-in route
+  settings-view.ts            the page for each settings tab
+  shell.ts   shell-*.ts       page frame, header, sidebar, search
+  navigation.ts               menu items and who sees them
   layers.ts                   joins every feature's queries
 features/
   billing/
@@ -95,25 +98,30 @@ features/
 components/
   ui/                         design system: button, dialog, input, table
   shared/                     query-view, section-card, command-form, confirm-action
-lib/                          API client, errors, analytics, Sentry
-testing/                      shared test setup
+lib/                          typed routes, API client, errors, analytics, Sentry
+testing.ts   testing/          shared test setup
 ```
 
 - Imports go `app` -> `features` -> `components` and `lib`, never back.
 - A feature may import another feature's `queries.ts`, but not its pages or components.
+- Routes live in `lib/routes.ts` so features can link to each other without importing `app`.
 - A small feature is a page and `queries.ts`. Add `components/` when the page gets long.
 - Used by one feature: keep it in that feature. Used by several: `components/shared`. Purely visual: `components/ui`.
 
 ### `apps/api/src`
 
 ```text
-index.ts                      process entry: read configuration, start the server
-server.ts                     Node HTTP server: body limits, shutdown
+index.ts                      process entry: start the server, stop it on a signal
+configuration.ts              reads and checks the environment
+server.ts                     starts the Node HTTP server and shuts it down
+node-http.ts                  turns Node requests and responses into web ones
 router.ts                     picks the handler for each request
 api/                          normal operations
-  handlers.ts                 connects contracts to operations
+  handlers.ts                 joins every feature's handlers into one router
+  <feature>.ts                connects each endpoint to its operation, one line each
   authentication.ts           who is calling
   run-operation.ts            calls packages/application, maps errors
+  request-validation.ts       says which part of a malformed request is wrong
 routes/                       only what is not a normal operation
   auth.ts                     Better Auth, and the paths we block
   oauth-metadata.ts           /.well-known/*
@@ -123,15 +131,30 @@ routes/                       only what is not a normal operation
   site.ts                     web files, redirects, 404s, noindex
   health.ts
 middleware/
-  rate-limit.ts   telemetry.ts
+  body-limit.ts   client-ip.ts   rate-limit.ts   telemetry.ts   local-identity.ts
 ```
 
-- There is no `features/` folder here on purpose. `apps/api` turns HTTP into a call to `packages/application`, so adding an operation should not add logic here.
+- There is no `features/` folder here on purpose. A feature gets one small file in `api/` because the endpoint and operation types have to meet somewhere; leaving an operation out fails type-check. `apps/api` turns HTTP into a call to `packages/application`, so adding an operation should not add logic here.
 
 ### `apps/cli` and `apps/mcp`
 
-- Both are thin: they turn a command or tool call into an operation and print the result. Build request URLs with `requestTarget` from `packages/application`. It rejects path values such as `..` that would reach a different endpoint.
-- Operation commands are generated from the contracts. Handwritten commands (`dev`, `auth`, `setup`, `context`) get a file each.
+```text
+apps/cli/src/
+  cli.ts                      joins the commands
+  commands/                   one file per handwritten command: dev, auth, setup, context
+    operations.ts             commands generated from the contracts
+  execution.ts                runs an operation locally or against a profile
+  transport.ts   login.ts   profiles.ts
+apps/mcp/src/
+  index.ts                    process entry: stdio by default, HTTP with --http
+  server.ts                   lists tools and forwards calls to the API
+  selection.ts                holds calls to the pinned organization and workspace
+  fetch-handler.ts            MCP over HTTP, also mounted by apps/api
+  node-http.ts   stdio.ts     the two ways to connect
+```
+
+- Both are thin: they turn a command or tool call into an operation and print the result.
+- Build request URLs with `requestTarget` from `packages/application`. It rejects path values such as `..` that would reach a different endpoint.
 
 ### `apps/worker`
 

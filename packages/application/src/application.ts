@@ -18,7 +18,8 @@ import { createAuth } from "./auth";
 import { AuthService, authenticationLayer } from "./authentication";
 import { authorizeOperation } from "./authorization";
 import { authorize, inTenant, type ApplicationContext } from "./context";
-import type { DecodedScope, OperationMetadata } from "./operation";
+import type { DecodedScope } from "./operation";
+import type { OperationContract } from "./platform/contract";
 import {
   operations,
   operationsById,
@@ -105,7 +106,7 @@ export const createApplication = (
     );
 
   const authorizeForExecution = (
-    operation: OperationMetadata,
+    operation: OperationContract,
     scope: DecodedScope,
     supplied?: Actor,
     preAuthenticated = false,
@@ -116,7 +117,7 @@ export const createApplication = (
           ? supplied
           : yield* authenticate(supplied.headers)
         : undefined;
-      if (!operation.public && !actor)
+      if (operation.access !== "public" && !actor)
         return yield* failure("unauthorized", "Please sign in to continue.");
       if (actor && supplied?.userId !== actor.userId)
         return yield* failure("unauthorized", "Identity does not match the session.");

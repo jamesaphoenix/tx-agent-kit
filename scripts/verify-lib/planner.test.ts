@@ -87,8 +87,8 @@ const samplePackages = [
     scripts: { build: "vite build", test: "pnpm -w test:frontend" },
     dependencies: ["@tx-agent-kit/runtime"],
     testFiles: [
-      "apps/web/src/pages/auth.play.test.ts",
-      "apps/web/src/components/app/nav-registry.story.test.ts",
+      "apps/web/src/features/auth/auth.play.test.ts",
+      "apps/web/src/app/navigation.story.test.ts",
     ],
     integrationFiles: [],
     buildFiles: [],
@@ -170,11 +170,11 @@ describe("selectChecks", () => {
         expectedPkg: "@tx-agent-kit/credits",
       },
       {
-        file: "apps/web/src/pages/auth.play.test.ts",
+        file: "apps/web/src/features/auth/auth.play.test.ts",
         expectedPkg: "@tx-agent-kit/web",
       },
       {
-        file: "apps/web/src/components/app/nav-registry.story.test.ts",
+        file: "apps/web/src/app/navigation.story.test.ts",
         expectedPkg: "@tx-agent-kit/web",
       },
     ];
@@ -489,7 +489,7 @@ describe("parseVerifyArgs & generated-artefacts", () => {
   });
 
   it("selects generated artefact drift checks only for matching input files", () => {
-    expect(selectGeneratedChecks(["apps/web/src/pages/auth.ts"])).toEqual([]);
+    expect(selectGeneratedChecks(["apps/web/src/features/auth/auth-page.ts"])).toEqual([]);
 
     const schemaChecks = selectGeneratedChecks([
       "packages/domains/billing/src/schema.internal.ts",
@@ -552,12 +552,12 @@ describe("sortLongestFirst sequencer helper", () => {
     const specs = [
       { moduleId: "packages/runtime/src/url.test.ts" },
       { moduleId: "apps/api/src/index.integration.test.ts" },
-      { moduleId: "apps/web/src/pages/auth.play.test.ts" },
+      { moduleId: "apps/web/src/features/auth/auth.play.test.ts" },
     ];
     const heuristicOrder = sortLongestFirst(specs);
     expect(heuristicOrder.map((spec) => spec.moduleId)).toEqual([
       "apps/api/src/index.integration.test.ts",
-      "apps/web/src/pages/auth.play.test.ts",
+      "apps/web/src/features/auth/auth.play.test.ts",
       "packages/runtime/src/url.test.ts",
     ]);
 
@@ -565,12 +565,12 @@ describe("sortLongestFirst sequencer helper", () => {
       durationsMs: {
         "packages/runtime/src/url.test.ts": 5000,
         "apps/api/src/index.integration.test.ts": 1000,
-        "apps/web/src/pages/auth.play.test.ts": 3000,
+        "apps/web/src/features/auth/auth.play.test.ts": 3000,
       },
     });
     expect(timedOrder.map((spec) => spec.moduleId)).toEqual([
       "packages/runtime/src/url.test.ts",
-      "apps/web/src/pages/auth.play.test.ts",
+      "apps/web/src/features/auth/auth.play.test.ts",
       "apps/api/src/index.integration.test.ts",
     ]);
   });

@@ -361,20 +361,7 @@ export function domainExtensions(
   const api = domainApiSource(name, id, typeName, scope, fields);
   const service = domainServiceSource(name, id, typeName, scope, fields);
   const factory = domainTestingSource(id, typeName, scope);
-  const resource = `export const ${id}Resource = {
-  name: ${JSON.stringify(name)},
-  label: ${JSON.stringify(typeName)},
-  scope: ${JSON.stringify(scope)},
-  fields: ${JSON.stringify(fields.map((f) => ({ name: f.key, type: f.type })))},
-  operations: {
-    list: ${JSON.stringify(`${id}_list`)},
-    get: ${JSON.stringify(`${id}_get`)},
-    create: ${JSON.stringify(`${id}_create`)},
-    update: ${JSON.stringify(`${id}_update`)},
-    remove: ${JSON.stringify(`${id}_remove`)},
-  },
-} as const;\n`;
-  return { api, service, factory, resource };
+  return { api, service, factory };
 }
 
 /** Register tables structurally, independent of formatting or comments. */
@@ -420,121 +407,189 @@ export function registerDomainTables(
     );
 }
 
-export function wireDomainIntoApi(
-  source: string,
+const domainRoute = (name: string, scope: DomainScope) =>
+  `/api/organizations/:tenantId/${scope === "workspace" ? "workspaces/:workspaceId/" : ""}${name}`;
+
+/** The feature's contract: every endpoint, catalogue entry and MCP tool derives from it. */
+export function domainContractSource(
   name: string,
   id: string,
   typeName: string,
   scope: DomainScope,
+  fields: readonly DomainField[],
 ): string {
-  const markers = [
-    "// scaffold:api-imports",
-    "// scaffold:api-groups",
-    "// scaffold:api-add",
-    "// scaffold:catalog",
+  const route = domainRoute(name, scope);
+  const workspace = scope === "workspace";
+  const collection = workspace ? "workspaceParams" : "tenantParams";
+  const item = workspace ? "{ ...workspaceParams, id: ApiId }" : "resourceParams";
+  const platform = [
+    ...(workspace ? ["ApiId"] : []),
+    "bodyContract",
+    "contract",
+    "DELETE",
+    "READ",
+    ...(workspace ? [] : ["resourceParams"]),
+    "signedInGroup",
+    ...(workspace ? ["workspaceParams"] : ["tenantParams"]),
+    "WRITE",
   ];
-  for (const marker of markers) {
-    if (!source.includes(marker)) {
-      throw new Error(`Missing ${marker} in packages/application/src/api.ts`);
-    }
-  }
-  const route = `/api/organizations/:tenantId/${scope === "workspace" ? "workspaces/:workspaceId/" : ""}${name}`;
-  const listParams =
-    scope === "workspace"
-      ? "{ tenantId: ApiId, workspaceId: ApiId }"
-      : "tenantParams";
-  const itemParams =
-    scope === "workspace"
-      ? "{ tenantId: ApiId, workspaceId: ApiId, id: ApiId }"
-      : "resourceParams";
-  const importSnippet = `import {
+  const definition = (
+    action: string,
+    path: string,
+    access: string,
+    effects: string,
+    rest: readonly string[],
+  ) =>
+    [
+      `id: "${id}_${action}"`,
+      `group: "${id}"`,
+      `command: "${name} ${action}"`,
+      `path: "${path}"`,
+      `access: "${access}"`,
+      `effects: ${effects}`,
+      ...rest,
+    ]
+      .map((line) => `  ${line},`)
+      .join("\n");
+
+  return `import {
   Create${typeName},
   ${typeName}ListQuery,
   ${typeName}PageSchema,
   ${typeName}Row,
   Update${typeName},
 } from "@tx-agent-kit/${name}/api";
-export { ${typeName}ListQuery, ${typeName}PageSchema, ${typeName}Row };
-// scaffold:api-imports`;
-  const groupSnippet = `const ${id}Group = HttpApiGroup.make("${id}")
-  .add(
-    HttpApiEndpoint.get("${id}_list", "${route}", {
-      params: ${listParams},
-      success: ${typeName}PageSchema,
-      error: errors,
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("${id}_get", "${route}/:id", {
-      params: ${itemParams},
-      success: ${typeName}Row,
-      error: errors,
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("${id}_create", "${route}", {
-      params: ${listParams},
-      payload: Create${typeName},
-      success: ${typeName}Row,
-      error: errors,
-    }),
-  )
-  .add(
-    HttpApiEndpoint.patch("${id}_update", "${route}/:id", {
-      params: ${itemParams},
-      payload: Update${typeName},
-      success: ${typeName}Row,
-      error: errors,
-    }),
-  )
-  .add(
-    HttpApiEndpoint.delete("${id}_remove", "${route}/:id", {
-      params: ${itemParams},
-      success: ${typeName}Row,
-      error: errors,
-    }),
-  )
-  .middleware(Authentication);
+import { Schema } from "effect";
+import {
+${platform.map((line) => `  ${line},`).join("\n")}
+} from "../../platform/contract";
 
-// scaffold:api-groups`;
-  const catalogSnippet = `  // ${id}
-  entry("${id}_list", "${id}", "${name} list", "GET", "${route}", "member", READ),
-  entry("${id}_get", "${id}", "${name} get", "GET", "${route}/:id", "member", READ),
-  entry("${id}_create", "${id}", "${name} create", "POST", "${route}", "admin", WRITE),
-  entry("${id}_update", "${id}", "${name} update", "PATCH", "${route}/:id", "admin", WRITE),
-  entry("${id}_remove", "${id}", "${name} remove", "DELETE", "${route}/:id", "admin", DELETE_OP),
-  // scaffold:catalog`;
+const listContract = contract("GET", {
+${definition("list", route, "member", "READ", [`params: ${collection}`, `output: ${typeName}PageSchema`])}
+});
 
-  return source
-    .replace("// scaffold:api-imports", importSnippet)
-    .replace("// scaffold:api-groups", groupSnippet)
-    .replace("// scaffold:api-add", `${id}Group,\n  // scaffold:api-add`)
-    .replace("  // scaffold:catalog", catalogSnippet);
+/** The API reads limit, cursor, sorting and filters from the query string with ${typeName}ListQuery. */
+export const list = {
+  ...listContract,
+  input: Schema.Struct({ ...listContract.params, ...${typeName}ListQuery.InputSchema.fields }),
+};
+
+export const get = contract("GET", {
+${definition("get", `${route}/:id`, "member", "READ", [`params: ${item}`, `output: ${typeName}Row`])}
+});
+
+export const create = bodyContract("POST", {
+${definition("create", route, "admin", "WRITE", [`params: ${collection}`, `body: Create${typeName}`, `output: ${typeName}Row`])}
+});
+
+export const update = bodyContract("PATCH", {
+${definition("update", `${route}/:id`, "admin", "WRITE", [`params: ${item}`, `body: Update${typeName}`, `output: ${typeName}Row`])}
+});
+
+export const remove = contract("DELETE", {
+${definition("remove", `${route}/:id`, "admin", "DELETE", [`params: ${item}`, `output: ${typeName}Row`])}
+});
+
+export const ${id}Contracts = [list, get, create, update, remove] as const;
+export const ${id}Group = signedInGroup("${id}", ${id}Contracts);
+
+/** Describes the CRUD screen for this domain. */
+export const ${id}Resource = {
+  name: ${JSON.stringify(name)},
+  label: ${JSON.stringify(typeName)},
+  scope: ${JSON.stringify(scope)},
+  fields: ${JSON.stringify(fields.map((f) => ({ name: f.key, type: f.type })))},
+  operations: {
+    list: list.id,
+    get: get.id,
+    create: create.id,
+    update: update.id,
+    remove: remove.id,
+  },
+} as const;`;
 }
 
-export function wireDomainIntoApiServer(
+export function domainOperationsSource(
+  name: string,
+  id: string,
+  typeName: string,
+  scope: DomainScope,
+  fields: readonly DomainField[],
+): string {
+  const scoped = (...args: readonly string[]) =>
+    [...(scope === "workspace" ? ["i.workspaceId"] : []), ...args].join(", ");
+  const createPayload = `{ ${fields.map((f) => `${f.key}: i.${f.key}`).join(", ")} }`;
+  const changedField = (key: string) => `i.${key} !== undefined ? { ${key}: i.${key} } : {}`;
+  // A lone field needs no wrapping object; lint rejects the redundant spread.
+  const updatePayload =
+    fields.length === 1
+      ? changedField(fields[0].key)
+      : `{ ${fields.map((f) => `...(${changedField(f.key)})`).join(", ")} }`;
+
+  return `import { ${typeName}Service } from "@tx-agent-kit/${name}";
+import type { DomainError } from "@tx-agent-kit/runtime";
+import type { Effect } from "effect";
+import { inTenant, type ApplicationContext } from "../../context";
+import { implement } from "../../operation";
+import * as contract from "./contract";
+
+const ${id} = <A>(
+  c: ApplicationContext,
+  i: { readonly tenantId: string },
+  fn: (s: typeof ${typeName}Service.Service) => Effect.Effect<A, DomainError>,
+) => inTenant(c.env, i.tenantId, ${typeName}Service.use(fn), ${typeName}Service.Live);
+
+export const ${id}Operations = {
+  ${id}_list: implement(contract.list, (c, i) => ${id}(c, i, (s) => s.list(${scoped("i")}))),
+  ${id}_get: implement(contract.get, (c, i) => ${id}(c, i, (s) => s.get(${scoped("i.id")}))),
+  ${id}_create: implement(contract.create, (c, i) =>
+    ${id}(c, i, (s) => s.create(${scoped(createPayload)})),
+  ),
+  ${id}_update: implement(contract.update, (c, i) =>
+    ${id}(c, i, (s) => s.update(${scoped("i.id", updatePayload)})),
+  ),
+  ${id}_remove: implement(contract.remove, (c, i) => ${id}(c, i, (s) => s.remove(${scoped("i.id")}))),
+};`;
+}
+
+/** Add a new feature's contract to the API, the catalogue and the browser-safe exports. */
+export function wireDomainIntoApi(
   source: string,
   name: string,
   id: string,
   typeName: string,
 ): string {
-  const markers = [
-    "// scaffold:api-handler-imports",
-    "// scaffold:api-handlers",
-    "// scaffold:all-handlers",
-  ];
-  for (const marker of markers) {
-    if (!source.includes(marker)) {
-      throw new Error(`Missing ${marker} in apps/api/src/index.ts`);
-    }
-  }
-  const importSnippet = `import { ${typeName}ListQuery } from "@tx-agent-kit/application/api";
-// scaffold:api-handler-imports`;
-  const handlerSnippet = `const ${id}Handlers = HttpApiBuilder.group(EdgeApi, "${id}", (handlers) =>
-  handlers
-    .handle("${id}_list", (req) =>
-      runAuthedList(operationsById.${id}_list, { ...req.params }, ${typeName}ListQuery),
+  for (const marker of [
+    "// scaffold:api-imports",
+    "// scaffold:api-exports",
+    "// scaffold:api-groups",
+    "// scaffold:api-contracts",
+  ])
+    if (!source.includes(marker))
+      throw new Error(`Missing ${marker} in packages/application/src/api.ts`);
+  return source
+    .replace(
+      "// scaffold:api-imports",
+      `import { ${id}Contracts, ${id}Group } from "./features/${name}/contract";\n// scaffold:api-imports`,
     )
+    .replace(
+      "// scaffold:api-exports",
+      `export { ${typeName}ListQuery, ${typeName}PageSchema, ${typeName}Row } from "@tx-agent-kit/${name}/api";\n// scaffold:api-exports`,
+    )
+    .replace("// scaffold:api-groups", `${id}Group,\n  // scaffold:api-groups`)
+    .replace("// scaffold:api-contracts", `...${id}Contracts,\n  // scaffold:api-contracts`);
+}
+
+/** The API file that connects a new domain's endpoints to its operations. */
+export function domainApiHandlers(id: string, typeName: string): string {
+  return `import { operationsById } from "@tx-agent-kit/application";
+import { EdgeApi, ${typeName}ListQuery } from "@tx-agent-kit/application/api";
+import { HttpApiBuilder } from "effect/http-api";
+import { fromFilteredList, runAuthed } from "./run-operation";
+
+export const ${id}Handlers = HttpApiBuilder.group(EdgeApi, "${id}", (handlers) =>
+  handlers
+    .handle("${id}_list", fromFilteredList(operationsById.${id}_list, ${typeName}ListQuery))
     .handle("${id}_get", (req) =>
       runAuthed(operationsById.${id}_get, { ...req.params }),
     )
@@ -554,11 +609,25 @@ export function wireDomainIntoApiServer(
       runAuthed(operationsById.${id}_remove, { ...req.params }),
     ),
 );
+`;
+}
 
-// scaffold:api-handlers`;
+export function wireDomainIntoApiServer(
+  source: string,
+  name: string,
+  id: string,
+): string {
+  for (const marker of [
+    "// scaffold:api-handler-imports",
+    "// scaffold:all-handlers",
+  ])
+    if (!source.includes(marker))
+      throw new Error(`Missing ${marker} in apps/api/src/api/handlers.ts`);
   return source
-    .replace("// scaffold:api-handler-imports", importSnippet)
-    .replace("// scaffold:api-handlers", handlerSnippet)
+    .replace(
+      "// scaffold:api-handler-imports",
+      `import { ${id}Handlers } from "./${name}";\n// scaffold:api-handler-imports`,
+    )
     .replace(
       "// scaffold:all-handlers",
       `${id}Handlers,\n  // scaffold:all-handlers`,
@@ -600,7 +669,7 @@ import {
   ${typeName}PageSchema,
   ${typeName}Row,
 } from "@tx-agent-kit/application/api";
-import { createApiFetchHandler } from "./index";
+import { createApiFetchHandler } from "./router";
 
 it(${JSON.stringify(`${name}: HTTP CRUD forwards typed filters and scope-bound cursor pages`)}, async () => {
   const fixture = await run(

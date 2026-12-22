@@ -7,6 +7,7 @@ import effectPlatformIo from "./rules/effect-platform-io.mjs";
 import effectUi from "./rules/effect-ui.mjs";
 import enforceDrizzleListQuery from "./rules/enforce-drizzle-list-query.mjs";
 import financialWrites from "./rules/financial-writes.mjs";
+import featureBoundaries from "./rules/feature-boundaries.mjs";
 import importBoundaries from "./rules/import-boundaries.mjs";
 import maxFileLines from "./rules/max-file-lines.mjs";
 import noPerRequestRouterBuild from "./rules/no-per-request-router-build.mjs";
@@ -30,6 +31,7 @@ export default {
     "effect-ui": effectUi,
     "enforce-drizzle-list-query": enforceDrizzleListQuery,
     "financial-writes": financialWrites,
+    "feature-boundaries": featureBoundaries,
     "import-boundaries": importBoundaries,
     "max-file-lines": maxFileLines,
     "no-per-request-router-build": noPerRequestRouterBuild,

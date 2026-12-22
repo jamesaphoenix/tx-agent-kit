@@ -98,7 +98,6 @@ export {
   type OperationId,
   type OperationResult,
 } from "./operations";
-export { RequestTargetError, requestTarget, type RequestFields } from "./platform/request";
 export {
   canDelegate,
   exposed,
@@ -107,8 +106,10 @@ export {
   scopeFor,
   type Access,
   type Effects,
+  type Exposure,
   type Surface,
 } from "./policy";
+export { RequestTargetError, requestTarget, type RequestFields } from "./platform/request";
 export { protocolRoutes } from "./protocols";
 export { resources, type CrudResource } from "./resources";
 export { isUntracedOperation, untracedOperations } from "./untraced";

@@ -32,11 +32,11 @@ apps/mcp                  MCP server over stdio and HTTP
 apps/web                  effect/ui web app
 ```
 
-## Operations
+## One declaration per operation
 
-An operation declares its input, output, access and effects in `packages/application/src/operations`, and its endpoint in `packages/application/src/api.ts`. The two are moving into one contract per feature, as described in [AGENTS.md](../AGENTS.md#app-structure). Outside input and every result are validated.
+An operation is declared once, in `packages/application/src/features/<name>/contract.ts`: its path, command, input, output, access and effects. `operations.ts` beside it attaches the server code with `implement()`, which types the handler from the contract and validates outside input and every result.
 
-The HTTP API (`EdgeApi`), the web client (`makeEdgeClient`), the CLI commands and the MCP tools all derive from these declarations. The declarations derive their schemas from the domain's Drizzle tables, so there are no duplicate row types to maintain. [Operation policy](OPERATION-POLICY.md) covers who may call what, and from where.
+The HTTP API (`EdgeApi`), the web client (`makeEdgeClient`), the CLI commands and the MCP tools all derive from the contracts. The contracts derive their schemas from the domain's Drizzle tables, so there are no duplicate row types to maintain. [Operation policy](OPERATION-POLICY.md) covers who may call what, and from where.
 
 ## Authentication and permissions
 

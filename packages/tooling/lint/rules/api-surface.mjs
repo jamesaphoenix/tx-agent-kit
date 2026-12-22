@@ -77,6 +77,9 @@ const rule = {
     const { root, path } = fileContext(context);
     const isApiSurface =
       path === "packages/application/src/api.ts" ||
+      /^packages\/application\/src\/(?:features\/[^/]+|platform)\/contract\.ts$/.test(
+        path,
+      ) ||
       /^packages\/domains\/[^/]+\/src\/api\.ts$/.test(path);
     if (!isApiSurface) return {};
 

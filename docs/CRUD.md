@@ -10,7 +10,7 @@ Domain `/api` subpaths derive Effect 4 schemas directly from public Drizzle tabl
 pnpm scaffold:domain notes --scope workspace --fields title:text,priority:integer,published:boolean
 ```
 
-The scaffold registers list/get/create/update/delete operations as `crud` and adds a resource descriptor. Existing business operations default to `custom`. Registration checks require the complete method/operation mapping. Custom workflows remain handwritten application operations.
+The scaffold writes `features/<name>/contract.ts` (operations named `<name>_list`, `_get`, `_create`, `_update` and `_remove`, plus a resource descriptor), `operations.ts`, the API handlers and an integration test. `pnpm lint:project` checks that every such operation is registered in `resources.ts` with the right method. Business operations are written by hand.
 
 Lists use `@tx-agent-kit/query`:
 - Declare `defineListQuery({ name, defaultSort, sortable, filters })` in the domain's browser-safe `/api` module.

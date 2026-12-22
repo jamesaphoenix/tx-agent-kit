@@ -172,6 +172,9 @@ export default defineConfig(({ command }) => {
             }
             if (
               id.includes("/packages/application/src/api") ||
+              /\/packages\/application\/src\/(?:features\/[^/]+|platform)\/contract/.test(
+                id,
+              ) ||
               id.includes("/packages/domains/")
             ) {
               return "vendor-api";

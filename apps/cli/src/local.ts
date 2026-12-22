@@ -34,11 +34,8 @@ import {
   type DomainError,
   type JsonValue,
 } from "@tx-agent-kit/runtime";
-import {
-  RemoteTransportError,
-  JsonInputRecordSchema,
-  executeInternalRemoteOperation,
-} from "./transport";
+import { RemoteTransportError } from "./errors";
+import { JsonInputRecordSchema, executeInternalRemoteOperation } from "./transport";
 
 /** Operation input as the CLI builds it: JSON fields, absent ones left undefined. */
 type LocalOperationInput = Readonly<Record<string, JsonValue | undefined>>;

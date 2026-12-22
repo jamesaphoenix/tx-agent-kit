@@ -71,7 +71,12 @@ it("scans a real repository fixture across domain api.ts, application api.ts, an
     await mkdir(join(fixture, "packages/application/src"), {
       recursive: true,
     });
-    await mkdir(join(fixture, "apps/web/src/pages"), { recursive: true });
+    await mkdir(join(fixture, "packages/application/src/features/billing"), {
+      recursive: true,
+    });
+    await mkdir(join(fixture, "apps/web/src/features/billing"), {
+      recursive: true,
+    });
 
     await writeFile(
       join(fixture, "packages/domains/billing/src/schema.internal.ts"),
@@ -86,14 +91,23 @@ it("scans a real repository fixture across domain api.ts, application api.ts, an
       `export const EdgeApi = {};\n`,
     );
     await writeFile(
-      join(fixture, "apps/web/src/pages/billing.ts"),
+      join(fixture, "packages/application/src/features/billing/contract.ts"),
+      `import { webhookEvents } from "@tx-agent-kit/billing/schema.internal"; export const z = webhookEvents;\n`,
+    );
+    await writeFile(
+      join(fixture, "apps/web/src/features/billing/billing-page.ts"),
       `import { webhookEvents } from "@tx-agent-kit/billing/schema.internal"; export const y = webhookEvents;\n`,
     );
 
     const failures = await scanInternalTableLeaks(fixture);
-    expect(failures).toHaveLength(2);
+    expect(failures).toHaveLength(3);
     expect(failures[0]).toContain("packages/domains/billing/src/api.ts");
-    expect(failures[1]).toContain("apps/web/src/pages/billing.ts");
+    expect(failures[1]).toContain(
+      "packages/application/src/features/billing/contract.ts",
+    );
+    expect(failures[2]).toContain(
+      "apps/web/src/features/billing/billing-page.ts",
+    );
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }
