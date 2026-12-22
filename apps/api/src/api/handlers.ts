@@ -6,18 +6,18 @@ import { AuthenticationLive } from "./authentication";
 import { adminHandlers } from "./admin";
 import { keysHandlers } from "./api-keys";
 import { authHandlers } from "./auth";
-import { automationsHandlers } from "./automations";
+import { automationsHandlers } from "./automation";
 import { billingHandlers, creditsHandlers } from "./billing";
 import { campaignsHandlers } from "./campaigns";
 import { emailHandlers, emailPublicHandlers } from "./email";
 import { featuresHandlers } from "./feature-board";
 import { feedbackHandlers, feedbackPublicHandlers } from "./feedback";
 import { healthHandlers } from "./health";
-import { jobsHandlers } from "./jobs";
 import { modulesPublicHandlers } from "./modules";
 import { nativeHandlers } from "./native-jobs";
 import { notificationsHandlers } from "./notifications";
 import { invitesHandlers, membersHandlers, organizationsHandlers, permissionsHandlers, workspaceHandlers } from "./organization";
+import { jobsHandlers } from "./outbox";
 import { RequestValidationLive } from "./request-validation";
 // scaffold:api-handler-imports
 

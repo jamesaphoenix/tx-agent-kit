@@ -3,7 +3,7 @@ import { AdminLayer } from "@/features/admin/queries";
 import { ApiKeysLayer } from "@/features/api-keys/queries";
 import { AuditLayer } from "@/features/audit/queries";
 import { AuthLayer } from "@/features/auth/queries";
-import { AutomationsLayer } from "@/features/automations/queries";
+import { AutomationLayer } from "@/features/automation/queries";
 import { BillingAndCreditsLayer } from "@/features/billing/queries";
 import { CampaignsLayer } from "@/features/campaigns/queries";
 import { EmailLayer } from "@/features/email/queries";
@@ -19,7 +19,7 @@ export const AppServicesLayer = Layer.mergeAll(
   ApiKeysLayer,
   AuditLayer,
   AuthLayer,
-  AutomationsLayer,
+  AutomationLayer,
   BillingAndCreditsLayer,
   CampaignsLayer,
   EmailLayer,

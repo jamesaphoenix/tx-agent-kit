@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { makeWebTestEnv } from "@/testing";
-import { AutomationsPage } from "./automations-page";
+import { AutomationsPage } from "./automation-page";
 
 describe("Automations", () => {
   it.effect("AutomationsPage creates a schedule and pauses/resumes it", () =>

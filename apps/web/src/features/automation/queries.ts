@@ -54,7 +54,7 @@ export class PauseAutomationCommand extends UiHttpApi.CommandService<PauseAutoma
   },
 ) {}
 
-export const AutomationsLayer = Layer.mergeAll(
+export const AutomationLayer = Layer.mergeAll(
   AutomationsQuery.layer,
   AutomationHistoryQuery.layer,
   CreateAutomationCommand.layer,

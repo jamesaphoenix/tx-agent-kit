@@ -2,14 +2,13 @@ import { adminOperations } from "./features/admin/operations";
 import { keysOperations } from "./features/api-keys/operations";
 import { auditOperations } from "./features/audit/operations";
 import { authOperations } from "./features/auth/operations";
-import { automationsOperations } from "./features/automations/operations";
+import { automationsOperations } from "./features/automation/operations";
 import { billingOperations, creditsOperations } from "./features/billing/operations";
 import { campaignsOperations } from "./features/campaigns/operations";
 import { emailOperations, emailPublicOperations } from "./features/email/operations";
 import { featuresOperations } from "./features/feature-board/operations";
 import { feedbackOperations, feedbackPublicOperations } from "./features/feedback/operations";
 import { healthOperations } from "./features/health/operations";
-import { jobsOperations } from "./features/jobs/operations";
 import { modulesPublicOperations } from "./features/modules/operations";
 import { nativeOperations } from "./features/native-jobs/operations";
 import { notificationsOperations } from "./features/notifications/operations";
@@ -20,6 +19,7 @@ import {
   permissionsOperations,
   workspaceOperations,
 } from "./features/organization/operations";
+import { jobsOperations } from "./features/outbox/operations";
 // scaffold:imports
 
 /** Checks at compile time that every operation sits under its own id. */

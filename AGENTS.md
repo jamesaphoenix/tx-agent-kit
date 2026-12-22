@@ -94,7 +94,7 @@ features/
     testing.ts                fake API responses
     billing.play.test.ts
   auth/  onboarding/  dashboard/  organization/  account/  api-keys/
-  feature-board/  feedback/  email/  campaigns/  automations/
+  feature-board/  feedback/  email/  campaigns/  automation/
   notifications/  native-jobs/  audit/  admin/  data-explorer/  marketing/
 components/
   ui/                         design system: button, dialog, input, table
