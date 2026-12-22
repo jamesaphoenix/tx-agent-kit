@@ -36,7 +36,7 @@ apps/web                  effect/ui web app
 
 An operation is declared once, in `packages/application/src/features/<name>/contract.ts`: its path, command, input, output, access and effects. `operations.ts` beside it attaches the server code with `implement()`, which types the handler from the contract and validates outside input and every result.
 
-The HTTP API (`EdgeApi`), the web client (`makeEdgeClient`), the CLI commands and the MCP tools all derive from the contracts. The records they return are made from the domain's Drizzle tables, so no table's columns are written out twice. See [records](CRUD.md#records). [Operation policy](OPERATION-POLICY.md) covers who may call what, and from where.
+The HTTP API (`EdgeApi`), the web client (`makeEdgeClient`), the CLI commands and the MCP tools all derive from the contracts. The records they return take every column's type from the domain's Drizzle tables. See [records](CRUD.md#records). [Operation policy](OPERATION-POLICY.md) covers who may call what, and from where.
 
 ## Authentication and permissions
 
