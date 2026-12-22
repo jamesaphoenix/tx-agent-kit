@@ -143,4 +143,25 @@ describe("App session handling", () => {
         }).pipe(env.provide);
       }),
   );
+
+  it.effect("sends feedback from any signed-in page", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({ url: "/settings/profile" });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Send feedback" }));
+        yield* play.type(
+          HtmlLocator.role("textbox", { name: "Feedback message" }),
+          "The save button is hard to find.",
+        );
+        yield* play.click(HtmlLocator.role("button", { name: "Submit report" }));
+
+        yield* play.expect(Locator.text("Feedback sent")).toExist();
+        expect(env.state.feedbackReports).toMatchObject([
+          { message: "The save button is hard to find." },
+        ]);
+      }).pipe(env.provide);
+    }),
+  );
 });

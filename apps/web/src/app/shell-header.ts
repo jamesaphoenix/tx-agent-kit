@@ -3,6 +3,7 @@ import { Brand } from "@/components/shared/public-shell";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { SendFeedbackDialog } from "@/features/feedback/components/send-feedback-dialog";
 import { Icon } from "@/lib/icon";
 import {
   BookOpenIcon,
@@ -117,7 +118,7 @@ export function shellHeader(
     );
 }
 
-/** Status bar: current organization and help links. */
+/** Status bar: current organization, feedback and help links. */
 export function shellFooter(
   h: Html.H<PageShellMessage>,
   props: PageShellProps,
@@ -136,6 +137,7 @@ export function shellFooter(
           .children("/ Workspace console"),
       ),
       h.div.class("flex shrink-0 items-center gap-4").children(
+        SendFeedbackDialog(h, { props: { compact: true } }),
         h.a
           .class("inline-flex items-center gap-1 hover:text-foreground")
           .attr("href", AppRoute.SettingsCli.href())
