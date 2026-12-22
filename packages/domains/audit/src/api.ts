@@ -34,6 +34,7 @@ export const NotificationListQuery = defineListQuery({
   sortable: ["createdAt", "id"],
   filters: {
     title: Filter.text(),
+    readAt: Filter.nullable(),
     createdAt: Filter.number(),
   },
 });

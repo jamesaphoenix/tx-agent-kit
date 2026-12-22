@@ -84,6 +84,7 @@ const itemsQuery = defineListQuery({
     title: Filter.text(),
     score: Filter.number(),
     featured: Filter.boolean(),
+    priority: Filter.nullable(),
     status: Filter.enum(["open", "in_progress", "done"] as const),
     createdAt: Filter.date(),
     updatedMs: Filter.date(),
@@ -405,7 +406,7 @@ describe("@tx-agent-kit/query", () => {
       );
     });
 
-    it.effect("compiles all 5 filter kinds for Postgres with mandatory tenant scope first", () =>
+    it.effect("compiles every filter kind for Postgres with mandatory tenant scope first", () =>
       Effect.gen(function* () {
         const compiled = yield* compileListQuery(
           itemsQuery,
@@ -417,6 +418,7 @@ describe("@tx-agent-kit/query", () => {
               },
               score: { gte: 10, lt: 100, in: [10, 20, 30] },
               featured: { eq: true },
+              priority: { isNull: true },
               status: { eq: "open", in: ["open", "in_progress"] },
               createdAt: { gte: "2026-01-01T00:00:00.000Z" },
               updatedMs: { lt: "2026-06-01T00:00:00.000Z" },
@@ -434,6 +436,7 @@ describe("@tx-agent-kit/query", () => {
         expect(query.sql).toContain('"items"."title" ilike');
         expect(query.params).toContain("%50\\%\\_off\\\\deal%");
         expect(query.params).toContain("sale\\_100\\%%");
+        expect(query.sql).toContain('"items"."priority" is null');
         // Date column receives a Date (mapped to ISO string by PgTimestamp.mapToDriverValue), bigint epoch ms column gets epoch ms number
         expect(query.params).toContain("2026-01-01T00:00:00.000Z");
         expect(query.params).toContain(Date.parse("2026-06-01T00:00:00.000Z"));
@@ -447,6 +450,7 @@ describe("@tx-agent-kit/query", () => {
           {
             filters: {
               title: { contains: "Alpha_100%\\X", startsWith: "Pre_" },
+              priority: { isNull: false },
               status: { in: [] },
             },
           },
@@ -461,6 +465,7 @@ describe("@tx-agent-kit/query", () => {
         expect(query.params).toContain("\\");
         // Empty `in` compiles safely to `1 = 0` instead of invalid SQL `IN ()`
         expect(query.sql).toContain("1 = 0");
+        expect(query.sql).toContain('"items"."priority" is not null');
       }),
     );
 
@@ -762,6 +767,7 @@ describe("@tx-agent-kit/query", () => {
             title: { contains: "hello", in: ["a,b", "c"] },
             score: { gte: 5, lte: 99, in: [10, 20] },
             featured: { eq: false },
+            priority: { isNull: true },
             status: { eq: "open", in: ["open", "done"] },
             createdAt: { gt: "2026-01-01T00:00:00.000Z" },
           },
@@ -780,6 +786,7 @@ describe("@tx-agent-kit/query", () => {
           "filter.score.lte": "99",
           "filter.score.in": ["10", "20"],
           "filter.featured.eq": "false",
+          "filter.priority.isNull": "true",
           "filter.status.eq": "open",
           "filter.status.in": ["open", "done"],
           "filter.createdAt.gt": "2026-01-01T00:00:00.000Z",
@@ -807,6 +814,7 @@ describe("@tx-agent-kit/query", () => {
       ["filter.score.gte", "NaN"],
       ["filter.score.gte", ""],
       ["filter.featured.eq", "maybe"],
+      ["filter.priority.isNull", "maybe"],
       ["filter.createdAt.gt", "yesterday"],
       ["filter.password.eq", "x"],
       ["filter.__proto__.eq", "x"],

@@ -149,6 +149,11 @@ export const BooleanFilterSchema = Schema.Struct({
   eq: Schema.optional(Schema.Boolean),
 });
 
+/** For a column that can be empty: `isNull: true` finds the rows without a value. */
+export const NullableFilterSchema = Schema.Struct({
+  isNull: Schema.optional(Schema.Boolean),
+});
+
 export const DateFilterSchema = Schema.Struct({
   eq: Schema.optional(IsoDateStringSchema),
   gt: Schema.optional(IsoDateStringSchema),
@@ -188,6 +193,11 @@ export interface BooleanFilterSpec {
   readonly schema: typeof BooleanFilterSchema;
 }
 
+export interface NullableFilterSpec {
+  readonly kind: "nullable";
+  readonly schema: typeof NullableFilterSchema;
+}
+
 export interface EnumFilterSpec<
   Values extends readonly [string, ...string[]] = readonly [string, ...string[]],
 > {
@@ -205,6 +215,7 @@ export type FilterFieldSpec =
   | TextFilterSpec
   | NumberFilterSpec
   | BooleanFilterSpec
+  | NullableFilterSpec
   | EnumFilterSpec<readonly [string, ...string[]]>
   | DateFilterSpec;
 
@@ -230,6 +241,10 @@ export const Filter = {
   boolean: (): BooleanFilterSpec => ({
     kind: "boolean",
     schema: BooleanFilterSchema,
+  }),
+  nullable: (): NullableFilterSpec => ({
+    kind: "nullable",
+    schema: NullableFilterSchema,
   }),
   enum: <const Values extends readonly [string, ...string[]]>(
     values: Values,

@@ -42,20 +42,24 @@ export const drainLocalJobs = (
 > =>
   Effect.gen(function* () {
     const tenantId = local.context.tenantId ?? "";
-    const events = yield* readEveryPage((paging) =>
+    const rows = yield* readEveryPage((paging) =>
       local.app.execute(
         "listJobs",
-        { tenantId, sortOrder: "asc", ...paging },
+        {
+          tenantId,
+          sortOrder: "asc",
+          filters: { publishedAt: { isNull: true } },
+          ...paging,
+        },
         local.actor,
       ),
     );
-    const unpublished = events.filter((event) => event.publishedAt === null);
-    const nativePending = unpublished.filter((row) =>
+    const nativePending = rows.filter((row) =>
       row.type.startsWith("native."),
     ).length;
 
     let completed = 0;
-    for (const row of unpublished) {
+    for (const row of rows) {
       if (row.type.startsWith("native.") || !supportedEvents.has(row.type)) {
         continue;
       }

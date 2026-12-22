@@ -32,7 +32,7 @@ export const DomainEventListQuery = defineListQuery({
   name: "outbox.events",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "type", "id"],
-  filters: { type: Filter.text() },
+  filters: { type: Filter.text(), publishedAt: Filter.nullable() },
 });
 
 export const OutboxMessageSchema = Schema.Struct({

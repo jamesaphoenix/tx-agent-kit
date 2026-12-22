@@ -738,84 +738,51 @@ export function compileListQuery<
             message: `Filter field "${filterKey}" is not mapped to a column`,
           });
         }
+        const decodeFilter = <S extends FilterFieldSpec["schema"]>(schema: S) =>
+          Schema.decodeUnknownEffect(schema)(rawFilterValue).pipe(
+            Effect.mapError(
+              () =>
+                new QueryError({
+                  code: "INVALID_FILTER",
+                  message: `Invalid ${fieldSpec.kind} filter value for "${filterKey}"`,
+                }),
+            ),
+          );
         if (fieldSpec.kind === "text") {
-          const decoded = yield* Schema.decodeUnknownEffect(fieldSpec.schema)(
-            rawFilterValue,
-          ).pipe(
-            Effect.mapError(
-              () =>
-                new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Invalid text filter value for "${filterKey}"`,
-                }),
-            ),
-          );
-          filterPredicates.push(...compileTextFilter(column, decoded, dialect));
+          const value = yield* decodeFilter(fieldSpec.schema);
+          filterPredicates.push(...compileTextFilter(column, value, dialect));
         } else if (fieldSpec.kind === "number") {
-          const decoded = yield* Schema.decodeUnknownEffect(fieldSpec.schema)(
-            rawFilterValue,
-          ).pipe(
-            Effect.mapError(
-              () =>
-                new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Invalid number filter value for "${filterKey}"`,
-                }),
-            ),
-          );
+          const value = yield* decodeFilter(fieldSpec.schema);
           filterPredicates.push(
-            ...(yield* compileNumberFilter(column, decoded, filterKey)),
+            ...(yield* compileNumberFilter(column, value, filterKey)),
           );
         } else if (fieldSpec.kind === "boolean") {
-          const decoded = yield* Schema.decodeUnknownEffect(fieldSpec.schema)(
-            rawFilterValue,
-          ).pipe(
-            Effect.mapError(
-              () =>
-                new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Invalid boolean filter value for "${filterKey}"`,
-                }),
-            ),
-          );
-          if (decoded.eq !== undefined) {
-            filterPredicates.push(eq(column, decoded.eq));
+          const value = yield* decodeFilter(fieldSpec.schema);
+          if (value.eq !== undefined) {
+            filterPredicates.push(eq(column, value.eq));
+          }
+        } else if (fieldSpec.kind === "nullable") {
+          const value = yield* decodeFilter(fieldSpec.schema);
+          if (value.isNull !== undefined) {
+            filterPredicates.push(
+              value.isNull ? isNull(column) : isNotNull(column),
+            );
           }
         } else if (fieldSpec.kind === "enum") {
-          const decoded = yield* Schema.decodeUnknownEffect(fieldSpec.schema)(
-            rawFilterValue,
-          ).pipe(
-            Effect.mapError(
-              () =>
-                new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Invalid enum filter value for "${filterKey}"`,
-                }),
-            ),
-          );
-          if (decoded.eq !== undefined) {
-            filterPredicates.push(eq(column, decoded.eq));
+          const value = yield* decodeFilter(fieldSpec.schema);
+          if (value.eq !== undefined) {
+            filterPredicates.push(eq(column, value.eq));
           }
-          if (decoded.in !== undefined) {
+          if (value.in !== undefined) {
             filterPredicates.push(
-              decoded.in.length === 0
+              value.in.length === 0
                 ? sql`1 = 0`
-                : inArray(column, [...decoded.in]),
+                : inArray(column, [...value.in]),
             );
           }
         } else if (fieldSpec.kind === "date") {
-          const decoded = yield* Schema.decodeUnknownEffect(fieldSpec.schema)(
-            rawFilterValue,
-          ).pipe(
-            Effect.mapError(
-              () =>
-                new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Invalid date filter value for "${filterKey}"`,
-                }),
-            ),
-          );
-          filterPredicates.push(...compileDateFilter(column, decoded));
+          const value = yield* decodeFilter(fieldSpec.schema);
+          filterPredicates.push(...compileDateFilter(column, value));
         } else {
           return yield* new QueryError({
             code: "INVALID_FILTER",
