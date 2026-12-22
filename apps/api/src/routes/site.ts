@@ -62,11 +62,9 @@ async function readSafeFile(
   }
 }
 
-/** Everything outside the API, public email links and OAuth metadata belongs to the web app. */
-export const isSiteRequest = (url: URL): boolean =>
-  !url.pathname.startsWith("/api/") &&
-  !url.pathname.startsWith("/.well-known/") &&
-  url.pathname !== "/v1/email/feedback";
+/** Everything outside the API, MCP and the OAuth metadata belongs to the web app. */
+export const isSiteRequest = ({ pathname }: URL): boolean =>
+  !/^\/(?:api|v1|\.well-known|mcp)(?:\/|$)/.test(pathname);
 
 /** Serves web files and pages, 404s unknown paths and keeps app pages out of search results. */
 export async function handleSite(

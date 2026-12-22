@@ -41,8 +41,8 @@ async function route(
   if (url.pathname.startsWith("/v1/private/feedback/"))
     return handlePrivateFeedback(request, env);
 
+  if (isSiteRequest(url)) return handleSite(request, url, env);
   const isMcp = url.pathname === "/mcp" || url.pathname.startsWith("/mcp/");
-  if (!isMcp && isSiteRequest(url)) return handleSite(request, url, env);
   // An MCP tool call comes back through this router, already counted against its caller.
   const caller =
     meta?.resolvedClientIp ?? clientIpKey(request, env, meta?.remoteAddress);

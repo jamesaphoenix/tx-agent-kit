@@ -29,7 +29,7 @@ The Private Feedback API (`/v1/private/feedback/*`) and token-only email feedbac
 
 ## Private Feedback API Contract
 
-Every endpoint requires `Authorization: Bearer <FEEDBACK_API_TOKEN>`, verified in constant time with SHA-256 + `crypto.timingSafeEqual`. Requests fail closed with HTTP `503` if `FEEDBACK_API_TOKEN` is unset or empty, and HTTP `401` if the header is missing or invalid.
+Every endpoint requires `Authorization: Bearer <FEEDBACK_API_TOKEN>`, verified in constant time with SHA-256 + `crypto.timingSafeEqual`. Without a `FEEDBACK_API_TOKEN` this API is switched off and answers HTTP `404` (`module_disabled`). A missing or wrong header gets HTTP `401`.
 
 - `GET /v1/private/feedback/summary?since=7d|30d|90d|all&redactPii=true|false`
   Returns totals by status/sentiment/source, response-rate scorecard, top reasons, and latest negative highlights.
@@ -42,10 +42,10 @@ Every endpoint requires `Authorization: Bearer <FEEDBACK_API_TOKEN>`, verified i
 
 ## Generating 1-Click Email Feedback Links
 
-Use `buildEmailFeedbackLinks` from `@domains/feedback` (or re-exported from `@tx-agent-kit/application`) when rendering trial exit, cancellation, or check-in emails:
+`packages/application/src/workflows/lifecycle-jobs.ts` puts these links in the trial exit, cancellation and check-in emails:
 
 ```ts
-import { buildEmailFeedbackLinks } from "@tx-agent-kit/application";
+import { buildEmailFeedbackLinks } from "@domains/feedback";
 
 const links = buildEmailFeedbackLinks({
   userId: user.id,

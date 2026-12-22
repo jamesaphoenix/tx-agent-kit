@@ -1,5 +1,10 @@
 import { applyStripeEvent, stripeClient } from "@tx-agent-kit/application";
-import { run, type AppEnv } from "@tx-agent-kit/runtime";
+import {
+  failureResponse,
+  fromCause,
+  run,
+  type AppEnv,
+} from "@tx-agent-kit/runtime";
 import Stripe from "stripe";
 
 export const handleStripeWebhook = async (
@@ -7,11 +12,11 @@ export const handleStripeWebhook = async (
   env: AppEnv,
 ): Promise<Response> => {
   if (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET) {
-    return Response.json({ error: "Billing unavailable" }, { status: 503 });
+    return failureResponse("unavailable", "Billing is not set up.");
   }
   const signature = request.headers.get("stripe-signature");
   if (!signature) {
-    return Response.json({ error: "Signature required" }, { status: 400 });
+    return failureResponse("invalid", "The Stripe signature is missing.");
   }
   let event: Stripe.Event;
   try {
@@ -25,18 +30,16 @@ export const handleStripeWebhook = async (
       Stripe.createSubtleCryptoProvider(),
     );
   } catch {
-    return Response.json({ error: "Invalid signature" }, { status: 400 });
+    return failureResponse("invalid", "The Stripe signature is wrong.");
   }
   try {
-    // applyStripeEvent updates subscription state, credit ledger, and captures
-    // subscription.cancellation_details (reason, feedback, comment) in feedback_cancellation_details.
     await run(applyStripeEvent(env, event));
     return Response.json({ received: true });
   } catch (error) {
-    console.error("Stripe webhook failed", error);
-    return Response.json(
-      { error: "Webhook processing failed; retry delivery" },
-      { status: 503 },
-    );
+    // The error itself can quote customer data.
+    const { code } = fromCause(error);
+    console.error("Stripe webhook failed", { type: event.type, code });
+    // Stripe sends the event again.
+    return failureResponse("unavailable", "The event could not be processed.");
   }
 };

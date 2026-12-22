@@ -24,11 +24,13 @@ it("creates safe context for malformed parents and keeps raw IDs out of route la
       new Request("https://test/api/organizations/private-tenant/workspaces"),
     ),
   ).toBe("/api/organizations/:tenantId/workspaces");
-  expect(
-    httpRoute(
-      new Request("https://test/api/private-input-sentinel?token=secret"),
-    ),
-  ).toBe("unmatched");
+  for (const [path, route] of [
+    ["/api/private-input-sentinel?token=secret", "unmatched"],
+    ["/api/auth/callback/google?code=secret", "/api/auth/*"],
+    ["/api/billing/webhook", "/api/billing/webhook"],
+    ["/v1/private/feedback/items/rating/secret", "/v1/private/feedback/*"],
+  ])
+    expect(httpRoute(new Request(`https://test${path}`))).toBe(route);
   const response = await observeHttp(
     new Request("https://test/api/modules", {
       headers: { traceparent: "malformed" },
@@ -56,6 +58,18 @@ it("answers a failed request without waiting for its Sentry report", async () =>
     report.mockRestore();
   }
 }, 1_000);
+it.each(["/v1/email/feedback", "/.well-known/openid-configuration", "/mcp"])(
+  "keeps the details of a failure of %s to itself",
+  async (path) => {
+    const response = await observeHttp(
+      new Request(`https://test${path}`),
+      {},
+      async () => Response.json({ message: "secret" }, { status: 503 }),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain("secret");
+  },
+);
 it("turns unexpected handler exceptions and unsafe 5xx bodies into correlated safe responses", async () => {
   for (const handler of [
     async () => {

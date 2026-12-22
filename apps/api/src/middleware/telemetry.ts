@@ -8,7 +8,12 @@ import {
   traceCarrier,
   type TelemetryConfig,
 } from "@tx-agent-kit/runtime";
-import { operations, untracedOperations } from "@tx-agent-kit/application";
+import {
+  operations,
+  protocolRoutes,
+  untracedOperations,
+} from "@tx-agent-kit/application";
+import { isSiteRequest } from "../routes/site";
 
 const routePattern = (path: string) =>
   new RegExp(
@@ -16,9 +21,11 @@ const routePattern = (path: string) =>
       path
         .split("/")
         .map((part) =>
-          part.startsWith(":")
-            ? "[^/]+"
-            : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+          part === "*"
+            ? ".*"
+            : part.startsWith(":")
+              ? "[^/]+"
+              : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
         )
         .join("/") +
       "/?$",
@@ -27,6 +34,10 @@ const routes = operations.map((operation) => ({
   method: operation.method,
   route: operation.path,
   pattern: routePattern(operation.path),
+}));
+const protocols = protocolRoutes.map(({ path }) => ({
+  route: path,
+  pattern: routePattern(path),
 }));
 const untracedPatterns = untracedOperations.map((operation) =>
   routePattern(operation.path),
@@ -53,11 +64,8 @@ export function httpRoute(request: Request) {
     (route) => route.method === request.method && route.pattern.test(path),
   );
   if (route) return route.route;
-  if (authRoutes.has(path)) return path;
-  if (path.startsWith("/api/auth/")) return "/api/auth/*";
-  if (path.startsWith("/.well-known/")) return "/.well-known/*";
-  if (path === "/mcp") return path;
-  return "unmatched";
+  if (authRoutes.has(path) || path === "/mcp") return path;
+  return protocols.find(({ pattern }) => pattern.test(path))?.route ?? "unmatched";
 }
 class HttpResponseError extends Data.TaggedError("HttpResponseError")<{
   readonly response: Response;
@@ -83,13 +91,7 @@ export async function observeHttp(
   config: TelemetryConfig,
   handler: (request: Request) => Promise<Response>,
 ): Promise<Response> {
-  if (isUntracedProbe(request)) return handler(request);
-  const path = new URL(request.url).pathname;
-  if (
-    !path.startsWith("/api/") &&
-    !path.startsWith("/.well-known/") &&
-    path !== "/mcp"
-  )
+  if (isUntracedProbe(request) || isSiteRequest(new URL(request.url)))
     return handler(request);
   const route = httpRoute(request);
   const method = [

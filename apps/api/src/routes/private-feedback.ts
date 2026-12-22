@@ -8,6 +8,7 @@ import {
 } from "@tx-agent-kit/application";
 import {
   failure,
+  failureResponse,
   fromCause,
   observe,
   run,
@@ -90,7 +91,8 @@ const triage = (
     Effect.map((result) => Response.json(result)),
   );
 
-const methodNotAllowed = () => Response.json({ error: "Method not allowed" }, { status: 405 });
+const methodNotAllowed = (allow: string) =>
+  new Response(null, { status: 405, headers: { allow } });
 
 export async function handlePrivateFeedback(
   request: Request,
@@ -101,16 +103,13 @@ export async function handlePrivateFeedback(
     env.FEEDBACK_API_TOKEN,
   );
   if (authStatus === "unconfigured") {
-    return Response.json(
-      { error: "Private feedback API is not configured." },
-      { status: 503 },
+    return failureResponse(
+      "module_disabled",
+      "Set FEEDBACK_API_TOKEN to enable the private feedback API.",
     );
   }
   if (authStatus === "unauthorized") {
-    return Response.json(
-      { error: "Invalid feedback API token." },
-      { status: 401 },
-    );
+    return failureResponse("unauthorized", "The feedback API token is wrong.");
   }
 
   const { pathname, searchParams } = new URL(request.url);
@@ -120,16 +119,16 @@ export async function handlePrivateFeedback(
     if (answer)
       return request.method === "GET"
         ? await run(answer(env, searchParams, carrier))
-        : methodNotAllowed();
+        : methodNotAllowed("GET");
     const item = TRIAGE_PATH.exec(pathname);
     if (item) {
-      if (request.method !== "PATCH") return methodNotAllowed();
+      if (request.method !== "PATCH") return methodNotAllowed("PATCH");
       const path = { source: item[1], id: item[2] };
       return await run(triage(env, await request.text(), path, carrier));
     }
-    return Response.json({ error: "Not found" }, { status: 404 });
+    return failureResponse("not_found", "There is no such feedback route.");
   } catch (error) {
-    const { message, httpApiStatus } = fromCause(error);
-    return Response.json({ error: message }, { status: httpApiStatus });
+    const { code, message } = fromCause(error);
+    return failureResponse(code, message);
   }
 }

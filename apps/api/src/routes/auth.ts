@@ -1,4 +1,5 @@
 import type { createApplication } from "@tx-agent-kit/application";
+import { failureResponse } from "@tx-agent-kit/runtime/errors";
 
 const allowedOrganizationPaths = new Set([
   "/api/auth/organization/create",
@@ -13,24 +14,17 @@ export function handleAuth(
   auth: ReturnType<typeof createApplication>["auth"],
 ) {
   if (url.pathname.startsWith("/api/auth/api-key/"))
-    return Response.json(
-      {
-        code: "forbidden",
-        message: "Manage scoped API keys through organization settings.",
-      },
-      { status: 403 },
+    return failureResponse(
+      "forbidden",
+      "Manage scoped API keys through organization settings.",
     );
   if (
     url.pathname.startsWith("/api/auth/organization/") &&
     !allowedOrganizationPaths.has(url.pathname)
   )
-    return Response.json(
-      {
-        code: "forbidden",
-        message:
-          "Use the organization application API for management operations.",
-      },
-      { status: 403 },
+    return failureResponse(
+      "forbidden",
+      "Use the organization application API for management operations.",
     );
   if (url.pathname.startsWith("/api/auth/"))
     return auth.handler(request);

@@ -346,16 +346,17 @@ describe("Private Feedback API, Email Feedback routes, and Stripe cancellation c
     );
   });
 
-  it("fails closed with 503 when FEEDBACK_API_TOKEN is unset or empty, and 401 on missing/wrong Bearer token", async () => {
+  it("does not exist without FEEDBACK_API_TOKEN, and answers 401 to a missing or wrong token", async () => {
     const unconfiguredHandler = createApiFetchHandler(
       makeEnv(makeSeedStore()),
     );
-    const res503 = await unconfiguredHandler(
+    const switchedOff = await unconfiguredHandler(
       new Request("http://127.0.0.1/v1/private/feedback/summary", {
         headers: { authorization: "Bearer anything" },
       }),
     );
-    expect(res503.status).toBe(503);
+    expect(switchedOff.status).toBe(404);
+    expect(await switchedOff.json()).toMatchObject({ code: "module_disabled" });
 
     const configuredHandler = createApiFetchHandler(
       makeEnv(makeSeedStore(), {
