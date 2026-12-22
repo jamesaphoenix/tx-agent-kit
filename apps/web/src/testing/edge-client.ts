@@ -533,10 +533,12 @@ export function EdgeClientTest(
               }
             : item,
         );
+      const start = Number(url.searchParams.get("cursor") ?? 0);
+      const end = start + Number(url.searchParams.get("limit") ?? 50);
       return jsonResponse({
         app: state.adminFeedbackSummary.app,
-        items: filtered,
-        nextCursor: null,
+        items: filtered.slice(start, end),
+        nextCursor: end < filtered.length ? String(end) : null,
         totalMatching: filtered.length,
       });
     }
