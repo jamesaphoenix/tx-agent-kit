@@ -32,6 +32,7 @@
     "scaffold:domain": "tsx scripts/scaffold-domain.ts",
     "auth:schema": "tsx scripts/auth-schema.ts",
     "db:generate": "tsx scripts/generate-migrations.ts",
+    "db:check": "tsx scripts/generate-migrations.ts --check",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:migrate:local": "tsx scripts/migrate.ts local",
     "infra:ensure": "tsx scripts/infra.ts ensure",

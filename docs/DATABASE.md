@@ -12,7 +12,18 @@ Keep the control database separate from tenant databases. Two tenant shard varia
 - Drizzle (`drizzle-orm@1.0.0-rc.4`) is authoritative.
 - Use `drizzle-orm/node-postgres` and `drizzle-orm/effect-schema` (do not import `drizzle-orm/effect-postgres`).
 - Schema factories produce native Postgres tables with boolean, timestamptz, bigint, and JSONB columns.
-- Financial operations run inside serializable Postgres transactions with tenant account locks and database triggers (`invariants.postgres.sql`) enforcing nonnegative balances, frozen accounts, monthly caps, and immutable ledger/usage trails.
+- Financial operations run inside serializable Postgres transactions with tenant account locks and database triggers enforcing nonnegative balances, frozen accounts, monthly caps, and immutable ledger/usage trails.
+
+## Migrations
+
+```sh
+pnpm db:generate         # after changing a table or trigger: write the migration, then review and commit it
+pnpm db:check            # fails when the schema changed without a migration (CI and pre-push run this)
+```
+
+Checks, indexes and foreign keys belong in the domain's `schema.ts`. Rules that Drizzle cannot describe, such as an append-only ledger, go in triggers beside it, in `src/triggers.postgres.sql`. Every domain's trigger file is picked up automatically. Test the rule in an integration test, because nothing in TypeScript will notice when a trigger is missing.
+
+A new project starts with one `init` migration for each plane. If local data was built from an older history, reset it with `pnpm cli dev reset --yes`.
 
 ## Local development
 

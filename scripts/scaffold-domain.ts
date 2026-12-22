@@ -260,7 +260,10 @@ await writeFile(
 const config = "drizzle.tenant.config.ts";
 await writeFile(
   config,
-  (await readFile(config, "utf8")).replace("domains/{", `domains/{${name},`),
+  (await readFile(config, "utf8")).replace(
+    "export const domains = [\n",
+    `export const domains = [\n  "${name}",\n`,
+  ),
 );
 
 for (const file of [

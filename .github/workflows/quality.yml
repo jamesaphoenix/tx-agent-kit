@@ -140,6 +140,9 @@ jobs:
       - name: Verify test factory registry sync
         run: pnpm exec tsx packages/tooling/lint/sync-factories.ts
 
+      - name: Verify migrations match the schema
+        run: pnpm db:check
+
   unit:
     name: Unit & Web Tests
     needs: [plan]

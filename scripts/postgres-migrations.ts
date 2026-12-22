@@ -1,10 +1,37 @@
+import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
+import { causeCode } from "@tx-agent-kit/local-runtime/errors";
 import { Pool } from "pg";
+
+export const planes = ["control", "tenant"] as const;
+export type Plane = (typeof planes)[number];
+
+export const migrationsFolder = (plane: Plane) =>
+  `packages/db/migrations/postgres/${plane}`;
+
+/** One plane's migrations, oldest first. */
+export const migrationNames = async (
+  plane: Plane,
+  root = process.cwd(),
+): Promise<ReadonlyArray<string>> => {
+  try {
+    const entries = await readdir(join(root, migrationsFolder(plane)), {
+      withFileTypes: true,
+    });
+    return entries
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+  } catch (error) {
+    if (causeCode(error) === "ENOENT") return [];
+    throw error;
+  }
+};
+
 export async function migratePostgres(
   connectionString: string,
-  plane: "control" | "tenant",
+  plane: Plane,
   root = process.cwd(),
 ) {
   const pool = new Pool({ connectionString, max: 1 });
@@ -24,15 +51,14 @@ export async function migratePostgres(
         throw new Error(
           "Control and tenant migrations must use separate Postgres databases",
         );
-      const folder = join(root, "packages/db/migrations/postgres", plane);
-      const directories = (await readdir(folder, { withFileTypes: true }))
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-        .sort();
-      if (!directories.length)
+      const names = await migrationNames(plane, root);
+      if (!names.length)
         throw new Error("Run pnpm db:generate before migrating Postgres");
-      for (const name of directories) {
-        const sql = await readFile(join(folder, name, "migration.sql"), "utf8");
+      for (const name of names) {
+        const sql = await readFile(
+          join(root, migrationsFolder(plane), name, "migration.sql"),
+          "utf8",
+        );
         const hash = createHash("sha256").update(sql).digest("hex");
         const existing = await connection.query<{ hash: string }>(
           "SELECT hash FROM tx_schema_migrations WHERE name = $1",

@@ -54,6 +54,16 @@ Imported as `@domains/<name>`, so an import shows which domain it came from. Ent
 /testing                      a row factory for every table
 ```
 
+Inside `src/`:
+
+```text
+schema.ts  schema.internal.ts tables, with their checks, indexes and foreign keys
+triggers.postgres.sql         rules Drizzle cannot describe, such as an append-only ledger
+service.ts                    business rules as Effect services
+api.ts                        browser-safe schemas, list queries, HTTP errors
+testing.ts                    row factories
+```
+
 - Domains own their tables, business rules, typed errors and services. A domain may use another domain's public service, as long as the dependency graph has no cycles.
 - `pnpm scaffold:domain` creates a domain with its contract, operations, handlers and tests. Write the business rules by hand.
 - Do not add ports, repositories or a Layer per use case without a concrete need.
@@ -185,7 +195,7 @@ Lint enforces most of these. When a check fails, fix the code.
 - Use `@tx-agent-kit/query` for paginated, sorted or filtered lists.
 - Write atomically with serializable Postgres transactions. Never edit or prune the credit ledger or usage records.
 - Reserve credits before paid work, and hold unclear usage for reconciliation instead of refunding it.
-- Run `pnpm factories:sync` after changing a table.
+- After changing a table or trigger, run `pnpm db:generate` and `pnpm factories:sync`, then commit the results.
 
 **Shape**
 
@@ -221,7 +231,7 @@ Write the failing test first. Run focused tests while you work, then lint and ty
 | `*.native.test.ts` | The worker and Temporal | `pnpm test:worker` |
 | `*.browser.test.ts` | A few critical journeys, against `pnpm dev` | `pnpm test:browser` |
 
-- Final gate: `pnpm lint`, `pnpm type-check` and `pnpm agents:check`.
+- Final gate: `pnpm lint`, `pnpm type-check`, `pnpm agents:check` and `pnpm db:check`.
 - After changing an operation, run `pnpm exec tsx scripts/generate-agent-instructions.ts`. Never edit `docs/generated` by hand.
 - After changing setup, database scoping, native routing or worktree cleanup, also run `pnpm test:hermetic`.
 - Replace external providers with test Layers or recorded HTTP ([http-vcr](packages/tooling/http-vcr/README.md)). Ordinary tests need no `pnpm dev` and no credentials.

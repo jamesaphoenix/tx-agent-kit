@@ -1,4 +1,92 @@
-
+CREATE TABLE "feedback_cancellation_details" (
+	"id" text PRIMARY KEY,
+	"stripe_subscription_id" text NOT NULL UNIQUE,
+	"user_id" text,
+	"organization_id" text NOT NULL,
+	"reason" text,
+	"feedback" text,
+	"comment" text,
+	"canceled_at" bigint,
+	"created_at" bigint NOT NULL,
+	"updated_at" bigint NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "feedback_email_responses" (
+	"id" text PRIMARY KEY,
+	"user_id" text NOT NULL,
+	"email" text,
+	"source" text DEFAULT 'trial_exit' NOT NULL,
+	"reason" text NOT NULL,
+	"details" text,
+	"created_at" bigint NOT NULL,
+	"updated_at" bigint NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "feedback_triage_states" (
+	"source" text,
+	"item_id" text,
+	"status" text DEFAULT 'new' NOT NULL,
+	"triage_note" text,
+	"linear_issue_url" text,
+	"updated_by" text,
+	"updated_at" bigint NOT NULL,
+	CONSTRAINT "feedback_triage_states_pkey" PRIMARY KEY("source","item_id")
+);
+--> statement-breakpoint
+CREATE TABLE "feedback_comments" (
+	"id" text PRIMARY KEY,
+	"request_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"body" text NOT NULL,
+	"created_at" bigint NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "feedback_ratings" (
+	"id" text PRIMARY KEY,
+	"surface" text NOT NULL,
+	"target_key" text NOT NULL,
+	"user_id" text NOT NULL,
+	"rating" bigint NOT NULL,
+	"reason_tag" text,
+	"note" text,
+	"created_at" bigint NOT NULL,
+	"updated_at" bigint NOT NULL,
+	CONSTRAINT "feedback_rating_bounds" CHECK ("rating" between 1 and 5)
+);
+--> statement-breakpoint
+CREATE TABLE "feedback_reports" (
+	"id" text PRIMARY KEY,
+	"category" text DEFAULT 'feedback' NOT NULL,
+	"message" text NOT NULL,
+	"route" text,
+	"viewport" text,
+	"posthog_replay_url" text,
+	"actor_email" text,
+	"actor_name" text,
+	"user_id" text,
+	"status" text DEFAULT 'new' NOT NULL,
+	"created_at" bigint NOT NULL,
+	"updated_at" bigint NOT NULL,
+	CONSTRAINT "feedback_report_message" CHECK (length(trim("message")) between 1 and 5000)
+);
+--> statement-breakpoint
+CREATE TABLE "feedback_requests" (
+	"id" text PRIMARY KEY,
+	"user_id" text NOT NULL,
+	"title" text NOT NULL,
+	"description" text DEFAULT '' NOT NULL,
+	"status" text DEFAULT 'open' NOT NULL,
+	"created_at" bigint NOT NULL,
+	CONSTRAINT "feedback_title" CHECK (length(trim("title")) between 1 and 200)
+);
+--> statement-breakpoint
+CREATE TABLE "feedback_votes" (
+	"id" text PRIMARY KEY,
+	"request_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"created_at" bigint NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "account" (
 	"id" text PRIMARY KEY,
 	"account_id" text NOT NULL,
@@ -187,16 +275,6 @@ CREATE TABLE "session" (
 	"active_team_id" text
 );
 --> statement-breakpoint
-CREATE TABLE "user" (
-	"id" text PRIMARY KEY,
-	"name" text NOT NULL,
-	"email" text NOT NULL UNIQUE,
-	"email_verified" boolean DEFAULT false NOT NULL,
-	"image" text,
-	"created_at" timestamp(3) with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp(3) with time zone DEFAULT now() NOT NULL
-);
---> statement-breakpoint
 CREATE TABLE "verification" (
 	"id" text PRIMARY KEY,
 	"identifier" text NOT NULL,
@@ -206,72 +284,14 @@ CREATE TABLE "verification" (
 	"updated_at" timestamp(3) with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE "billing_disputes" (
+CREATE TABLE "user" (
 	"id" text PRIMARY KEY,
-	"tenant_id" text NOT NULL,
-	"status" text NOT NULL,
-	"created_at" bigint NOT NULL
-);
---> statement-breakpoint
-CREATE TABLE "billing_preferences" (
-	"tenant_id" text PRIMARY KEY,
-	"enabled" boolean DEFAULT false NOT NULL,
-	"threshold" bigint DEFAULT 200 NOT NULL,
-	"monthly_limit_cents" bigint DEFAULT 10000 NOT NULL,
-	"last_attempt_at" bigint DEFAULT 0 NOT NULL,
-	"pending_payment_intent_id" text,
-	"status" text DEFAULT 'idle' NOT NULL,
-	"client_secret" text
-);
---> statement-breakpoint
-CREATE TABLE "credit_purchases" (
-	"id" text PRIMARY KEY,
-	"tenant_id" text NOT NULL,
-	"payment_intent_id" text NOT NULL UNIQUE,
-	"credits" bigint NOT NULL,
-	"amount_cents" bigint NOT NULL,
-	"refunded_cents" bigint DEFAULT 0 NOT NULL,
-	"created_at" bigint NOT NULL
-);
---> statement-breakpoint
-CREATE TABLE "subscriptions" (
-	"tenant_id" text PRIMARY KEY,
-	"stripe_customer_id" text NOT NULL UNIQUE,
-	"stripe_subscription_id" text,
-	"status" text DEFAULT 'inactive' NOT NULL,
-	"price_id" text,
-	"updated_at" bigint NOT NULL
-);
---> statement-breakpoint
-CREATE TABLE "billing_webhook_events" (
-	"id" text PRIMARY KEY,
-	"type" text NOT NULL,
-	"created_at" bigint NOT NULL
-);
---> statement-breakpoint
-CREATE TABLE "feedback_comments" (
-	"id" text PRIMARY KEY,
-	"request_id" text NOT NULL,
-	"user_id" text NOT NULL,
-	"body" text NOT NULL,
-	"created_at" bigint NOT NULL
-);
---> statement-breakpoint
-CREATE TABLE "feedback_requests" (
-	"id" text PRIMARY KEY,
-	"user_id" text NOT NULL,
-	"title" text NOT NULL,
-	"description" text DEFAULT '' NOT NULL,
-	"status" text DEFAULT 'open' NOT NULL,
-	"created_at" bigint NOT NULL,
-	CONSTRAINT "feedback_title" CHECK (length(trim("title")) between 1 and 200)
-);
---> statement-breakpoint
-CREATE TABLE "feedback_votes" (
-	"id" text PRIMARY KEY,
-	"request_id" text NOT NULL,
-	"user_id" text NOT NULL,
-	"created_at" bigint NOT NULL
+	"name" text NOT NULL,
+	"email" text NOT NULL UNIQUE,
+	"email_verified" boolean DEFAULT false NOT NULL,
+	"image" text,
+	"created_at" timestamp(3) with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp(3) with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "invitation" (
@@ -320,12 +340,6 @@ CREATE TABLE "team_member" (
 	"created_at" timestamp(3) with time zone
 );
 --> statement-breakpoint
-CREATE TABLE "system_settings" (
-	"key" text PRIMARY KEY,
-	"value" jsonb NOT NULL,
-	"updated_at" bigint NOT NULL
-);
---> statement-breakpoint
 CREATE TABLE "tenant_locations" (
 	"tenant_id" text PRIMARY KEY,
 	"database_id" text NOT NULL,
@@ -333,6 +347,58 @@ CREATE TABLE "tenant_locations" (
 	"created_at" bigint NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "billing_disputes" (
+	"id" text PRIMARY KEY,
+	"tenant_id" text NOT NULL,
+	"status" text NOT NULL,
+	"created_at" bigint NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "credit_purchases" (
+	"id" text PRIMARY KEY,
+	"tenant_id" text NOT NULL,
+	"payment_intent_id" text NOT NULL UNIQUE,
+	"credits" bigint NOT NULL,
+	"amount_cents" bigint NOT NULL,
+	"refunded_cents" bigint DEFAULT 0 NOT NULL,
+	"created_at" bigint NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "billing_webhook_events" (
+	"id" text PRIMARY KEY,
+	"type" text NOT NULL,
+	"created_at" bigint NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "billing_preferences" (
+	"tenant_id" text PRIMARY KEY,
+	"enabled" boolean DEFAULT false NOT NULL,
+	"threshold" bigint DEFAULT 200 NOT NULL,
+	"monthly_limit_cents" bigint DEFAULT 10000 NOT NULL,
+	"last_attempt_at" bigint DEFAULT 0 NOT NULL,
+	"pending_payment_intent_id" text,
+	"status" text DEFAULT 'idle' NOT NULL,
+	"client_secret" text
+);
+--> statement-breakpoint
+CREATE TABLE "subscriptions" (
+	"tenant_id" text PRIMARY KEY,
+	"stripe_customer_id" text NOT NULL UNIQUE,
+	"stripe_subscription_id" text,
+	"status" text DEFAULT 'inactive' NOT NULL,
+	"price_id" text,
+	"updated_at" bigint NOT NULL
+);
+--> statement-breakpoint
+CREATE INDEX "feedback_cancellation_details_org_idx" ON "feedback_cancellation_details" ("organization_id");--> statement-breakpoint
+CREATE INDEX "feedback_cancellation_details_created_at_idx" ON "feedback_cancellation_details" ("created_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "feedback_email_responses_user_source_uidx" ON "feedback_email_responses" ("user_id","source");--> statement-breakpoint
+CREATE INDEX "feedback_email_responses_created_at_idx" ON "feedback_email_responses" ("created_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "feedback_ratings_surface_target_user_uidx" ON "feedback_ratings" ("surface","target_key","user_id");--> statement-breakpoint
+CREATE INDEX "feedback_ratings_created_at_idx" ON "feedback_ratings" ("created_at");--> statement-breakpoint
+CREATE INDEX "feedback_reports_created_at_idx" ON "feedback_reports" ("created_at");--> statement-breakpoint
+CREATE INDEX "feedback_reports_status_idx" ON "feedback_reports" ("status");--> statement-breakpoint
+CREATE UNIQUE INDEX "feedback_vote_once" ON "feedback_votes" ("request_id","user_id");--> statement-breakpoint
 CREATE INDEX "account_userId_idx" ON "account" ("user_id");--> statement-breakpoint
 CREATE INDEX "apikey_configId_idx" ON "apikey" ("config_id");--> statement-breakpoint
 CREATE INDEX "apikey_referenceId_idx" ON "apikey" ("reference_id");--> statement-breakpoint
@@ -356,7 +422,6 @@ CREATE INDEX "oauthRefreshToken_userId_idx" ON "oauth_refresh_token" ("user_id")
 CREATE INDEX "oauthRefreshToken_authorizationCodeId_idx" ON "oauth_refresh_token" ("authorization_code_id");--> statement-breakpoint
 CREATE INDEX "session_userId_idx" ON "session" ("user_id");--> statement-breakpoint
 CREATE INDEX "verification_identifier_idx" ON "verification" ("identifier");--> statement-breakpoint
-CREATE UNIQUE INDEX "feedback_vote_once" ON "feedback_votes" ("request_id","user_id");--> statement-breakpoint
 CREATE INDEX "invitation_organizationId_idx" ON "invitation" ("organization_id");--> statement-breakpoint
 CREATE INDEX "invitation_email_idx" ON "invitation" ("email");--> statement-breakpoint
 CREATE INDEX "member_organizationId_idx" ON "member" ("organization_id");--> statement-breakpoint
@@ -364,6 +429,8 @@ CREATE INDEX "member_userId_idx" ON "member" ("user_id");--> statement-breakpoin
 CREATE INDEX "team_organizationId_idx" ON "team" ("organization_id");--> statement-breakpoint
 CREATE INDEX "teamMember_teamId_idx" ON "team_member" ("team_id");--> statement-breakpoint
 CREATE INDEX "teamMember_userId_idx" ON "team_member" ("user_id");--> statement-breakpoint
+ALTER TABLE "feedback_comments" ADD CONSTRAINT "feedback_comments_request_id_feedback_requests_id_fkey" FOREIGN KEY ("request_id") REFERENCES "feedback_requests"("id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "feedback_votes" ADD CONSTRAINT "feedback_votes_request_id_feedback_requests_id_fkey" FOREIGN KEY ("request_id") REFERENCES "feedback_requests"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "account" ADD CONSTRAINT "account_user_id_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "user"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "oauth_access_token" ADD CONSTRAINT "oauth_access_token_client_id_oauth_client_client_id_fkey" FOREIGN KEY ("client_id") REFERENCES "oauth_client"("client_id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "oauth_access_token" ADD CONSTRAINT "oauth_access_token_session_id_session_id_fkey" FOREIGN KEY ("session_id") REFERENCES "session"("id") ON DELETE SET NULL;--> statement-breakpoint
@@ -378,8 +445,6 @@ ALTER TABLE "oauth_refresh_token" ADD CONSTRAINT "oauth_refresh_token_client_id_
 ALTER TABLE "oauth_refresh_token" ADD CONSTRAINT "oauth_refresh_token_session_id_session_id_fkey" FOREIGN KEY ("session_id") REFERENCES "session"("id") ON DELETE SET NULL;--> statement-breakpoint
 ALTER TABLE "oauth_refresh_token" ADD CONSTRAINT "oauth_refresh_token_user_id_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "user"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "session" ADD CONSTRAINT "session_user_id_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "user"("id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "feedback_comments" ADD CONSTRAINT "feedback_comments_request_id_feedback_requests_id_fkey" FOREIGN KEY ("request_id") REFERENCES "feedback_requests"("id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "feedback_votes" ADD CONSTRAINT "feedback_votes_request_id_feedback_requests_id_fkey" FOREIGN KEY ("request_id") REFERENCES "feedback_requests"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "invitation" ADD CONSTRAINT "invitation_organization_id_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "invitation" ADD CONSTRAINT "invitation_inviter_id_user_id_fkey" FOREIGN KEY ("inviter_id") REFERENCES "user"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "member" ADD CONSTRAINT "member_organization_id_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE;--> statement-breakpoint
@@ -387,21 +452,27 @@ ALTER TABLE "member" ADD CONSTRAINT "member_user_id_user_id_fkey" FOREIGN KEY ("
 ALTER TABLE "team" ADD CONSTRAINT "team_organization_id_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "team_member" ADD CONSTRAINT "team_member_team_id_team_id_fkey" FOREIGN KEY ("team_id") REFERENCES "team"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "team_member" ADD CONSTRAINT "team_member_user_id_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "user"("id") ON DELETE CASCADE;
+-- Triggers of every domain
+-- An organization keeps at least one owner and one administrator. `role` can hold several roles,
+-- separated by commas. Deleting the organization itself still removes every member.
 CREATE OR REPLACE FUNCTION member_role_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  before text[] := string_to_array(replace(OLD.role, ' ', ''), ',');
+  after text[] := '{}';
 BEGIN
   PERFORM 1 FROM organization WHERE id = OLD.organization_id FOR UPDATE;
-  -- Parent-first cascading organization deletion is allowed.
   IF NOT FOUND THEN RETURN OLD; END IF;
-  IF TG_OP = 'UPDATE' AND NEW.role = OLD.role THEN RETURN NEW; END IF;
-  IF OLD.role = 'owner' AND (TG_OP = 'DELETE' OR NEW.role <> 'owner') AND
-    NOT EXISTS (SELECT 1 FROM member WHERE organization_id = OLD.organization_id AND id <> OLD.id AND role = 'owner')
+  IF TG_OP = 'UPDATE' THEN after := string_to_array(replace(NEW.role, ' ', ''), ','); END IF;
+  IF 'owner' = ANY (before) AND 'owner' <> ALL (after) AND NOT EXISTS (
+    SELECT 1 FROM member WHERE organization_id = OLD.organization_id AND id <> OLD.id
+      AND string_to_array(replace(role, ' ', ''), ',') && '{owner}')
     THEN RAISE EXCEPTION 'Transfer ownership before removing or demoting an owner'; END IF;
-  IF OLD.role IN ('owner', 'admin') AND (TG_OP = 'DELETE' OR NEW.role NOT IN ('owner', 'admin')) AND
-    NOT EXISTS (SELECT 1 FROM member WHERE organization_id = OLD.organization_id AND id <> OLD.id AND role IN ('owner', 'admin'))
+  IF before && '{owner,admin}' AND NOT after && '{owner,admin}' AND NOT EXISTS (
+    SELECT 1 FROM member WHERE organization_id = OLD.organization_id AND id <> OLD.id
+      AND string_to_array(replace(role, ' ', ''), ',') && '{owner,admin}')
     THEN RAISE EXCEPTION 'The last administrator cannot be removed or demoted'; END IF;
   IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
 END; $$;
-DROP TRIGGER IF EXISTS member_role_guard ON member;
 CREATE TRIGGER member_role_guard BEFORE UPDATE OF role OR DELETE ON member FOR EACH ROW EXECUTE FUNCTION member_role_guard();
 CREATE UNIQUE INDEX IF NOT EXISTS organization_member_once ON member(organization_id, user_id);

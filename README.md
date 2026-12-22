@@ -50,6 +50,7 @@ pnpm test:browser        # needs pnpm dev running
 pnpm lint
 pnpm type-check
 pnpm agents:check        # generated references are up to date
+pnpm db:check            # every table change has a migration
 pnpm verify:fast         # only the packages you changed
 ```
 

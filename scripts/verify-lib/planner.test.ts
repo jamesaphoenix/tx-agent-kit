@@ -494,8 +494,14 @@ describe("parseVerifyArgs & generated-artefacts", () => {
     const schemaChecks = selectGeneratedChecks([
       "packages/domains/billing/src/schema.internal.ts",
     ]);
-    expect(schemaChecks.map((check) => check.id)).toEqual(["factories"]);
-    expect(schemaChecks[0]?.repairCommand).toBe("pnpm factories:sync");
+    expect(schemaChecks.map((check) => check.id)).toEqual([
+      "factories",
+      "migrations",
+    ]);
+    expect(schemaChecks.map((check) => check.repairCommand)).toEqual([
+      "pnpm factories:sync",
+      "pnpm db:generate",
+    ]);
 
     const dbControlChecks = selectGeneratedChecks(["packages/db/src/control.ts"]);
     expect(dbControlChecks.map((check) => check.id)).toEqual(["factories"]);
@@ -518,13 +524,14 @@ describe("parseVerifyArgs & generated-artefacts", () => {
     ]);
     expect(allChecks.map((check) => check.id)).toEqual([
       "factories",
+      "migrations",
       "agents",
       "lockfile",
     ]);
 
     const outcome = runGeneratedChecks({
       root: process.cwd(),
-      files: ["packages/domains/credits/src/schema.ts"],
+      files: ["packages/domains/credits/src/testing.ts"],
       runner: () => ({ status: 1, output: "Missing test factory: credits.foo" }),
     });
     expect(outcome.failures).toHaveLength(1);
