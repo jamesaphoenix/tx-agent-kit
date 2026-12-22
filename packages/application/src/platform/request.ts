@@ -1,4 +1,4 @@
-import { isReadonlyArray, toQueryFields, type QueryFields } from "@tx-agent-kit/query";
+import { isReadonlyArray, toQueryFields } from "@tx-agent-kit/query";
 import { Result, Schema } from "effect";
 
 export class RequestTargetError extends Schema.TaggedError<RequestTargetError>()(
@@ -7,7 +7,7 @@ export class RequestTargetError extends Schema.TaggedError<RequestTargetError>()
 ) {}
 
 /** Fields by name; an absent field may be left undefined. */
-export type RequestFields = QueryFields;
+export type RequestFields = Readonly<Record<string, Schema.Json | undefined>>;
 
 interface RequestTarget {
   readonly url: URL;

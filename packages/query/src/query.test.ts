@@ -833,6 +833,18 @@ describe("@tx-agent-kit/query", () => {
       }),
     );
 
+    it.effect("leaves out what the caller left undefined", () =>
+      Effect.gen(function* () {
+        const input: ListQueryInput<typeof itemsQuery> = {
+          cursor: undefined,
+          filters: { status: undefined, title: { eq: "a", contains: undefined } },
+        };
+        expect(yield* Schema.encodeEffect(query, strict)(input)).toEqual({
+          "filter.title.eq": "a",
+        });
+      }),
+    );
+
     it.effect.each([
       ["limit", "0"],
       ["limit", "51"],

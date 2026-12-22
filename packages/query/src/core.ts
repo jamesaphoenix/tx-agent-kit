@@ -620,21 +620,29 @@ export function canonicalizeFilters(
   return result;
 }
 
-/** Fields by name, either as JSON or as a query string holds them. */
-export type QueryFields = Readonly<Record<string, Schema.Json | undefined>>;
+/** Fields by name, either as JSON or as a query string holds them. One left out may be undefined. */
+export interface QueryFields {
+  readonly [name: string]: Schema.Json | QueryFields | undefined;
+}
+const QueryFields: Schema.Codec<QueryFields> = Schema.Record(
+  Schema.String,
+  Schema.UndefinedOr(Schema.Union([Schema.Json, Schema.suspend(() => QueryFields)])),
+);
+
+const entriesOf = (value: QueryFields[string]) =>
+  typeof value === "object" && value !== null && !isReadonlyArray(value)
+    ? Object.entries(value)
+    : [];
 
 /**
  * A list input as query string fields: `filters` becomes `filter.<field>.<op>` and `sorts` becomes
  * `<field>:<order>,...`. Everything else keeps its name and value.
  */
 export function toQueryFields({ filters, sorts, ...input }: QueryFields): QueryFields {
-  const fields: Record<string, Schema.Json | undefined> = { ...input };
-  if (isJsonObject(filters)) {
-    for (const [field, operations] of Object.entries(filters)) {
-      if (!isJsonObject(operations)) continue;
-      for (const [op, value] of Object.entries(operations)) {
-        fields[`filter.${field}.${op}`] = value;
-      }
+  const fields: Record<string, QueryFields[string]> = { ...input };
+  for (const [field, operations] of entriesOf(filters)) {
+    for (const [op, value] of entriesOf(operations)) {
+      fields[`filter.${field}.${op}`] = value;
     }
   }
   if (sorts !== undefined) {
@@ -649,8 +657,8 @@ const FILTER_PARAMETER = /^filter\.([^.]+)\.([^.]+)$/;
 
 /** Undoes `toQueryFields`. The caller checks the result, such as whether a sort field exists. */
 function fromQueryFields(fields: QueryFields): QueryFields {
-  const input: Record<string, Schema.Json> = {};
-  const filters: Record<string, Schema.JsonObject> = {};
+  const input: Record<string, QueryFields[string]> = {};
+  const filters: Record<string, QueryFields> = {};
   for (const [name, value] of Object.entries(fields)) {
     if (value === undefined) continue;
     const [, field, op] = FILTER_PARAMETER.exec(name) ?? [];
@@ -742,7 +750,7 @@ export function defineListQuery<
     ),
   }).pipe(
     Schema.decodeTo(
-      Schema.Record(Schema.String, Schema.UndefinedOr(Schema.Json)),
+      QueryFields,
       SchemaTransformation.transform({ decode: fromQueryFields, encode: toQueryFields }),
     ),
     Schema.decodeTo(InputSchema),
