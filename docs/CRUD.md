@@ -35,16 +35,40 @@ The scaffold writes the domain (table, record, list query, service, factory), `f
 
 ## Lists
 
-Lists use `@tx-agent-kit/query`:
-- Define each list query once, in the domain's `api.ts`: `defineListQuery({ name, defaultSort, sortable, filters })`.
+Every list returns one page: `{ items, nextCursor, prevCursor, hasMore, limit }`, and `total` when the caller asks for it with `includeTotal`. A page has 25 rows by default and at most 100.
+
+To declare a list:
+
+- Define its query once, in the domain's `api.ts`: `defineListQuery({ name, defaultSort, sortable, filters })`.
 - Run it in the service with `runListQuery(db, table, NoteListQuery, input, { scopeKey, where, dialect })` from `@tx-agent-kit/query/drizzle`. For a join or chosen columns, use `runListQueryFrom` and pass the select as `from`.
+- Declare the operation with `listContract({ ..., query: NoteListQuery, item: NoteSchema })`. Its input, query string and page all come from those two, so every client knows each sort and filter. `lists.integration.test.ts` calls every list and fails when a handler drops the caller's input.
 - Sort and filter names are the table's columns. Any other name, such as a joined column, does not compile until `columns` says which column it is.
+- `Filter.nullable()` finds rows with or without a value, such as unread notifications: `{ readAt: { isNull: true } }`.
 - Oxlint (`agent-kit/enforce-drizzle-list-query`) rejects `.offset()` in a domain service.
-- Cursors are opaque, bound to resource, scope (`tenantId` / `workspaceId`), sort, and declared field filters. Reusing a cursor in another scope or filter fails validation.
-- Default page size is 25 and maximum is 100. `runListQuery` returns `{ items, nextCursor, prevCursor, hasMore, limit }`, and `total` when the input has `includeTotal`.
+
+To read a list, here 50 open rows by title:
+
+| From | Input |
+| --- | --- |
+| HTTP | `?limit=50&sortBy=title&sortOrder=asc&filter.status.eq=open` |
+| Typed client | `query: { limit: 50, sortBy: "title", sortOrder: "asc", filters: { status: { eq: "open" } } }` |
+| CLI | `--limit 50 --sort-by title --sort-order asc --filters '{"status":{"eq":"open"}}'` |
+| MCP | The HTTP names as arguments: `{ "limit": 50, "sortBy": "title", "sortOrder": "asc", "filter.status.eq": "open" }` |
+
+- Send the same input with `cursor` set to `nextCursor` for the next page, or to `prevCursor` for the one before. Each is null when there is no such page.
+- A cursor belongs to one scope (`tenantId` / `workspaceId`), sort and set of filters. After changing any of them, start again without a cursor. Otherwise the API answers 400.
+- An unknown query parameter is a 400 too, so a misspelled filter never returns unfiltered rows.
+- Server code that must reach every row, such as a notice to all members, calls `readEveryPage`.
 
 ## Web and tests
 
 In `apps/web`, `ResourceExplorer` and domain pages consume `EdgeClient` queries and commands directly in `effect/ui` with `shadcn-effect` primitives (`Table`, `Card`, `Empty`, `Alert`, `AlertDialog`, `Skeleton`). Members can read; administrators receive mutation controls backed by server-side authorization checks.
+
+A page that shows a list leaves paging, sorting and filtering to the server:
+
+- `ListView` in `components/shared/query-view.ts` shows one page with Previous and Next, and the loading, empty and error states.
+- Keep the cursor in the page's model, and clear it whenever the search, filter or sort changes.
+- Give a query with a search box `debounce: SEARCH_PAUSE`, so typing does not send a request for each key.
+- Never count or add up the rows of a page. Ask for `includeTotal`, or let the server do the sum, as `getCreditAccount` does with `usedCredits`.
 
 After changing operations, sync generated agent references with `pnpm exec tsx scripts/generate-agent-instructions.ts` and verify with `pnpm agents:check`. Run `pnpm test:frontend` without a database or dev server, and keep real database tests (`pnpm test:integration`) for constraints, isolation and authorisation.
