@@ -125,9 +125,7 @@ export const feedbackStatus = bodyContract("PATCH", {
   access: "systemAdmin",
   effects: WRITE,
   params: idParams,
-  body: Schema.Struct({
-    status: Schema.Literals(["open", "planned", "in_progress", "done", "declined"]),
-  }),
+  body: Schema.Struct({ status: FeedbackSchema.fields.status }),
   output: ApiOkSchema,
 });
 
