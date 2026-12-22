@@ -141,6 +141,18 @@ const sweep = async (
   }
 };
 
+/** Send Stripe's webhook about a payment. */
+const deliver = (
+  stripe: Pick<ReturnType<typeof fakeStripe>, "layer">,
+  type: "payment_intent.succeeded" | "payment_intent.payment_failed",
+  payment: BillingPaymentIntent | undefined,
+) =>
+  run(
+    Effect.flatMap(stripeEvent(type, { ...payment }, 100), (event) =>
+      applyStripeEvent(env, event, stripe.layer),
+    ),
+  );
+
 const preference = (tenantId: string) =>
   env.CONTROL_DB.prepare(
     "SELECT status, pending_payment_intent_id, client_secret FROM billing_preferences WHERE tenant_id = ?",
@@ -198,6 +210,26 @@ it("charges once when the payment went through but Stripe's answer got lost", as
   expect(await notices(id)).toEqual([]);
 });
 
+it("adds the credits as soon as the webhook reports the payment", async () => {
+  const id = await fixture();
+  const stripe = fakeStripe(answerLost);
+  await sweep(stripe);
+  const [payment] = stripe.payments();
+  // This mark is how a later refund or dispute is recognised as one about credits.
+  expect(payment?.metadata).toEqual({
+    kind: "credits",
+    tenantId: id,
+    credits: "10",
+  });
+  await deliver(stripe, "payment_intent.succeeded", payment);
+  expect(await balance(id)).toBe(10);
+  expect(await preference(id)).toEqual(settled("idle"));
+
+  stripe.online = true;
+  await sweep(stripe, 16);
+  expect(await balance(id)).toBe(10);
+});
+
 it("cancels a payment Stripe never got to charge, then starts again", async () => {
   const id = await fixture();
   const stripe = fakeStripe(requestLost);
@@ -244,12 +276,7 @@ it("stops after a declined card and tells the organization once", async () => {
 
   // Stripe reports the same decline to the webhook.
   const [payment] = stripe.payments();
-  await run(
-    Effect.flatMap(
-      stripeEvent("payment_intent.payment_failed", { ...payment }, 100),
-      (event) => applyStripeEvent(env, event, stripe.layer),
-    ),
-  );
+  await deliver(stripe, "payment_intent.payment_failed", payment);
   await sweep(stripe, 16);
   expect(stripe.payments()).toHaveLength(1);
   expect(await notices(id)).toEqual(["billing.payment_failed"]);
@@ -263,12 +290,7 @@ it("tells the organization when a charge it was waiting for turns out declined",
 
   const [payment] = stripe.payments();
   stripe.online = true;
-  await run(
-    Effect.flatMap(
-      stripeEvent("payment_intent.payment_failed", { ...payment }, 100),
-      (event) => applyStripeEvent(env, event, stripe.layer),
-    ),
-  );
+  await deliver(stripe, "payment_intent.payment_failed", payment);
   await sweep(stripe, 16);
   expect(await preference(id)).toEqual(settled("failed"));
   expect(await notices(id)).toEqual(["billing.payment_failed"]);

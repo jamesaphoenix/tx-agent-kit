@@ -13,7 +13,7 @@ import {
   type BillingPreferencePublic,
   type SubscriptionPublic,
 } from "./api";
-import { StripePayments } from "./payments";
+import { StripePayments, topupMetadata } from "./payments";
 import { billingPreferences, subscriptions } from "./schema";
 import {
   billingDisputes,
@@ -202,8 +202,9 @@ export class Billing extends Context.Service<Billing>()(
               client_reference_id: tenantId,
               ...(mode === "topup"
                 ? {
-                    metadata: { kind: "credits", credits: String(credits) },
+                    metadata: topupMetadata(tenantId, credits),
                     payment_intent_data: {
+                      metadata: topupMetadata(tenantId, credits),
                       setup_future_usage: "off_session",
                     },
                   }
@@ -393,7 +394,6 @@ export class Billing extends Context.Service<Billing>()(
               .limit(1),
           ).pipe(Effect.map((rows) => rows[0])),
         recordCreditPurchase: (input: {
-          readonly id: string;
           readonly tenantId: string;
           readonly paymentIntentId: string;
           readonly credits: number;
@@ -403,7 +403,7 @@ export class Billing extends Context.Service<Billing>()(
             db
               .insert(creditPurchases)
               .values({
-                id: input.id,
+                id: input.paymentIntentId,
                 tenantId: input.tenantId,
                 paymentIntentId: input.paymentIntentId,
                 credits: input.credits,

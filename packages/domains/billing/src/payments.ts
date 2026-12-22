@@ -22,6 +22,16 @@ type BillingInvoice = Pick<
   "id" | "status" | "amount_paid" | "currency" | "hosted_invoice_url" | "created"
 >;
 
+/**
+ * Our mark on a payment that buys credits. A refund or dispute only names the payment, and
+ * Stripe no longer says which invoice it paid, so this is how we tell it from a subscription.
+ */
+export const topupMetadata = (tenantId: string, credits: number) => ({
+  kind: "credits",
+  tenantId,
+  credits: String(credits),
+});
+
 /** Provider capabilities used by Billing and recharge workflows. Ordinary tests replace this Layer. */
 export class StripePayments extends Context.Service<
   StripePayments,

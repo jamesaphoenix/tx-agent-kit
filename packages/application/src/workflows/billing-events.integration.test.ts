@@ -90,6 +90,20 @@ const fixture = async () => {
 };
 const event = (type: Stripe.Event.Type, data: object, created = 100) =>
   run(stripeEvent(type, data, created));
+/** A Stripe that answers every payment lookup with this payment. */
+const stripeWithIntent = (intent: Partial<BillingPaymentIntent>) =>
+  stripePaymentsTest({
+    intent: (id) =>
+      Effect.succeed({
+        id,
+        status: "succeeded",
+        client_secret: null,
+        amount_received: 0,
+        metadata: {},
+        ...intent,
+      }),
+  });
+
 it("ignores older subscription deliveries and retains canceled state for timestamp ties", async () => {
   const { id } = await fixture();
   const sub = {
@@ -209,6 +223,42 @@ it("grants a paid purchase once, reverses partial refunds cumulatively and ignor
     }>();
   expect(reversals?.amount).toBe(50);
 });
+it("adds the credits of a Checkout purchase once when two Stripe events report it", async () => {
+  const { id, app, actor } = await fixture();
+  const paymentIntentId = `pi_${id}`;
+  for (const delivery of [
+    await event("payment_intent.succeeded", {
+      id: paymentIntentId,
+      object: "payment_intent",
+      status: "succeeded",
+      amount_received: 1000,
+      metadata: { kind: "credits", tenantId: id, credits: "100" },
+    }),
+    await event("checkout.session.completed", {
+      id: `cs_${id}`,
+      object: "checkout.session",
+      mode: "payment",
+      payment_status: "paid",
+      metadata: { kind: "credits", tenantId: id, credits: "100" },
+      client_reference_id: id,
+      payment_intent: paymentIntentId,
+      amount_total: 1000,
+    }),
+  ]) {
+    await run(applyStripeEvent(env, delivery));
+    expect(
+      (await run(app.execute("getCreditAccount", { tenantId: id }, actor)))
+        .balance,
+    ).toBe(100);
+  }
+  expect(
+    await env.CONTROL_DB.prepare(
+      "SELECT COUNT(*) AS purchases FROM credit_purchases WHERE tenant_id = ?",
+    )
+      .bind(id)
+      .first<{ purchases: number }>(),
+  ).toEqual({ purchases: 1 });
+});
 it("records a spent-credit refund debt and freezes further usage without negative balance", async () => {
   const { id, app, actor } = await fixture(),
     pi = "pi_" + id;
@@ -273,7 +323,7 @@ it("records a repeated recharge delivery once without a stuck pending payment", 
     id: "pi_" + id,
     status: "succeeded",
     amount_received: 1000,
-    metadata: { kind: "recharge", tenantId: id, credits: "100" },
+    metadata: { kind: "credits", tenantId: id, credits: "100" },
   } satisfies Pick<
     Stripe.PaymentIntent,
     "id" | "status" | "amount_received" | "metadata"
@@ -479,49 +529,65 @@ it("persists 3DS recovery when an injected payment provider fails in the typed c
   ).resolves.toEqual({ attempted: 0 });
 });
 
-it("acknowledges subscription invoice refunds and non-credit disputes cleanly without retry storms", async () => {
-  const { id } = await fixture();
-  const refundEvent = await event("charge.refunded", {
-    id: "ch_sub_" + id,
-    payment_intent: "pi_sub_" + id,
-    invoice: "in_sub_" + id,
+// `satisfies` keeps these to fields the pinned Stripe API really sends: it no longer
+// says on a charge or a dispute which invoice was paid.
+const refundedCharge = (id: string, paymentIntentId: string) =>
+  ({
+    id: `ch_${id}`,
+    object: "charge",
+    amount: 2900,
     amount_refunded: 2900,
+    payment_intent: paymentIntentId,
     metadata: {},
-  });
-  await expect(run(applyStripeEvent(env, refundEvent))).resolves.toBeUndefined();
-  expect(
-    await env.CONTROL_DB.prepare(
-      "SELECT id FROM billing_webhook_events WHERE id = ?",
-    )
-      .bind(refundEvent.id)
-      .first(),
-  ).toMatchObject({ id: refundEvent.id });
-
-  const disputeEvent = await event("charge.dispute.created", {
-    id: "dp_sub_" + id,
-    payment_intent: "pi_sub_" + id,
+  }) satisfies Partial<Stripe.Charge>;
+const openDispute = (id: string, paymentIntentId: string) =>
+  ({
+    id: `dp_${id}`,
+    object: "dispute",
+    amount: 2900,
+    charge: `ch_${id}`,
+    payment_intent: paymentIntentId,
     status: "needs_response",
-    metadata: { kind: "subscription" },
-  });
-  await expect(
-    run(applyStripeEvent(env, disputeEvent)),
-  ).resolves.toBeUndefined();
+    metadata: {},
+  }) satisfies Partial<Stripe.Dispute>;
 
-  // Out-of-order credit refund (no invoice, non-excluded metadata) must still reject so Stripe retries.
-  await expect(
-    run(
-      applyStripeEvent(
-        env,
-        await event("charge.refunded", {
-          id: "ch_early_" + id,
-          payment_intent: "pi_missing_" + id,
-          amount_refunded: 500,
-          metadata: {},
-        }),
-      ),
-    ),
-  ).rejects.toMatchObject({ code: "invalid" });
-});
+const refundsAndDisputes = [
+  ["charge.refunded", refundedCharge],
+  ["charge.dispute.created", openDispute],
+] as const;
+
+it.each(refundsAndDisputes)(
+  "acknowledges %s on a payment that did not buy credits",
+  async (type, payload) => {
+    const { id } = await fixture();
+    const delivery = await event(type, payload(id, `pi_sub_${id}`));
+    // Stripe creates the payment for a subscription invoice, so it carries none of our metadata.
+    await run(
+      applyStripeEvent(env, delivery, stripeWithIntent({ metadata: {} })),
+    );
+    expect(
+      await env.CONTROL_DB.prepare(
+        "SELECT id FROM billing_webhook_events WHERE id = ?",
+      )
+        .bind(delivery.id)
+        .first(),
+    ).toMatchObject({ id: delivery.id });
+  },
+);
+
+it.each(refundsAndDisputes)(
+  "asks Stripe to retry %s when it arrives before the credit purchase",
+  async (type, payload) => {
+    const { id } = await fixture();
+    const delivery = await event(type, payload(id, `pi_early_${id}`));
+    const topup = stripeWithIntent({
+      metadata: { kind: "credits", tenantId: id, credits: "100" },
+    });
+    await expect(
+      run(applyStripeEvent(env, delivery, topup)),
+    ).rejects.toMatchObject({ code: "invalid" });
+  },
+);
 
 it("avoids cross-shard polling, prevents processing double-claims, and unwedges canceled pending intents", async () => {
   const { id } = await fixture();
@@ -908,7 +974,7 @@ it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, p
     status: "requires_confirmation",
     client_secret: null,
     amount_received: 0,
-    metadata: { kind: "recharge", tenantId: healthyTenant.id, credits: "10" },
+    metadata: { kind: "credits", tenantId: healthyTenant.id, credits: "10" },
   };
   const isolationPayments = Layer.succeed(StripePayments, {
     price: () =>

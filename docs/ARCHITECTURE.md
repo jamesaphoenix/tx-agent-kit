@@ -67,7 +67,7 @@ See [database setup](DATABASE.md).
 - Credits are whole numbers. Reserve, settle, release and grant run in serializable transactions, and each reference can only be used once with the same arguments.
 - Database triggers enforce non-negative balances, frozen accounts, monthly caps and an immutable ledger. Financial records are never pruned.
 - Stripe webhooks are signed and deduplicated, and an older event never overwrites a newer subscription state.
-- A partial refund reverses the matching credits once. An account that already spent them is frozen.
+- A partial refund reverses the matching credits once. An account that already spent them is frozen. Refunds and disputes on other payments, such as a subscription, leave credits alone.
 - Automatic recharge has a monthly limit and supports 3DS confirmation. Each payment is saved before it is charged. When the answer gets lost, the next sweep asks Stripe about that same payment and never starts a second one.
 
 Automated tests use synthetic Stripe events. Check live checkout, refunds, disputes and 3DS on staging. [Metered jobs](METERED-JOBS.md) covers budgets for jobs whose cost is not known up front.

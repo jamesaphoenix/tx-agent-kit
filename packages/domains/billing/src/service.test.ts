@@ -170,4 +170,51 @@ describe("Billing service port and schema projections", () => {
       }),
     );
   });
+
+  it("marks the payment of a Checkout top-up as a credit purchase", async () => {
+    const createCheckoutSession = vi.fn(
+      (_input: Stripe.Checkout.SessionCreateParams) =>
+        Effect.succeed({ url: "https://checkout.stripe.test/session" }),
+    );
+    const layer = Billing.Live.pipe(
+      Layer.provide(
+        Layer.succeed(ControlDatabase, {
+          client: makeSubscriptionSelectStub([
+            {
+              tenantId: "org-1",
+              stripeCustomerId: "cus_123",
+              stripeSubscriptionId: null,
+              status: "incomplete",
+              priceId: null,
+              updatedAt: 0,
+            },
+          ]),
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(BillingConfiguration, {
+          ENVIRONMENT: "prod",
+          APP_URL: "https://app.test",
+          STRIPE_SECRET_KEY: "sk_test_fake",
+          STRIPE_TOPUP_PRICE_ID: "price_topup",
+          STRIPE_TOPUP_CREDITS: "100",
+        }),
+      ),
+      Layer.provide(stripePaymentsTest({ createCheckoutSession })),
+    );
+    await Effect.runPromise(
+      Billing.use((s) => s.checkout("org-1", "topup")).pipe(
+        Effect.provide(layer),
+      ),
+    );
+    // Refunds and disputes name this payment, not the Checkout session.
+    expect(createCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payment_intent_data: {
+          metadata: { kind: "credits", tenantId: "org-1", credits: "100" },
+          setup_future_usage: "off_session",
+        },
+      }),
+    );
+  });
 });
