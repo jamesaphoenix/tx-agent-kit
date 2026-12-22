@@ -6,8 +6,7 @@ import {
 } from "pg";
 import type { SQL } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { DatabaseEnv } from "./env";
-import { parameterSql } from "./sql";
+import { parameterSql } from "../../sql";
 
 // Millisecond timestamps and credit amounts use bigint. Contracts restrict them to JS safe integers.
 const parseInteger = (value: string) => {
@@ -44,6 +43,20 @@ export type DatabaseClient = NodePgDatabase & {
 export type DatabaseUrls = Readonly<
   Record<"CONTROL_DB" | "SHARD_0" | "SHARD_1", string>
 >;
+
+export interface DatabaseEnv {
+  readonly CONTROL_DB: DatabaseBinding;
+  readonly SHARD_0: DatabaseBinding;
+  readonly SHARD_1: DatabaseBinding;
+}
+
+/** The databases with tenant data, by the id that the tenant directory stores. */
+export const shardBindings = (
+  env: DatabaseEnv,
+): Readonly<Record<string, DatabaseBinding>> => ({
+  "shard-0": env.SHARD_0,
+  "shard-1": env.SHARD_1,
+});
 
 export const authDatabaseProvider = "pg" as const;
 
@@ -225,7 +238,7 @@ export function openDatabaseBindings(urls: DatabaseUrls) {
     }
     return existing;
   };
-  const env: DatabaseEnv<DatabaseBinding> = {
+  const env: DatabaseEnv = {
     CONTROL_DB: database(urls.CONTROL_DB),
     SHARD_0: database(urls.SHARD_0),
     SHARD_1: database(urls.SHARD_1),

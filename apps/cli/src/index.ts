@@ -1,4 +1,4 @@
-import { NodeRuntime } from "@effect/platform-node";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import { Effect, Exit } from "effect";
 import { CliLiveLayer, runCliMain } from "./cli";
 import { consumeDisposeTimedOut } from "./local";

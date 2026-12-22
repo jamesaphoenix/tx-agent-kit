@@ -178,7 +178,7 @@ const makeTestHarness = (
           persona: opts.persona,
           tenantId: opts.tenantId,
         });
-        return { completed: 2, nativePending: 0, sent: 1 };
+        return { delivered: 2, failed: 0, emailsSent: 1 };
       }),
     loginProfile: (opts) =>
       Effect.sync(() => {

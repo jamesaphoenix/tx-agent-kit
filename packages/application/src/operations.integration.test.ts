@@ -269,13 +269,13 @@ it("drains pending outbox events, creates notifications, flushes emails, and lea
   const drained = await run(
     app.execute("drainJobs", { tenantId: org.id }, actor),
   );
-  expect(drained).toEqual({ ok: true });
+  expect(drained.failed).toBe(0);
 
   const after = await run(app.execute("listJobs", { tenantId: org.id }, actor));
   const featureAfter = after.find((e) => e.id === featureBefore?.id);
   const nativeAfter = after.find((e) => e.id === nativeBefore?.id);
   expect(typeof featureAfter?.publishedAt).toBe("number");
-  expect(nativeAfter?.publishedAt).toBeNull();
+  expect(typeof nativeAfter?.publishedAt).toBe("number");
 
   const notifications = await run(
     app.execute("listNotifications", { tenantId: org.id }, actor),
@@ -348,7 +348,7 @@ it("does not starve feature.created outbox events behind >100 unpublished native
   const drained = await run(
     app.execute("drainJobs", { tenantId: org.id }, actor),
   );
-  expect(drained).toEqual({ ok: true });
+  expect(drained.failed).toBe(0);
 
   const featureEvent = await env.SHARD_0.prepare(
     "SELECT id, published_at FROM domain_events WHERE tenant_id = ? AND type = 'feature.created' LIMIT 1",

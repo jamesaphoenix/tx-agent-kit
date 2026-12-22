@@ -28,13 +28,6 @@ export const DomainEventSchema = publicRecord(
   },
 );
 
-export const OutboxMessageSchema = Schema.Struct({
-  eventId: Schema.String,
-  tenantId: Schema.String,
-  databaseId: Schema.String,
-});
-export type OutboxMessage = typeof OutboxMessageSchema.Type;
-
 export const EventDeliveryPublicSchema = publicRecord(
   createSelectSchema(eventDeliveries),
   {

@@ -1,13 +1,19 @@
 import { Outbox } from "@domains/outbox";
 import { Effect } from "effect";
-import { inTenant } from "../../platform/context";
-import { drainTenantEvents } from "../../workflows/event-jobs";
+import { inTenant, resolveTenant } from "../../platform/context";
 import { implement } from "../../platform/operation";
+import { sendPendingEmails } from "../../workflows/email-jobs";
+import { deliverWorkerEvents } from "../../workflows/outbox-jobs";
 import * as contract from "./contract";
 
 export const jobsOperations = {
   drainJobs: implement(contract.drainJobs, (c, i) =>
-    drainTenantEvents(c.env, i.tenantId, 100).pipe(Effect.as({ ok: true })),
+    Effect.gen(function* () {
+      const { database } = yield* resolveTenant(c.env, i.tenantId);
+      const events = yield* deliverWorkerEvents(c.env, database, i.tenantId);
+      const emails = yield* sendPendingEmails(database, c.env, i.tenantId);
+      return { ...events, emailsSent: emails.sent };
+    }),
   ),
   listJobs: implement(contract.listJobs, (c, i) =>
     inTenant(

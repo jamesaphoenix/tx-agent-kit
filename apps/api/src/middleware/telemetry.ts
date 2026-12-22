@@ -54,7 +54,6 @@ export function httpRoute(request: Request) {
   if (route) return route.route;
   if (authRoutes.has(path)) return path;
   if (path.startsWith("/api/auth/")) return "/api/auth/*";
-  if (path.startsWith("/api/internal/native/")) return "/api/internal/native/*";
   if (path.startsWith("/.well-known/")) return "/.well-known/*";
   if (path === "/mcp") return path;
   return "unmatched";

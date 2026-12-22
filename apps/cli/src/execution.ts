@@ -330,23 +330,11 @@ export class CliExecution extends Context.Service<
           yield* ensureOwnerBeforePersona(root, options.persona);
           return yield* withLocal(root, options.persona, (local) =>
             Effect.gen(function* () {
-              const effectiveTenantId =
-                options.tenantId ?? local.context.tenantId;
-              if (!local.env) {
-                const drained = yield* local.app.execute(
-                  "drainJobs",
-                  { tenantId: effectiveTenantId },
-                  local.actor,
-                );
-                return drained;
-              }
-              const drained = yield* drainLocalJobs({
-                app: local.app,
-                env: local.env,
-                actor: local.actor,
-                context: { tenantId: effectiveTenantId },
-              });
-              return drained;
+              const tenantId = options.tenantId ?? local.context.tenantId ?? "";
+              const { app, env, actor } = local;
+              return yield* env
+                ? drainLocalJobs({ app, env, actor, tenantId })
+                : app.execute("drainJobs", { tenantId }, actor);
             }),
           ).pipe(Effect.provide(runtimeServices));
         });

@@ -117,7 +117,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     ...[
       "import { CreditsListQuery } from '@domains/credits/api';",
       "import { Credits } from '@domains/credits';",
-      "import type { OutboxMessage } from '@domains/outbox';",
+      "import type { OutboxEvent } from '@domains/outbox';",
       "export { NativeJobSchema } from '@domains/native-jobs';",
       "const auth = import('@domains/auth');",
       "import { user } from '../../../packages/domains/auth/src/schema';",

@@ -112,10 +112,10 @@ it.each([
   ".env.example",
   "deploy/env/staging.env.template",
   "deploy/env/prod.env.template",
-])("%s lists every Stripe setting the API reads", async (path) => {
+])("%s lists every Stripe setting", async (path) => {
   const read = (file: string) =>
     readFile(join(import.meta.dirname, "..", file), "utf8");
-  const settings = (await read("apps/api/src/configuration.ts")).match(
+  const settings = (await read("packages/runtime/src/settings.ts")).match(
     /\bSTRIPE_[A-Z_]+/g,
   );
   const listed = (await read(path)).match(/^STRIPE_[A-Z_]+(?==)/gm);

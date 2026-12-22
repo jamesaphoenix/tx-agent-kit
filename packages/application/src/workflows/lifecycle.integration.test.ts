@@ -1,17 +1,14 @@
-import { run } from "@tx-agent-kit/runtime";
+import { domainEvents } from "@domains/outbox/schema";
+import { connect, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
+import { and, eq } from "drizzle-orm";
 import { Schema } from "effect";
 import { afterEach, assert, expect, it, vi } from "vitest";
 import { createApplication } from "../application";
 import { applyStripeEvent } from "./billing-events";
 import { sendPendingEmails, sweepCampaigns } from "./email-jobs";
-import {
-  enrollEventCampaigns,
-  eventRecipients,
-  loadDomainEvent,
-  notifyEventRecipient,
-} from "./event-jobs";
+import { announceEvent } from "./event-jobs";
 import { captureDomainEvent } from "./lifecycle-jobs";
 import { stripeEvent } from "../testing";
 
@@ -45,20 +42,17 @@ const fixture = async () => {
   return { app, actor, tenantId: org.id, email: signup.user.email };
 };
 
-/** Process every recorded event of one type the way both workers do. */
+/** Handles every recorded event of one type, also when it was handled before. */
 const deliver = async (tenantId: string, type: string, target = env) => {
-  const { results } = await db
-    .prepare("SELECT id FROM domain_events WHERE tenant_id = ? AND type = ?")
-    .bind(tenantId, type)
-    .all<{ id: string }>();
-  for (const row of results) {
-    const event = await run(loadDomainEvent(target, tenantId, row.id));
-    const recipients = await run(eventRecipients(target, tenantId, event));
-    for (const recipient of recipients)
-      await run(notifyEventRecipient(target, tenantId, event, recipient));
-    await run(enrollEventCampaigns(target, tenantId, event, recipients));
-  }
-  return results.length;
+  const events = await connect(db)
+    .select()
+    .from(domainEvents)
+    .where(
+      and(eq(domainEvents.tenantId, tenantId), eq(domainEvents.type, type)),
+    );
+  for (const event of events)
+    await run(announceEvent(target, { ...event, attempts: 1 }));
+  return events.length;
 };
 
 const sweep = (target = env) => run(sweepCampaigns(db, target));

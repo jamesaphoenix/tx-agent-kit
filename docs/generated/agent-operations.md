@@ -1060,7 +1060,6 @@ These routes are classified separately and excluded from business client generat
 - `/api/auth/*`: Better Auth session/device/OAuth protocol. Authentication and credential exchange.
 - `/.well-known/*`: Public discovery metadata. OAuth authorisation and protected resource metadata.
 - `/api/billing/webhook`: Stripe signature. Signed provider callbacks.
-- `/api/internal/native/*`: Native bridge shared secret and canonical event validation. Native worker protocol.
 - `/api/health`: Public. Health probe.
 - `/api/identity`: Current credential. Credential identity bootstrap.
 - `/api/capabilities`: Current credential plus selected context. Authorised business operation discovery.

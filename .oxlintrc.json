@@ -24,13 +24,7 @@
     "agent-kit/no-raw-sql": [
       "error",
       {
-        "legacy": [
-          "apps/api/src/routes/native-bridge.ts",
-          "apps/worker/src/index.ts",
-          "apps/worker/src/listener.ts",
-          "packages/application/src/workflows/native-jobs.ts",
-          "packages/runtime/src/driver.ts"
-        ]
+        "legacy": []
       }
     ],
     "agent-kit/schema-decoders": [
@@ -73,17 +67,7 @@
   "overrides": [
     {
       "files": [
-        "apps/mcp/src/index.integration.test.ts",
-        "apps/worker/src/config.ts",
-        "apps/worker/src/dispatcher.ts",
-        "apps/worker/src/ownership.ts",
-        "apps/worker/src/telemetry.ts",
-        "apps/worker/src/worker.ts",
-        "apps/worker/src/worktree-executions.ts",
-        "apps/worker/src/*.native.test.ts",
-        "apps/worker/src/*.hermetic.test.ts",
-        "scripts/setup.ts",
-        "scripts/worktree/lifecycle.ts"
+        "apps/mcp/src/index.integration.test.ts"
       ],
       "rules": {
         "agent-kit/workspace-escape": "off"

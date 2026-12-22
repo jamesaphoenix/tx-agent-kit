@@ -2,6 +2,8 @@ import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { assert, expect, it } from "vitest";
 import { createApplication } from "./application";
+import { Organizations } from "@domains/organization";
+import { inControl } from "./platform/context";
 
 const sessionEmail = async (
   app: ReturnType<typeof createApplication>,
@@ -142,8 +144,6 @@ it("uses scoped API keys for permitted vendor writes without permitting tenant o
 });
 
 it("handles multi-role owners consistently and isolates team member listings by organization", async () => {
-  const { Organizations } = await import("@domains/organization");
-  const { inControl } = await import("./platform/context");
   const { app, actor, org: orgA } = await fixture();
   const other = await fixture();
 

@@ -4,8 +4,9 @@ import type {
   NativeMeterCommand,
   NativeMeterResult,
 } from "@tx-agent-kit/application";
-export type MeterCommand = typeof NativeMeterCommand.Type;
-export type Meter = (command: MeterCommand) => Promise<NativeMeterResult>;
+export type Meter = (
+  command: NativeMeterCommand,
+) => Promise<NativeMeterResult>;
 export interface PaidAction {
   actionId: string;
   operation: string;

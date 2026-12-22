@@ -13,6 +13,7 @@
   "dependencies": {
     "effect": "catalog:",
     "drizzle-orm": "catalog:",
+    "pg": "catalog:",
     "@tx-agent-kit/query": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*"
   },

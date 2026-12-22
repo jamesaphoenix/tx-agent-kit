@@ -1,0 +1,121 @@
+import { Schema } from "effect";
+import type { DatabaseUrls } from "./providers/postgres/driver";
+
+/** Environment variables, as `process.env` holds them. */
+export type Variables = Readonly<Record<string, string | undefined>>;
+
+const optional = Schema.optionalKey(Schema.String);
+
+/** Every setting the API and the worker read. A setting that is not listed here never reaches them. */
+const SettingsSchema = Schema.Struct({
+  ENVIRONMENT: Schema.Literals(["local", "staging", "prod"]),
+  /** The address people open. Links in emails and sign-in redirects start with it. */
+  APP_URL: Schema.String,
+  AUTH_SECRET: Schema.String,
+  /** The shard that new organizations are placed on. */
+  DEFAULT_SHARD: Schema.String,
+
+  /** The folder with the built web app. */
+  ASSETS_DIR: optional,
+  RELEASE_COMMIT: optional,
+  WORKTREE_ID: optional,
+  /** The optional modules to switch on, separated by commas. */
+  ENABLED_MODULES: optional,
+  /** Who may use the admin pages, separated by commas. */
+  SYSTEM_ADMIN_EMAILS: optional,
+  /** Lifecycle emails are on unless this is "off". */
+  LIFECYCLE_EMAILS: optional,
+  /** "true" lets a local process call Stripe and Resend. */
+  LOCAL_EXTERNAL_EFFECTS: optional,
+  TEMPORAL_ENABLED: optional,
+
+  GOOGLE_CLIENT_ID: optional,
+  GOOGLE_CLIENT_SECRET: optional,
+
+  STRIPE_PUBLISHABLE_KEY: optional,
+  STRIPE_SECRET_KEY: optional,
+  STRIPE_WEBHOOK_SECRET: optional,
+  STRIPE_PRICE_ID: optional,
+  STRIPE_TOPUP_PRICE_ID: optional,
+  STRIPE_TOPUP_CREDITS: optional,
+
+  RESEND_API_KEY: optional,
+  EMAIL_FROM: optional,
+
+  FEEDBACK_API_TOKEN: optional,
+  FEEDBACK_APP_ID: optional,
+
+  POSTHOG_API_KEY: optional,
+  POSTHOG_HOST: optional,
+  SENTRY_DSN: optional,
+  SENTRY_SPOTLIGHT: optional,
+
+  OTEL_EXPORTER_OTLP_ENDPOINT: optional,
+  OTEL_ACCESS_CLIENT_ID: optional,
+  OTEL_ACCESS_CLIENT_SECRET: optional,
+  OTEL_ALLOW_INSECURE_INTERNAL: optional,
+  OTEL_SERVICE_NAME: optional,
+  OTEL_SERVICE_VERSION: optional,
+});
+
+export type Settings = typeof SettingsSchema.Type;
+
+const DatabaseVariables = Schema.Struct({
+  POSTGRES_CONTROL_DB_URL: Schema.String,
+  POSTGRES_SHARD_0_URL: Schema.String,
+  POSTGRES_SHARD_1_URL: Schema.String,
+});
+
+const decodeSettings = Schema.decodeUnknownSync(SettingsSchema, { errors: "all" });
+const decodeDatabases = Schema.decodeUnknownSync(DatabaseVariables, { errors: "all" });
+
+/** What a process on a developer's machine uses when nothing else is set. */
+export const localSettings = {
+  ENVIRONMENT: "local",
+  APP_URL: "http://127.0.0.1:4000",
+  AUTH_SECRET: "local-dev-secret-change-in-production-32chars",
+  DEFAULT_SHARD: "shard-0",
+} satisfies Settings;
+
+/** Leaves out empty variables: compose files and env templates write those for "not set". */
+export const filledIn = (variables: Variables) =>
+  Object.fromEntries(
+    Object.entries(variables)
+      .map(([name, value]) => [name, value?.trim()] as const)
+      .filter(([, value]) => value),
+  );
+
+/**
+ * Reads the settings of this process. A local one starts with nothing set; staging and prod have to
+ * name their address and a secret of their own, so a forgotten setting stops the start.
+ */
+export const readSettings = (variables: Variables = process.env): Settings => {
+  const given = filledIn(variables);
+  const isLocal = (given.ENVIRONMENT ?? "local") === "local";
+  if (isLocal && given.NODE_ENV === "production")
+    throw new Error(
+      'Set ENVIRONMENT to "staging" or "prod": this process runs with NODE_ENV=production.',
+    );
+  const settings = decodeSettings(isLocal ? { ...localSettings, ...given } : given);
+  if (
+    !isLocal &&
+    (settings.AUTH_SECRET.length < 32 ||
+      settings.AUTH_SECRET === localSettings.AUTH_SECRET)
+  )
+    throw new Error(
+      `Set AUTH_SECRET to at least 32 random characters when ENVIRONMENT is "${settings.ENVIRONMENT}".`,
+    );
+  return settings;
+};
+
+/** Reads the three database addresses. None has a default: a guess could be another plane's data. */
+export const readDatabaseUrls = (
+  variables: Variables = process.env,
+): DatabaseUrls => {
+  const urls = decodeDatabases(filledIn(variables));
+  return {
+    CONTROL_DB: urls.POSTGRES_CONTROL_DB_URL,
+    SHARD_0: urls.POSTGRES_SHARD_0_URL,
+    SHARD_1: urls.POSTGRES_SHARD_1_URL,
+  };
+};

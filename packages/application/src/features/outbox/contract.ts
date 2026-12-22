@@ -1,7 +1,6 @@
 import { DomainEventSchema } from "@domains/outbox/api";
 import { Schema } from "effect";
 import {
-  ApiOkSchema,
   contract,
   READ,
   signedInGroup,
@@ -17,7 +16,11 @@ export const drainJobs = contract("POST", {
   access: "admin",
   effects: WRITE,
   params: tenantParams,
-  output: ApiOkSchema,
+  output: Schema.Struct({
+    delivered: Schema.Int,
+    failed: Schema.Int,
+    emailsSent: Schema.Int,
+  }),
 });
 
 export const listJobs = contract("GET", {

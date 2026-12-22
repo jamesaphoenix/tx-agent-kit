@@ -29,7 +29,6 @@ beforeAll(async () => {
     { ...env, ASSETS_DIR: assetsDir },
     { port: 0, host: "127.0.0.1" },
   );
-  env.APP_URL = server.url;
 });
 
 afterAll(async () => {

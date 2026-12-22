@@ -39,7 +39,7 @@ const fixture = async () => {
     return people;
   };
   const recipients = async (type: string) =>
-    (await run(eventRecipients(env, tenantId, { type, featureId: null }))).map(
+    (await run(eventRecipients(env, tenantId, { type, payload: {} }))).map(
       (recipient) => recipient.id,
     );
   return { ownerId: login.user.id, add, recipients };

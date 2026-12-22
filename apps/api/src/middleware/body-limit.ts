@@ -4,7 +4,6 @@ const COMPACT_MAX_BODY_BYTES = 256 * 1024;
 export function maxBodyBytesForPath(pathname: string): number {
   if (
     pathname === "/api/billing/webhook" ||
-    pathname.startsWith("/api/internal/native/") ||
     pathname.startsWith("/v1/private/feedback/") ||
     pathname === "/v1/email/feedback" ||
     pathname === "/mcp" ||

@@ -1,9 +1,13 @@
 import { connect, failure, run, type DomainError } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { expect, it, vi } from "vitest";
-import { deliverEvents, type OutboxEvent } from "./delivery";
+import {
+  deliverEvents,
+  type DeliveryOptions,
+  type OutboxEvent,
+} from "./delivery";
 import { domainEvents, eventDeliveries } from "./schema";
 import { createDomainEventsFactory } from "./testing";
 
@@ -27,18 +31,16 @@ const outbox = () => {
     await db.insert(domainEvents).values(event);
     return event.id;
   };
-  const deliver = (
-    options: Partial<Parameters<typeof deliverEvents>[1]> = {},
-  ) =>
-    run(
-      deliverEvents(env.SHARD_0, {
-        consumer: "worker",
-        types: [type],
-        atOnce: 1,
-        handle: () => Effect.void,
-        ...options,
-      }),
-    );
+  const delivery = (options: Partial<DeliveryOptions> = {}) =>
+    deliverEvents(env.SHARD_0, {
+      consumer: "worker",
+      types: [type],
+      atOnce: 1,
+      handle: () => Effect.void,
+      ...options,
+    });
+  const deliver = (options?: Partial<DeliveryOptions>) =>
+    run(delivery(options));
   const receipt = async (eventId: string) => {
     const [row] = await db
       .select()
@@ -64,7 +66,7 @@ const outbox = () => {
       })
       .where(eq(eventDeliveries.eventId, eventId));
   };
-  return { add, deliver, receipt, published, wait };
+  return { add, delivery, deliver, receipt, published, wait };
 };
 
 /** Collects what a handler was given. */
@@ -123,6 +125,20 @@ it("leaves events alone that are already published", async () => {
   const { add, deliver } = outbox();
   await add({ publishedAt: Date.now() });
   expect(await deliver()).toEqual({ delivered: 0, failed: 0 });
+});
+
+it("leaves an event to the process that knows its type", async () => {
+  const newer = outbox();
+  const unknown = await newer.add();
+  // The newer process has seen its event, and failed to handle it.
+  await newer.deliver({ handle: refuse });
+  await newer.wait(unknown, MINUTE);
+
+  const older = outbox();
+  const known = await older.add();
+  const { seen, handle } = recorder();
+  expect(await older.deliver({ handle })).toEqual({ delivered: 1, failed: 0 });
+  expect(seen).toEqual([known]);
 });
 
 it("gives the handler the event itself", async () => {
@@ -272,21 +288,19 @@ it("takes the events of one tenant when asked to", async () => {
   expect(await deliver({ handle })).toEqual({ delivered: 1, failed: 0 });
 });
 
-it("takes no new events once it is told to stop", async () => {
-  const { add, deliver } = outbox();
+it("finishes what it has claimed when it is interrupted, and claims nothing more", async () => {
+  const { add, delivery, deliver } = outbox();
   for (let event = 0; event < 15; event++) await add();
   const { seen, handle } = recorder();
-  let stopping = false;
-  const stopAfterOne = (event: OutboxEvent) =>
-    handle(event).pipe(
-      Effect.andThen(
-        Effect.sync(() => {
-          stopping = true;
-        }),
-      ),
-    );
-  await deliver({ handle: stopAfterOne, stopping: () => stopping });
-  // What was already claimed is finished: nobody else could take it for a minute.
+  const { open, waiting, handle: hold } = gate(Effect.void);
+  const running = Effect.runFork(
+    delivery({ handle: (event) => Effect.andThen(hold(), handle(event)) }),
+  );
+  await waiting;
+  const stopped = Effect.runPromise(Fiber.interrupt(running));
+  open();
+  await stopped;
+  // Nobody else could take the first ten for a minute.
   expect(seen).toHaveLength(10);
   expect(await deliver({ handle })).toEqual({ delivered: 5, failed: 0 });
 });

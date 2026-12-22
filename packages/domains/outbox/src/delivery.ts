@@ -41,8 +41,6 @@ export interface DeliveryOptions {
     error: DomainError,
     gaveUp: boolean,
   ) => Effect.Effect<void>;
-  /** Asked before each batch, so that a process can shut down. */
-  readonly stopping?: () => boolean;
 }
 
 export interface DeliveryResult {
@@ -84,7 +82,7 @@ const addReceipts = (
 
 const claimBatch = (
   database: DatabaseBinding,
-  { consumer, tenantId }: DeliveryOptions,
+  { consumer, types, tenantId }: DeliveryOptions,
   claimToken: string,
 ) => {
   const db = connect(database);
@@ -112,6 +110,8 @@ const claimBatch = (
         and(
           eq(eventDeliveries.consumer, consumer),
           eq(eventDeliveries.status, "pending"),
+          // During a deployment, a newer process may have added receipts for types only it knows.
+          inArray(domainEvents.type, [...types]),
           lte(eventDeliveries.nextAttemptAt, now),
           or(
             isNull(eventDeliveries.leaseUntil),
@@ -208,7 +208,10 @@ const giveBack = (
   ).pipe(Effect.map((rows) => next === null && rows.length > 0));
 };
 
-/** Hands over every waiting event. A failed one is tried again later, for five days. */
+/**
+ * Hands over every waiting event. A failed one is tried again later, for five days. Interrupting it
+ * finishes the events it has already claimed, which nobody else could take for a minute.
+ */
 export const deliverEvents = (
   database: DatabaseBinding,
   options: DeliveryOptions,
@@ -230,17 +233,20 @@ export const deliverEvents = (
         ) ?? Effect.void;
         return false;
       });
+    const deliverBatch = claimBatch(database, options, claimToken).pipe(
+      Effect.flatMap((events) =>
+        Effect.forEach(events, deliver, { concurrency: options.atOnce }),
+      ),
+      Effect.uninterruptible,
+    );
 
     yield* addReceipts(database, options);
     let delivered = 0;
     let failed = 0;
     let claimed = BATCH;
-    while (claimed === BATCH && !options.stopping?.()) {
-      const events = yield* claimBatch(database, options, claimToken);
-      const outcomes = yield* Effect.forEach(events, deliver, {
-        concurrency: options.atOnce,
-      });
-      claimed = events.length;
+    while (claimed === BATCH) {
+      const outcomes = yield* deliverBatch;
+      claimed = outcomes.length;
       delivered += outcomes.filter((worked) => worked).length;
       failed += outcomes.filter((worked) => !worked).length;
     }

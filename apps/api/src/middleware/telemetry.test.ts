@@ -145,7 +145,7 @@ it("keeps tracing near-miss health paths and other methods", async () => {
     ["POST", "/api/health"],
     ["GET", "/api/health/extra"],
     ["GET", "/api/healthz"],
-    ["GET", "/api/internal/native/health"],
+    ["GET", "/api/auth/health"],
   ]) {
     const response = await observeHttp(
       new Request(`https://test${path}`, { method }),

@@ -6,8 +6,6 @@ import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { OpenTelemetryPlugin } from "@temporalio/interceptors-opentelemetry";
 import { OpenTelemetryWorkflowClientInterceptor } from "@temporalio/interceptors-opentelemetry/lib/client";
 import {
-  closeTelemetry,
-  observedCallback,
   resolveAllowedOtlpUrl,
   resolveOtlpHeaders,
   traceCarrier,
@@ -15,57 +13,21 @@ import {
   type TraceCarrier,
 } from "@tx-agent-kit/runtime";
 import type { RuntimeOptions } from "@temporalio/worker";
-import type { WorkerEnvironment } from "./config";
 import { safeTraceExporter } from "./trace-exporter";
 
-function readProcessTelemetryConfig(
-  environment: WorkerEnvironment,
-): TelemetryConfig {
-  const {
-    OTEL_EXPORTER_OTLP_ENDPOINT,
-    OTEL_ACCESS_CLIENT_ID,
-    OTEL_ACCESS_CLIENT_SECRET,
-    OTEL_ALLOW_INSECURE_INTERNAL,
-    OTEL_SERVICE_NAME,
-    OTEL_SERVICE_VERSION,
-    ENVIRONMENT,
-  } = process.env;
-  return {
-    ...(OTEL_EXPORTER_OTLP_ENDPOINT !== undefined
-      ? { OTEL_EXPORTER_OTLP_ENDPOINT }
-      : {}),
-    ...(OTEL_ACCESS_CLIENT_ID !== undefined ? { OTEL_ACCESS_CLIENT_ID } : {}),
-    ...(OTEL_ACCESS_CLIENT_SECRET !== undefined
-      ? { OTEL_ACCESS_CLIENT_SECRET }
-      : {}),
-    ...(OTEL_ALLOW_INSECURE_INTERNAL !== undefined
-      ? { OTEL_ALLOW_INSECURE_INTERNAL }
-      : {}),
-    ...(OTEL_SERVICE_NAME !== undefined ? { OTEL_SERVICE_NAME } : {}),
-    ...(OTEL_SERVICE_VERSION !== undefined ? { OTEL_SERVICE_VERSION } : {}),
-    ENVIRONMENT: ENVIRONMENT ?? environment,
-  };
-}
-
-/** Node's AsyncLocalStorage context manager isolates concurrent activities and dispatches. */
-export async function nativeTelemetry(
-  environment: WorkerEnvironment = "local",
-  component: "worker" | "dispatcher" | "rendering" | "agent-runtime" = "worker",
-) {
-  const projectSlug = process.env.PROJECT_SLUG ?? "tx-agent-kit";
-  process.env.ENVIRONMENT ??= environment;
-  process.env.OTEL_SERVICE_NAME ??= `${projectSlug}-${environment}-${component}`;
-  const telemetryConfig = readProcessTelemetryConfig(environment);
-  const allowedEndpoint = resolveAllowedOtlpUrl(telemetryConfig);
+/** Traces and metrics of the Temporal SDK. Node's context manager keeps activities that run at once apart. */
+export function nativeTelemetry(config: TelemetryConfig) {
+  const allowedEndpoint = resolveAllowedOtlpUrl(config);
   const instanceId = crypto.randomUUID();
+  const serviceName = config.OTEL_SERVICE_NAME ?? "tx-agent-kit";
   const resource = new Resource({
-    "service.name": process.env.OTEL_SERVICE_NAME,
-    "service.version": process.env.OTEL_SERVICE_VERSION ?? "development",
+    "service.name": serviceName,
+    "service.version": config.OTEL_SERVICE_VERSION ?? "development",
     "service.instance.id": instanceId,
-    "deployment.environment.name": process.env.ENVIRONMENT,
+    "deployment.environment.name": config.ENVIRONMENT ?? "local",
   });
   const headers = allowedEndpoint
-    ? resolveOtlpHeaders(allowedEndpoint, telemetryConfig)
+    ? resolveOtlpHeaders(allowedEndpoint, config)
     : undefined;
   const processor = allowedEndpoint
     ? new BatchSpanProcessor(
@@ -103,7 +65,7 @@ export async function nativeTelemetry(
               },
               // Core's resource has no instance id, so two workers would write the same series.
               globalTags: {
-                "service.name": process.env.OTEL_SERVICE_NAME,
+                "service.name": serviceName,
                 "service.instance.id": instanceId,
               },
             },
@@ -118,7 +80,7 @@ export async function nativeTelemetry(
       : [],
     clientInterceptor: new OpenTelemetryWorkflowClientInterceptor(),
     shutdown: async () => {
-      await Promise.all([sdk?.shutdown(), closeTelemetry()]);
+      await sdk?.shutdown();
     },
   };
 }
@@ -145,49 +107,17 @@ export function nativeSpan<A>(
   );
 }
 
-export function nativeTraceHeaders(): Record<string, string> {
-  const carrier: Record<string, string> = {};
-  propagation.inject(context.active(), carrier);
-  return carrier;
+/** The trace of the running activity, so that Effect programs can continue it. */
+export function nativeTrace(): TraceCarrier | undefined {
+  const headers: Record<string, string> = {};
+  propagation.inject(context.active(), headers);
+  return traceCarrier(new Headers(headers));
 }
 
 export function nativeActivityOutcome(
   outcome: "succeeded" | "awaiting_approval" | "failed",
 ) {
   trace.getActiveSpan()?.setAttribute("temporal.activity.outcome", outcome);
-}
-
-/** Activity boundary: correlated logs and metrics for background and Temporal operations. */
-export function observeNative<A>(name: string, action: () => Promise<A>) {
-  const {
-    OTEL_EXPORTER_OTLP_ENDPOINT,
-    OTEL_ACCESS_CLIENT_ID,
-    OTEL_ACCESS_CLIENT_SECRET,
-    OTEL_ALLOW_INSECURE_INTERNAL,
-    OTEL_SERVICE_NAME,
-    OTEL_SERVICE_VERSION,
-    ENVIRONMENT,
-  } = process.env;
-  return observedCallback(
-    name,
-    {
-      ...(OTEL_EXPORTER_OTLP_ENDPOINT !== undefined
-        ? { OTEL_EXPORTER_OTLP_ENDPOINT }
-        : {}),
-      ...(OTEL_ACCESS_CLIENT_ID !== undefined ? { OTEL_ACCESS_CLIENT_ID } : {}),
-      ...(OTEL_ACCESS_CLIENT_SECRET !== undefined
-        ? { OTEL_ACCESS_CLIENT_SECRET }
-        : {}),
-      ...(OTEL_ALLOW_INSECURE_INTERNAL !== undefined
-        ? { OTEL_ALLOW_INSECURE_INTERNAL }
-        : {}),
-      ...(OTEL_SERVICE_NAME !== undefined ? { OTEL_SERVICE_NAME } : {}),
-      ...(OTEL_SERVICE_VERSION !== undefined ? { OTEL_SERVICE_VERSION } : {}),
-      ...(ENVIRONMENT !== undefined ? { ENVIRONMENT } : {}),
-    },
-    traceCarrier(new Headers(nativeTraceHeaders())),
-    action,
-  );
 }
 
 /** Approval is a later invocation, linked to the resumed activity without replacing its job parent. */

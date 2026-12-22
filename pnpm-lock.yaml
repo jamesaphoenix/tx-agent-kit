@@ -322,19 +322,25 @@ importers:
       '@tx-agent-kit/application':
         specifier: workspace:*
         version: link:../../packages/application
+      '@tx-agent-kit/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       '@tx-agent-kit/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
       effect:
         specifier: 'catalog:'
         version: 4.2.1
-      pg:
-        specifier: 'catalog:'
-        version: 8.23.1
     devDependencies:
       '@domains/credits':
         specifier: workspace:*
         version: link:../../packages/domains/credits
+      '@domains/email':
+        specifier: workspace:*
+        version: link:../../packages/domains/email
+      '@domains/outbox':
+        specifier: workspace:*
+        version: link:../../packages/domains/outbox
       '@temporalio/testing':
         specifier: 1.24.0
         version: 1.24.0(lightningcss@1.33.0)(tslib@2.8.1)
@@ -683,6 +689,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      pg:
+        specifier: 'catalog:'
+        version: 8.23.1
     devDependencies:
       '@tx-agent-kit/testing':
         specifier: workspace:*

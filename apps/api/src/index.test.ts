@@ -3,8 +3,6 @@ import {
   createInMemoryRateLimiter,
   createMemoryKv,
   createMemoryObjectStore,
-  createNoopQueue,
-  createNoopWorkflow,
   type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { offlineDatabase } from "@tx-agent-kit/runtime/testing";
@@ -14,11 +12,10 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readProcessDatabaseUrls, readProcessOverrides, resolveApiListenConfig } from "./configuration";
 import { normalizeIp } from "./middleware/client-ip";
 import { resolveRequestProtocol, writeWebResponseToNode, type NodeWritableResponse } from "./node-http";
 import { createApiFetchHandler } from "./router";
-import { startApiServer, type ApiServerHandle } from "./server";
+import { readListenAddress, startApiServer, type ApiServerHandle } from "./server";
 
 const emptyQueryChain = {
   from: () => emptyQueryChain,
@@ -43,9 +40,6 @@ const makeUnitEnv = (overrides?: Partial<AppEnv>): AppEnv => ({
   CONTROL_DB: unusedDb,
   SHARD_0: unusedDb,
   SHARD_1: unusedDb,
-  JOBS: createNoopQueue(),
-  EVENTS: createNoopWorkflow(),
-  MAINTENANCE: createNoopWorkflow(),
   BUCKET: createMemoryObjectStore(),
   KV: createMemoryKv(),
   APP_URL: "http://127.0.0.1:4000",
@@ -269,15 +263,12 @@ describe("Node HTTP API server", () => {
     });
     expect(oversizedWebhook.status).toBe(413);
 
-    const oversizedNative = await fetch(
-      `${server.url}/api/internal/native/load`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "c".repeat(256 * 1024 + 64),
-      },
-    );
-    expect(oversizedNative.status).toBe(413);
+    const oversizedMcp = await fetch(`${server.url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "c".repeat(256 * 1024 + 64),
+    });
+    expect(oversizedMcp.status).toBe(413);
   });
 
   it("does not hang when client disconnects during backpressure and cancels unread streams", async () => {
@@ -442,55 +433,14 @@ describe("Node HTTP API server", () => {
     );
   });
 
-  it("fails closed on invalid ENVIRONMENT or production AUTH_SECRET and forwards OTLP + API_PORT/API_HOST overrides", () => {
-    expect(resolveApiListenConfig({ API_PORT: "4123", API_HOST: "127.0.0.1" })).toEqual({
-      port: 4123,
+  it("listens where PORT and HOST say, on port 4000 of every interface by default", () => {
+    expect(readListenAddress({})).toEqual({ port: 4000, host: "0.0.0.0" });
+    expect(readListenAddress({ PORT: "4500", HOST: "127.0.0.1" })).toEqual({
+      port: 4500,
       host: "127.0.0.1",
     });
-    expect(
-      resolveApiListenConfig({
-        PORT: "4500",
-        API_PORT: "4123",
-        HOST: "0.0.0.0",
-        API_HOST: "127.0.0.1",
-      }),
-    ).toEqual({ port: 4500, host: "0.0.0.0" });
-
-    expect(() =>
-      readProcessOverrides(4000, "0.0.0.0", { ENVIRONMENT: "development" }),
-    ).toThrow(/Unrecognized ENVIRONMENT/);
-
-    expect(() =>
-      readProcessOverrides(4000, "0.0.0.0", { NODE_ENV: "production" }),
-    ).toThrow(/NODE_ENV=production/);
-
-    expect(() =>
-      readProcessOverrides(4000, "0.0.0.0", {
-        NODE_ENV: "production",
-        ENVIRONMENT: "local",
-      }),
-    ).toThrow(/NODE_ENV=production/);
-
-    expect(() =>
-      readProcessOverrides(4000, "0.0.0.0", {
-        NODE_ENV: "production",
-        ENVIRONMENT: "prod",
-        AUTH_SECRET: "too-short",
-      }),
-    ).toThrow(/AUTH_SECRET/);
-
-    const prodOverrides = readProcessOverrides(4000, "0.0.0.0", {
-      NODE_ENV: "production",
-      ENVIRONMENT: "prod",
-      AUTH_SECRET: "a-very-strong-production-secret-over-32-chars",
-      OTEL_ACCESS_CLIENT_ID: "cf-id",
-      OTEL_ACCESS_CLIENT_SECRET: "cf-secret",
-      OTEL_ALLOW_INSECURE_INTERNAL: "true",
-    });
-    expect(prodOverrides.ENVIRONMENT).toBe("prod");
-    expect(prodOverrides.OTEL_ACCESS_CLIENT_ID).toBe("cf-id");
-    expect(prodOverrides.OTEL_ACCESS_CLIENT_SECRET).toBe("cf-secret");
-    expect(prodOverrides.OTEL_ALLOW_INSECURE_INTERNAL).toBe("true");
+    expect(() => readListenAddress({ PORT: "http" })).toThrow("PORT");
+    expect(() => readListenAddress({ PORT: "65536" })).toThrow("PORT");
   });
 
   it("routes Stripe webhooks before the IP rate limiter", async () => {
@@ -618,8 +568,6 @@ describe("Node HTTP API server", () => {
       makeUnitEnv({
         STRIPE_SECRET_KEY: "sk_test_unused",
         STRIPE_WEBHOOK_SECRET: "whsec_unused",
-        TEMPORAL_ENABLED: "true",
-        NATIVE_BRIDGE_SECRET: "a-very-strong-bridge-secret-over-32-chars",
       }),
     );
 
@@ -648,10 +596,10 @@ describe("Node HTTP API server", () => {
       body: oversizedStream,
       duplex: "half",
     };
-    const streamingOversizedNative = await handler(
-      new Request("http://127.0.0.1/api/internal/native/load", streamingInit),
+    const streamingOversizedMcp = await handler(
+      new Request("http://127.0.0.1/mcp", streamingInit),
     );
-    expect(streamingOversizedNative.status).toBe(413);
+    expect(streamingOversizedMcp.status).toBe(413);
     expect(streamCancelled).toBe(true);
 
     const oversizedApi = await handler(
@@ -830,42 +778,5 @@ describe("Node HTTP API server", () => {
       if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
       else process.env.TRUST_PROXY = prevTrustProxy;
     }
-  });
-
-  it("prefers POSTGRES_*_URL over *_DATABASE_URL and rejects single DATABASE_URL plane collapse", () => {
-    expect(
-      readProcessDatabaseUrls({
-        POSTGRES_CONTROL_DB_URL: "postgres://localhost/control_new",
-        CONTROL_DATABASE_URL: "postgres://localhost/control_old",
-        POSTGRES_SHARD_0_URL: "postgres://localhost/shard0_new",
-        SHARD_0_DATABASE_URL: "postgres://localhost/shard0_old",
-        POSTGRES_SHARD_1_URL: "postgres://localhost/shard1_new",
-        SHARD_1_DATABASE_URL: "postgres://localhost/shard1_old",
-      }),
-    ).toEqual({
-      CONTROL_DB: "postgres://localhost/control_new",
-      SHARD_0: "postgres://localhost/shard0_new",
-      SHARD_1: "postgres://localhost/shard1_new",
-    });
-
-    expect(
-      readProcessDatabaseUrls({
-        CONTROL_DATABASE_URL: "postgres://localhost/control_legacy",
-        SHARD_0_DATABASE_URL: "postgres://localhost/shard0_legacy",
-        SHARD_1_DATABASE_URL: "postgres://localhost/shard1_legacy",
-      }),
-    ).toEqual({
-      CONTROL_DB: "postgres://localhost/control_legacy",
-      SHARD_0: "postgres://localhost/shard0_legacy",
-      SHARD_1: "postgres://localhost/shard1_legacy",
-    });
-
-    expect(() =>
-      readProcessDatabaseUrls({
-        DATABASE_URL: "postgres://localhost/single_collapsed_db",
-      }),
-    ).toThrow(
-      /POSTGRES_CONTROL_DB_URL.*POSTGRES_SHARD_0_URL.*POSTGRES_SHARD_1_URL/,
-    );
   });
 });

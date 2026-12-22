@@ -1,6 +1,6 @@
 import { createApplication } from "@tx-agent-kit/application";
 import { createMcpFetchHandler } from "@tx-agent-kit/mcp";
-import { traceCarrier } from "@tx-agent-kit/runtime";
+import { traceCarrier, type AppEnv } from "@tx-agent-kit/runtime";
 import { Context } from "effect";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { apiWebHandler } from "./api/handlers";
@@ -12,13 +12,10 @@ import { rateLimit } from "./middleware/rate-limit";
 import { observeHttp } from "./middleware/telemetry";
 import { handleAuth } from "./routes/auth";
 import { handleHealth } from "./routes/health";
-import { nativeBridge, type NativeBridgeEnv } from "./routes/native-bridge";
 import { handleOAuthMetadata } from "./routes/oauth-metadata";
 import { handlePrivateFeedback } from "./routes/private-feedback";
 import { handleSite, isSiteRequest, redirectOldBlog } from "./routes/site";
 import { handleStripeWebhook } from "./routes/stripe-webhook";
-
-export type ApiEnv = NativeBridgeEnv;
 
 export interface ApiRequestMeta {
   readonly remoteAddress?: string | undefined;
@@ -34,15 +31,13 @@ const mcpCallerContext = new AsyncLocalStorage<{
 /** Picks the handler for a request. The order matters: the Stripe webhook must skip the rate limit. */
 async function route(
   request: Request,
-  env: ApiEnv,
+  env: AppEnv,
   mcpHandler: (request: Request) => Promise<Response>,
   meta?: ApiRequestMeta,
 ): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/api/billing/webhook" && request.method === "POST")
     return handleStripeWebhook(request, env);
-  if (url.pathname.startsWith("/api/internal/native/"))
-    return nativeBridge(request, env);
   if (url.pathname.startsWith("/v1/private/feedback/"))
     return handlePrivateFeedback(request, env);
   const redirect = redirectOldBlog(url);
@@ -82,7 +77,7 @@ export interface ApiFetchHandlerOptions {
 
 /** Pure Web-standard fetch handler for the Node.js API server. */
 export function createApiFetchHandler(
-  env: ApiEnv,
+  env: AppEnv,
   options?: ApiFetchHandlerOptions,
 ): (request: Request, meta?: ApiRequestMeta) => Promise<Response> {
   const handleApi = async (

@@ -1,71 +1,31 @@
-import { Effect } from "effect";
 import {
-  enrollEventCampaigns,
-  eventRecipients,
-  loadDomainEvent,
-  notifyEventRecipient,
-  publishDomainEvent,
   resolveTenant,
   sendPendingEmails,
-  supportedEvents,
   sweepAutomations,
   sweepCampaigns,
   type Actor,
 } from "@tx-agent-kit/application";
-import { type LocalRuntimeFailure } from "@tx-agent-kit/local-runtime";
-import { type AppEnv, type DomainError } from "@tx-agent-kit/runtime";
+import type { AppEnv } from "@tx-agent-kit/runtime";
+import { Effect } from "effect";
 import type { LocalApp } from "./local";
 
-export interface DrainLocalJobsInput {
+/** Does the worker's rounds once for local data: events, campaigns, automations and email. */
+export const drainLocalJobs = (local: {
   readonly app: LocalApp;
   readonly env: AppEnv;
   readonly actor: Actor;
-  readonly context: {
-    readonly tenantId?: string | undefined;
-  };
-}
-
-/**
- * Drain pending Postgres domain_events directly in Node via @tx-agent-kit/application
- * without spawning an HTTP server or external worker simulator.
- */
-export const drainLocalJobs = (
-  local: DrainLocalJobsInput,
-): Effect.Effect<
-  {
-    readonly completed: number;
-    readonly nativePending: number;
-    readonly sent: number;
-  },
-  LocalRuntimeFailure | DomainError
-> =>
+  readonly tenantId: string;
+}) =>
   Effect.gen(function* () {
-    const tenantId = local.context.tenantId ?? "";
-    const rows = yield* local.app.execute("listJobs", { tenantId }, local.actor);
-
-    const unpublished = rows.filter((row) => row.publishedAt === null);
-    const nativePending = unpublished.filter((row) =>
-      row.type.startsWith("native."),
-    ).length;
-
-    let completed = 0;
-    for (const row of unpublished) {
-      if (row.type.startsWith("native.") || !supportedEvents.has(row.type)) {
-        continue;
-      }
-      const event = yield* loadDomainEvent(local.env, row.tenantId, row.id);
-      const recipients = yield* eventRecipients(local.env, row.tenantId, event);
-      for (const recipient of recipients) {
-        yield* notifyEventRecipient(local.env, row.tenantId, event, recipient);
-      }
-      yield* enrollEventCampaigns(local.env, row.tenantId, event, recipients);
-      yield* publishDomainEvent(local.env, row.tenantId, row.id);
-      completed += 1;
-    }
-
-    const { database: db } = yield* resolveTenant(local.env, tenantId);
-    yield* sweepCampaigns(db, local.env);
-    yield* sweepAutomations(db, local.env);
-    const email = yield* sendPendingEmails(db, local.env);
-    return { completed, nativePending, sent: email.sent };
+    const { tenantId } = local;
+    const events = yield* local.app.execute(
+      "drainJobs",
+      { tenantId },
+      local.actor,
+    );
+    const { database } = yield* resolveTenant(local.env, tenantId);
+    yield* sweepCampaigns(database, local.env);
+    yield* sweepAutomations(database, local.env);
+    const emails = yield* sendPendingEmails(database, local.env);
+    return { ...events, emailsSent: events.emailsSent + emails.sent };
   });

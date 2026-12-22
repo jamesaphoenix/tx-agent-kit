@@ -1,13 +1,16 @@
 import { Effect } from "effect";
-import type { BillingPaymentIntent } from "@domains/billing";
+import { Billing, type BillingPaymentIntent } from "@domains/billing";
 import { stripePaymentsTest } from "@domains/billing/testing";
-import { run } from "@tx-agent-kit/runtime";
+import { connect, DomainError, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import type Stripe from "stripe";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { createApplication } from "../application";
-import { applyStripeEvent } from "./billing-events";
-import { stripeEvent } from "../testing";
+import { applyStripeEvent, sweepRecharge } from "./billing-events";
+import { createTenantScenario, stripeEvent } from "../testing";
+import { inControl, inTenant } from "../platform/context";
+import { billingLayer } from "../platform/layers";
+import { Credits } from "@domains/credits";
 
 /** The Stripe calls behind a saved card that always pays. */
 const payingCard = () => {
@@ -395,8 +398,6 @@ it("retains resolved dispute states after late creation and keeps lost disputes 
 
 it("persists 3DS recovery when an injected payment provider fails in the typed channel", async () => {
   const { id } = await fixture();
-  const { DomainError } = await import("@tx-agent-kit/runtime");
-  const { sweepRecharge } = await import("./billing-events");
   const pending = {
     id: "pi_" + id,
     object: "payment_intent",
@@ -571,11 +572,6 @@ it.each(refundsAndDisputes)(
 
 it("avoids cross-shard polling, prevents processing double-claims, and unwedges canceled pending intents", async () => {
   const { id } = await fixture();
-  const { Billing } = await import("@domains/billing");
-  const { vi } = await import("vitest");
-  const { sweepRecharge } = await import("./billing-events");
-  const { inControl } = await import("../platform/context");
-  const { billingLayer } = await import("../platform/layers");
 
   const canceledIntent: BillingPaymentIntent = {
     id: "pi_canceled_" + id,
@@ -667,13 +663,6 @@ it("avoids cross-shard polling, prevents processing double-claims, and unwedges 
 });
 
 it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, placement check, and per-tenant isolation", async () => {
-  const { Billing } = await import("@domains/billing");
-  const { Credits } = await import("@domains/credits");
-  const { connect, DomainError } = await import("@tx-agent-kit/runtime");
-  const { vi } = await import("vitest");
-  const { sweepRecharge } = await import("./billing-events");
-  const { inControl, inTenant } = await import("../platform/context");
-  const { billingLayer } = await import("../platform/layers");
 
   const configured = {
     ...env,
@@ -780,13 +769,13 @@ it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, p
         }),
       ),
   });
-  // Passing wrong databaseId skips the tenant via Tenancy placement verification.
+  // The sweep of another database leaves this organization alone.
   await expect(
-    run(sweepRecharge(env.SHARD_0, configured, declinePayments, "shard-1")),
+    run(sweepRecharge(env.SHARD_1, configured, declinePayments)),
   ).resolves.toEqual({ attempted: 0 });
-  // Sweeping the tenant's actual shard handles the decline without wedging pending_payment_intent_id.
+  // Sweeping its own database handles the decline without wedging pending_payment_intent_id.
   await expect(
-    run(sweepRecharge(env.SHARD_0, configured, declinePayments, "shard-0")),
+    run(sweepRecharge(env.SHARD_0, configured, declinePayments)),
   ).resolves.toEqual({ attempted: 1 });
   expect(
     await env.CONTROL_DB.prepare(
@@ -885,7 +874,7 @@ it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, p
   });
   try {
     await expect(
-      run(sweepRecharge(env.SHARD_0, configured, recheckPayments, "shard-0")),
+      run(sweepRecharge(env.SHARD_0, configured, recheckPayments)),
     ).resolves.toEqual({ attempted: 0 });
   } finally {
     updateSpy.mockRestore();
@@ -966,7 +955,7 @@ it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, p
   });
 
   await expect(
-    run(sweepRecharge(env.SHARD_0, configured, isolationPayments, "shard-0")),
+    run(sweepRecharge(env.SHARD_0, configured, isolationPayments)),
   ).resolves.toEqual({ attempted: 1 });
   expect(
     (
@@ -981,9 +970,7 @@ it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, p
   ).toBe(10);
 });
 
-it("processes shard-1 tenants in sweepRecharge when shard-0 and shard-1 share one DatabaseBinding", async () => {
-  const { sweepRecharge } = await import("./billing-events");
-
+it("recharges the organizations of both shards when they share a database", async () => {
   const sharedEnv = {
     ...env,
     SHARD_1: env.SHARD_0,
@@ -993,194 +980,38 @@ it("processes shard-1 tenants in sweepRecharge when shard-0 and shard-1 share on
     STRIPE_TOPUP_CREDITS: "10",
     LOCAL_EXTERNAL_EFFECTS: "true",
   };
-
-  const createShard1Tenant = async () => {
-    const app = createApplication(sharedEnv);
-    const login = await app.auth.api.signUpEmail({
-      body: {
-        email: crypto.randomUUID() + "@example.test",
-        name: "Shard1 Billing",
-        password: "billing-test-password-123",
-      },
-    });
-    const actor = {
-      userId: login.user.id,
-      headers: new Headers({ authorization: "Bearer " + login.token }),
-    };
-    const org = await run(
-      app.execute(
-        "createOrganization",
-        { name: "Shard1 Org", slug: crypto.randomUUID() },
-        actor,
-      ),
-    );
-    await env.CONTROL_DB.prepare(
-      "INSERT INTO subscriptions (tenant_id,stripe_customer_id,updated_at) VALUES (?,?,0)",
-    )
-      .bind(org.id, "cus_s1_" + org.id)
-      .run();
-    await env.CONTROL_DB.prepare(
-      "INSERT INTO billing_preferences (tenant_id,enabled,threshold,monthly_limit_cents) VALUES (?,TRUE,10,1000)",
-    )
-      .bind(org.id)
-      .run();
-    return { app, actor, id: org.id };
-  };
-
-  const makePayments = () => stripePaymentsTest(payingCard());
-
-  // 1. Omitted databaseId sweeps all tenants backed by the shared DatabaseBinding (including shard-1).
-  const tenantDefault = await createShard1Tenant();
-  await expect(
-    run(sweepRecharge(sharedEnv.SHARD_0, sharedEnv, makePayments())),
-  ).resolves.toEqual({ attempted: 1 });
-  expect(
-    (
-      await run(
-        tenantDefault.app.execute(
-          "getCreditAccount",
-          { tenantId: tenantDefault.id },
-          tenantDefault.actor,
-        ),
-      )
-    ).balance,
-  ).toBe(10);
-
-  // 2. Single deduplicated shard alias ("shard-0") expands to all aliases sharing the same physical binding.
-  const tenantAlias = await createShard1Tenant();
-  await expect(
-    run(sweepRecharge(sharedEnv.SHARD_0, sharedEnv, makePayments(), "shard-0")),
-  ).resolves.toEqual({ attempted: 1 });
-  expect(
-    (
-      await run(
-        tenantAlias.app.execute(
-          "getCreditAccount",
-          { tenantId: tenantAlias.id },
-          tenantAlias.actor,
-        ),
-      )
-    ).balance,
-  ).toBe(10);
-
-  // 3. Explicit array of shard IDs ["shard-0", "shard-1"] processes shard-1 tenants.
-  const tenantArray = await createShard1Tenant();
-  await expect(
-    run(
-      sweepRecharge(sharedEnv.SHARD_0, sharedEnv, makePayments(), [
-        "shard-0",
-        "shard-1",
-      ]),
-    ),
-  ).resolves.toEqual({ attempted: 1 });
-  expect(
-    (
-      await run(
-        tenantArray.app.execute(
-          "getCreditAccount",
-          { tenantId: tenantArray.id },
-          tenantArray.actor,
-        ),
-      )
-    ).balance,
-  ).toBe(10);
-
-  // 4. Explicit single-shard allowlist ["shard-0"] skips shard-1 tenants.
-  const tenantExcluded = await createShard1Tenant();
-  await expect(
-    run(
-      sweepRecharge(sharedEnv.SHARD_0, sharedEnv, makePayments(), ["shard-0"]),
-    ),
-  ).resolves.toEqual({ attempted: 0 });
-  expect(
-    (
-      await run(
-        tenantExcluded.app.execute(
-          "getCreditAccount",
-          { tenantId: tenantExcluded.id },
-          tenantExcluded.actor,
-        ),
-      )
-    ).balance,
-  ).toBe(0);
-  await env.CONTROL_DB.prepare(
-    "UPDATE billing_preferences SET enabled = FALSE WHERE tenant_id = ?",
-  )
-    .bind(tenantExcluded.id)
-    .run();
-});
-
-it("processes shard-1 tenants when SHARD_0 and SHARD_1 are distinct DatabaseBinding instances and allowedDatabaseIds includes both", async () => {
-  const { DatabaseBinding } = await import("@tx-agent-kit/runtime");
-  const { sweepRecharge } = await import("./billing-events");
-
-  // Two distinct DatabaseBinding instances referencing the same underlying Postgres pool (e.g., deduplicated by normalized URL).
-  const distinctShard1 = new DatabaseBinding(env.SHARD_0.pool);
-  expect(distinctShard1).not.toBe(env.SHARD_0);
-
-  const distinctEnv = {
-    ...env,
-    SHARD_1: distinctShard1,
-    DEFAULT_SHARD: "shard-1",
-    STRIPE_SECRET_KEY: "fixture",
-    STRIPE_TOPUP_PRICE_ID: "price_fixture",
-    STRIPE_TOPUP_CREDITS: "10",
-    LOCAL_EXTERNAL_EFFECTS: "true",
-  };
-
-  const app = createApplication(distinctEnv);
-  const login = await app.auth.api.signUpEmail({
-    body: {
-      email: crypto.randomUUID() + "@example.test",
-      name: "Distinct Shard1",
-      password: "billing-test-password-123",
-    },
-  });
-  const actor = {
-    userId: login.user.id,
-    headers: new Headers({ authorization: "Bearer " + login.token }),
-  };
-  const org = await run(
-    app.execute(
-      "createOrganization",
-      { name: "Distinct Shard1 Org", slug: crypto.randomUUID() },
-      actor,
-    ),
+  const { app, actor, organization } = await run(
+    createTenantScenario(sharedEnv, {
+      email: `${crypto.randomUUID()}@example.test`,
+    }),
   );
   await env.CONTROL_DB.prepare(
     "INSERT INTO subscriptions (tenant_id,stripe_customer_id,updated_at) VALUES (?,?,0)",
   )
-    .bind(org.id, "cus_distinct_" + org.id)
+    .bind(organization.id, `cus_shared_${organization.id}`)
     .run();
   await env.CONTROL_DB.prepare(
     "INSERT INTO billing_preferences (tenant_id,enabled,threshold,monthly_limit_cents) VALUES (?,TRUE,10,1000)",
   )
-    .bind(org.id)
+    .bind(organization.id)
     .run();
-
-  const payments = stripePaymentsTest(payingCard());
 
   await expect(
     run(
-      sweepRecharge(distinctEnv.SHARD_0, distinctEnv, payments, [
-        "shard-0",
-        "shard-1",
-      ]),
+      sweepRecharge(
+        sharedEnv.SHARD_0,
+        sharedEnv,
+        stripePaymentsTest(payingCard()),
+      ),
     ),
   ).resolves.toEqual({ attempted: 1 });
-  expect(
-    (
-      await run(
-        app.execute("getCreditAccount", { tenantId: org.id }, actor),
-      )
-    ).balance,
-  ).toBe(10);
+  const { balance } = await run(
+    app.execute("getCreditAccount", { tenantId: organization.id }, actor),
+  );
+  expect(balance).toBe(10);
 });
 
 it("does not emit billing.payment_failed or flip preferences to failed on transient stripe.customer or post-charge DB errors", async () => {
-  const { DomainError } = await import("@tx-agent-kit/runtime");
-  const { vi } = await import("vitest");
-  const { sweepRecharge } = await import("./billing-events");
 
   const configured = {
     ...env,
@@ -1218,12 +1049,7 @@ it("does not emit billing.payment_failed or flip preferences to failed on transi
 
   await expect(
     run(
-      sweepRecharge(
-        env.SHARD_0,
-        configured,
-        customerFailPayments,
-        "shard-0",
-      ),
+      sweepRecharge(env.SHARD_0, configured, customerFailPayments),
     ),
   ).resolves.toEqual({ attempted: 0 });
   expect(
@@ -1276,12 +1102,7 @@ it("does not emit billing.payment_failed or flip preferences to failed on transi
   try {
     await expect(
       run(
-        sweepRecharge(
-          env.SHARD_0,
-          configured,
-          postChargeDbFailPayments,
-          "shard-0",
-        ),
+        sweepRecharge(env.SHARD_0, configured, postChargeDbFailPayments),
       ),
     ).resolves.toEqual({ attempted: 0 });
   } finally {

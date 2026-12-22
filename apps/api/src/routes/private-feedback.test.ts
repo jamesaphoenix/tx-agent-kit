@@ -8,8 +8,6 @@ import {
 import {
   createMemoryKv,
   createMemoryObjectStore,
-  createNoopQueue,
-  createNoopWorkflow,
   run,
   type AppEnv,
 } from "@tx-agent-kit/runtime";
@@ -264,9 +262,6 @@ function makeEnv(
     CONTROL_DB: controlDb,
     SHARD_0: controlDb,
     SHARD_1: controlDb,
-    JOBS: createNoopQueue(),
-    EVENTS: createNoopWorkflow(),
-    MAINTENANCE: createNoopWorkflow(),
     BUCKET: createMemoryObjectStore(),
     KV: createMemoryKv(),
     APP_URL: "http://127.0.0.1:4000",

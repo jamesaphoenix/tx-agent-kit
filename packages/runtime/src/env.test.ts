@@ -1,19 +1,13 @@
-import { assert, afterEach, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import {
   createInMemoryRateLimiter,
   createMemoryKv,
   createMemoryObjectStore,
-  createNoopQueue,
-  createNoopWorkflow,
   openNodeAppEnv,
 } from "./env";
-import { databaseTestRuntime, env, initTestRuntime } from "./testing";
+import { localSettings } from "./settings";
 
 describe("Pure Node runtime env adapters", () => {
-  afterEach(async () => {
-    await databaseTestRuntime.dispose();
-  });
-
   it("stores, prefixes, expires, and deletes keys in createMemoryKv", async () => {
     const kv = createMemoryKv();
     await kv.put("session:1", "alice");
@@ -190,53 +184,22 @@ describe("Pure Node runtime env adapters", () => {
     }
   });
 
-  it("creates noop queue and workflow adapters", async () => {
-    const queue = createNoopQueue<{ id: string }>();
-    await expect(queue.send({ id: "1" })).resolves.toBeUndefined();
-    await expect(
-      queue.sendBatch?.([{ body: { id: "2" } }]),
-    ).resolves.toBeUndefined();
-
-    const workflow = createNoopWorkflow<{ id: string }>();
-    await expect(
-      workflow.create({ id: "wf-1", params: { id: "1" } }),
-    ).resolves.toBeUndefined();
-    const instance = await workflow.get?.("wf-1");
-    await expect(
-      instance?.sendEvent({ type: "ping", payload: { ok: true } }),
-    ).resolves.toBeUndefined();
-  });
-
-  it("opens and disposes openNodeAppEnv and lazy Node testing runtime cleanly", async () => {
+  it("opens a local environment in which a process can replace any setting", async () => {
     const urls = {
       CONTROL_DB: "postgres://postgres:postgres@127.0.0.1:5432/test_control",
       SHARD_0: "postgres://postgres:postgres@127.0.0.1:5432/test_shard_0",
       SHARD_1: "postgres://postgres:postgres@127.0.0.1:5432/test_shard_1",
     };
-    const defaultOpened = openNodeAppEnv({ urls });
-    expect(defaultOpened.env.APP_URL).toBe("http://127.0.0.1:4000");
-    await defaultOpened.dispose();
+    const local = openNodeAppEnv({ urls });
+    expect(local.env).toMatchObject(localSettings);
+    await local.dispose();
 
-    const opened = openNodeAppEnv({
-      urls,
-      overrides: {
-        APP_URL: "http://127.0.0.1:9999",
-        ENABLED_MODULES: "admin",
-        PORT: 9999,
-      },
-    });
-    expect(opened.env.APP_URL).toBe("http://127.0.0.1:9999");
-    expect(opened.env.ENABLED_MODULES).toBe("admin");
-    expect(opened.env.PORT).toBe(9999);
-    expect(opened.env.DEFAULT_SHARD).toBe("shard-0");
-    await opened.dispose();
-
-    initTestRuntime(urls, { APP_URL: "http://127.0.0.1:9876" });
-    expect(env.APP_URL).toBe("http://127.0.0.1:9876");
-    const spread = { ...env, ENABLED_MODULES: "campaigns" };
-    expect(spread.APP_URL).toBe("http://127.0.0.1:9876");
-    expect(spread.ENABLED_MODULES).toBe("campaigns");
-    expect(spread.CONTROL_DB).toBe(env.CONTROL_DB);
-    await databaseTestRuntime.dispose();
+    const settings = {
+      APP_URL: "https://app.example.com",
+      ENABLED_MODULES: "admin",
+    };
+    const changed = openNodeAppEnv({ urls, overrides: settings });
+    expect(changed.env).toMatchObject({ ...localSettings, ...settings });
+    await changed.dispose();
   });
 });

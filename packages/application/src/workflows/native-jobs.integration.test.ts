@@ -5,29 +5,27 @@ import { Outbox } from "@domains/outbox";
 import { NativeJobs } from "@domains/native-jobs";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
-import { nativeEventId, nativeResumeEventId, run } from "@tx-agent-kit/runtime";
+import {
+  connect,
+  nativeEventId,
+  nativeResumeEventId,
+  run,
+} from "@tx-agent-kit/runtime";
 import { createApplication } from "../application";
 import { inTenant, resolveTenant } from "../platform/context";
+import { releaseExpiredReservations } from "./maintenance-jobs";
 import {
-  expiredReservations,
-  pruneTransientRecords,
-  releaseExpiredReservation,
-} from "./maintenance-jobs";
-import {
-  drainNativeCreatedEvents,
+  loadNativeDispatch,
   prepareNativeJob,
   settleNativeJob,
   sweepOverdueNativeJobs,
-  loadNativeDispatch,
-  acceptNativeDelivery,
 } from "./native-jobs";
+import { executeNativeMeter } from "./metered-jobs";
+import { member } from "@domains/organization";
+import { createMemberFactory } from "@domains/organization/testing";
 let tenantId: string, otherTenant: string;
 let actor: { userId: string; headers: Headers };
-const testEnv = {
-  ...env,
-  TEMPORAL_ENABLED: "true",
-  NATIVE_BRIDGE_SECRET: "test-native-bridge-secret-at-least-32-characters",
-};
+const testEnv = { ...env, TEMPORAL_ENABLED: "true" };
 let app: ReturnType<typeof createApplication>;
 const service = <A>(
   action: (
@@ -81,7 +79,7 @@ beforeEach(async () => {
   ).id;
   await run(credit((s) => s.grant("native-fixture", 50)));
 });
-it("reserves before dispatch, scopes receipts by consumer and settles completion once", async () => {
+it("reserves before dispatch and settles completion once", async () => {
   const request = input();
   await run(service((s) => s.request(request)));
   await run(
@@ -104,16 +102,6 @@ it("reserves before dispatch, scopes receipts by consumer and settles completion
   expect((await run(loadNativeDispatch(testEnv, message))).job.id).toBe(
     request.id,
   );
-  await run(acceptNativeDelivery(testEnv, message));
-  const [event] = await run(
-    inTenant(
-      testEnv,
-      tenantId,
-      Outbox.use((s) => s.get(message.eventId)),
-      Outbox.Live,
-    ),
-  );
-  expect(event.publishedAt).toBeNull();
   await run(service((s) => s.complete(request.id, "succeeded", { ok: true })));
   await run(settleNativeJob(testEnv, tenantId, request.id));
   await run(settleNativeJob(testEnv, tenantId, request.id));
@@ -225,37 +213,6 @@ it("reports a job no worker finished by its deadline once, and not one the user 
   ]);
 });
 
-it("reports a job request that failed for five days once, and not one that will be tried again", async () => {
-  await run(drainNativeCreatedEvents(testEnv, env.SHARD_0, 100));
-  const tenant = `missing-tenant-${crypto.randomUUID()}`;
-  const day = 24 * 60 * 60 * 1000;
-  for (const age of [6 * day, day])
-    await env.SHARD_0.prepare(
-      "INSERT INTO domain_events (id, tenant_id, type, payload, created_at) VALUES (?, ?, 'native.job.created', ?, ?)",
-    )
-      .bind(
-        crypto.randomUUID(),
-        tenant,
-        JSON.stringify({ jobId: "missing" }),
-        Date.now() - age,
-      )
-      .run();
-
-  const reports = await reportsFrom(async (reporting) => {
-    const drain = () => run(drainNativeCreatedEvents(reporting, env.SHARD_0));
-    expect(await drain()).toMatchObject({ failed: 2 });
-    expect(await drain()).toMatchObject({ failed: 0 });
-  });
-  expect(reports).toEqual([
-    {
-      type: "EventDeliveryFailed",
-      value: "An outbox event failed for five days and will not be tried again",
-      environment: "local",
-      tags: { event: "native.job.created", code: "unavailable" },
-    },
-  ]);
-});
-
 it("rejects racing incompatible completions and preserves the winning durable result", async () => {
   const request = input();
   await run(service((s) => s.request(request)));
@@ -284,7 +241,6 @@ it("requires current credentials for native requests", async () => {
   ).rejects.toMatchObject({ code: "unauthorized" });
 });
 it("pauses metered work durably and funds an idempotent approval before publishing its resume event", async () => {
-  const { executeNativeMeter } = await import("./metered-jobs");
   const job = { ...input(), id: "j".repeat(128) };
   const { credits: _credits, ...base } = job;
   await run(
@@ -363,7 +319,7 @@ it("pauses metered work durably and funds an idempotent approval before publishi
   const resume = await run(
     loadNativeDispatch(testEnv, {
       ...message,
-      eventId: await nativeResumeEventId(job.id, request.id, tenantId),
+      eventId: await nativeResumeEventId(tenantId, job.id, request.id),
     }),
   );
   expect(resume.event.type).toBe("native.resumed");
@@ -375,10 +331,6 @@ it("pauses metered work durably and funds an idempotent approval before publishi
   expect((await run(credit((s) => s.account()))).balance).toBe(50);
 });
 it("lets members inspect budgets while requiring an administrator for decisions", async () => {
-  const { connect } = await import("@tx-agent-kit/runtime");
-  const { member } = await import("@domains/organization");
-  const { createMemberFactory } =
-    await import("@domains/organization/testing");
   const job = input(),
     { credits: _credits, ...base } = job;
   await run(
@@ -495,10 +447,11 @@ it("forbids org admins from pre-reserving, releasing, or zero-committing native 
   expect((await run(credit((s) => s.account()))).balance).toBe(47);
 });
 
-it("never releases active ready or succeeded native job reservations via expiredReservations or releaseExpiredInternal", async () => {
+it("gives back an abandoned reservation, and never one of a native job that is ready or has succeeded", async () => {
   const readyJob = input();
   const succeededJob = input();
-  const abandonedReservationId = crypto.randomUUID();
+  const mixedCaseId = crypto.randomUUID();
+  const abandonedId = crypto.randomUUID();
   await run(service((s) => s.request(readyJob)));
   await run(prepareNativeJob(testEnv, tenantId, readyJob.id));
   await run(service((s) => s.request(succeededJob)));
@@ -506,52 +459,26 @@ it("never releases active ready or succeeded native job reservations via expired
   await run(
     service((s) => s.complete(succeededJob.id, "succeeded", { done: true })),
   );
-  await run(credit((s) => s.reserve(abandonedReservationId, 5, "custom:work")));
-  // Balance: 50 - 3 (readyJob) - 3 (succeededJob) - 5 (abandoned) = 39
-  expect((await run(credit((s) => s.account()))).balance).toBe(39);
-
-  const past = Date.now() - 60_000;
+  await run(
+    credit((s) => s.reserveInternal(mixedCaseId, 4, "Native:rendering:smoke")),
+  );
+  await run(credit((s) => s.reserve(abandonedId, 5, "custom:work")));
+  expect((await run(credit((s) => s.account()))).balance).toBe(50 - 3 - 3 - 4 - 5);
   await env.SHARD_0.prepare(
-    "UPDATE credit_reservations SET expires_at = ? WHERE tenant_id = ? AND id IN (?, ?, ?)",
+    "UPDATE credit_reservations SET expires_at = ? WHERE tenant_id = ?",
   )
-    .bind(past, tenantId, readyJob.id, succeededJob.id, abandonedReservationId)
+    .bind(Date.now() - 60_000, tenantId)
     .run();
 
-  const expired = await run(expiredReservations(env.SHARD_0));
-  const tenantExpiredIds = expired
-    .filter((row) => row.tenant_id === tenantId)
-    .map((row) => row.id);
-  expect(tenantExpiredIds).not.toContain(readyJob.id);
-  expect(tenantExpiredIds).not.toContain(succeededJob.id);
-  expect(tenantExpiredIds).toContain(abandonedReservationId);
+  await run(releaseExpiredReservations(env.SHARD_0, testEnv));
+  expect((await run(credit((s) => s.account()))).balance).toBe(50 - 3 - 3 - 4);
 
-  // Even calling releaseExpiredReservation / releaseExpiredInternal directly on active or succeeded
-  // native jobs must atomically no-op and never refund credits!
-  const readyAttempt = await run(
-    releaseExpiredReservation(env.SHARD_0, testEnv, {
-      id: readyJob.id,
-      tenant_id: tenantId,
-    }),
-  );
-  expect(readyAttempt).toEqual({ released: false });
-
-  const succeededAttempt = await run(
-    releaseExpiredReservation(env.SHARD_0, testEnv, {
-      id: succeededJob.id,
-      tenant_id: tenantId,
-    }),
-  );
-  expect(succeededAttempt).toEqual({ released: false });
-
-  // Abandoned custom reservation IS released cleanly.
-  const customAttempt = await run(
-    releaseExpiredReservation(env.SHARD_0, testEnv, {
-      id: abandonedReservationId,
-      tenant_id: tenantId,
-    }),
-  );
-  expect(customAttempt).toEqual({ released: true });
-  expect((await run(credit((s) => s.account()))).balance).toBe(44);
+  // The release itself checks too, because a job can change between the query and the release.
+  for (const id of [readyJob.id, succeededJob.id, mixedCaseId])
+    expect(await run(credit((s) => s.releaseExpiredInternal(id)))).toEqual({
+      released: false,
+    });
+  expect((await run(credit((s) => s.account()))).balance).toBe(50 - 3 - 3 - 4);
 });
 
 it("allows two tenants on the same shard to create and run native_jobs with the same id without collision", async () => {
@@ -629,83 +556,7 @@ it("allows two tenants on the same shard to create and run native_jobs with the 
   ).toBe(44);
 });
 
-it("isolates cross-tenant event_deliveries and correlates tenant_id when pruning domain_events", async () => {
-  const sharedEventId = `shared-event-${crypto.randomUUID()}`;
-  const oldTime = Date.now() - 40 * 86400000;
-
-  await run(
-    inTenant(
-      testEnv,
-      tenantId,
-      Outbox.use((s) => s.delivered(sharedEventId, "temporal")),
-      Outbox.Live,
-    ),
-  );
-  await run(
-    inTenant(
-      testEnv,
-      otherTenant,
-      Outbox.use((s) => s.deliveryFailed(sharedEventId, 1)),
-      Outbox.Live,
-    ),
-  );
-
-  // Tenant A's accepted receipt must not be overwritten by Tenant B's failure on the same eventId.
-  const [deliveryA] = await run(
-    inTenant(
-      testEnv,
-      tenantId,
-      Outbox.use((s) => s.delivery(sharedEventId, "temporal")),
-      Outbox.Live,
-    ),
-  );
-  const [deliveryB] = await run(
-    inTenant(
-      testEnv,
-      otherTenant,
-      Outbox.use((s) => s.delivery(sharedEventId, "temporal")),
-      Outbox.Live,
-    ),
-  );
-  expect(deliveryA?.status).toBe("accepted");
-  expect(deliveryB?.status).toBe("pending");
-
-  // Native domain_events are tenant-namespaced and pruneTransientRecords correlates tenant_id.
-  const jobIdB = crypto.randomUUID();
-  const reqB = { ...input(), id: jobIdB };
-  await run(
-    inTenant(
-      testEnv,
-      otherTenant,
-      Credits.use((s) => s.grant("other-seed", 50)),
-      Credits.Live,
-    ),
-  );
-  await run(service((s) => s.request(reqB), otherTenant));
-  await run(prepareNativeJob(testEnv, otherTenant, jobIdB));
-
-  // Insert an old accepted delivery owned by tenantId referencing otherTenant's eventIdB.
-  // pruneTransientRecords MUST correlate tenant_id and never delete otherTenant's domain_events row.
-  const eventIdB = nativeEventId("requested", otherTenant, jobIdB);
-  await env.SHARD_0.prepare(
-    "INSERT INTO event_deliveries (id, tenant_id, event_id, consumer, status, attempts, next_attempt_at, accepted_at) VALUES (?, ?, ?, 'temporal', 'accepted', 1, 0, ?)",
-  )
-    .bind(`${tenantId}:temporal:${eventIdB}`, tenantId, eventIdB, oldTime)
-    .run();
-  await run(pruneTransientRecords(env.SHARD_0));
-  const [stillPresentForB] = await run(
-    inTenant(
-      testEnv,
-      otherTenant,
-      Outbox.use((s) => s.get(eventIdB)),
-      Outbox.Live,
-    ),
-  );
-  expect(stillPresentForB).toBeDefined();
-});
-
 it("only resumes a metered native job after all uncertain actions are reconciled", async () => {
-  const { executeNativeMeter } = await import("./metered-jobs");
   const { credits: _credits, ...base } = input();
   await run(
     app.execute(
@@ -789,7 +640,7 @@ it("only resumes a metered native job after all uncertain actions are reconciled
       tenantId,
       Outbox.use((s) =>
         Effect.promise(() =>
-          nativeResumeEventId(base.id, "reconcile:a1", tenantId),
+          nativeResumeEventId(tenantId, base.id, "reconcile:a1"),
         ).pipe(Effect.flatMap((eventId) => s.get(eventId))),
       ),
       Outbox.Live,
@@ -814,52 +665,14 @@ it("only resumes a metered native job after all uncertain actions are reconciled
   expect(afterSecond.status).toBe("active");
   expect((await run(service((s) => s.get(base.id)))).status).toBe("ready");
   const resumeEventId = await nativeResumeEventId(
+    tenantId,
     base.id,
     "reconcile:a2",
-    tenantId,
   );
   const resumed = await run(
     loadNativeDispatch(testEnv, { ...message, eventId: resumeEventId }),
   );
   expect(resumed.event.type).toBe("native.resumed");
-});
-
-it("drains native.job.created outbox events into ready jobs and marks creation events published", async () => {
-  const request = input();
-  await run(service((s) => s.request(request)));
-  const createdEventId = nativeEventId("created", tenantId, request.id);
-
-  const [beforeEvent] = await run(
-    inTenant(
-      testEnv,
-      tenantId,
-      Outbox.use((s) => s.get(createdEventId)),
-      Outbox.Live,
-    ),
-  );
-  expect(beforeEvent?.publishedAt).toBeNull();
-
-  const drained = await run(drainNativeCreatedEvents(testEnv, env.SHARD_0));
-  expect(drained.fetched).toBeGreaterThanOrEqual(1);
-  expect(drained.processed).toBeGreaterThanOrEqual(1);
-  expect(drained.failed).toBe(0);
-
-  const job = await run(service((s) => s.get(request.id)));
-  expect(job.status).toBe("ready");
-  expect((await run(credit((s) => s.account()))).balance).toBe(47);
-
-  const [afterEvent] = await run(
-    inTenant(
-      testEnv,
-      tenantId,
-      Outbox.use((s) => s.get(createdEventId)),
-      Outbox.Live,
-    ),
-  );
-  expect(typeof afterEvent?.publishedAt).toBe("number");
-
-  const second = await run(drainNativeCreatedEvents(testEnv, env.SHARD_0));
-  expect(second).toEqual({ fetched: 0, processed: 0, failed: 0 });
 });
 
 it("sweeps overdue active native jobs and unsettled terminal native jobs via sweepOverdueNativeJobs", async () => {
@@ -881,7 +694,6 @@ it("sweeps overdue active native jobs and unsettled terminal native jobs via swe
     sweepOverdueNativeJobs(testEnv, env.SHARD_0, futureNow),
   );
   expect(swept.settled).toBeGreaterThanOrEqual(2);
-  expect(swept.failed).toBe(0);
 
   // Overdue job expired -> cancelled and 3 credits released; succeeded job -> committed (3 credits kept).
   expect((await run(service((s) => s.get(overdueReq.id)))).status).toBe(
@@ -900,40 +712,10 @@ it("sweeps overdue active native jobs and unsettled terminal native jobs via swe
   const resweep = await run(
     sweepOverdueNativeJobs(testEnv, env.SHARD_0, futureNow),
   );
-  expect(resweep).toEqual({ settled: 0, failed: 0 });
-});
-
-it("protects mixed-case native:% reservations from expired-reservation sweeps on case-sensitive Postgres", async () => {
-  const mixedCaseId = crypto.randomUUID();
-  await run(
-    credit((s) => s.reserveInternal(mixedCaseId, 4, "Native:rendering:smoke")),
-  );
-  expect((await run(credit((s) => s.account()))).balance).toBe(46);
-
-  const past = Date.now() - 60_000;
-  await env.SHARD_0.prepare(
-    "UPDATE credit_reservations SET expires_at = ? WHERE tenant_id = ? AND id = ?",
-  )
-    .bind(past, tenantId, mixedCaseId)
-    .run();
-
-  const expired = await run(expiredReservations(env.SHARD_0));
-  expect(
-    expired.some((row) => row.tenant_id === tenantId && row.id === mixedCaseId),
-  ).toBe(false);
-
-  const releaseAttempt = await run(
-    releaseExpiredReservation(env.SHARD_0, testEnv, {
-      id: mixedCaseId,
-      tenant_id: tenantId,
-    }),
-  );
-  expect(releaseAttempt).toEqual({ released: false });
-  expect((await run(credit((s) => s.account()))).balance).toBe(46);
+  expect(resweep).toEqual({ settled: 0 });
 });
 
 it("settles orphaned held budget_fundings reservations on closed job_budgets via sweepOverdueNativeJobs", async () => {
-  const { executeNativeMeter } = await import("./metered-jobs");
   const { credits: _credits, ...base } = input();
 
   await run(
@@ -1013,7 +795,6 @@ it("settles orphaned held budget_fundings reservations on closed job_budgets via
   // sweepOverdueNativeJobs detects the orphaned held budget_fundings row and settles it cleanly.
   const swept = await run(sweepOverdueNativeJobs(testEnv, env.SHARD_0));
   expect(swept.settled).toBeGreaterThanOrEqual(1);
-  expect(swept.failed).toBe(0);
   expect((await run(credit((s) => s.account()))).balance).toBe(50);
 
   const heldAfter = await env.SHARD_0.prepare(
@@ -1028,87 +809,7 @@ it("settles orphaned held budget_fundings reservations on closed job_budgets via
   expect(heldAfter.results).toHaveLength(0);
 });
 
-it("backs off poison native.job.created events in event_deliveries without starving valid jobs", async () => {
-  // Drain any leftover native.job.created rows from earlier tests on the shared shard.
-  await run(drainNativeCreatedEvents(testEnv, env.SHARD_0, 100));
-
-  const now = Date.now();
-  const unplacedTenant = `missing-tenant-${crypto.randomUUID()}`;
-  const poisonEventId = `poison-native-created-${crypto.randomUUID()}`;
-  const expiredPoisonEventId = `dead-native-created-${crypto.randomUUID()}`;
-
-  // Insert a poison native.job.created event for an unplaced tenant BEFORE a valid job,
-  // plus a >5-day-old poison event that must dead-letter immediately on failure.
-  await env.SHARD_0.batch([
-    env.SHARD_0.prepare(
-      "INSERT INTO domain_events (id, tenant_id, type, payload, created_at) VALUES (?, ?, 'native.job.created', ?, ?)",
-    ).bind(
-      expiredPoisonEventId,
-      unplacedTenant,
-      JSON.stringify({ jobId: "missing-job-old" }),
-      now - 6 * 24 * 60 * 60 * 1000,
-    ),
-    env.SHARD_0.prepare(
-      "INSERT INTO domain_events (id, tenant_id, type, payload, created_at) VALUES (?, ?, 'native.job.created', ?, ?)",
-    ).bind(
-      poisonEventId,
-      unplacedTenant,
-      JSON.stringify({ jobId: "missing-job-recent" }),
-      now - 60_000,
-    ),
-  ]);
-
-  const validRequest = input();
-  await run(service((s) => s.request(validRequest)));
-
-  // First drain with limit=1 picks the oldest poison event and dead-letters it.
-  const firstDrain = await run(drainNativeCreatedEvents(testEnv, env.SHARD_0, 1));
-  expect(firstDrain).toEqual({ fetched: 1, processed: 0, failed: 1 });
-  const deadRow = await env.SHARD_0.prepare(
-    "SELECT status, attempts, next_attempt_at FROM event_deliveries WHERE id = ?",
-  )
-    .bind(`${unplacedTenant}:worker:${expiredPoisonEventId}`)
-    .first<{ status: string; attempts: number; next_attempt_at: number }>();
-  expect(deadRow?.status).toBe("dead");
-  expect(deadRow?.attempts).toBe(1);
-
-  // Second drain with limit=1 skips the dead event, picks the recent poison event, and backs it off.
-  const secondDrain = await run(drainNativeCreatedEvents(testEnv, env.SHARD_0, 1));
-  expect(secondDrain).toEqual({ fetched: 1, processed: 0, failed: 1 });
-  const backedOffRow = await env.SHARD_0.prepare(
-    "SELECT status, attempts, next_attempt_at FROM event_deliveries WHERE id = ?",
-  )
-    .bind(`${unplacedTenant}:worker:${poisonEventId}`)
-    .first<{ status: string; attempts: number; next_attempt_at: number }>();
-  expect(backedOffRow?.status).toBe("pending");
-  expect(backedOffRow?.attempts).toBe(1);
-  expect(backedOffRow?.next_attempt_at).toBeGreaterThan(now);
-
-  // Third drain with limit=1 MUST skip both poison events and process the valid job!
-  const thirdDrain = await run(drainNativeCreatedEvents(testEnv, env.SHARD_0, 1));
-  expect(thirdDrain).toEqual({ fetched: 1, processed: 1, failed: 0 });
-  expect((await run(service((s) => s.get(validRequest.id)))).status).toBe("ready");
-
-  // Re-triggering the recent poison event after its backoff window increments attempts with larger exponential backoff.
-  await env.SHARD_0.prepare(
-    "UPDATE event_deliveries SET next_attempt_at = ? WHERE id = ?",
-  )
-    .bind(now - 1, `${unplacedTenant}:worker:${poisonEventId}`)
-    .run();
-  const retryDrain = await run(drainNativeCreatedEvents(testEnv, env.SHARD_0, 1));
-  expect(retryDrain).toEqual({ fetched: 1, processed: 0, failed: 1 });
-  const retriedRow = await env.SHARD_0.prepare(
-    "SELECT status, attempts, next_attempt_at FROM event_deliveries WHERE id = ?",
-  )
-    .bind(`${unplacedTenant}:worker:${poisonEventId}`)
-    .first<{ status: string; attempts: number; next_attempt_at: number }>();
-  expect(retriedRow?.status).toBe("pending");
-  expect(retriedRow?.attempts).toBe(2);
-  expect(retriedRow?.next_attempt_at).toBeGreaterThanOrEqual(now + 110_000);
-});
-
 it("allows NativeJobs.complete(..., 'failed', ...) from awaiting_approval while still rejecting 'succeeded'", async () => {
-  const { executeNativeMeter } = await import("./metered-jobs");
   const { credits: _credits, ...base } = input();
 
   await run(

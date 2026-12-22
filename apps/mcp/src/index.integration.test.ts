@@ -27,7 +27,6 @@ let mcpServer: McpHttpServerHandle;
 
 beforeAll(async () => {
   apiServer = await startApiServer(env, { port: 0, host: "127.0.0.1" });
-  env.APP_URL = apiServer.url;
   mcpServer = await startMcpHttpServer(
     { APP_URL: apiServer.url },
     { port: 0, host: "127.0.0.1" },

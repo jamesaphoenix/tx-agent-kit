@@ -1,75 +1,45 @@
+import { Metering, priceUsage } from "@domains/credits";
+import { NativeJobs } from "@domains/native-jobs";
 import {
-  BudgetRequestSchema,
-  JobBudgetSchema,
-  MeteredActionPublicSchema,
-  MeteredActionSchema,
-  Metering,
-  priceUsage,
-} from "@domains/credits";
-import { NativeJobSchema, NativeJobs } from "@domains/native-jobs";
-import { Outbox } from "@domains/outbox";
-import {
-  attempt,
   failure,
-  nativeResumeEventId,
   type DatabaseEnv,
-  type DomainError,
+  type JsonObject,
   type NativeMessage,
 } from "@tx-agent-kit/runtime";
-import { Effect, Schema } from "effect";
-import { inTenant, withTenantLayer } from "../platform/context";
-import { NativeTenantServices, meteringLayer } from "../platform/layers";
+import { Effect } from "effect";
+import { withTenantLayer } from "../platform/context";
+import { NativeTenantServices } from "../platform/layers";
 import { loadNativeDispatchScoped } from "./native-jobs";
 
-export { meteringLayer };
-export { MeteredActionPublicSchema };
-
-export const metering = <A>(
-  env: DatabaseEnv,
-  tenantId: string,
-  action: (service: typeof Metering.Service) => Effect.Effect<A, DomainError>,
-) => inTenant(env, tenantId, Metering.use(action), meteringLayer);
-
-export const JobBudget = JobBudgetSchema;
-export const MeteredAction = MeteredActionSchema;
-export const BudgetRequest = BudgetRequestSchema;
-
-export const NativeMeterCommand = Schema.Union([
-  Schema.Struct({
-    action: Schema.Literal("allocate"),
-    actionId: Schema.String,
-    operation: Schema.String,
-    maxCredits: Schema.Int,
-  }),
-  Schema.Struct({ action: Schema.Literal("claim"), actionId: Schema.String }),
-  Schema.Struct({
-    action: Schema.Literal("record"),
-    actionId: Schema.String,
-    claimToken: Schema.String,
-    providerReference: Schema.String,
-    providerCostUsd: Schema.String,
-    result: Schema.JsonObject,
-  }),
-  Schema.Struct({
-    action: Schema.Literal("uncertain"),
-    actionId: Schema.String,
-  }),
-  Schema.Struct({
-    action: Schema.Literal("pause"),
-    requestedBudgetCredits: Schema.Int,
-    checkpoint: Schema.JsonObject,
-  }),
-  Schema.Struct({
-    action: Schema.Literal("checkpoint"),
-    checkpoint: Schema.JsonObject,
-  }),
-]);
+/** What a running metered job asks for. */
+export type NativeMeterCommand =
+  | {
+      readonly action: "allocate";
+      readonly actionId: string;
+      readonly operation: string;
+      readonly maxCredits: number;
+    }
+  | { readonly action: "claim" | "uncertain"; readonly actionId: string }
+  | {
+      readonly action: "record";
+      readonly actionId: string;
+      readonly claimToken: string;
+      readonly providerReference: string;
+      readonly providerCostUsd: string;
+      readonly result: JsonObject;
+    }
+  | {
+      readonly action: "pause";
+      readonly requestedBudgetCredits: number;
+      readonly checkpoint: JsonObject;
+    }
+  | { readonly action: "checkpoint"; readonly checkpoint: JsonObject };
 
 /** Execute a metered native command within a single resolved tenant placement and scoped Layer. */
 export function executeNativeMeter(
   env: DatabaseEnv,
   message: NativeMessage,
-  command: typeof NativeMeterCommand.Type,
+  command: NativeMeterCommand,
 ) {
   return withTenantLayer(
     env,
@@ -157,27 +127,7 @@ export type NativeMeterResult = Effect.Success<
   ReturnType<typeof executeNativeMeter>
 >;
 
-/** The native bridge's "meter" response body, as the native host reads it back. */
-export const NativeMeterResultSchema: Schema.Decoder<NativeMeterResult> = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("action"), value: MeteredActionSchema }),
-  Schema.Struct({ type: Schema.Literal("budget"), value: JobBudgetSchema }),
-  Schema.Struct({ type: Schema.Literal("request"), value: BudgetRequestSchema }),
-  Schema.Struct({ type: Schema.Literal("job"), value: NativeJobSchema }),
-]);
-
-/** Resume a paused job. Returns its resume event to dispatch, or null when this reference resumed nothing. */
-const resumeNativeJob = (tenantId: string, jobId: string, reference: string) =>
-  Effect.gen(function* () {
-    yield* (yield* NativeJobs).resume(jobId, reference);
-    const eventId = yield* attempt(() =>
-      nativeResumeEventId(jobId, reference, tenantId),
-    );
-    const [event] = yield* (yield* Outbox).get(eventId);
-    return event ? eventId : null;
-  });
-
 export const approveNativeBudget = (input: {
-  readonly tenantId: string;
   readonly jobId: string;
   readonly requestId: string;
   readonly expectedRevision: number;
@@ -202,16 +152,11 @@ export const approveNativeBudget = (input: {
       input.newBudgetCredits,
       input.actorId,
     );
-    const resumeEventId = yield* resumeNativeJob(
-      input.tenantId,
-      input.jobId,
-      input.requestId,
-    );
-    return { budget, resumeEventId };
+    yield* (yield* NativeJobs).resume(input.jobId, input.requestId);
+    return budget;
   });
 
 export const reconcileNativeUsage = (input: {
-  readonly tenantId: string;
   readonly jobId: string;
   readonly actionId: string;
   readonly actualCredits: number;
@@ -233,18 +178,11 @@ export const reconcileNativeUsage = (input: {
     );
     const job = yield* nativeJobs.get(input.jobId);
     if (nativeJobs.isTerminal(job.status))
-      return {
-        budget: yield* meteringService.close(input.jobId),
-        resumeEventId: null,
-      };
+      return yield* meteringService.close(input.jobId);
     const budget = yield* meteringService.get(input.jobId);
-    if (budget.status !== "active") return { budget, resumeEventId: null };
-    const resumeEventId = yield* resumeNativeJob(
-      input.tenantId,
-      input.jobId,
-      `reconcile:${input.actionId}`,
-    );
-    return { budget, resumeEventId };
+    if (budget.status === "active")
+      yield* nativeJobs.resume(input.jobId, `reconcile:${input.actionId}`);
+    return budget;
   });
 
 export const rejectNativeBudget = (input: {

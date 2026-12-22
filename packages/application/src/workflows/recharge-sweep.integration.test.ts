@@ -181,7 +181,7 @@ const sweep = async (
     .spyOn(Date, "now")
     .mockReturnValue(Date.now() + minutes * 60_000);
   try {
-    await run(sweepRecharge(env.SHARD_0, configured, stripe.layer, "shard-0"));
+    await run(sweepRecharge(env.SHARD_0, configured, stripe.layer));
   } finally {
     clock.mockRestore();
   }

@@ -1,6 +1,7 @@
+import type { AppEnv } from "@tx-agent-kit/runtime";
 import { createServer, type Server } from "node:http";
 import { nodeRequestToWebRequest, writeWebResponseToNode } from "./node-http";
-import { createApiFetchHandler, type ApiEnv } from "./router";
+import { createApiFetchHandler } from "./router";
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -19,13 +20,26 @@ function shutdownTimeoutMs(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_SHUTDOWN_TIMEOUT_MS;
 }
 
+export interface ListenAddress {
+  readonly port: number;
+  readonly host: string;
+}
+
+/** Hosting platforms choose the port with PORT; HOST limits the server to one network interface. */
+export const readListenAddress = (
+  variables: Readonly<Record<string, string | undefined>> = process.env,
+): ListenAddress => {
+  const port = Number(variables.PORT || 4000);
+  if (!Number.isInteger(port) || port < 0 || port > 65535)
+    throw new Error(`PORT is not a port number: ${variables.PORT}`);
+  return { port, host: variables.HOST || "0.0.0.0" };
+};
+
 /** Start the Node.js HTTP API server. Pass `port: 0` for an ephemeral port in tests. */
 export async function startApiServer(
-  env: ApiEnv,
-  options?: { readonly port?: number; readonly host?: string },
+  env: AppEnv,
+  { port: requestedPort, host }: ListenAddress,
 ): Promise<ApiServerHandle> {
-  const host = options?.host ?? env.HOST ?? "127.0.0.1";
-  const requestedPort = options?.port ?? env.PORT ?? 4000;
   let boundOrigin = `http://${host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host}:${requestedPort}`;
   const handler = createApiFetchHandler(env);
 

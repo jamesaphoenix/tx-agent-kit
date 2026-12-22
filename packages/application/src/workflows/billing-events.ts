@@ -12,7 +12,6 @@ import { Outbox, eventRow } from "@domains/outbox";
 import {
   failure,
   provideScoped,
-  shardBindings,
   type DatabaseBinding,
   type EdgeEnv,
   type JsonObject,
@@ -369,11 +368,7 @@ const savedPaymentMethod = (tenantId: string) =>
     return yield* failure("invalid", "There is no saved payment method");
   });
 
-export const rechargeSweep = (
-  database: DatabaseBinding,
-  env: EdgeEnv,
-  databaseId?: string | readonly string[],
-) =>
+const rechargeSweep = (database: DatabaseBinding, env: EdgeEnv) =>
   Effect.gen(function* () {
     if (
       !env.STRIPE_SECRET_KEY ||
@@ -390,19 +385,6 @@ export const rechargeSweep = (
       return { attempted: 0 };
     const unitAmount = price.unit_amount;
     const stripeLayer = Layer.succeed(StripePayments, stripe);
-    const shards = shardBindings(env);
-    const allowedDatabaseIds: ReadonlySet<string> | undefined =
-      databaseId === undefined
-        ? undefined
-        : typeof databaseId === "string"
-          ? shards[databaseId] === database
-            ? new Set(
-                Object.entries(shards)
-                  .filter(([, binding]) => binding === database)
-                  .map(([id]) => id),
-              )
-            : new Set([databaseId])
-          : new Set(databaseId);
 
     return yield* inControl(
       env,
@@ -415,17 +397,11 @@ export const rechargeSweep = (
             const resolved = yield* resolveTenant(env, pref.tenantId).pipe(
               Effect.catchTag("DomainError", () => Effect.succeed(null)),
             );
-            if (!resolved) return false;
-            if (
-              allowedDatabaseIds !== undefined
-                ? !allowedDatabaseIds.has(resolved.placement.databaseId)
-                : resolved.database !== database
-            )
-              return false;
+            if (resolved?.database !== database) return false;
 
             const account = yield* inTenantDatabase(
               env,
-              resolved.database,
+              database,
               pref.tenantId,
               Credits.use((s) => s.findAccount()),
               Credits.Live,
@@ -467,7 +443,7 @@ export const rechargeSweep = (
             // Re-check balance, freeze state, and monthly spend cap after winning the claim.
             const freshAccount = yield* inTenantDatabase(
               env,
-              resolved.database,
+              database,
               pref.tenantId,
               Credits.use((s) => s.findAccount()),
               Credits.Live,
@@ -546,10 +522,13 @@ export const rechargeSweep = (
             return true;
           }).pipe(
             Effect.catch((error) =>
-              Effect.logWarning("Recharge sweep failed for tenant", {
-                tenantId: pref.tenantId,
-                error: error.message,
-              }).pipe(Effect.as(false)),
+              Effect.logWarning("Recharging an organization failed").pipe(
+                Effect.annotateLogs({
+                  tenantId: pref.tenantId,
+                  "error.code": error.code,
+                }),
+                Effect.as(false),
+              ),
             ),
           );
           if (didAttempt) attempted++;
@@ -566,5 +545,4 @@ export const sweepRecharge = (
   payments: Layer.Layer<StripePayments> = stripePaymentsLayer(
     env.STRIPE_SECRET_KEY,
   ),
-  databaseId?: string | readonly string[],
-) => provideScoped(rechargeSweep(database, env, databaseId), payments);
+) => provideScoped(rechargeSweep(database, env), payments);

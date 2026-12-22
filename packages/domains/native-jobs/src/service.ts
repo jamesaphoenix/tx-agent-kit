@@ -363,7 +363,7 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
               tenantId,
               "native.resumed",
               { jobId: id },
-              yield* attempt(() => nativeResumeEventId(id, reference, tenantId)),
+              yield* attempt(() => nativeResumeEventId(tenantId, id, reference)),
             );
             const now = Date.now();
             // The event is written before the update, under the same condition, so it exists

@@ -1,21 +1,20 @@
-import { openNodeAppEnv } from "@tx-agent-kit/runtime";
+import {
+  openNodeAppEnv,
+  readDatabaseUrls,
+  readSettings,
+} from "@tx-agent-kit/runtime";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  readProcessDatabaseUrls,
-  readProcessOverrides,
-  resolveApiListenConfig,
-} from "./configuration";
-import { startApiServer } from "./server";
+import { readListenAddress, startApiServer } from "./server";
 
 async function runCli(): Promise<void> {
-  const { port, host } = resolveApiListenConfig();
+  const address = readListenAddress();
   const opened = openNodeAppEnv({
-    urls: readProcessDatabaseUrls(),
-    overrides: readProcessOverrides(port, host),
+    urls: readDatabaseUrls(),
+    overrides: readSettings(),
   });
 
-  const handle = await startApiServer(opened.env, { port, host });
+  const handle = await startApiServer(opened.env, address);
   console.info(
     `API server listening on ${handle.url} (host=${handle.host}, port=${handle.port}, env=${opened.env.ENVIRONMENT})`,
   );

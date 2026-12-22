@@ -10,34 +10,34 @@ import {
 } from "@tx-agent-kit/runtime";
 import { Effect, Metric } from "effect";
 import { inTenantDatabase } from "../platform/context";
-import { supportedEvents } from "./event-jobs";
+import { workerEvents } from "./outbox-jobs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-export const expiredReservations = (database: DatabaseBinding) =>
-  expiredReservationRows(database, Date.now(), (reservation) =>
-    jobUsesReservation(database, reservation),
-  );
-export function releaseExpiredReservation(
+/**
+ * Gives back credits that were held for work nobody finished. One organization's failure does not
+ * keep the others waiting, but the sweep fails at the end, so that a lasting problem is noticed.
+ */
+export const releaseExpiredReservations = (
   database: DatabaseBinding,
   env: EdgeEnv,
-  row: {
-    id: string;
-    tenant_id: string;
-  },
-) {
-  const now = Date.now();
-  return inTenantDatabase(
-    env,
-    database,
-    row.tenant_id,
-    Effect.flatMap(Credits, (s) => s.releaseExpiredInternal(row.id, now)).pipe(
-      Effect.catchTag("DomainError", (error) =>
-        error.code === "conflict" ? Effect.succeed(null) : Effect.fail(error),
+) =>
+  Effect.gen(function* () {
+    const now = Date.now();
+    const expired = yield* expiredReservationRows(database, now, (reservation) =>
+      jobUsesReservation(database, reservation),
+    );
+    const outcomes = yield* Effect.validate(expired, (row) =>
+      inTenantDatabase(
+        env,
+        database,
+        row.tenantId,
+        Credits.use((credits) => credits.releaseExpiredInternal(row.id, now)),
+        Credits.Live,
       ),
-    ),
-    Credits.Live,
-  );
-}
+    ).pipe(Effect.mapError(([first]) => first));
+    return { released: outcomes.filter(({ released }) => released).length };
+  });
+
 /**
  * A time and not an age: metrics are sent again until they change, and an old time still shows that
  * the worker has stopped, where an old age would look healthy.
@@ -54,11 +54,7 @@ export const recordOutboxProgress = (
   Effect.gen(function* () {
     const rows = yield* Effect.forEach(databases, (database) =>
       attempt(() =>
-        waitingSinceQuery(
-          connect(database),
-          [...supportedEvents, "native.job.created"],
-          now,
-        ),
+        waitingSinceQuery(connect(database), workerEvents, now),
       ),
     );
     const until = Math.min(now, ...rows.flat().map((row) => row.since));
