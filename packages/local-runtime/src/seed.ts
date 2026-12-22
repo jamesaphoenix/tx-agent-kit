@@ -145,7 +145,7 @@ const defaultPostgresResetExecutor: PostgresResetExecutor = (
           catch: (cause) =>
             new LocalRuntimeError({
               code: "POSTGRES_RESET_FAILED",
-              message: `Failed to reset worktree Postgres schema: ${causeMessage(cause as Error)}`,
+              message: `Failed to reset worktree Postgres schema: ${causeMessage(cause)}`,
             }),
         });
       }

@@ -20,7 +20,7 @@ import {
   traceCarrier,
   type AppEnv,
 } from "@tx-agent-kit/runtime";
-import { Option, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 
 const decodeSince = Schema.decodeUnknownOption(FeedbackSinceWindowSchema);
 const decodeSource = Schema.decodeUnknownOption(FeedbackHubSourceSchema);
@@ -50,8 +50,8 @@ function decodeOptionalParam<A>(
   return { ok: true, value: parsed.value };
 }
 
-function errorStatusFromDomainError(error: Error | { readonly code?: string }): number {
-  const code = "code" in error ? error.code : undefined;
+function errorStatusFromDomainError<E>(error: E): number {
+  const code = Predicate.hasProperty(error, "code") ? error.code : undefined;
   switch (code) {
     case "invalid":
       return 400;
@@ -223,8 +223,8 @@ export async function handlePrivateFeedback(
       let decodedSourceSegment: string;
       let decodedIdSegment: string;
       try {
-        decodedSourceSegment = decodeURIComponent(triageMatch[1]!);
-        decodedIdSegment = decodeURIComponent(triageMatch[2]!);
+        decodedSourceSegment = decodeURIComponent(triageMatch[1]);
+        decodedIdSegment = decodeURIComponent(triageMatch[2]);
       } catch {
         return Response.json(
           { error: "Malformed path encoding." },
@@ -281,9 +281,7 @@ export async function handlePrivateFeedback(
   } catch (error) {
     const errObj =
       error instanceof Error ? error : new Error("Feedback operation failed.");
-    const status = errorStatusFromDomainError(
-      error as Error | { readonly code?: string },
-    );
+    const status = errorStatusFromDomainError(error);
     return Response.json({ error: errObj.message }, { status });
   }
 }

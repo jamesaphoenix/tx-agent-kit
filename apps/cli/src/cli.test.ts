@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { Effect, Layer, Option, Stdio, Stream, Terminal } from "effect";
+import { Effect, Layer, Option, Schema, Stdio, Stream, Terminal } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { NodeServices } from "@effect/platform-node";
 import {
@@ -19,8 +19,14 @@ import {
   type ProcessSupervisorService,
   type WorktreeStateService,
 } from "@tx-agent-kit/local-runtime";
-import type { Capability, Operation } from "@tx-agent-kit/application";
-import type { AppEnv, JsonValue } from "@tx-agent-kit/runtime";
+import type {
+  Capability,
+  Operation,
+  OperationById,
+  OperationId,
+} from "@tx-agent-kit/application";
+import type { DomainError, JsonValue } from "@tx-agent-kit/runtime";
+import { env as testEnv } from "@tx-agent-kit/runtime/testing";
 import {
   CliCommandError,
   CliConfigLayer,
@@ -273,6 +279,25 @@ const makeTestHarness = (
   };
 };
 
+const decodeOutput = <A>(schema: Schema.Decoder<A>, text: string): A =>
+  Schema.decodeUnknownSync(Schema.fromJsonString(schema))(text);
+
+/** Answers the operations seeding calls: nothing exists yet, and each create returns its id. */
+const seedExecute = (
+  organizationId: string,
+  workspaceId: string,
+): SeedApplication["execute"] => {
+  function execute<Id extends OperationId>(
+    id: Id,
+  ): Effect.Effect<OperationById[Id]["output"]["Type"], DomainError>;
+  function execute(id: string) {
+    if (id === "createOrganization") return Effect.succeed({ id: organizationId });
+    if (id === "createWorkspace") return Effect.succeed({ id: workspaceId });
+    return Effect.succeed(id.startsWith("list") ? [] : {});
+  }
+  return execute;
+};
+
 describe("tx-kit Effect 4 CLI", () => {
   const tempDirs: string[] = [];
 
@@ -299,29 +324,14 @@ describe("tx-kit Effect 4 CLI", () => {
     expect(entries).not.toContain("state");
     expect(entries).not.toContain("apps");
 
-    const parsed = JSON.parse(harness.stdout()) as {
-      ok: boolean;
-      data: {
-        mode: string;
-        running: boolean;
-        postgresSchema: string | null;
-        dbSchema: string | null;
-        apiUrl: string | null;
-        webUrl: string | null;
-        devtoolsMcpPort: number | null;
-        devtoolsMcpUrl: string | null;
-        workers: string[];
-        services: Array<{ name: string; kind: string; url: string | null }>;
-        ports: {
-          api: number;
-          web: number;
-          dispatcher: number;
-          devtoolsMcp: number | null;
-        } | null;
-        seeded: boolean;
-      };
-      meta: { command: string; version: string };
-    };
+    const parsed = decodeOutput(
+      Schema.Struct({
+        ok: Schema.Boolean,
+        data: Schema.Json,
+        meta: Schema.Struct({ command: Schema.String, version: Schema.String }),
+      }),
+      harness.stdout(),
+    );
 
     expect(parsed.ok).toBe(true);
     expect(parsed.meta).toEqual({ command: "dev status", version: "0.1.0" });
@@ -419,26 +429,24 @@ describe("tx-kit Effect 4 CLI", () => {
     const rawJsonOut = jsonHarness.stdout();
     expect(rawJsonOut).not.toContain(pgPassword);
 
-    const parsed = JSON.parse(rawJsonOut) as {
-      ok: boolean;
-      data: {
-        running: boolean;
-        postgresSchema: string;
-        dbSchema: string;
-        postgresUrls: Record<string, string> | null;
-        apiUrl: string;
-        webUrl: string;
-        devtoolsMcpPort: number;
-        devtoolsMcpUrl: string;
-        ports: {
-          api: number;
-          web: number;
-          dispatcher: number;
-          devtoolsMcp: number;
-        };
-        services: Array<{ name: string; kind: string; url: string | null }>;
-      };
-    };
+    const parsed = decodeOutput(
+      Schema.Struct({
+        ok: Schema.Boolean,
+        data: Schema.Struct({
+          running: Schema.Boolean,
+          postgresSchema: Schema.String,
+          dbSchema: Schema.String,
+          postgresUrls: Schema.Json,
+          apiUrl: Schema.String,
+          webUrl: Schema.String,
+          devtoolsMcpPort: Schema.Number,
+          devtoolsMcpUrl: Schema.String,
+          ports: Schema.Json,
+          services: Schema.Json,
+        }),
+      }),
+      rawJsonOut,
+    );
 
     expect(parsed.ok).toBe(true);
     expect(parsed.data.running).toBe(true);
@@ -491,10 +499,10 @@ describe("tx-kit Effect 4 CLI", () => {
     const single = makeTestHarness(repo);
     await single.run(["dev", "seed", "--json"]);
     expect(single.calls.seedCalls).toEqual([{ root: repo, personas: ["owner"] }]);
-    const singleOut = JSON.parse(single.stdout()) as {
-      ok: boolean;
-      data: { organization: string; workspace: string };
-    };
+    const singleOut = decodeOutput(
+      Schema.Struct({ ok: Schema.Boolean, data: Schema.Struct({ organization: Schema.String }) }),
+      single.stdout(),
+    );
     expect(singleOut.ok).toBe(true);
     expect(singleOut.data.organization).toBe("org_seeded");
 
@@ -512,11 +520,14 @@ describe("tx-kit Effect 4 CLI", () => {
     const staticHarness = makeTestHarness(repo);
     await staticHarness.run(["ops", "list", "--static", "--json"]);
     expect(staticHarness.calls.discoverCalls).toHaveLength(0);
-    const staticOut = JSON.parse(staticHarness.stdout()) as {
-      ok: boolean;
-      data: Array<{ id: string; command: string }>;
-      meta: { command: string };
-    };
+    const staticOut = decodeOutput(
+      Schema.Struct({
+        ok: Schema.Boolean,
+        data: Schema.Array(Schema.Struct({ id: Schema.String })),
+        meta: Schema.Struct({ command: Schema.String }),
+      }),
+      staticHarness.stdout(),
+    );
     expect(staticOut.ok).toBe(true);
     expect(staticOut.meta.command).toBe("ops list");
     expect(staticOut.data.some((op) => op.id === "createWorkspace")).toBe(true);
@@ -540,10 +551,10 @@ describe("tx-kit Effect 4 CLI", () => {
         workspaceId: "ws_7",
       },
     ]);
-    const liveOut = JSON.parse(liveHarness.stdout()) as {
-      ok: boolean;
-      data: Array<{ id: string }>;
-    };
+    const liveOut = decodeOutput(
+      Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+      liveHarness.stdout(),
+    );
     expect(liveOut.data.map((item) => item.id)).toEqual([
       "getCreditAccount",
       "createWorkspace",
@@ -562,10 +573,16 @@ describe("tx-kit Effect 4 CLI", () => {
     // ops schema
     const schemaHarness = makeTestHarness(repo);
     await schemaHarness.run(["ops", "schema", "createWorkspace", "--static", "--json"]);
-    const schemaOut = JSON.parse(schemaHarness.stdout()) as {
-      ok: boolean;
-      data: { input: { type: string }; output: { type: string } };
-    };
+    const schemaOut = decodeOutput(
+      Schema.Struct({
+        ok: Schema.Boolean,
+        data: Schema.Struct({
+          input: Schema.Struct({ type: Schema.String }),
+          output: Schema.Struct({ type: Schema.String }),
+        }),
+      }),
+      schemaHarness.stdout(),
+    );
     expect(schemaOut.ok).toBe(true);
     expect(schemaOut.data.input.type).toBe("object");
     expect(schemaOut.data.output.type).toBe("object");
@@ -682,20 +699,29 @@ describe("tx-kit Effect 4 CLI", () => {
 
     const setupHarness = makeTestHarness(repo);
     await setupHarness.run(["setup", "status", "--json"]);
-    const setupOut = JSON.parse(setupHarness.stdout()) as {
-      ok: boolean;
-      data: { missing: string[]; database: string };
-    };
+    const setupOut = decodeOutput(
+      Schema.Struct({
+        ok: Schema.Boolean,
+        data: Schema.Struct({
+          missing: Schema.Array(Schema.String),
+          database: Schema.String,
+        }),
+      }),
+      setupHarness.stdout(),
+    );
     expect(setupOut.ok).toBe(true);
     expect(setupOut.data.database).toBe("postgres");
     expect(setupOut.data.missing).toEqual(["temporal"]);
 
     const doctorHarness = makeTestHarness(repo);
     await doctorHarness.run(["dev", "doctor", "--json"]);
-    const doctorOut = JSON.parse(doctorHarness.stdout()) as {
-      ok: boolean;
-      data: { ok: boolean; checks: Array<{ id: string }> };
-    };
+    const doctorOut = decodeOutput(
+      Schema.Struct({
+        ok: Schema.Boolean,
+        data: Schema.Struct({ ok: Schema.Boolean, checks: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+      }),
+      doctorHarness.stdout(),
+    );
     expect(doctorOut.ok).toBe(true);
     expect(doctorOut.data.ok).toBe(true);
     expect(doctorOut.data.checks.some((c) => c.id === "postgres-manifest")).toBe(
@@ -711,10 +737,10 @@ describe("tx-kit Effect 4 CLI", () => {
       "https://staging.example.test",
       "--json",
     ]);
-    const errOut = JSON.parse(errHarness.stderr()) as {
-      ok: boolean;
-      error: { code: string; message: string };
-    };
+    const errOut = decodeOutput(
+      Schema.Struct({ ok: Schema.Boolean, error: Schema.Struct({ code: Schema.String }) }),
+      errHarness.stderr(),
+    );
     expect(errOut.ok).toBe(false);
     expect(errOut.error.code).toBe("PROFILE_REQUIRED");
     expect(process.exitCode).toBe(1);
@@ -878,18 +904,7 @@ describe("tx-kit Effect 4 CLI", () => {
             addTeamMember: async () => ({ ok: true }),
           },
         },
-        execute: ((opId: string) => {
-          if (opId === "listOrganizations") return Effect.succeed([]);
-          if (opId === "createOrganization") {
-            return Effect.succeed({ id: "org_live" });
-          }
-          if (opId === "listWorkspaces") return Effect.succeed([]);
-          if (opId === "createWorkspace") {
-            return Effect.succeed({ id: "ws_live" });
-          }
-          if (opId === "listMembers") return Effect.succeed([]);
-          return Effect.succeed({});
-        }) as SeedApplication["execute"],
+        execute: seedExecute("org_live", "ws_live"),
         seedLocalCredits: (tenantId: string) =>
           Effect.succeed({
             account: {
@@ -920,7 +935,7 @@ describe("tx-kit Effect 4 CLI", () => {
       const outcomes = await Effect.runPromise(
         seedLocalPersonas(repo, ["admin", "owner"], {
           openEnv: () => ({
-            env: {} as Partial<AppEnv> as AppEnv,
+            env: testEnv,
             dispose: async () => {
               disposed = true;
             },
@@ -1141,13 +1156,7 @@ describe("tx-kit Effect 4 CLI", () => {
             addTeamMember: async () => ({ ok: true }),
           },
         },
-        execute: ((opId: string) => {
-          if (opId === "listOrganizations") return Effect.succeed([]);
-          if (opId === "createOrganization") return Effect.succeed({ id: "org_race" });
-          if (opId === "listWorkspaces") return Effect.succeed([]);
-          if (opId === "createWorkspace") return Effect.succeed({ id: "ws_race" });
-          return Effect.succeed({});
-        }) as SeedApplication["execute"],
+        execute: seedExecute("org_race", "ws_race"),
         seedLocalCredits: (tenantId: string) =>
           Effect.succeed({
             account: {
@@ -1164,7 +1173,7 @@ describe("tx-kit Effect 4 CLI", () => {
       const outcomes = await Effect.runPromise(
         seedLocalPersonas(repo, ["owner"], {
           openEnv: () => ({
-            env: {} as Partial<AppEnv> as AppEnv,
+            env: testEnv,
             dispose: async () => {},
           }),
           createApp: () => fakeApp,

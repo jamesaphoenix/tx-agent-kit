@@ -17,22 +17,47 @@
     "agent-kit/workspace-escape": "error",
     "agent-kit/enforce-drizzle-list-query": "error",
     "agent-kit/no-raw-db-outside-domains": "error",
+    "agent-kit/no-raw-sql": [
+      "error",
+      {
+        "legacy": [
+          "apps/api/src/native-bridge.ts",
+          "apps/worker/src/index.ts",
+          "apps/worker/src/listener.ts",
+          "packages/application/src/automation-jobs.ts",
+          "packages/application/src/email-jobs.ts",
+          "packages/application/src/maintenance-jobs.ts",
+          "packages/application/src/native-jobs.ts",
+          "packages/runtime/src/driver.ts"
+        ]
+      }
+    ],
+    "agent-kit/schema-decoders": [
+      "error",
+      {
+        "legacy": []
+      }
+    ],
     "agent-kit/effect-ui": "error",
     "agent-kit/effect-platform-io": "error",
-    "agent-kit/max-file-lines": "error"
+    "agent-kit/max-file-lines": "error",
+    "typescript/consistent-type-assertions": [
+      "error",
+      {
+        "assertionStyle": "never"
+      }
+    ],
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-explicit-any": "error"
   },
   "overrides": [
     {
       "files": [
-        "packages/domains/*/src/**/*.{ts,tsx,mts,cts}",
-        "packages/application/src/**/*.{ts,tsx,mts,cts}"
-      ],
-      "excludeFiles": [
-        "**/*.test.{ts,tsx,mts,cts}",
-        "packages/application/src/auth.ts"
+        "packages/application/src/authentication.ts"
       ],
       "rules": {
-        "typescript/no-explicit-any": "error"
+        "typescript/consistent-type-assertions": "off",
+        "typescript/no-non-null-assertion": "off"
       }
     },
     {

@@ -2,7 +2,7 @@ import { Organizations } from "@tx-agent-kit/organization";
 import { Effect, Schema } from "effect";
 import { inControl } from "../context";
 import { op } from "../operation";
-import { actor, Tenant } from "./shared";
+import { signedIn, Tenant } from "./shared";
 
 export const permissionsOperations = [
   op(
@@ -12,10 +12,10 @@ export const permissionsOperations = [
     "/api/organizations/:tenantId/permissions",
     Tenant,
     Schema.Struct({ admin: Schema.Boolean, owner: Schema.Boolean }),
-    (c, i) =>
+    signedIn((c, i) =>
       inControl(
         c.env,
-        Organizations.use((s) => s.authorize(actor(c).userId, i.tenantId)),
+        Organizations.use((s) => s.authorize(c.actor.userId, i.tenantId)),
         Organizations.Live,
       ).pipe(
         Effect.map((membership) => {
@@ -26,6 +26,7 @@ export const permissionsOperations = [
           };
         }),
       ),
+    ),
     {
       effects: {
         readOnly: true,

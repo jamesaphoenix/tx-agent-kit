@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_POSTHOG_HOST,
@@ -61,12 +62,16 @@ describe("server product analytics (PostHog)", () => {
 
     expect(ok).toBe(true);
     expect(capturedUrl).toBe("https://eu.i.posthog.com/capture/");
-    const parsed = JSON.parse(capturedBody) as {
-      api_key: string;
-      event: string;
-      distinct_id: string;
-      properties: Record<string, string | number | Record<string, string>>;
-    };
+    const parsed = Schema.decodeSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          api_key: Schema.String,
+          event: Schema.String,
+          distinct_id: Schema.String,
+          properties: Schema.JsonObject,
+        }),
+      ),
+    )(capturedBody);
     expect(parsed.api_key).toBe("phc_test_key");
     expect(parsed.event).toBe("checkout_completed");
     expect(parsed.distinct_id).toBe("user-42");

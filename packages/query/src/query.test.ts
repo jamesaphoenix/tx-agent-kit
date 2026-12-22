@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { eq } from "drizzle-orm";
 import {
@@ -39,6 +39,11 @@ import {
   type DrizzleListDatabase,
   type DrizzleSelectFromChain,
 } from "./drizzle";
+
+function present<T>(value: T | null | undefined): T {
+  assert.exists(value);
+  return value;
+}
 
 // oxlint-disable-next-line agent-kit/domain-schema -- test-only table fixture
 const pgItems = pgTable("items", {
@@ -269,8 +274,8 @@ describe("@tx-agent-kit/query", () => {
             title: "C",
           },
         ]);
-        expect(pageA.nextCursor).not.toBeNull();
-        const cursorFromA = pageA.nextCursor!;
+        const cursorFromA = pageA.nextCursor;
+        assert.exists(cursorFromA);
 
         // Different tenant
         const tenantMismatch = yield* Effect.flip(
@@ -449,7 +454,7 @@ describe("@tx-agent-kit/query", () => {
         );
 
         expect(compiled.where).toBeDefined();
-        const query = pgDialect.sqlToQuery(compiled.where!);
+        const query = pgDialect.sqlToQuery(present(compiled.where));
         // Tenant scope is the very first predicate and param
         expect(query.sql).toContain('"items"."tenant_id" = $1');
         expect(query.params[0]).toBe("tenant-pg");
@@ -477,7 +482,7 @@ describe("@tx-agent-kit/query", () => {
         );
 
         expect(compiled.where).toBeDefined();
-        const query = sqliteDialect.sqlToQuery(compiled.where!);
+        const query = sqliteDialect.sqlToQuery(present(compiled.where));
         expect(query.sql).toContain('lower("items"."title") like ? escape ?');
         expect(query.params).toContain("%alpha\\_100\\%\\\\x%");
         expect(query.params).toContain("pre\\_%");
@@ -564,11 +569,11 @@ describe("@tx-agent-kit/query", () => {
             limit: 2,
             sortBy: "priority",
             sortOrder: "asc",
-            cursor: page.nextCursor!,
+            cursor: present(page.nextCursor),
           },
           pgMapping("t1"),
         );
-        const pgSql = pgDialect.sqlToQuery(nextPg.where!).sql;
+        const pgSql = pgDialect.sqlToQuery(present(nextPg.where)).sql;
         expect(pgSql).toContain('"items"."priority" is null');
         expect(pgSql).toContain('"items"."id" >');
 
@@ -589,11 +594,11 @@ describe("@tx-agent-kit/query", () => {
             limit: 2,
             sortBy: "priority",
             sortOrder: "asc",
-            cursor: pageSq.nextCursor!,
+            cursor: present(pageSq.nextCursor),
           },
           sqliteMapping("t1"),
         );
-        const sqSql = sqliteDialect.sqlToQuery(nextSq.where!).sql;
+        const sqSql = sqliteDialect.sqlToQuery(present(nextSq.where)).sql;
         expect(sqSql).toContain('"items"."priority" is not null');
         expect(sqSql).toContain('"items"."priority" is null');
       }),
@@ -630,7 +635,7 @@ describe("@tx-agent-kit/query", () => {
         // Page 2 (forward from p1.nextCursor): DB returns [3, 4, 5]
         const q2 = yield* compileListQuery(
           itemsQuery,
-          { limit: 2, sortBy: "score", sortOrder: "asc", cursor: p1.nextCursor! },
+          { limit: 2, sortBy: "score", sortOrder: "asc", cursor: present(p1.nextCursor) },
           pgMapping("t1"),
         );
         expect(q2.direction).toBe("forward");
@@ -643,7 +648,7 @@ describe("@tx-agent-kit/query", () => {
         // Page 3 (forward from p2.nextCursor): DB returns [5]
         const q3 = yield* compileListQuery(
           itemsQuery,
-          { limit: 2, sortBy: "score", sortOrder: "asc", cursor: p2.nextCursor! },
+          { limit: 2, sortBy: "score", sortOrder: "asc", cursor: present(p2.nextCursor) },
           pgMapping("t1"),
         );
         const p3 = q3.finalize(dataset.slice(4));
@@ -655,7 +660,7 @@ describe("@tx-agent-kit/query", () => {
         // Backward from p3.prevCursor: orderBy is flipped DESC, DB returns [4, 3, 2]
         const qBack2 = yield* compileListQuery(
           itemsQuery,
-          { limit: 2, sortBy: "score", sortOrder: "asc", cursor: p3.prevCursor! },
+          { limit: 2, sortBy: "score", sortOrder: "asc", cursor: present(p3.prevCursor) },
           pgMapping("t1"),
         );
         expect(qBack2.direction).toBe("backward");
@@ -663,7 +668,7 @@ describe("@tx-agent-kit/query", () => {
           '"items"."score" desc',
           '"items"."id" desc',
         ]);
-        const pBack2 = qBack2.finalize([dataset[3]!, dataset[2]!, dataset[1]!]);
+        const pBack2 = qBack2.finalize([dataset[3], dataset[2], dataset[1]]);
         // Reversed back to logical ASC order
         expect(pBack2.items.map((r) => r.id)).toEqual(["3", "4"]);
         expect(pBack2.hasMore).toBe(true);
@@ -677,11 +682,11 @@ describe("@tx-agent-kit/query", () => {
             limit: 2,
             sortBy: "score",
             sortOrder: "asc",
-            cursor: pBack2.prevCursor!,
+            cursor: present(pBack2.prevCursor),
           },
           pgMapping("t1"),
         );
-        const pBack1 = qBack1.finalize([dataset[1]!, dataset[0]!]);
+        const pBack1 = qBack1.finalize([dataset[1], dataset[0]]);
         expect(pBack1.items.map((r) => r.id)).toEqual(["1", "2"]);
         expect(pBack1.hasMore).toBe(false);
         expect(pBack1.prevCursor).toBeNull();
@@ -697,7 +702,7 @@ describe("@tx-agent-kit/query", () => {
           pgMapping("t1"),
         );
         expect(afterQ.direction).toBe("forward");
-        expect(pgDialect.sqlToQuery(afterQ.where!).sql).toContain(
+        expect(pgDialect.sqlToQuery(present(afterQ.where)).sql).toContain(
           '"items"."id" > $2',
         );
 
@@ -707,7 +712,7 @@ describe("@tx-agent-kit/query", () => {
           pgMapping("t1"),
         );
         expect(beforeQ.direction).toBe("backward");
-        expect(pgDialect.sqlToQuery(beforeQ.where!).sql).toContain(
+        expect(pgDialect.sqlToQuery(present(beforeQ.where)).sql).toContain(
           '"items"."id" < $2',
         );
         expect(
@@ -833,9 +838,7 @@ describe("@tx-agent-kit/query", () => {
           compileListQuery(
             itemsQuery,
             {
-              filters: {
-                toString: { eq: "x" },
-              } as ListQueryInput<typeof itemsQuery>["filters"],
+              filters: Object.fromEntries([["toString", { eq: "x" }]]),
             },
             pgMapping("t1"),
           ),
@@ -952,7 +955,7 @@ describe("@tx-agent-kit/query", () => {
             where: [eq(pgItems.tenantId, "t1")],
           },
         );
-        const pgSql = pgDialect.sqlToQuery(compiledPg.where!);
+        const pgSql = pgDialect.sqlToQuery(present(compiledPg.where));
         expect(pgSql.sql).toContain('"items"."tenant_id" = $1');
         expect(pgSql.sql).toContain('"items"."title" ilike');
         expect(compiledPg.countWhere).toBeDefined();
@@ -964,7 +967,7 @@ describe("@tx-agent-kit/query", () => {
             where: [eq(sqliteItems.tenantId, "t1")],
           },
         );
-        const sqSql = sqliteDialect.sqlToQuery(compiledSq.where!);
+        const sqSql = sqliteDialect.sqlToQuery(present(compiledSq.where));
         expect(sqSql.sql).toContain('lower("items"."title") like ? escape ?');
       }),
     );
@@ -1088,8 +1091,8 @@ describe("@tx-agent-kit/query", () => {
         expect(countCalls).toBe(1);
         expect(pageWithTotal.total).toBe(3);
         expect(pageWithTotal.items).toEqual([
-          { id: "1", title: "First", createdAt: allRows[0]!.createdAt },
-          { id: "2", title: "Second", createdAt: allRows[1]!.createdAt },
+          { id: "1", title: "First", createdAt: allRows[0].createdAt },
+          { id: "2", title: "Second", createdAt: allRows[1].createdAt },
         ]);
 
         // Execution failure wraps cleanly as QueryExecutionError

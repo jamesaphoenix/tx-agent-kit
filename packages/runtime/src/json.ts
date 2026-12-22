@@ -25,7 +25,7 @@ export function stripJsonc(input: string): string {
   let i = 0;
 
   while (i < input.length) {
-    const ch = input[i]!;
+    const ch = input[i];
     const next = input[i + 1];
 
     if (inString) {
@@ -63,7 +63,7 @@ export function stripJsonc(input: string): string {
         !(input[i] === "*" && input[i + 1] === "/")
       ) {
         if (input[i] === "\n" || input[i] === "\r") {
-          withoutComments += input[i]!;
+          withoutComments += input[i];
         }
         i += 1;
       }
@@ -79,7 +79,7 @@ export function stripJsonc(input: string): string {
   inString = false;
   escaped = false;
   for (let j = 0; j < withoutComments.length; j += 1) {
-    const ch = withoutComments[j]!;
+    const ch = withoutComments[j];
     if (inString) {
       out += ch;
       if (escaped) {

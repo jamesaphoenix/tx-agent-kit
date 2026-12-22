@@ -1,5 +1,4 @@
-import { dispatchNative } from "./dispatch";
-import type { NativeConfig } from "./config";
+import { dispatchNative, type DispatchConfig } from "./dispatch";
 import { beforeAll, afterAll, expect, it } from "vitest";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { Worker } from "@temporalio/worker";
@@ -29,11 +28,13 @@ for (const target of ["rendering", "agent-runtime"] as const)
   });
 
 it("recovers a repeated start with the same Temporal execution after a lost acknowledgement", async () => {
-  const config = {
+  const config: DispatchConfig = {
+    environment: "staging",
+    apiUrl: "http://127.0.0.1:9",
+    address: "localhost:7233",
     prefix: "duplicate-test",
     namespace: temporal.client.options.namespace,
-    database: "postgres",
-  } as NativeConfig;
+  };
   const job = {
     id: "job",
     tenantId: "tenant",

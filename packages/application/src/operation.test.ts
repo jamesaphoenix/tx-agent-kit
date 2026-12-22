@@ -1,6 +1,9 @@
+import { controlTables } from "@tx-agent-kit/organization";
 import { run } from "@tx-agent-kit/runtime";
+import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Schema } from "effect";
 import { expect, it, vi } from "vitest";
+import { createAuth } from "./auth";
 import type { ApplicationContext } from "./context";
 import { op } from "./operation";
 
@@ -18,7 +21,15 @@ it("validates input before invoking business logic and rejects invalid adapter r
     handler,
     { public: true },
   );
-  const context = {} as ApplicationContext;
+  const context: ApplicationContext = {
+    env,
+    auth: createAuth({
+      schemaOnly: true,
+      organizationSchema: controlTables,
+      secret: "operation-test-secret-not-a-runtime-secret",
+      baseURL: "http://localhost:3310",
+    }),
+  };
   await expect(
     run(operation.execute(context, { count: "wrong" })),
   ).rejects.toMatchObject({ code: "invalid" });

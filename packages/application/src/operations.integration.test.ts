@@ -1,6 +1,6 @@
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { expect, it } from "vitest";
+import { assert, expect, it } from "vitest";
 import { createApplication } from "./index";
 it("runs organization and workspace operations directly with shared authorization", async () => {
   const app = createApplication(env);
@@ -12,28 +12,24 @@ it("runs organization and workspace operations directly with shared authorizatio
     userId: result.user.id,
     headers: new Headers({ authorization: `Bearer ${result.token}` }),
   };
-  const org = (await run(
+  const org = await run(
     app.execute(
       "createOrganization",
       { name: "Direct application", slug: crypto.randomUUID() },
       actor,
     ),
-  )) as {
-    id: string;
-  };
+  );
   const teams = await run(
     app.execute("listWorkspaces", { tenantId: org.id }, actor),
   );
   expect(teams.length).toBeGreaterThan(0);
-  const team = (await run(
+  const team = await run(
     app.execute(
       "createWorkspace",
       { tenantId: org.id, name: "Feature development" },
       actor,
     ),
-  )) as {
-    id: string;
-  };
+  );
   expect(team.id).toBeTruthy();
   await expect(
     run(
@@ -158,11 +154,12 @@ it("enforces workspace assignment, API key scope, revocation and owner protectio
     ownerRow = members.find(
       (m: { userId: string }) => m.userId === owner.userId,
     );
+  assert.exists(ownerRow);
   await expect(
     run(
       app.execute(
         "removeMember",
-        { tenantId: org.id, id: ownerRow!.id },
+        { tenantId: org.id, id: ownerRow.id },
         owner,
       ),
     ),
@@ -205,11 +202,11 @@ it("gates optional modules and keeps feedback separate from organization members
     run(app.execute("voteFeedback", { id: request.id }, actor)),
     run(app.execute("voteFeedback", { id: request.id }, actor)),
   ]);
-  expect(
-    (await run(app.execute("listFeedback", {}))).find(
-      (r: { id: string }) => r.id === request.id,
-    )!.voteCount,
-  ).toBe(1);
+  const voted = (await run(app.execute("listFeedback", {}))).find(
+    (r: { id: string }) => r.id === request.id,
+  );
+  assert.exists(voted);
+  expect(voted.voteCount).toBe(1);
 });
 
 it("drains pending outbox events, creates notifications, flushes emails, and leaves native.* events untouched", async () => {
@@ -275,8 +272,8 @@ it("drains pending outbox events, creates notifications, flushes emails, and lea
   expect(drained).toEqual({ ok: true });
 
   const after = await run(app.execute("listJobs", { tenantId: org.id }, actor));
-  const featureAfter = after.find((e) => e.id === featureBefore!.id);
-  const nativeAfter = after.find((e) => e.id === nativeBefore!.id);
+  const featureAfter = after.find((e) => e.id === featureBefore?.id);
+  const nativeAfter = after.find((e) => e.id === nativeBefore?.id);
   expect(typeof featureAfter?.publishedAt).toBe("number");
   expect(nativeAfter?.publishedAt).toBeNull();
 

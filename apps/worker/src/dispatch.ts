@@ -1,4 +1,4 @@
-import { recordWorktreeExecution } from "./worktree-executions";
+import { recordWorktreeExecution, type ExecutionOwner } from "./worktree-executions";
 import {
   Client,
   WorkflowExecutionAlreadyStartedError,
@@ -12,9 +12,12 @@ import type { NativeMessage } from "@tx-agent-kit/runtime";
 import { taskQueue, temporalWorkflowId, type NativeConfig } from "./config";
 import { nativeApi } from "./data";
 import { registeredHandler } from "./registry";
+/** What dispatch reads: queue naming, the API for wakeups and local execution ownership. */
+export type DispatchConfig = ExecutionOwner &
+  Pick<NativeConfig, "apiUrl" | "worktreeId">;
 export const dispatchNative = (
   client: Client,
-  config: NativeConfig,
+  config: DispatchConfig,
   message: NativeMessage,
   dispatch: NativeDispatch,
 ) =>
@@ -23,7 +26,7 @@ export const dispatchNative = (
   );
 async function dispatchWithinDeadline(
   client: Client,
-  config: NativeConfig,
+  config: DispatchConfig,
   message: NativeMessage,
   dispatch: NativeDispatch,
 ) {
@@ -37,7 +40,9 @@ async function dispatchWithinDeadline(
     try {
       await client.workflow.getHandle(id).cancel();
     } catch (error) {
-      if ((error as Error).name !== "WorkflowNotFoundError") throw error;
+      if (!(error instanceof Error && error.name === "WorkflowNotFoundError")) {
+        throw error;
+      }
     }
     return;
   }

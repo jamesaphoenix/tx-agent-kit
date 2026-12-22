@@ -29,9 +29,10 @@ export const feedbackPublicOperations = [
       inControl(
         c.env,
         FeedbackService.use((s) =>
-          s
-            .listPage(toListQueryInput(i, FeedbackListQuery))
-            .pipe(Effect.map((page) => [...page.items])),
+          toListQueryInput(i, FeedbackListQuery).pipe(
+            Effect.flatMap((query) => s.listPage(query)),
+            Effect.map((page) => [...page.items]),
+          ),
         ),
         FeedbackService.Live,
       ),

@@ -326,19 +326,6 @@ export interface OpenedNodeAppEnv {
   readonly dispose: () => Promise<void>;
 }
 
-function assignDefined<T extends object>(
-  target: T,
-  source: { readonly [K in keyof T]?: T[K] | undefined },
-): T {
-  for (const key of Object.keys(source) as (keyof T)[]) {
-    const value = source[key];
-    if (value !== undefined) {
-      target[key] = value;
-    }
-  }
-  return target;
-}
-
 export function openNodeAppEnv(
   options: OpenNodeAppEnvOptions,
 ): OpenedNodeAppEnv {
@@ -359,7 +346,12 @@ export function openNodeAppEnv(
     ENVIRONMENT: "local",
   };
   if (options.overrides) {
-    assignDefined(env, options.overrides);
+    Object.assign(
+      env,
+      Object.fromEntries(
+        Object.entries(options.overrides).filter(([, value]) => value !== undefined),
+      ),
+    );
   }
   return {
     env,

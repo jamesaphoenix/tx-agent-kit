@@ -6,7 +6,7 @@ import {
   Metering,
   priceUsage,
 } from "@tx-agent-kit/credits";
-import { NativeJobs } from "@tx-agent-kit/native-jobs";
+import { NativeJobSchema, NativeJobs } from "@tx-agent-kit/native-jobs";
 import {
   failure,
   type DatabaseEnv,
@@ -153,3 +153,11 @@ export function executeNativeMeter(
 export type NativeMeterResult = Effect.Success<
   ReturnType<typeof executeNativeMeter>
 >;
+
+/** The native bridge's "meter" response body, as the native host reads it back. */
+export const NativeMeterResultSchema: Schema.Decoder<NativeMeterResult> = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("action"), value: MeteredActionSchema }),
+  Schema.Struct({ type: Schema.Literal("budget"), value: JobBudgetSchema }),
+  Schema.Struct({ type: Schema.Literal("request"), value: BudgetRequestSchema }),
+  Schema.Struct({ type: Schema.Literal("job"), value: NativeJobSchema }),
+]);

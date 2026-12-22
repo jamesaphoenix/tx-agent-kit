@@ -56,7 +56,7 @@ import {
   readCliProfile,
 } from "./transport";
 
-export const CLI_VERSION = "0.1.0";
+const CLI_VERSION = "0.1.0";
 
 export class CliCommandError extends Schema.TaggedError<CliCommandError>()(
   "CliCommandError",
@@ -67,13 +67,13 @@ export class CliCommandError extends Schema.TaggedError<CliCommandError>()(
   },
 ) {}
 
-export type CliFailure =
+type CliFailure =
   | CliCommandError
   | LocalRuntimeFailure
   | RemoteTransportError
   | DomainError;
 
-export interface CliOutputWriterService {
+interface CliOutputWriterService {
   readonly writeStdout: (text: string) => Effect.Effect<void, never>;
   readonly writeStderr: (text: string) => Effect.Effect<void, never>;
 }
@@ -94,7 +94,7 @@ export class CliOutputWriter extends Context.Service<
   });
 }
 
-export interface SharedCliOptions {
+interface SharedCliOptions {
   readonly json: boolean;
   readonly human: boolean;
   readonly org: Option.Option<string>;
@@ -169,6 +169,20 @@ export interface CliExecutionService {
     CliFailure
   >;
 }
+
+const decodeJsonText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
+
+/** A local operation result as the JSON the CLI prints, read back through its JSON text. */
+const toJsonOutput = <A>(operationId: string, result: A): Effect.Effect<JsonValue, CliCommandError> =>
+  decodeJsonText(JSON.stringify(result)).pipe(
+    Effect.mapError(
+      () =>
+        new CliCommandError({
+          code: "INVALID_OUTPUT",
+          message: `Operation ${operationId} returned a result that is not JSON.`,
+        }),
+    ),
+  );
 
 const REMOTE_CONFIRM_OPERATION_IDS = new Set([
   "checkout",
@@ -332,18 +346,19 @@ export class CliExecution extends Context.Service<
                 for (const [key, value] of Object.entries(payload)) {
                   if (value !== undefined) previewInput[key] = value;
                 }
-                return {
+                const preview: JsonValue = {
                   mode: "local",
                   operation: operation.id,
                   input: previewInput,
-                } as JsonValue;
+                };
+                return preview;
               }
               const result = yield* local.app.execute(
                 operation.id,
                 payload,
                 local.actor,
               );
-              return result as JsonValue;
+              return yield* toJsonOutput(operation.id, result);
             }),
           ).pipe(Effect.provide(runtimeServices));
         });
@@ -426,7 +441,7 @@ export class CliExecution extends Context.Service<
                   { tenantId: effectiveTenantId },
                   local.actor,
                 );
-                return drained as JsonValue;
+                return drained;
               }
               const drained = yield* drainLocalJobs({
                 app: local.app,
@@ -434,7 +449,7 @@ export class CliExecution extends Context.Service<
                 actor: local.actor,
                 context: { tenantId: effectiveTenantId },
               });
-              return drained as JsonValue;
+              return drained;
             }),
           ).pipe(Effect.provide(runtimeServices));
         });
@@ -470,7 +485,7 @@ export class CliExecution extends Context.Service<
   );
 }
 
-export interface DevStatusPayload extends RuntimeStatusSnapshot {
+interface DevStatusPayload extends RuntimeStatusSnapshot {
   readonly running: boolean;
   readonly services: readonly {
     readonly name: string;
@@ -486,7 +501,7 @@ export interface DevStatusPayload extends RuntimeStatusSnapshot {
   } | null;
 }
 
-export const buildDevStatusPayload = (
+const buildDevStatusPayload = (
   snapshot: RuntimeStatusSnapshot,
 ): DevStatusPayload => ({
   ...snapshot,
@@ -495,7 +510,7 @@ export const buildDevStatusPayload = (
     ? [
         ...snapshot.workers.map((name) => ({
           name,
-          kind: (name === "api" ? "api" : "worker") as "api" | "worker",
+          kind: name === "api" ? ("api" as const) : ("worker" as const),
           running: true,
           url: name === "api" ? snapshot.apiUrl : null,
         })),
@@ -955,7 +970,7 @@ const makeDiscoveryGroupCommand = <const Name extends "ops" | "api">(
         Flag.withDescription("JSON payload string, @file path, or - for stdin"),
       ),
       field: Flag.KeyValuePair("field").pipe(
-        Flag.withDefault({} as Record<string, string>),
+        Flag.withDefault<Record<string, string>>({}),
         Flag.withDescription("Field key=value override(s)"),
       ),
     },
@@ -1250,20 +1265,21 @@ const buildOperationSubcommand = (
   );
 };
 
-const makeJobsDrainSubcommand = (actionName: string): OperationSubcommand =>
-  Command.make(
+const makeJobsDrainSubcommand = (actionName: string): OperationSubcommand => {
+  const fields: Record<string, Flag.Flag<Option.Option<string>>> = {
+    tenantId: Flag.String("tenantId").pipe(
+      Flag.withAlias("tenant-id"),
+      Flag.optional,
+    ),
+  };
+  return Command.make(
     actionName,
     {
       input: Flag.String("input").pipe(
         Flag.optional,
         Flag.withDescription("JSON payload string, @file path, or - for stdin"),
       ),
-      fields: {
-        tenantId: Flag.String("tenantId").pipe(
-          Flag.withAlias("tenant-id"),
-          Flag.optional,
-        ),
-      } as Record<string, Flag.Flag<Option.Option<string>>>,
+      fields,
     },
     (config) =>
       Effect.gen(function* () {
@@ -1295,6 +1311,7 @@ const makeJobsDrainSubcommand = (actionName: string): OperationSubcommand =>
   ).pipe(
     Command.withDescription("Drain pending local or remote outbox/email jobs"),
   );
+};
 
 const jobsDrainSubcommand = makeJobsDrainSubcommand("drain");
 
@@ -1332,7 +1349,7 @@ const buildOperationGroupCommands = () => {
 
 const operationGroupCommands = buildOperationGroupCommands();
 
-export const rootCommand = rootBaseCommand.pipe(
+const rootCommand = rootBaseCommand.pipe(
   Command.withSubcommands([
     {
       group: "Development",

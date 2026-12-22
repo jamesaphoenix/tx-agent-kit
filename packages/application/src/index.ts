@@ -13,7 +13,7 @@ export {
 } from "@tx-agent-kit/feedback";
 export { NativeJobs } from "@tx-agent-kit/native-jobs";
 export { Organizations } from "@tx-agent-kit/organization";
-export { Outbox, eventRow } from "@tx-agent-kit/outbox";
+export { Outbox, eventRow, type OutboxMessage } from "@tx-agent-kit/outbox";
 export { Tenancy } from "@tx-agent-kit/tenancy";
 export {
   AppApi,
@@ -84,6 +84,7 @@ export {
   MeteredAction,
   MeteredActionPublicSchema,
   NativeMeterCommand,
+  NativeMeterResultSchema,
   executeNativeMeter,
   metering,
   type NativeMeterResult,

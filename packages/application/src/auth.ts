@@ -8,6 +8,7 @@ import {
   authDatabaseProvider,
   connect,
   controlDbLayer,
+  failure,
   provideScoped,
   run,
   type DomainError,
@@ -25,13 +26,11 @@ import type { Table } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { AuthGuards } from "./auth-guards";
 import { hashPassword, verifyPassword } from "./auth-password";
-export interface AuthConfig {
-  schemaOnly?: boolean;
+interface AuthOptions {
   cookiePrefix?: string;
   operationScopes?: readonly string[];
   secret: string;
   baseURL: string;
-  control: DatabaseBinding;
   organizationSchema: Record<string, Table>;
   google?: {
     clientId: string;
@@ -44,6 +43,13 @@ export interface AuthConfig {
     key: string,
   ) => Promise<void>;
 }
+
+/** Offline schema generation has no database; every running app must supply one. */
+export type AuthConfig = AuthOptions &
+  (
+    | { schemaOnly: true; control?: undefined }
+    | { schemaOnly?: false; control: DatabaseBinding }
+  );
 const baseOAuthOptions = (operationScopes: readonly string[] = []) => ({
   loginPage: "/sign-in",
   consentPage: "/authorize",
@@ -98,7 +104,15 @@ export const createAuth = (config: AuthConfig) => {
       );
   const guarded = <A>(program: Effect.Effect<A, DomainError, AuthGuards>) =>
     run(
-      provideScoped(program, guards!).pipe(
+      (guards
+        ? provideScoped(program, guards)
+        : Effect.fail(
+            failure(
+              "unavailable",
+              "Auth guards are not available in schema-only mode.",
+            ),
+          )
+      ).pipe(
         Effect.mapError(
           (error) =>
             new APIError(

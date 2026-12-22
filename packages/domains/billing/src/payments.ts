@@ -5,34 +5,49 @@ import Stripe from "stripe";
 export const stripeClient = (secret: string) =>
   new Stripe(secret, { httpClient: Stripe.createFetchHttpClient() });
 
+// The Stripe fields Billing and recharge read. Kept narrow on purpose so a test
+// double supplies exactly these fields, and the live SDK objects still conform.
+type BillingPrice = Pick<Stripe.Price, "active" | "unit_amount" | "recurring" | "currency">;
+type BillingCustomer =
+  | (Pick<Stripe.Customer, "id" | "deleted"> & {
+      readonly invoice_settings: Pick<Stripe.Customer.InvoiceSettings, "default_payment_method">;
+    })
+  | Pick<Stripe.DeletedCustomer, "id" | "deleted">;
+export type BillingPaymentIntent = Pick<
+  Stripe.PaymentIntent,
+  "id" | "status" | "amount_received" | "metadata" | "client_secret"
+>;
+type BillingInvoice = Pick<
+  Stripe.Invoice,
+  "id" | "status" | "amount_paid" | "currency" | "hosted_invoice_url" | "created"
+>;
+
 /** Provider capabilities used by Billing and recharge workflows. Ordinary tests replace this Layer. */
 export class StripePayments extends Context.Service<
   StripePayments,
   {
-    readonly price: (id: string) => Effect.Effect<Stripe.Price, DomainError>;
-    readonly customer: (
-      id: string,
-    ) => Effect.Effect<Stripe.Customer | Stripe.DeletedCustomer, DomainError>;
+    readonly price: (id: string) => Effect.Effect<BillingPrice, DomainError>;
+    readonly customer: (id: string) => Effect.Effect<BillingCustomer, DomainError>;
     readonly intent: (
       id: string,
-    ) => Effect.Effect<Stripe.PaymentIntent, DomainError>;
+    ) => Effect.Effect<BillingPaymentIntent, DomainError>;
     readonly charge: (
       input: Stripe.PaymentIntentCreateParams,
       key: string,
-    ) => Effect.Effect<Stripe.PaymentIntent, DomainError>;
+    ) => Effect.Effect<BillingPaymentIntent, DomainError>;
     readonly createCustomer: (
       input: Stripe.CustomerCreateParams,
       key: string,
-    ) => Effect.Effect<Stripe.Customer, DomainError>;
+    ) => Effect.Effect<Pick<Stripe.Customer, "id">, DomainError>;
     readonly createPortalSession: (
       input: Stripe.BillingPortal.SessionCreateParams,
-    ) => Effect.Effect<Stripe.BillingPortal.Session, DomainError>;
+    ) => Effect.Effect<Pick<Stripe.BillingPortal.Session, "url">, DomainError>;
     readonly createCheckoutSession: (
       input: Stripe.Checkout.SessionCreateParams,
-    ) => Effect.Effect<Stripe.Checkout.Session, DomainError>;
+    ) => Effect.Effect<Pick<Stripe.Checkout.Session, "url">, DomainError>;
     readonly listInvoices: (
       input: Stripe.InvoiceListParams,
-    ) => Effect.Effect<ReadonlyArray<Stripe.Invoice>, DomainError>;
+    ) => Effect.Effect<ReadonlyArray<BillingInvoice>, DomainError>;
   }
 >()("@tx-agent-kit/billing/payments/StripePayments") {}
 

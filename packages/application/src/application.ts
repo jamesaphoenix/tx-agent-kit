@@ -19,7 +19,14 @@ import { AuthService, authenticationLayer } from "./authentication";
 import { authorizeOperation } from "./authorization";
 import { authorize, inTenant, type ApplicationContext } from "./context";
 import type { DecodedScope, OperationMetadata } from "./operation";
-import { operations, type Operation, type OperationResult } from "./operations";
+import {
+  operations,
+  operationsById,
+  type Operation,
+  type OperationById,
+  type OperationId,
+  type OperationResult,
+} from "./operations";
 import { exposed } from "./policy";
 import { isUntracedOperation } from "./untraced";
 
@@ -183,6 +190,16 @@ export const createApplication = (
           supplied ? traceCarrier(supplied.headers) : infrastructure.trace,
         );
 
+  // runChecked returns the union of every operation's output, so the result is
+  // narrowed back to this operation's output with its own schema guard.
+  const outputOf = <S extends Schema.Top>(
+    output: S,
+    result: OperationResult<string>,
+  ): Effect.Effect<S["Type"], DomainError> =>
+    Schema.is(output)(result)
+      ? Effect.succeed(result)
+      : Effect.fail(failure("unavailable", "Operation returned an invalid result"));
+
   /**
    * Execute an operation whose input has already been decoded by an outer typed
    * boundary (such as Effect HttpApi) without re-decoding the input.
@@ -202,19 +219,24 @@ export const createApplication = (
           supplied,
           options?.preAuthenticated ?? false,
         );
-        return yield* withDelegatedContext(
+        const result = yield* withDelegatedContext(
           actor,
           (
             context: ApplicationContext,
           ): Effect.Effect<OperationResult<string>, DomainError> =>
-            operation.runDecoded(context, decoded as never),
+            operation.runChecked(context, decoded),
         );
+        return yield* outputOf(operation.output, result);
       }),
       supplied,
-    ) as Effect.Effect<Op["output"]["Type"], DomainError>;
+    );
 
   // unknown-input: the application transport entry validates raw input once with the selected operation schema.
-  const execute = <Id extends string>(id: Id, raw: unknown, supplied?: Actor) =>
+  const execute = <Id extends OperationId>(
+    id: Id,
+    raw: unknown,
+    supplied?: Actor,
+  ): Effect.Effect<OperationById[Id]["output"]["Type"], DomainError> =>
     traceOperation(
       id,
       Effect.gen(function* () {
@@ -231,16 +253,17 @@ export const createApplication = (
           supplied,
           false,
         );
-        return yield* withDelegatedContext(
+        const result = yield* withDelegatedContext(
           actor,
           (
             context: ApplicationContext,
           ): Effect.Effect<OperationResult<string>, DomainError> =>
-            operation.runDecoded(context, decoded as never),
+            operation.runChecked(context, decoded),
         );
+        return yield* outputOf(operationsById[id].output, result);
       }),
       supplied,
-    ) as Effect.Effect<OperationResult<Id>, DomainError>;
+    );
 
   const seedLocalCredits = (tenantId: string, supplied: Actor) =>
     Effect.gen(function* () {

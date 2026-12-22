@@ -20,7 +20,7 @@ import {
   updatePrivateFeedbackTriage,
 } from "../feedback-hub";
 import { op } from "../operation";
-import { actor, Empty, ID, systemAdmin } from "./shared";
+import { Empty, ID, signedIn, systemAdmin } from "./shared";
 
 export const adminOperations = [
   op(
@@ -30,7 +30,7 @@ export const adminOperations = [
     "/api/admin/organizations",
     Empty,
     Schema.Array(OrganizationSchema),
-    (c) =>
+    signedIn((c) =>
       Effect.gen(function* () {
         yield* systemAdmin(c);
         return yield* inControl(
@@ -39,6 +39,7 @@ export const adminOperations = [
           Organizations.Live,
         );
       }),
+    ),
     {
       effects: {
         readOnly: true,
@@ -60,7 +61,7 @@ export const adminOperations = [
       redactPii: Schema.optional(Schema.Boolean),
     }),
     PrivateFeedbackSummaryResponseSchema,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         yield* systemAdmin(c);
         return yield* getPrivateFeedbackSummary(c.env, {
@@ -68,6 +69,7 @@ export const adminOperations = [
           redactPii: i.redactPii,
         });
       }),
+    ),
     {
       effects: {
         readOnly: true,
@@ -104,7 +106,7 @@ export const adminOperations = [
       redactPii: Schema.optional(Schema.Boolean),
     }),
     PrivateFeedbackItemsResponseSchema,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         yield* systemAdmin(c);
         return yield* listPrivateFeedbackItems(c.env, {
@@ -118,6 +120,7 @@ export const adminOperations = [
           redactPii: i.redactPii,
         });
       }),
+    ),
     {
       effects: {
         readOnly: true,
@@ -138,13 +141,14 @@ export const adminOperations = [
       since: Schema.optional(FeedbackSinceWindowSchema),
     }),
     PrivateFeedbackRankingsResponseSchema,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         yield* systemAdmin(c);
         return yield* getPrivateFeedbackRankings(c.env, {
           since: i.since,
         });
       }),
+    ),
     {
       effects: {
         readOnly: true,
@@ -167,7 +171,7 @@ export const adminOperations = [
       ...FeedbackTriageUpdateRequestSchema.fields,
     }),
     FeedbackTriageUpdateResponseSchema,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         yield* systemAdmin(c);
         return yield* updatePrivateFeedbackTriage(c.env, {
@@ -180,9 +184,10 @@ export const adminOperations = [
               ? { linearIssueUrl: i.linearIssueUrl }
               : {}),
           },
-          updatedBy: actor(c).userId,
+          updatedBy: c.actor.userId,
         });
       }),
+    ),
     {
       effects: {
         readOnly: false,

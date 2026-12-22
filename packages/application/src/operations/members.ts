@@ -4,13 +4,13 @@ import { Effect, Schema } from "effect";
 import { inControl } from "../context";
 import { op } from "../operation";
 import {
-  actor,
   ID,
   Invite,
   Member,
   Ok,
   Resource,
   Role,
+  signedIn,
   TenantList,
   toListQueryInput,
   workspace,
@@ -28,9 +28,10 @@ export const membersOperations = [
       inControl(
         c.env,
         Organizations.use((s) =>
-          s
-            .membersPage(i.tenantId, toListQueryInput(i, MemberListQuery))
-            .pipe(Effect.map((page) => [...page.items])),
+          toListQueryInput(i, MemberListQuery).pipe(
+            Effect.flatMap((query) => s.membersPage(i.tenantId, query)),
+            Effect.map((page) => [...page.items]),
+          ),
         ),
         Organizations.Live,
       ),
@@ -50,16 +51,17 @@ export const membersOperations = [
     "/api/organizations/:tenantId/members/:id",
     Schema.Struct({ tenantId: ID, id: ID, role: Role }),
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         yield* attempt(() =>
           c.auth.api.updateMemberRole({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: { organizationId: i.tenantId, memberId: i.id, role: i.role },
           }),
         );
         return { ok: true };
       }),
+    ),
     {
       effects: {
         readOnly: false,
@@ -77,16 +79,17 @@ export const membersOperations = [
     "/api/organizations/:tenantId/members/:id",
     Resource,
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         yield* attempt(() =>
           c.auth.api.removeMember({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: { organizationId: i.tenantId, memberIdOrEmail: i.id },
           }),
         );
         return { ok: true };
       }),
+    ),
     {
       effects: {
         readOnly: false,
@@ -114,12 +117,12 @@ export const membersOperations = [
       resend: Schema.optional(Schema.Boolean),
     }),
     Invite,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         if (i.workspaceId) yield* workspace(c, i.tenantId, i.workspaceId);
         const invitation = yield* attempt(() =>
           c.auth.api.createInvitation({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: {
               organizationId: i.tenantId,
               email: i.email.trim().toLowerCase(),
@@ -131,6 +134,7 @@ export const membersOperations = [
         );
         return { ...invitation, teamId: invitation.teamId ?? null };
       }),
+    ),
     {
       effects: {
         readOnly: false,

@@ -465,9 +465,7 @@ export const PageShell = Html.component({
           isAdmin: $.props.admin,
           isSystemAdmin: $.props.systemAdmin ?? false,
         });
-        const found = items.find(
-          (item) => item.id === value || item.title === value,
-        );
+        const found = items.find((item) => `page:${item.id}` === value);
         if (!found) {
           return $.evolve({ paletteOpen: false, paletteQuery: "" });
         }
@@ -536,15 +534,17 @@ export const PageShell = Html.component({
         : h.props.workspaces.filter((ws) =>
             ws.name.toLowerCase().includes(paletteNeedle),
           );
+    // A pick emits the item's label as text, and nothing when the query already equals it,
+    // so each label is a unique key rather than the visible title.
     const paletteItems = [
       ...filteredPaletteNav.map((item) => ({
         value: item.id,
-        label: item.title,
+        label: `page:${item.id}`,
         group: "pages",
       })),
       ...filteredWorkspaces.map((ws) => ({
         value: `workspace:${ws.id}`,
-        label: ws.name,
+        label: `workspace:${ws.id}`,
         group: "workspaces",
       })),
     ];

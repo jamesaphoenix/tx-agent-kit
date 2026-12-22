@@ -494,11 +494,9 @@ describe("find-tree-evidence", () => {
       required,
       api: (path) => {
         if (path.includes("/workflows/release.yml/runs")) {
-          const err = new Error(
-            "gh: Not Found (HTTP 404)",
-          ) as Error & { status?: number };
-          err.status = 404;
-          throw err;
+          throw Object.assign(new Error("gh: Not Found (HTTP 404)"), {
+            status: 404,
+          });
         }
         if (path.includes("/workflows/quality.yml/runs")) {
           return {
@@ -541,11 +539,9 @@ describe("find-tree-evidence", () => {
       required,
       api: (path) => {
         if (path.includes("/workflows/release.yml/runs")) {
-          const err = new Error("Command failed: gh api") as Error & {
-            stderr?: string;
-          };
-          err.stderr = "gh: Not Found (HTTP 404)";
-          throw err;
+          throw Object.assign(new Error("Command failed: gh api"), {
+            stderr: "gh: Not Found (HTTP 404)",
+          });
         }
         if (path.includes("/workflows/quality.yml/runs")) {
           return { workflow_runs: [] };

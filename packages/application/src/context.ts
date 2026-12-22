@@ -110,6 +110,11 @@ export interface ApplicationContext {
   actor?: Actor;
 }
 
+/** The context a handler receives once a signed-in actor has been proven present. */
+export interface SignedInContext extends ApplicationContext {
+  actor: Actor;
+}
+
 export const authorizeWorkspace = (
   env: EdgeEnv,
   actor: Actor | undefined,

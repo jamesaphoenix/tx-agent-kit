@@ -1,5 +1,6 @@
 // Test-only. Pure Node Postgres test runtime initialized lazily from env vars or explicitly via initTestRuntime().
-import type { DatabaseUrls } from "./driver";
+import { Pool } from "pg";
+import { DatabaseBinding, type DatabaseUrls } from "./driver";
 import {
   openNodeAppEnv,
   type AppEnv,
@@ -66,9 +67,17 @@ function ensureActive(): AppEnv {
   return active.env;
 }
 
-const proxyTarget: Partial<AppEnv> = {};
+/** A binding for tests that must not reach Postgres: its pool only connects when queried. */
+export const offlineDatabase = (): DatabaseBinding =>
+  new DatabaseBinding(new Pool());
 
-export const env: AppEnv = new Proxy(proxyTarget as AppEnv, {
+const OFFLINE_URL = "postgres://offline@127.0.0.1:1/offline";
+// The proxy only needs an object of the right shape; every trap reads the active environment.
+const placeholder = openNodeAppEnv({
+  urls: { CONTROL_DB: OFFLINE_URL, SHARD_0: OFFLINE_URL, SHARD_1: OFFLINE_URL },
+}).env;
+
+export const env: AppEnv = new Proxy(placeholder, {
   get(_target, prop) {
     return Reflect.get(ensureActive(), prop);
   },

@@ -4,13 +4,13 @@ import { Effect, Schema } from "effect";
 import { inControl } from "../context";
 import { op } from "../operation";
 import {
-  actor,
   ID,
   Member,
   Name,
   Ok,
   permission,
   Resource,
+  signedIn,
   Tenant,
   Workspace,
   workspace,
@@ -24,17 +24,17 @@ export const workspaceOperations = [
     "/api/organizations/:tenantId/workspaces",
     Tenant,
     Schema.Array(Workspace),
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         const isAdmin = yield* permission(c, i.tenantId);
         return yield* inControl(
           c.env,
           Organizations.use((s) =>
-            s.listTeams(i.tenantId, actor(c).userId, isAdmin),
+            s.listTeams(i.tenantId, c.actor.userId, isAdmin),
           ),
           Organizations.Live,
         );
-      }),
+      })),
     {
       effects: {
         readOnly: true,
@@ -51,16 +51,16 @@ export const workspaceOperations = [
     "/api/organizations/:tenantId/workspaces",
     Schema.Struct({ tenantId: ID, name: Name }),
     Workspace,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         const row = yield* attempt(() =>
           c.auth.api.createTeam({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: { organizationId: i.tenantId, name: i.name },
           }),
         );
         return yield* workspace(c, i.tenantId, row.id);
-      }),
+      })),
     {
       effects: {
         readOnly: false,
@@ -102,20 +102,20 @@ export const workspaceOperations = [
     "/api/organizations/:tenantId/workspaces/:id",
     Resource,
     Workspace,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         const row = yield* workspace(c, i.tenantId, i.id);
         if (!(yield* permission(c, i.tenantId))) {
           const assigned = yield* inControl(
             c.env,
-            Organizations.use((s) => s.findTeamMember(i.id, actor(c).userId)),
+            Organizations.use((s) => s.findTeamMember(i.id, c.actor.userId)),
             Organizations.Live,
           );
           if (!assigned)
             return yield* failure("forbidden", "You are not assigned to this workspace.");
         }
         return row;
-      }),
+      })),
     {
       effects: {
         readOnly: true,
@@ -132,12 +132,12 @@ export const workspaceOperations = [
     "/api/organizations/:tenantId/workspaces/:id",
     Schema.Struct({ tenantId: ID, id: ID, name: Name }),
     Workspace,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         yield* workspace(c, i.tenantId, i.id);
         yield* attempt(() =>
           c.auth.api.updateTeam({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: {
               teamId: i.id,
               data: { name: i.name, organizationId: i.tenantId },
@@ -145,7 +145,7 @@ export const workspaceOperations = [
           }),
         );
         return yield* workspace(c, i.tenantId, i.id);
-      }),
+      })),
     {
       effects: {
         readOnly: false,
@@ -163,17 +163,17 @@ export const workspaceOperations = [
     "/api/organizations/:tenantId/workspaces/:id",
     Resource,
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         yield* workspace(c, i.tenantId, i.id);
         yield* attempt(() =>
           c.auth.api.removeTeam({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: { teamId: i.id, organizationId: i.tenantId },
           }),
         );
         return { ok: true };
-      }),
+      })),
     {
       effects: {
         readOnly: false,
@@ -191,7 +191,7 @@ export const workspaceOperations = [
     "/api/organizations/:tenantId/workspaces/:id/members",
     Schema.Struct({ tenantId: ID, id: ID, userId: ID }),
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         yield* workspace(c, i.tenantId, i.id);
         yield* inControl(
@@ -209,7 +209,7 @@ export const workspaceOperations = [
         );
         yield* attempt(() =>
           c.auth.api.addTeamMember({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: {
               teamId: i.id,
               userId: i.userId,
@@ -218,7 +218,7 @@ export const workspaceOperations = [
           }),
         );
         return { ok: true };
-      }),
+      })),
     {
       effects: {
         readOnly: false,
@@ -236,12 +236,12 @@ export const workspaceOperations = [
     "/api/organizations/:tenantId/workspaces/:id/members/:userId",
     Schema.Struct({ tenantId: ID, id: ID, userId: ID }),
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         yield* workspace(c, i.tenantId, i.id);
         yield* attempt(() =>
           c.auth.api.removeTeamMember({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: {
               teamId: i.id,
               userId: i.userId,
@@ -250,7 +250,7 @@ export const workspaceOperations = [
           }),
         );
         return { ok: true };
-      }),
+      })),
     {
       effects: {
         readOnly: false,

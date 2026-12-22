@@ -159,7 +159,7 @@ const LIBPQ_PASSWORD_RE =
 const redactPostgresUrlToken = (token: string): string => {
   const schemeMatch = /^(postgres(?:ql)?:\/\/)/i.exec(token);
   if (!schemeMatch) return token;
-  const scheme = schemeMatch[1]!;
+  const scheme = schemeMatch[1];
   const rest = token.slice(scheme.length);
   const pathStart = rest.search(/[/?#]/);
   const authority = pathStart === -1 ? rest : rest.slice(0, pathStart);
@@ -223,7 +223,7 @@ const isProcessAlive = (pid: number): boolean => {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return causeCode(error as Error) === "EPERM";
+    return causeCode(error) === "EPERM";
   }
 };
 

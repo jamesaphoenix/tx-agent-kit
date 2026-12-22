@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startListener } from "./listener";
 
 const shardUrl =
-  process.env.TEST_SHARD_0_URL ?? process.env.TEST_CONTROL_DB_URL;
+  process.env.TEST_SHARD_0_URL ?? process.env.TEST_CONTROL_DB_URL ?? "";
 
 describe.skipIf(!shardUrl)("Postgres LISTEN/NOTIFY native outbox listener", () => {
   let pool: Pool;
@@ -40,7 +40,7 @@ describe.skipIf(!shardUrl)("Postgres LISTEN/NOTIFY native outbox listener", () =
     const seen: string[] = [];
     owned.push(
       await startListener({
-        connectionString: shardUrl!,
+        connectionString: shardUrl,
         databaseId: "shard-0",
         recoverySeconds: 3600,
         deliver: async (message) => {
@@ -72,7 +72,7 @@ describe.skipIf(!shardUrl)("Postgres LISTEN/NOTIFY native outbox listener", () =
     await insert(pool, missedId);
     const seen: string[] = [];
     const options = {
-      connectionString: shardUrl!,
+      connectionString: shardUrl,
       databaseId: "shard-0",
       recoverySeconds: 3600,
       deliver: async (message: NativeMessage) => {
@@ -123,7 +123,7 @@ describe.skipIf(!shardUrl)("Postgres LISTEN/NOTIFY native outbox listener", () =
     let calls = 0;
     owned.push(
       await startListener({
-        connectionString: shardUrl!,
+        connectionString: shardUrl,
         databaseId: "shard-0",
         recoverySeconds: 3600,
         deliver: async () => {
@@ -148,7 +148,7 @@ describe.skipIf(!shardUrl)("Postgres LISTEN/NOTIFY native outbox listener", () =
     await insertAt(fiveDayId, Date.now() - 5 * DAY - 1000, 0);
     owned.push(
       await startListener({
-        connectionString: shardUrl!,
+        connectionString: shardUrl,
         databaseId: "shard-0",
         recoverySeconds: 3600,
         deliver: async () => {

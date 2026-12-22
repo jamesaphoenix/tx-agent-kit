@@ -117,12 +117,13 @@ export function resolveNativeDatabaseUrls(
   };
 }
 
-export async function nativeApi<T>(
+/** Ask the API to act on a native message; it answers with a status, never a record. */
+export async function nativeApi(
   config: Pick<NativeConfig, "apiUrl" | "worktreeId">,
   action: string,
   message: NativeMessage,
   extra: JsonObject = {},
-): Promise<T> {
+): Promise<void> {
   if (config.worktreeId) {
     await assertLocalEndpoint(config.apiUrl, config.worktreeId);
   }
@@ -146,7 +147,7 @@ export async function nativeApi<T>(
   if (!response.ok) {
     throw new Error(`Native API ${action} failed (${response.status})`);
   }
-  return response.json() as Promise<T>;
+  await response.body?.cancel();
 }
 
 /**

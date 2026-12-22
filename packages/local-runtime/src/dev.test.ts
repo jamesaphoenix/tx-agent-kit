@@ -2,7 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
-import { Cause, Effect, Exit, Layer, Option } from "effect";
+import { Cause, Context, Effect, Exit, Layer, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { describe, expect, it } from "vitest";
 import {
   DevRuntime,
@@ -16,9 +17,21 @@ import {
   type LocalInfraService,
   type LocalSeedService,
   type ProcessSupervisorService,
-  type SupervisedProcess,
   type WorktreeStateService,
 } from "./index";
+
+const override = <I, S extends object>(
+  service: Context.Key<I, S>,
+  patch: Partial<S>,
+): Layer.Layer<I, never, I> =>
+  Layer.effect(service, Effect.map(service, (live) => ({ ...live, ...patch })));
+
+// Not LocalRuntimeLive: it contains DevRuntime.Live, and layers are memoised by reference, so
+// the DevRuntime under test would be built once with the live services instead of the overrides.
+const liveServices = Layer.mergeAll(LocalInfra.Live, LocalSeed.Live).pipe(
+  Layer.provideMerge(Layer.mergeAll(WorktreeState.Live, ProcessSupervisor.Live)),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)),
+);
 
 describe("DevRuntime lock ordering & Node supervision", () => {
   it("acquires the directory lock before checking active runtime, seeding, building, or spawning Node processes", async () => {
@@ -27,7 +40,7 @@ describe("DevRuntime lock ordering & Node supervision", () => {
       const events: string[] = [];
       const spawnedLabels: string[] = [];
 
-      const stateMock = {
+      const stateMock: Partial<WorktreeStateService> = {
         repositoryRoot: () => Effect.succeed(root),
         readExecutionConfiguration: () =>
           Effect.succeed({
@@ -41,9 +54,9 @@ describe("DevRuntime lock ordering & Node supervision", () => {
         },
         writeActiveRuntime: () => Effect.void,
         removeActiveRuntime: () => Effect.void,
-      } as Partial<WorktreeStateService> as WorktreeStateService;
+      };
 
-      const infraMock = {
+      const infraMock: Partial<LocalInfraService> = {
         ensureWorktreeContext: () =>
           Effect.succeed({
             version: 1 as const,
@@ -56,12 +69,14 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             token: "b".repeat(64),
             ports: { api: 4000, web: 3310, dispatcher: 14311, devtoolsMcp: 4779 },
           }),
-        configureLocalPostgresEnv: () =>
-          Effect.succeed({
+        configureLocalPostgresEnv: () => {
+          events.push("configureLocalPostgresEnv");
+          return Effect.succeed({
             CONTROL_DB: "postgres://wt_a:secret@127.0.0.1:55432/control_db",
             SHARD_0: "postgres://wt_a:secret@127.0.0.1:55432/shard_0",
             SHARD_1: "postgres://wt_a:secret@127.0.0.1:55432/shard_1",
-          }),
+          });
+        },
         waitForLocalEndpoint: (url: string) => {
           events.push(`waitForLocalEndpoint:${url}`);
           return Effect.fail(
@@ -72,9 +87,9 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             }),
           );
         },
-      } as Partial<LocalInfraService> as LocalInfraService;
+      };
 
-      const seedMock = {
+      const seedMock: Partial<LocalSeedService> = {
         ensureLocalSecrets: () => {
           events.push("ensureLocalSecrets");
           return Effect.succeed({
@@ -82,10 +97,10 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             authSecret: "a".repeat(64),
           });
         },
-      } as Partial<LocalSeedService> as LocalSeedService;
+      };
 
       let failLock = false;
-      const processMock = {
+      const processMock: Partial<ProcessSupervisorService> = {
         acquireDirectoryLock: (dir: string) => {
           events.push(`acquireDirectoryLock:${dir.slice(root.length + 1)}`);
           if (failLock) {
@@ -110,20 +125,21 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             label,
             pid: 12345,
             waitExit: Effect.never,
-          } as Partial<SupervisedProcess> as SupervisedProcess);
+          });
         },
-      } as Partial<ProcessSupervisorService> as ProcessSupervisorService;
+      };
 
       const layer = DevRuntime.Live.pipe(
         Layer.provide(
           Layer.mergeAll(
-            Layer.succeed(WorktreeState, stateMock),
-            Layer.succeed(LocalInfra, infraMock),
-            Layer.succeed(LocalSeed, seedMock),
-            Layer.succeed(ProcessSupervisor, processMock),
+            override(WorktreeState, stateMock),
+            override(LocalInfra, infraMock),
+            override(LocalSeed, seedMock),
+            override(ProcessSupervisor, processMock),
             NodeServices.layer,
           ),
         ),
+        Layer.provide(liveServices),
       );
 
       const exit = await Effect.runPromiseExit(
@@ -140,6 +156,7 @@ describe("DevRuntime lock ordering & Node supervision", () => {
         "readActiveRuntime",
         "ensureLocalSecrets",
         "runCommand:pnpm --silent cli dev seed --all",
+        "configureLocalPostgresEnv",
         "acquireDirectoryLock:state",
         "runCommand:pnpm build",
         "spawnSupervised:api:pnpm exec",
@@ -177,7 +194,7 @@ describe("DevRuntime lock ordering & Node supervision", () => {
   it("fails immediately when api exits during startup instead of waiting for the 45s endpoint timeout", async () => {
     const root = await mkdtemp(join(tmpdir(), "local-runtime-dev-crash-"));
     try {
-      const stateMock = {
+      const stateMock: Partial<WorktreeStateService> = {
         repositoryRoot: () => Effect.succeed(root),
         readExecutionConfiguration: () =>
           Effect.succeed({
@@ -188,9 +205,9 @@ describe("DevRuntime lock ordering & Node supervision", () => {
         readActiveRuntime: () => Effect.succeed(Option.none()),
         writeActiveRuntime: () => Effect.void,
         removeActiveRuntime: () => Effect.void,
-      } as Partial<WorktreeStateService> as WorktreeStateService;
+      };
 
-      const infraMock = {
+      const infraMock: Partial<LocalInfraService> = {
         ensureWorktreeContext: () =>
           Effect.succeed({
             version: 1 as const,
@@ -211,17 +228,17 @@ describe("DevRuntime lock ordering & Node supervision", () => {
           }),
         // Never resolves: if DevRuntime did not race against apiProc.waitExit this test would hang.
         waitForLocalEndpoint: () => Effect.never,
-      } as Partial<LocalInfraService> as LocalInfraService;
+      };
 
-      const seedMock = {
+      const seedMock: Partial<LocalSeedService> = {
         ensureLocalSecrets: () =>
           Effect.succeed({
             path: join(root, "state/postgres/dev.env"),
             authSecret: "a".repeat(64),
           }),
-      } as Partial<LocalSeedService> as LocalSeedService;
+      };
 
-      const processMock = {
+      const processMock: Partial<ProcessSupervisorService> = {
         acquireDirectoryLock: () => Effect.void,
         runCommand: () => Effect.void,
         spawnSupervised: (label: string) =>
@@ -229,19 +246,20 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             label,
             pid: 12345,
             waitExit: label === "api" ? Effect.succeed(1) : Effect.never,
-          } as Partial<SupervisedProcess> as SupervisedProcess),
-      } as Partial<ProcessSupervisorService> as ProcessSupervisorService;
+          }),
+      };
 
       const layer = DevRuntime.Live.pipe(
         Layer.provide(
           Layer.mergeAll(
-            Layer.succeed(WorktreeState, stateMock),
-            Layer.succeed(LocalInfra, infraMock),
-            Layer.succeed(LocalSeed, seedMock),
-            Layer.succeed(ProcessSupervisor, processMock),
+            override(WorktreeState, stateMock),
+            override(LocalInfra, infraMock),
+            override(LocalSeed, seedMock),
+            override(ProcessSupervisor, processMock),
             NodeServices.layer,
           ),
         ),
+        Layer.provide(liveServices),
       );
 
       const startedAt = Date.now();
@@ -274,7 +292,7 @@ describe("DevRuntime lock ordering & Node supervision", () => {
       let capturedApiEnv: Readonly<Record<string, string>> | undefined;
       let capturedWebEnv: Readonly<Record<string, string>> | undefined;
 
-      const stateMock = {
+      const stateMock: Partial<WorktreeStateService> = {
         repositoryRoot: () => Effect.succeed(root),
         readExecutionConfiguration: () =>
           Effect.succeed({
@@ -288,9 +306,9 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             writtenRuntime = runtime;
           }),
         removeActiveRuntime: () => Effect.void,
-      } as Partial<WorktreeStateService> as WorktreeStateService;
+      };
 
-      const infraMock = {
+      const infraMock: Partial<LocalInfraService> = {
         ensureWorktreeContext: () =>
           Effect.succeed({
             version: 1 as const,
@@ -310,17 +328,17 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             SHARD_1: "postgres://wt_a:supersecretpw@127.0.0.1:55432/shard_1",
           }),
         waitForLocalEndpoint: () => Effect.void,
-      } as Partial<LocalInfraService> as LocalInfraService;
+      };
 
-      const seedMock = {
+      const seedMock: Partial<LocalSeedService> = {
         ensureLocalSecrets: () =>
           Effect.succeed({
             path: join(root, "state/postgres/dev.env"),
             authSecret: "a".repeat(64),
           }),
-      } as Partial<LocalSeedService> as LocalSeedService;
+      };
 
-      const processMock = {
+      const processMock: Partial<ProcessSupervisorService> = {
         acquireDirectoryLock: () => Effect.void,
         runCommand: () => Effect.void,
         spawnSupervised: (
@@ -344,20 +362,21 @@ describe("DevRuntime lock ordering & Node supervision", () => {
                 label === "web"
                   ? Effect.sleep("20 millis").pipe(Effect.as(0))
                   : Effect.never,
-            } as Partial<SupervisedProcess> as SupervisedProcess;
+            };
           }),
-      } as Partial<ProcessSupervisorService> as ProcessSupervisorService;
+      };
 
       const layer = DevRuntime.Live.pipe(
         Layer.provide(
           Layer.mergeAll(
-            Layer.succeed(WorktreeState, stateMock),
-            Layer.succeed(LocalInfra, infraMock),
-            Layer.succeed(LocalSeed, seedMock),
-            Layer.succeed(ProcessSupervisor, processMock),
+            override(WorktreeState, stateMock),
+            override(LocalInfra, infraMock),
+            override(LocalSeed, seedMock),
+            override(ProcessSupervisor, processMock),
             NodeServices.layer,
           ),
         ),
+        Layer.provide(liveServices),
       );
 
       await Effect.runPromise(
@@ -396,7 +415,7 @@ describe("DevRuntime lock ordering & Node supervision", () => {
   it("fails immediately when web or worker exits during startup instead of waiting for endpoint timeout", async () => {
     const root = await mkdtemp(join(tmpdir(), "local-runtime-dev-web-crash-"));
     try {
-      const stateMock = {
+      const stateMock: Partial<WorktreeStateService> = {
         repositoryRoot: () => Effect.succeed(root),
         readExecutionConfiguration: () =>
           Effect.succeed({
@@ -407,9 +426,9 @@ describe("DevRuntime lock ordering & Node supervision", () => {
         readActiveRuntime: () => Effect.succeed(Option.none()),
         writeActiveRuntime: () => Effect.void,
         removeActiveRuntime: () => Effect.void,
-      } as Partial<WorktreeStateService> as WorktreeStateService;
+      };
 
-      const infraMock = {
+      const infraMock: Partial<LocalInfraService> = {
         ensureWorktreeContext: () =>
           Effect.succeed({
             version: 1 as const,
@@ -429,17 +448,17 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             SHARD_1: "postgres://wt_a:secret@127.0.0.1:55432/shard_1",
           }),
         waitForLocalEndpoint: () => Effect.never,
-      } as Partial<LocalInfraService> as LocalInfraService;
+      };
 
-      const seedMock = {
+      const seedMock: Partial<LocalSeedService> = {
         ensureLocalSecrets: () =>
           Effect.succeed({
             path: join(root, "state/postgres/dev.env"),
             authSecret: "a".repeat(64),
           }),
-      } as Partial<LocalSeedService> as LocalSeedService;
+      };
 
-      const processMock = {
+      const processMock: Partial<ProcessSupervisorService> = {
         acquireDirectoryLock: () => Effect.void,
         runCommand: () => Effect.void,
         spawnSupervised: (label: string) =>
@@ -447,19 +466,20 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             label,
             pid: 12345,
             waitExit: label === "web" ? Effect.succeed(2) : Effect.never,
-          } as Partial<SupervisedProcess> as SupervisedProcess),
-      } as Partial<ProcessSupervisorService> as ProcessSupervisorService;
+          }),
+      };
 
       const layer = DevRuntime.Live.pipe(
         Layer.provide(
           Layer.mergeAll(
-            Layer.succeed(WorktreeState, stateMock),
-            Layer.succeed(LocalInfra, infraMock),
-            Layer.succeed(LocalSeed, seedMock),
-            Layer.succeed(ProcessSupervisor, processMock),
+            override(WorktreeState, stateMock),
+            override(LocalInfra, infraMock),
+            override(LocalSeed, seedMock),
+            override(ProcessSupervisor, processMock),
             NodeServices.layer,
           ),
         ),
+        Layer.provide(liveServices),
       );
 
       const startedAt = Date.now();

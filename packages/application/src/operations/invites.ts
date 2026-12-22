@@ -3,7 +3,7 @@ import { attempt, failure } from "@tx-agent-kit/runtime";
 import { Effect, Schema } from "effect";
 import { inControl } from "../context";
 import { op } from "../operation";
-import { actor, ID, Invite, Ok, Resource, Tenant } from "./shared";
+import { ID, Invite, Ok, Resource, signedIn, Tenant } from "./shared";
 
 export const invitesOperations = [
   op(
@@ -36,7 +36,7 @@ export const invitesOperations = [
     "/api/organizations/:tenantId/invitations/:id/revoke",
     Resource,
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         const row = yield* inControl(
           c.env,
@@ -47,12 +47,12 @@ export const invitesOperations = [
           return yield* failure("not_found", "Invitation not found.");
         yield* attempt(() =>
           c.auth.api.cancelInvitation({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: { invitationId: i.id },
           }),
         );
         return { ok: true };
-      }),
+      })),
     {
       effects: {
         readOnly: false,
@@ -70,16 +70,16 @@ export const invitesOperations = [
     "/api/invitations/:id/accept",
     Schema.Struct({ id: ID }),
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       Effect.gen(function* () {
         yield* attempt(() =>
           c.auth.api.acceptInvitation({
-            headers: actor(c).headers,
+            headers: c.actor.headers,
             body: { invitationId: i.id },
           }),
         );
         return { ok: true };
-      }),
+      })),
     {
       effects: {
         readOnly: false,

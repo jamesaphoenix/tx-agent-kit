@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Capability, discoverCapabilities } from "../capabilities";
 import { op } from "../operation";
-import { actor, Empty, ID } from "./shared";
+import { Empty, ID, signedIn } from "./shared";
 export const authOperations = [
   op(
     "getCapabilities",
@@ -13,16 +13,16 @@ export const authOperations = [
       workspaceId: Schema.optional(ID),
     }),
     Schema.Array(Capability),
-    (c, i) =>
+    signedIn((c, i) =>
       discoverCapabilities(
         c.env,
-        actor(c),
+        c.actor,
         {
           ...(i.tenantId !== undefined ? { tenantId: i.tenantId } : {}),
           ...(i.workspaceId !== undefined ? { workspaceId: i.workspaceId } : {}),
         },
         c.policyCatalog ?? [],
-      ),
+      )),
     {
       group: "auth",
       protocol: "capabilities",
@@ -45,12 +45,12 @@ export const authOperations = [
       keyTenantId: Schema.optional(Schema.String),
       permissions: Schema.optional(Schema.Array(Schema.String)),
     }),
-    (c) =>
+    signedIn((c) =>
       Effect.succeed({
-        userId: actor(c).userId,
-        ...(actor(c).keyTenantId ? { keyTenantId: actor(c).keyTenantId } : {}),
-        ...(actor(c).permissions ? { permissions: actor(c).permissions } : {}),
-      }),
+        userId: c.actor.userId,
+        ...(c.actor.keyTenantId ? { keyTenantId: c.actor.keyTenantId } : {}),
+        ...(c.actor.permissions ? { permissions: c.actor.permissions } : {}),
+      })),
     {
       effects: {
         readOnly: true,

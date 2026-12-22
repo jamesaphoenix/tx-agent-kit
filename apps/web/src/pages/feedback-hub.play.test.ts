@@ -248,7 +248,7 @@ describe("Feedback Growth Hub UI pages and dialog", () => {
     () =>
       Effect.gen(function* () {
         const env = makeWebTestEnv({ url: "/dashboard" });
-        const win = window as WindowWithPostHog;
+        const win: WindowWithPostHog = window;
         const prevPostHog = win.posthog;
         win.posthog = {
           get_session_replay_url: () => "https://eu.posthog.com/replay/abc",

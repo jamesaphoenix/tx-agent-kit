@@ -109,7 +109,7 @@ const exitCode = await exitCodeOfStartup(
       listeners.push(
         await startListener({
           connectionString: group.connectionString,
-          databaseId: group.databaseIds[0]!,
+          databaseId: group.databaseIds[0],
           recoverySeconds: config.recoverySeconds,
           deliver: async (message) => {
             const { placement } = await withNativeDatabase(

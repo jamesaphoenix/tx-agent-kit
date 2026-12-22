@@ -12,7 +12,7 @@ import {
 import { Effect, Schema } from "effect";
 import { inControl } from "../context";
 import { op } from "../operation";
-import { actor, Empty, ID, Ok, systemAdmin } from "./shared";
+import { Empty, ID, Ok, signedIn, systemAdmin } from "./shared";
 
 export const feedbackOperations = [
   op(
@@ -22,7 +22,7 @@ export const feedbackOperations = [
     "/api/feedback/access",
     Empty,
     Schema.Struct({ canModerate: Schema.Boolean }),
-    (c) =>
+    signedIn((c) =>
       systemAdmin(c).pipe(
         Effect.as({ canModerate: true }),
         Effect.catch((error) =>
@@ -31,6 +31,7 @@ export const feedbackOperations = [
             : Effect.fail(error),
         ),
       ),
+    ),
     {
       effects: {
         readOnly: true,
@@ -48,12 +49,13 @@ export const feedbackOperations = [
     "/api/feedback",
     CreateFeedback,
     Feedback,
-    (c, i) =>
+    signedIn((c, i) =>
       inControl(
         c.env,
-        FeedbackService.use((s) => s.create(actor(c).userId, i)),
+        FeedbackService.use((s) => s.create(c.actor.userId, i)),
         FeedbackService.Live,
       ),
+    ),
     {
       effects: {
         readOnly: false,
@@ -71,12 +73,13 @@ export const feedbackOperations = [
     "/api/feedback/:id/vote",
     Schema.Struct({ id: ID }),
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       inControl(
         c.env,
-        FeedbackService.use((s) => s.vote(actor(c).userId, i.id)),
+        FeedbackService.use((s) => s.vote(c.actor.userId, i.id)),
         FeedbackService.Live,
       ),
+    ),
     {
       effects: {
         readOnly: false,
@@ -94,12 +97,13 @@ export const feedbackOperations = [
     "/api/feedback/:id/vote",
     Schema.Struct({ id: ID }),
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       inControl(
         c.env,
-        FeedbackService.use((s) => s.unvote(actor(c).userId, i.id)),
+        FeedbackService.use((s) => s.unvote(c.actor.userId, i.id)),
         FeedbackService.Live,
       ),
+    ),
     {
       effects: {
         readOnly: false,
@@ -126,7 +130,7 @@ export const feedbackOperations = [
       ]),
     }),
     Ok,
-    (c, i) =>
+    signedIn((c, i) =>
       systemAdmin(c).pipe(
         Effect.andThen(
           inControl(
@@ -136,6 +140,7 @@ export const feedbackOperations = [
           ),
         ),
       ),
+    ),
     {
       effects: {
         readOnly: false,
@@ -160,12 +165,13 @@ export const feedbackOperations = [
       ),
     }),
     FeedbackComment,
-    (c, i) =>
+    signedIn((c, i) =>
       inControl(
         c.env,
-        FeedbackService.use((s) => s.comment(actor(c).userId, i.id, i.body)),
+        FeedbackService.use((s) => s.comment(c.actor.userId, i.id, i.body)),
         FeedbackService.Live,
       ),
+    ),
     {
       effects: {
         readOnly: false,
@@ -183,12 +189,13 @@ export const feedbackOperations = [
     "/api/feedback/reports",
     SubmitFeedbackReportInput,
     FeedbackReportSchema,
-    (c, i) =>
+    signedIn((c, i) =>
       inControl(
         c.env,
-        FeedbackHubService.use((s) => s.submitReport(actor(c).userId, i)),
+        FeedbackHubService.use((s) => s.submitReport(c.actor.userId, i)),
         FeedbackHubService.Live,
       ),
+    ),
     {
       effects: {
         readOnly: false,
@@ -206,12 +213,13 @@ export const feedbackOperations = [
     "/api/feedback/ratings",
     UpsertFeedbackRatingInput,
     FeedbackRatingSchema,
-    (c, i) =>
+    signedIn((c, i) =>
       inControl(
         c.env,
-        FeedbackHubService.use((s) => s.upsertRating(actor(c).userId, i)),
+        FeedbackHubService.use((s) => s.upsertRating(c.actor.userId, i)),
         FeedbackHubService.Live,
       ),
+    ),
     {
       effects: {
         readOnly: false,

@@ -2,7 +2,7 @@ import {
   configureObservability,
   readObservability,
   validateObservability,
-  type TelemetryMode,
+  isTelemetryMode,
 } from "./setup-observability";
 import { stdin } from "node:process";
 import { readFile, writeFile } from "node:fs/promises";
@@ -14,6 +14,7 @@ import {
   WorktreeState,
   redactDatabaseUrlsInText,
 } from "@tx-agent-kit/local-runtime";
+import { causeCode } from "@tx-agent-kit/local-runtime/errors";
 import { project } from "../project.config";
 import { command } from "./process";
 import {
@@ -26,7 +27,8 @@ import {
   setupPrompts,
   syncExecution,
   validateNative,
-  type Environment,
+  isEnvironment,
+  isNativeAuth,
   type NativeConfiguration,
 } from "./setup-lib";
 
@@ -119,7 +121,7 @@ async function main() {
     });
   } else if (action === "doctor") {
     const environment = flags.get("--environment") ?? "local";
-    if (!["local", "staging", "prod"].includes(environment)) {
+    if (!isEnvironment(environment)) {
       throw new Error("Choose --environment local|staging|prod");
     }
     if (environment === "local") {
@@ -134,7 +136,7 @@ async function main() {
     } else {
       const report = await runDeployedDoctor(
         root,
-        environment as "staging" | "prod",
+        environment,
         { connect: flags.has("--connect") },
       );
       emit(report);
@@ -165,9 +167,10 @@ async function main() {
       });
       process.exitCode = 2;
     } else {
-      const environment = (flags.get("--environment") ??
-        (prompt ? await prompt.environment() : "local")) as Environment;
-      if (!["local", "staging", "prod"].includes(environment)) {
+      const environment =
+        flags.get("--environment") ??
+        (prompt ? await prompt.environment() : "local");
+      if (!isEnvironment(environment)) {
         throw new Error("Choose --environment local|staging|prod");
       }
       const previousObservability = (await readObservability(root))
@@ -214,6 +217,14 @@ async function main() {
         if (!["yes", "no"].includes(tls)) {
           throw new Error("Choose --tls yes|no");
         }
+        const auth = await ask(
+          "--auth",
+          "Temporal authentication (none / api-key / mtls)",
+          previous?.auth ?? "none",
+        );
+        if (!isNativeAuth(auth)) {
+          throw new Error("Choose --auth none|api-key|mtls");
+        }
         settings = {
           address: await ask(
             "--address",
@@ -226,11 +237,7 @@ async function main() {
             previous?.namespace,
           ),
           tls: tls === "yes",
-          auth: (await ask(
-            "--auth",
-            "Temporal authentication (none / api-key / mtls)",
-            previous?.auth ?? "none",
-          )) as NativeConfiguration["auth"],
+          auth,
           dispatcherUrl: await ask(
             "--dispatcher-url",
             "Worker dispatcher URL",
@@ -281,14 +288,15 @@ async function main() {
                 ]
               : []),
           ];
-          for (const [file, references] of [
+          const templateFields: [string, string[]][] = [
             [`.env.temporal.${target}`, fields],
             [`.env.${environment}`, ["NATIVE_BRIDGE_SECRET"]],
-          ] as [string, string[]][]) {
+          ];
+          for (const [file, references] of templateFields) {
             if (environment === "local" && file === ".env.local") continue;
             const path = join(root, file);
             const existing = await readFile(path, "utf8").catch((error) => {
-              if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+              if (causeCode(error) === "ENOENT") return "";
               throw error;
             });
             templates.set(
@@ -305,10 +313,13 @@ async function main() {
         await syncExecution(root, execution);
         for (const [path, text] of templates) await writeFile(path, text);
         await command("pnpm", ["db:generate"], root, flags.has("--json"));
+        if (!isTelemetryMode(telemetryMode)) {
+          throw new Error("Choose --observability console|local|gcp|off");
+        }
         const telemetry = await configureObservability(
           root,
           environment,
-          telemetryMode as TelemetryMode,
+          telemetryMode,
           telemetryEndpoint,
         );
         if (prompt) {

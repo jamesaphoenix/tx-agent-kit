@@ -64,6 +64,15 @@ class HttpResponseError extends Data.TaggedError("HttpResponseError")<{
 }> {
   readonly code = "unavailable";
 }
+const ERROR_CODE_BY_STATUS: ReadonlyMap<number, string> = new Map([
+  [400, "invalid"],
+  [401, "unauthorized"],
+  [403, "forbidden"],
+  [404, "not_found"],
+  [409, "conflict"],
+  [429, "rate_limited"],
+]);
+
 const requests = Metric.counter("http.server.requests", { incremental: true });
 const duration = Metric.histogram("http.server.duration", {
   boundaries: [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000, 30000],
@@ -137,16 +146,7 @@ export async function observeHttp(
         ? {}
         : {
             "error.code":
-              (
-                {
-                  400: "invalid",
-                  401: "unauthorized",
-                  403: "forbidden",
-                  404: "not_found",
-                  409: "conflict",
-                  429: "rate_limited",
-                } as Record<number, string>
-              )[response.status] ??
+              ERROR_CODE_BY_STATUS.get(response.status) ??
               (response.status >= 500 ? "unavailable" : "http_error"),
           }),
     };
@@ -180,15 +180,16 @@ export async function observeHttp(
           trace: carrier,
         }),
       );
-      if (response.body !== null) {
-        yield* Effect.promise(() => response.body!.cancel().catch(() => {}));
+      const { body } = response;
+      if (body !== null) {
+        yield* Effect.promise(() => body.cancel().catch(() => {}));
       }
       const errorHeaders = new Headers({
         "content-type": "application/json",
       });
       if (carrier) {
         errorHeaders.set("traceparent", carrier.traceparent);
-        errorHeaders.set("x-request-id", carrier.traceparent.split("-")[1]!);
+        errorHeaders.set("x-request-id", carrier.traceparent.split("-")[1]);
       }
       response = new Response(
         JSON.stringify({
@@ -202,7 +203,7 @@ export async function observeHttp(
     const responseHeaders = new Headers(response.headers);
     if (carrier) {
       responseHeaders.set("traceparent", carrier.traceparent);
-      responseHeaders.set("x-request-id", carrier.traceparent.split("-")[1]!);
+      responseHeaders.set("x-request-id", carrier.traceparent.split("-")[1]);
     }
     return new Response(response.body, {
       status: response.status,

@@ -28,10 +28,11 @@ export function enqueuePendingEvents(
           databaseId,
         }),
       );
+    const dispatch = env.NATIVE_DISPATCH;
     if (
       env.TEMPORAL_ENABLED === "true" &&
       env.NATIVE_TRANSPORT === "queue" &&
-      env.NATIVE_DISPATCH
+      dispatch
     ) {
       const native = yield* attempt(() =>
         database
@@ -43,7 +44,7 @@ export function enqueuePendingEvents(
       );
       for (const row of native.results)
         yield* attempt(() =>
-          env.NATIVE_DISPATCH!.send({
+          dispatch.send({
             eventId: row.id,
             tenantId: row.tenant_id,
             databaseId,

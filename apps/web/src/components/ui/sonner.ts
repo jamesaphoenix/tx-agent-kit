@@ -85,7 +85,7 @@ const toastClass = cn(
   "z-[calc(1000-var(--toast-index))] h-[var(--height)] data-[expanded]:h-[var(--toast-height)]",
   "[transform:translateY(calc(var(--toast-index)*-1*var(--gap)))_scale(calc(1-var(--toast-index)*0.05))] data-[expanded]:[transform:translateY(var(--offset-y))]",
   "data-[starting-style]:opacity-0 data-[starting-style]:[transform:translateY(100%)]!",
-  "data-[ending-style]:opacity-0 data-[ending-style]:[transform:translateY(100%)]! data-[expanded]:data-[ending-style]:[transform:translateY(calc(var(--offset-y)+100%))]!",
+  "data-[ending-style]:opacity-0 data-[ending-style]:[transform:translateY(100%)] data-[expanded]:data-[ending-style]:[transform:translateY(calc(var(--offset-y)+100%))]!",
   "data-[limited]:pointer-events-none data-[limited]:opacity-0",
   "[transition:transform_400ms,opacity_400ms,height_400ms,box-shadow_200ms]",
   "after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']"

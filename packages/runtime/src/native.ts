@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
 
 export const NativeTargetSchema = Schema.Literals([
   "rendering",
@@ -26,13 +26,8 @@ export const nativeEventTypes = new Set([
   "native.completed",
 ]);
 
-const decodeNativeMessageOption =
-  Schema.decodeUnknownOption(NativeMessageSchema);
-
-// unknown-input: user/API event references are validated before dispatch.
-export function validNativeMessage(value: unknown): value is NativeMessage {
-  return Option.isSome(decodeNativeMessageOption(value));
-}
+/** Event references from user/API input are checked with the schema before dispatch. */
+export const validNativeMessage = Schema.is(NativeMessageSchema);
 
 /** Constant-time digest comparison also avoids leaking secret length. */
 export async function bridgeAuthorized(

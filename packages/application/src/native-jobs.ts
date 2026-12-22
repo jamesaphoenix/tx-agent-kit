@@ -1,6 +1,6 @@
 import { Credits, Metering } from "@tx-agent-kit/credits";
-import { NativeJobs, type NativeJobRow } from "@tx-agent-kit/native-jobs";
-import { Outbox } from "@tx-agent-kit/outbox";
+import { NativeJobSchema, NativeJobs } from "@tx-agent-kit/native-jobs";
+import { Outbox, TraceContextSchema } from "@tx-agent-kit/outbox";
 import {
   attempt,
   failure,
@@ -10,10 +10,9 @@ import {
   type DomainError,
   type EdgeEnv,
   type NativeMessage,
-  type TraceCarrier,
 } from "@tx-agent-kit/runtime";
 import type { TenantPlacement } from "@tx-agent-kit/tenancy";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { inTenant, inTenantDatabase, withTenantLayer } from "./context";
 import { NativeTenantServices } from "./layers";
 import { pricingPolicy } from "./pricing";
@@ -201,23 +200,26 @@ export function pushNativeEvent(env: EdgeEnv, message: NativeMessage) {
         const outbox = yield* Outbox;
         const [receipt] = yield* outbox.delivery(message.eventId, "temporal");
         if (receipt?.status === "accepted") return { ok: true };
-        if (!env.NATIVE_DISPATCH)
+        const dispatch = env.NATIVE_DISPATCH;
+        if (!dispatch)
           return yield* failure("unavailable", "Native dispatch Queue is missing");
-        yield* attempt(() => env.NATIVE_DISPATCH!.send(message));
+        yield* attempt(() => dispatch.send(message));
         return { ok: true };
       }),
   );
 }
 
-export type NativeDispatch = {
-  event: {
-    id: string;
-    type: string;
-    traceContext?: TraceCarrier | null;
-  };
-  job: NativeJobRow;
-  databaseId: string;
-};
+/** A native job with the outbox event that drives it; also the native bridge's "load" response body. */
+export const NativeDispatchSchema = Schema.Struct({
+  event: Schema.Struct({
+    id: Schema.String,
+    type: Schema.String,
+    traceContext: Schema.optionalKey(Schema.NullOr(TraceContextSchema)),
+  }),
+  job: NativeJobSchema,
+  databaseId: Schema.String,
+});
+export type NativeDispatch = typeof NativeDispatchSchema.Type;
 
 export function failNativeDelivery(
   env: DatabaseEnv,

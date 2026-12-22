@@ -18,13 +18,13 @@ export class RemoteTransportError extends Schema.TaggedError<RemoteTransportErro
   },
 ) {}
 
-export const CliProfileSchema = Schema.Struct({
+const CliProfileSchema = Schema.Struct({
   url: Schema.String,
   token: Schema.String,
 });
-export type CliProfile = typeof CliProfileSchema.Type;
+type CliProfile = typeof CliProfileSchema.Type;
 
-export interface CliOperation {
+interface CliOperation {
   readonly id: string;
   readonly command: string;
   readonly method: "GET" | "POST" | "PATCH" | "DELETE";
@@ -43,6 +43,12 @@ export interface CliOperation {
   readonly output: Schema.Top;
 }
 
+/** Operation inputs are plain JSON structs: a validated input re-read as a JSON record. */
+export const JsonInputRecordSchema = Schema.Record(
+  Schema.String,
+  Schema.UndefinedOr(Schema.Json),
+);
+
 const RemoteErrorBodySchema = Schema.Struct({
   code: Schema.optional(Schema.String),
   message: Schema.optional(Schema.String),
@@ -60,10 +66,10 @@ const DeviceCodeResponseSchema = Schema.Struct({
   access_token: Schema.optional(Schema.String),
 });
 
-export const isCliExposed = (operation: CliOperation): boolean =>
+const isCliExposed = (operation: CliOperation): boolean =>
   !operation.surfaces?.cli && !operation.protocol && !operation.surfaces?.api;
 
-export const validateProfileName = (
+const validateProfileName = (
   name: string,
 ): Effect.Effect<string, RemoteTransportError> =>
   /^[a-z][a-z0-9-]*$/.test(name)
@@ -75,7 +81,7 @@ export const validateProfileName = (
         }),
       );
 
-export const validateProfileOrigin = (
+const validateProfileOrigin = (
   rawUrl: string,
 ): Effect.Effect<string, RemoteTransportError> =>
   Effect.gen(function* () {
@@ -260,9 +266,10 @@ export const executeInternalRemoteOperation = (
   rawInput: Readonly<Record<string, JsonValue | undefined>>,
 ): Effect.Effect<JsonValue, RemoteTransportError, HttpClient.HttpClient> =>
   Effect.gen(function* () {
-    const validated = yield* Schema.decodeUnknownEffect(operation.input)(
+    const validatedRecord = yield* Schema.decodeUnknownEffect(operation.input)(
       rawInput,
     ).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(JsonInputRecordSchema)),
       Effect.mapError(
         (error) =>
           new RemoteTransportError({
@@ -272,9 +279,6 @@ export const executeInternalRemoteOperation = (
           }),
       ),
     );
-    const validatedRecord = validated as Readonly<
-      Record<string, JsonValue | undefined>
-    >;
     const { url, pathKeys } = yield* buildOperationUrl(
       baseUrl,
       operation,

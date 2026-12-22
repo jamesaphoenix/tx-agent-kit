@@ -7,7 +7,6 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 const root = process.cwd();
 const boundary = resolve(root, "apps/cli/src/local.ts");
-const nativeBoundary = resolve(root, "packages/runtime/src/native.ts");
 const core = resolve(root, "packages/domains/notes/src/service.ts");
 
 new RuleTester({ cwd: root }).run("validated-input", rule, {
@@ -18,14 +17,6 @@ new RuleTester({ cwd: root }).run("validated-input", rule, {
       code: "// unknown-input: API input is decoded immediately.\nfunction decode(raw: unknown) { return Schema.decodeUnknownSync(Input)(raw); }",
     },
     {
-      filename: resolve(root, "apps/api/src/native-bridge.ts"),
-      code: "async function handle(request: Request) {\n// unknown-input: API JSON is validated before use.\nlet body: unknown = await request.json(); if (!validNativeMessage(body)) return; deliver(body); }",
-    },
-    {
-      filename: nativeBoundary,
-      code: "// unknown-input: user/API event references are validated before dispatch.\nexport function validNativeMessage(value: unknown): value is { id: string } { return typeof value === 'object' && value !== null && 'id' in value; }",
-    },
-    {
       filename: resolve(root, "apps/api/src/handler.ts"),
       code: `import { HttpApiBuilder } from "effect/http-api";
         export const group = HttpApiBuilder.group(EdgeApi, "notes", (handlers) =>
@@ -34,6 +25,12 @@ new RuleTester({ cwd: root }).run("validated-input", rule, {
     },
   ],
   invalid: [
+    // A hand-written guard is not a decoder.
+    {
+      filename: boundary,
+      code: "// unknown-input: API input.\nfunction isNote(value: unknown): value is { id: string } { return typeof value === 'object' && value !== null && 'id' in value; }",
+      errors: 1,
+    },
     {
       filename: core,
       code: "type Payload = Record<string, unknown>;",

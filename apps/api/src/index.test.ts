@@ -1,6 +1,5 @@
 import { createMcpFetchHandler } from "@tx-agent-kit/mcp";
 import {
-  DatabaseBinding,
   createInMemoryRateLimiter,
   createMemoryKv,
   createMemoryObjectStore,
@@ -8,6 +7,7 @@ import {
   createNoopWorkflow,
   type AppEnv,
 } from "@tx-agent-kit/runtime";
+import { offlineDatabase } from "@tx-agent-kit/runtime/testing";
 import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
@@ -33,7 +33,7 @@ const emptyQueryChain = {
   limit: async () => [],
 };
 const unusedDb = Object.assign(
-  Object.create(DatabaseBinding.prototype) as DatabaseBinding,
+  offlineDatabase(),
   {
     client: {
       select: () => emptyQueryChain,
@@ -648,13 +648,15 @@ describe("Node HTTP API server", () => {
         streamCancelled = true;
       },
     });
+    // Node needs duplex for a stream body; the DOM RequestInit type does not list it yet.
+    const streamingInit = {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: oversizedStream,
+      duplex: "half",
+    };
     const streamingOversizedNative = await handler(
-      new Request("http://127.0.0.1/api/internal/native/load", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: oversizedStream,
-        duplex: "half",
-      } as RequestInit),
+      new Request("http://127.0.0.1/api/internal/native/load", streamingInit),
     );
     expect(streamingOversizedNative.status).toBe(413);
     expect(streamCancelled).toBe(true);
@@ -757,7 +759,7 @@ describe("Node HTTP API server", () => {
               if (new URL(innerReq.url).pathname === "/api/capabilities") {
                 return Promise.resolve(Response.json([createOrgCapability]));
               }
-              return mcpEnv.fetch!(innerReq);
+              return mcpEnv.fetch ? mcpEnv.fetch(innerReq) : fetch(innerReq);
             },
           }),
       },

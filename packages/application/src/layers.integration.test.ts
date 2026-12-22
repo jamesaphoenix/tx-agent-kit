@@ -3,7 +3,7 @@ import { EmailDelivery } from "@tx-agent-kit/email";
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";
-import { expect, it } from "vitest";
+import { assert, expect, it } from "vitest";
 import { createApplication } from "./application";
 import { inTenant } from "./context";
 
@@ -124,9 +124,10 @@ it("allows token-only unsubscribe without granting anonymous tenant access", asy
     .bind(org.id, preference.id)
     .first<{ token: string }>();
   expect(stored?.token).toBeTruthy();
+  assert.exists(stored);
   await expect(
     run(
-      app.execute("unsubscribe", { tenantId: org.id, token: stored!.token }),
+      app.execute("unsubscribe", { tenantId: org.id, token: stored.token }),
     ),
   ).resolves.toEqual({ ok: true });
   expect(

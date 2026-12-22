@@ -59,7 +59,12 @@ import {
   SubmitFeedbackReportInput,
   UpsertFeedbackRatingInput,
 } from "@tx-agent-kit/feedback/api";
-import { NativeJobSchema, RequestNativeJob } from "@tx-agent-kit/native-jobs/api";
+import {
+  NativeJobSchema,
+  NativeJobTargetSchema,
+  RequestNativeJob,
+  type NativeJobRow,
+} from "@tx-agent-kit/native-jobs/api";
 import {
   InvitationSchema,
   MemberSchema,
@@ -110,6 +115,8 @@ export {
   FeedbackTriageUpdateRequestSchema,
   FeedbackTriageUpdateResponseSchema,
   MeteredActionPublicSchema,
+  NativeJobSchema,
+  NativeJobTargetSchema,
   PrivateFeedbackItemsResponseSchema,
   PrivateFeedbackRankingsResponseSchema,
   PrivateFeedbackSummaryResponseSchema,
@@ -120,6 +127,7 @@ export {
   SubmitFeedbackReportInput,
   SubscriptionPublicSchema,
   UpsertFeedbackRatingInput,
+  type NativeJobRow,
 };
 
 export const ApiId = Schema.String.pipe(
@@ -1360,13 +1368,14 @@ export const makeEdgeClient = (
         Layer.provide(Layer.succeed(FetchHttpClient.Fetch, options.fetch)),
       )
     : FetchHttpClient.layer;
+  const headers = options?.headers;
   const clientEffect = HttpApiClient.make(EdgeApi, {
     baseUrl,
-    ...(options?.headers
+    ...(headers
       ? {
           transformClient: (client) =>
             HttpClient.mapRequest(client, (request) =>
-              HttpClientRequest.setHeaders(request, options.headers!),
+              HttpClientRequest.setHeaders(request, headers),
             ),
         }
       : {}),
@@ -1580,34 +1589,46 @@ export interface McpToolDefinition {
   };
 }
 
-interface OpenApiParameter {
-  readonly in: string;
-  readonly name: string;
-  readonly required?: boolean;
-  readonly schema?: Schema.JsonObject;
-}
+// Only the parts of the generated OpenAPI document that MCP tool derivation reads.
+const OpenApiParameterSpec = Schema.Struct({
+  in: Schema.String,
+  name: Schema.String,
+  required: Schema.optionalKey(Schema.Boolean),
+  schema: Schema.optionalKey(Schema.JsonObject),
+});
 
-interface OpenApiOperationSpec {
-  readonly operationId?: string;
-  readonly description?: string;
-  readonly parameters?: readonly OpenApiParameter[];
-  readonly requestBody?: {
-    readonly content?: {
-      readonly "application/json"?: {
-        readonly schema?: Schema.JsonObject;
-      };
-    };
-  };
-}
+const OpenApiOperationSpec = Schema.Struct({
+  operationId: Schema.optionalKey(Schema.String),
+  description: Schema.optionalKey(Schema.String),
+  parameters: Schema.optionalKey(Schema.Array(OpenApiParameterSpec)),
+  requestBody: Schema.optionalKey(
+    Schema.Struct({
+      content: Schema.optionalKey(
+        Schema.Struct({
+          "application/json": Schema.optionalKey(
+            Schema.Struct({ schema: Schema.optionalKey(Schema.JsonObject) }),
+          ),
+        }),
+      ),
+    }),
+  ),
+});
 
-interface OpenApiDocumentSpec {
-  readonly paths?: Readonly<
-    Record<string, Readonly<Record<string, OpenApiOperationSpec>>>
-  >;
-  readonly components?: {
-    readonly schemas?: Readonly<Record<string, Schema.JsonObject>>;
-  };
-}
+const OpenApiDocumentSpec = Schema.Struct({
+  paths: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Record(Schema.String, OpenApiOperationSpec),
+    ),
+  ),
+  components: Schema.optionalKey(
+    Schema.Struct({
+      schemas: Schema.optionalKey(
+        Schema.Record(Schema.String, Schema.JsonObject),
+      ),
+    }),
+  ),
+});
 
 const isJsonObject = (
   value: Schema.Json | undefined,
@@ -1651,9 +1672,7 @@ export const deriveMcpTools = (
   catalog: readonly OperationCatalogEntry[] = operationCatalog,
 ): readonly McpToolDefinition[] => {
   const raw = OpenApi.fromApi(EdgeApi);
-  const spec = Schema.decodeUnknownSync(Schema.JsonObject)(
-    raw,
-  ) as OpenApiDocumentSpec;
+  const spec = Schema.decodeUnknownSync(OpenApiDocumentSpec)(raw);
   const components = spec.components?.schemas ?? {};
   const byId = new Map(catalog.map((item) => [item.id, item]));
   const tools: McpToolDefinition[] = [];

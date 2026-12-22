@@ -46,12 +46,12 @@ function tokenizePostgresOptions(options: string): string[] {
   let quote: '"' | "'" | null = null;
 
   for (let i = 0; i < options.length; i++) {
-    const ch = options[i]!;
+    const ch = options[i];
     if (quote !== null) {
       current += ch;
       if (ch === quote) {
         if (quote === '"' && options[i + 1] === '"') {
-          current += options[++i]!;
+          current += options[++i];
         } else {
           quote = null;
         }
@@ -59,7 +59,7 @@ function tokenizePostgresOptions(options: string): string[] {
       continue;
     }
     if (ch === "\\" && i + 1 < options.length) {
-      current += options[++i]!;
+      current += options[++i];
       continue;
     }
     if (ch === '"' || ch === "'") {
@@ -88,12 +88,12 @@ function splitCommaSeparatedSchemas(value: string): string[] {
   let quote: '"' | "'" | null = null;
 
   for (let i = 0; i < value.length; i++) {
-    const ch = value[i]!;
+    const ch = value[i];
     if (quote !== null) {
       current += ch;
       if (ch === quote) {
         if (quote === '"' && value[i + 1] === '"') {
-          current += value[++i]!;
+          current += value[++i];
         } else {
           quote = null;
         }
@@ -142,11 +142,11 @@ function extractEffectiveSearchPath(
   let rawSearchPath: string | undefined;
 
   for (let i = 0; i < tokens.length; i++) {
-    const token = stripMatchingOuterQuotes(tokens[i]!).trim();
+    const token = stripMatchingOuterQuotes(tokens[i]).trim();
     let matchedValue: string | undefined;
 
     if (token === "-c" && i + 1 < tokens.length) {
-      const next = stripMatchingOuterQuotes(tokens[++i]!).trim();
+      const next = stripMatchingOuterQuotes(tokens[++i]).trim();
       const m = /^search_path\s*=\s*(.*)$/i.exec(next);
       if (m) {
         matchedValue = m[1] ?? "";
@@ -167,9 +167,9 @@ function extractEffectiveSearchPath(
       while (
         matchedValue.trimEnd().endsWith(",") &&
         i + 1 < tokens.length &&
-        !tokens[i + 1]!.startsWith("-")
+        !tokens[i + 1].startsWith("-")
       ) {
-        matchedValue += tokens[++i]!;
+        matchedValue += tokens[++i];
       }
       rawSearchPath = matchedValue;
     }

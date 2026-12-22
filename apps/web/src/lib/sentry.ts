@@ -1,4 +1,5 @@
 import { project } from "@tx-agent-kit/config";
+import { firstText, readWebEnv } from "./web-env";
 
 export interface WebSentryEnv {
   readonly dsn?: string;
@@ -37,29 +38,17 @@ function readWebSentryEnv(): WebSentryEnv {
   if (envOverride !== null) {
     return envOverride;
   }
-  const metaEnv = import.meta.env as Record<string, string | boolean | undefined>;
-  const rawDsn =
-    typeof metaEnv.VITE_SENTRY_DSN === "string"
-      ? metaEnv.VITE_SENTRY_DSN.trim()
-      : "";
-  const rawEnvironment =
-    typeof metaEnv.VITE_SENTRY_ENVIRONMENT === "string" &&
-    metaEnv.VITE_SENTRY_ENVIRONMENT.trim().length > 0
-      ? metaEnv.VITE_SENTRY_ENVIRONMENT.trim()
-      : typeof metaEnv.VITE_ENVIRONMENT === "string" &&
-          metaEnv.VITE_ENVIRONMENT.trim().length > 0
-        ? metaEnv.VITE_ENVIRONMENT.trim()
-        : typeof metaEnv.MODE === "string" && metaEnv.MODE.trim().length > 0
-          ? metaEnv.MODE.trim()
-          : "development";
-  const spotlight =
-    typeof metaEnv.VITE_SENTRY_SPOTLIGHT === "string" &&
-    metaEnv.VITE_SENTRY_SPOTLIGHT.trim().toLowerCase() === "true";
-
+  const env = readWebEnv();
+  const dsn = firstText(env.VITE_SENTRY_DSN);
   return {
-    ...(rawDsn.length > 0 ? { dsn: rawDsn } : {}),
-    environment: rawEnvironment,
-    spotlight,
+    ...(dsn ? { dsn } : {}),
+    environment:
+      firstText(
+        env.VITE_SENTRY_ENVIRONMENT,
+        env.VITE_ENVIRONMENT,
+        env.MODE,
+      ) ?? "development",
+    spotlight: env.VITE_SENTRY_SPOTLIGHT?.trim().toLowerCase() === "true",
   };
 }
 

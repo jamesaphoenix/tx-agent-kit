@@ -142,7 +142,7 @@ export class LocalInfra extends Context.Service<
           const entries = yield* fs.readDirectory(dir).pipe(
             Effect.catch((error) =>
               isPlatformNotFound(error)
-                ? Effect.succeed([] as string[])
+                ? Effect.succeed<ReadonlyArray<string>>([])
                 : Effect.fail(
                     new LocalRuntimeError({
                       code: "FS_READDIR_FAILED",
@@ -379,7 +379,7 @@ export class LocalInfra extends Context.Service<
                 new ReadinessTimeoutError({
                   label: "local-endpoint",
                   url,
-                  message: causeMessage(cause as Error),
+                  message: causeMessage(cause),
                 }),
             }).pipe(Effect.result);
             if (check._tag === "Success") return;
@@ -403,11 +403,12 @@ export class LocalInfra extends Context.Service<
       > =>
         Effect.gen(function* () {
           const context = yield* ensureWorktreeContext(root);
-          const postgresUrls = yield* configureLocalPostgresEnv(root);
           yield* processes.runCommand("pnpm", ["db:migrate:local"], {
             cwd: root,
             stderrOnly: true,
           });
+          // Migrating (re)starts Postgres, which can change its port, so read the URLs afterwards.
+          const postgresUrls = yield* configureLocalPostgresEnv(root);
           return {
             context,
             postgresUrls,

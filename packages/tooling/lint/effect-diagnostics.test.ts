@@ -4,11 +4,49 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile, rm } from "node:fs/promis
 import { resolve, join } from "node:path";
 import { createRequire } from "node:module";
 import { spawn, spawnSync } from "node:child_process";
+import { Schema } from "effect";
 const root = resolve(import.meta.dirname, "../../..");
 const require = createRequire(import.meta.url);
 const cli = require.resolve("@effect/language-service/cli.js");
 const tsc = require.resolve("typescript/lib/tsc.js");
 const tsserver = require.resolve("typescript/lib/tsserver.js");
+const decodeTsconfig = Schema.decodeSync(Schema.fromJsonString(
+  Schema.Struct({
+    compilerOptions: Schema.Struct({
+      plugins: Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          diagnostics: Schema.optionalKey(Schema.Boolean),
+          diagnosticSeverity: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+        }),
+      ),
+    }),
+  }),
+));
+const decodeManifest = Schema.decodeSync(Schema.fromJsonString(
+  Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) }),
+));
+const decodeReport = Schema.decodeSync(Schema.fromJsonString(
+  Schema.Struct({
+    diagnostics: Schema.Array(Schema.Struct({ name: Schema.String, severity: Schema.String })),
+    summary: Schema.Struct({
+      filesChecked: Schema.Number,
+      errors: Schema.Number,
+      warnings: Schema.Number,
+    }),
+  }),
+));
+const ServerMessage = Schema.Struct({
+  type: Schema.String,
+  request_seq: Schema.optionalKey(Schema.Number),
+  command: Schema.optionalKey(Schema.String),
+  success: Schema.optionalKey(Schema.Boolean),
+  // Each command and event has its own body shape; the test only matches on the diagnostics one.
+  body: Schema.optionalKey(Schema.Json),
+  message: Schema.optionalKey(Schema.String),
+});
+type ServerMessage = typeof ServerMessage.Type;
+const decodeServerMessage = Schema.decodeSync(Schema.fromJsonString(ServerMessage));
 let fixture: string;
 let input: string;
 let config: string;
@@ -32,24 +70,18 @@ beforeAll(async () => {
 });
 afterAll(() => rm(fixture, { recursive: true, force: true }));
 it("enforces only diagnostics supported by the installed plugin for Effect 4", async () => {
-  const current = JSON.parse(
+  const current = decodeTsconfig(
     await readFile(join(root, "tsconfig.json"), "utf8"),
-  ) as {
-    compilerOptions: {
-      plugins: {
-        name: string;
-        diagnostics: boolean;
-        diagnosticSeverity: Record<string, string>;
-      }[];
-    };
-  };
+  );
   const plugin = current.compilerOptions.plugins.find(
     (p) => p.name === "@effect/language-service",
-  )!;
+  );
+  if (plugin === undefined) throw new Error("tsconfig.json has no @effect/language-service plugin");
   expect(plugin.diagnostics).toBe(true);
-  const manifest = JSON.parse(
+  const diagnosticSeverity = plugin.diagnosticSeverity ?? {};
+  const manifest = decodeManifest(
     await readFile(join(root, "package.json"), "utf8"),
-  ) as { scripts: Record<string, string> };
+  );
   expect(manifest.scripts.lint).toContain("pnpm lint:effect");
   expect(manifest.scripts["lint:effect"]).toContain("--strict");
   expect(manifest.scripts["lint:effect"]).toContain("--max-old-space-size=4096");
@@ -78,7 +110,7 @@ it("enforces only diagnostics supported by the installed plugin for Effect 4", a
       .filter((match) => match[2].endsWith("<td>✓</td>"))
       .map((match) => match[1]),
   );
-  for (const [name, severity] of Object.entries(plugin.diagnosticSeverity)) {
+  for (const [name, severity] of Object.entries(diagnosticSeverity)) {
     if (severity !== "off")
       expect(supported.has(name), `${name} must support v4`).toBe(true);
   }
@@ -102,7 +134,7 @@ it("enforces only diagnostics supported by the installed plugin for Effect 4", a
     "schemaStructWithTag",
     "globalConsoleInEffect",
   ])
-    expect(plugin.diagnosticSeverity[name]).toBe("error");
+    expect(diagnosticSeverity[name]).toBe("error");
 });
 it("fails CI for a floating Effect that ordinary TypeScript accepts, and accepts the corrected program", async () => {
   const ordinary = spawnSync(
@@ -127,10 +159,7 @@ it("fails CI for a floating Effect that ordinary TypeScript accepts, and accepts
     { cwd: root, encoding: "utf8", timeout: 30000 },
   );
   expect(bad.status, bad.stderr || bad.stdout).toBe(1);
-  const report = JSON.parse(bad.stdout) as {
-    diagnostics: { name: string; severity: string }[];
-    summary: { filesChecked: number; errors: number };
-  };
+  const report = decodeReport(bad.stdout);
   expect(report.summary.filesChecked).toBe(1);
   expect(report.summary.errors).toBe(1);
   expect(report.diagnostics).toContainEqual(
@@ -162,23 +191,13 @@ it("fails CI for a floating Effect that ordinary TypeScript accepts, and accepts
     { cwd: root, encoding: "utf8", timeout: 30000 },
   );
   expect(good.status, good.stderr || good.stdout).toBe(0);
-  const correctedReport = JSON.parse(good.stdout) as {
-    summary: { filesChecked: number; errors: number; warnings: number };
-  };
+  const correctedReport = decodeReport(good.stdout);
   expect(correctedReport.summary).toMatchObject({
     filesChecked: 1,
     errors: 0,
     warnings: 0,
   });
 }, 90000);
-interface ServerMessage {
-  type: string;
-  request_seq?: number;
-  command?: string;
-  success?: boolean;
-  body?: { code: number; text: string }[];
-  message?: string;
-}
 it("loads the real tsserver plugin and reports the same floating Effect in editors", async () => {
   const server = spawn(
     process.execPath,
@@ -226,9 +245,9 @@ it("loads the real tsserver plugin and reports the same floating Effect in edito
       const end = boundary + 4 + length;
       if (pending.length < end) return;
       try {
-        const message = JSON.parse(
+        const message = decodeServerMessage(
           pending.subarray(boundary + 4, end).toString(),
-        ) as ServerMessage;
+        );
         if (message.type === "response" && message.request_seq) {
           const request = requests.get(message.request_seq);
           requests.delete(message.request_seq);

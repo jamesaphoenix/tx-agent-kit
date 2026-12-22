@@ -1,4 +1,4 @@
-import type { DatabaseEnv } from "@tx-agent-kit/runtime";
+import { offlineDatabase } from "@tx-agent-kit/runtime/testing";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -13,9 +13,9 @@ describe("NativeDatabasePools", () => {
     const disposed: string[] = [];
     const open = vi.fn((urls: NativeDatabaseUrls) => {
       const env = {
-        CONTROL_DB: {} as DatabaseEnv["CONTROL_DB"],
-        SHARD_0: {} as DatabaseEnv["SHARD_0"],
-        SHARD_1: {} as DatabaseEnv["SHARD_1"],
+        CONTROL_DB: offlineDatabase(),
+        SHARD_0: offlineDatabase(),
+        SHARD_1: offlineDatabase(),
       };
       return {
         env,

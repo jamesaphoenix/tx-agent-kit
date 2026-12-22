@@ -92,6 +92,8 @@ export const op = <
       );
     });
 
+  const isInput = Schema.is(Schema.toType(input));
+
   return {
     id,
     command,
@@ -119,6 +121,17 @@ export const op = <
       idempotent: method === "GET" || method === "DELETE",
     },
     runDecoded,
+    /**
+     * Run with input an outer typed boundary already decoded. Callers holding the operation union
+     * cannot name its input type, so the value is narrowed with the schema's guard, not cast.
+     */
+    runChecked: (
+      context: ApplicationContext,
+      value: object,
+    ): Effect.Effect<O, DomainError> =>
+      isInput(value)
+        ? runDecoded(context, value)
+        : Effect.fail(failure("invalid", "Operation input does not match its schema")),
     // unknown-input: raw user/API input is decoded once before invoking the typed handler.
     execute: (context: ApplicationContext, raw: unknown) =>
       Effect.gen(function* () {

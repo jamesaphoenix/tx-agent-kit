@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 import {
   createInMemoryRateLimiter,
   createMemoryKv,
@@ -37,10 +37,10 @@ describe("Pure Node runtime env adapters", () => {
       customMetadata: { contentType: "text/plain" },
     });
     const textObj = await store.get("hello.txt");
-    expect(textObj).not.toBeNull();
-    expect(await textObj!.text()).toBe("hello world");
-    expect(textObj!.customMetadata).toEqual({ contentType: "text/plain" });
-    expect(new Uint8Array(await textObj!.arrayBuffer())).toEqual(
+    assert(textObj);
+    expect(await textObj.text()).toBe("hello world");
+    expect(textObj.customMetadata).toEqual({ contentType: "text/plain" });
+    expect(new Uint8Array(await textObj.arrayBuffer())).toEqual(
       new TextEncoder().encode("hello world"),
     );
 
@@ -53,7 +53,8 @@ describe("Pure Node runtime env adapters", () => {
     });
     await store.put("bin", stream);
     const binObj = await store.get("bin");
-    expect(new Uint8Array(await binObj!.arrayBuffer())).toEqual(
+    assert(binObj);
+    expect(new Uint8Array(await binObj.arrayBuffer())).toEqual(
       new Uint8Array([1, 2, 3, 4]),
     );
 

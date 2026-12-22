@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import {
   AppApi,
   EdgeApi,
@@ -9,7 +9,7 @@ import {
   operationCatalog,
 } from "./api";
 import { evaluateOperationAccess } from "./authorization";
-import { operations } from "./operations";
+import { operations, operationsById } from "./operations";
 
 describe("@tx-agent-kit/application/api", () => {
   it("keeps operationCatalog aligned with the server operation registry", () => {
@@ -22,14 +22,14 @@ describe("@tx-agent-kit/application/api", () => {
 
     for (const [id, op] of serverById) {
       const entry = catalogById.get(id);
-      expect(entry, `Missing catalog entry for ${id}`).toBeDefined();
-      expect(entry!.group).toBe(op.group);
-      expect(entry!.method).toBe(op.method);
-      expect(entry!.path).toBe(op.path);
-      expect(entry!.access).toBe(op.access);
-      expect(entry!.effects).toEqual(op.effects);
-      expect(entry!.module).toBe(op.module);
-      expect(entry!.protocol).toBe(op.protocol);
+      assert.exists(entry, `Missing catalog entry for ${id}`);
+      expect(entry.group).toBe(op.group);
+      expect(entry.method).toBe(op.method);
+      expect(entry.path).toBe(op.path);
+      expect(entry.access).toBe(op.access);
+      expect(entry.effects).toEqual(op.effects);
+      expect(entry.module).toBe(op.module);
+      expect(entry.protocol).toBe(op.protocol);
     }
   });
 
@@ -40,7 +40,7 @@ describe("@tx-agent-kit/application/api", () => {
     const creditBalance = tools.find(
       (tool) => tool.name === "credits_getCreditAccount",
     );
-    expect(creditBalance).toBeDefined();
+    assert.exists(creditBalance);
     expect(creditBalance).toMatchObject({
       operation: "getCreditAccount",
       method: "GET",
@@ -52,7 +52,7 @@ describe("@tx-agent-kit/application/api", () => {
         openWorldHint: true,
       },
     });
-    expect(creditBalance!.inputSchema.required).toContain("tenantId");
+    expect(creditBalance.inputSchema.required).toContain("tenantId");
 
     // Protocol endpoints are excluded from MCP tools.
     expect(tools.some((tool) => tool.operation === "health")).toBe(false);
@@ -72,7 +72,7 @@ describe("@tx-agent-kit/application/api", () => {
     expect(AppApi).toBe(EdgeApi);
     expect(makeAppClient).toBe(makeEdgeClient);
     expect(EdgeApi.identifier).toBe("edge-api");
-    const mockFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const mockFetch = vi.fn<typeof globalThis.fetch>(async (_input, init) => {
       const headers = new Headers(init?.headers);
       expect(headers.get("authorization")).toBe("Bearer test-token");
       return Response.json({ ok: true });
@@ -81,7 +81,7 @@ describe("@tx-agent-kit/application/api", () => {
     const client = await Effect.runPromise(
       makeEdgeClient("https://api.example.test", {
         headers: { authorization: "Bearer test-token" },
-        fetch: mockFetch as typeof globalThis.fetch,
+        fetch: mockFetch,
       }),
     );
 
@@ -91,15 +91,9 @@ describe("@tx-agent-kit/application/api", () => {
   });
 
   it("evaluates operation access synchronously in memory from a single snapshot", () => {
-    const getCreditAccount = operations.find(
-      (item) => item.id === "getCreditAccount",
-    )!;
-    const deleteOrg = operations.find(
-      (item) => item.id === "deleteOrganization",
-    )!;
-    const feedbackStatus = operations.find(
-      (item) => item.id === "feedbackStatus",
-    )!;
+    const getCreditAccount = operationsById.getCreditAccount;
+    const deleteOrg = operationsById.deleteOrganization;
+    const feedbackStatus = operationsById.feedbackStatus;
 
     // Member without selected org gets requires_context for tenant-scoped ops.
     expect(

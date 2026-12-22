@@ -38,7 +38,6 @@ export interface SpawnSupervisedOptions {
 export interface SupervisedProcess {
   readonly label: string;
   readonly pid: number;
-  readonly handle: ChildProcessSpawner.ChildProcessHandle;
   readonly waitExit: Effect.Effect<number, ProcessFailedError>;
 }
 
@@ -105,8 +104,8 @@ export const withFileLock = (
           catch: (cause) =>
             new LockError({
               target: targetPath,
-              code: causeCode(cause as Error),
-              message: causeMessage(cause as Error),
+              code: causeCode(cause),
+              message: causeMessage(cause),
             }),
         }).pipe(Effect.result);
 
@@ -150,8 +149,8 @@ export const withFileLock = (
         catch: (cause) =>
           new LockError({
             target: targetPath,
-            code: causeCode(cause as Error),
-            message: causeMessage(cause as Error),
+            code: causeCode(cause),
+            message: causeMessage(cause),
           }),
       }).pipe(Effect.ignore),
   ).pipe(Effect.asVoid);
@@ -313,7 +312,6 @@ export class ProcessSupervisor extends Context.Service<
           Effect.map((handle) => ({
             label,
             pid: Number(handle.pid),
-            handle,
             waitExit: handle.exitCode.pipe(
               Effect.map((code) => Number(code)),
               Effect.mapError(

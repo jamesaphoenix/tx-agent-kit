@@ -1,5 +1,6 @@
 import { project } from "@tx-agent-kit/config";
-import type { PostHog } from "posthog-js";
+import type { PostHog, PostHogConfig } from "posthog-js";
+import { firstText, readWebEnv } from "./web-env";
 
 export const DEFAULT_POSTHOG_HOST = "https://eu.i.posthog.com";
 
@@ -19,9 +20,8 @@ export interface WebPostHogEnv {
   readonly environment: string;
 }
 
-type PostHogClient = Pick<
+interface PostHogClient extends Pick<
   PostHog,
-  | "init"
   | "capture"
   | "identify"
   | "group"
@@ -34,7 +34,9 @@ type PostHogClient = Pick<
   | "startSessionRecording"
   | "stopSessionRecording"
   | "sessionRecordingStarted"
->;
+> {
+  readonly init: (key: string, config: Partial<PostHogConfig>) => void;
+}
 
 type PostHogLoader = () => Promise<PostHogClient>;
 
@@ -98,25 +100,13 @@ function readWebPostHogEnv(): WebPostHogEnv {
   if (envOverride !== null) {
     return envOverride;
   }
-  const metaEnv = import.meta.env as Record<string, string | boolean | undefined>;
-  const rawKey =
-    typeof metaEnv.VITE_POSTHOG_KEY === "string"
-      ? metaEnv.VITE_POSTHOG_KEY.trim()
-      : "";
-  const rawHost =
-    typeof metaEnv.VITE_POSTHOG_HOST === "string"
-      ? metaEnv.VITE_POSTHOG_HOST.trim()
-      : "";
-  const rawEnvironment =
-    typeof metaEnv.VITE_ENVIRONMENT === "string" && metaEnv.VITE_ENVIRONMENT.trim().length > 0
-      ? metaEnv.VITE_ENVIRONMENT.trim()
-      : typeof metaEnv.MODE === "string" && metaEnv.MODE.trim().length > 0
-        ? metaEnv.MODE.trim()
-        : "development";
+  const env = readWebEnv();
+  const key = firstText(env.VITE_POSTHOG_KEY);
+  const host = firstText(env.VITE_POSTHOG_HOST);
   return {
-    ...(rawKey.length > 0 ? { key: rawKey } : {}),
-    ...(rawHost.length > 0 ? { host: rawHost } : {}),
-    environment: rawEnvironment,
+    ...(key ? { key } : {}),
+    ...(host ? { host } : {}),
+    environment: firstText(env.VITE_ENVIRONMENT, env.MODE) ?? "development",
   };
 }
 

@@ -157,6 +157,15 @@ describe("@tx-agent-kit/testing", () => {
       );
     });
 
+    it("rejects a built record that does not fit the table schema", () => {
+      const taskFactory = makeTableFactory(tasksTable);
+      // code is varchar(8): the override type allows any string, the column does not.
+      const overrides = { code: "longer than eight" };
+      expect(() => taskFactory.buildInsert(overrides)).toThrow();
+      expect(() => taskFactory.buildRow(overrides)).toThrow();
+      expect(() => taskFactory.buildMany(1, overrides)).toThrow();
+    });
+
     it("supports tables with no required FKs and buildMany with static or per-index overrides", () => {
       const settingsFactory = makeTableFactory(settingsTable);
       const single = settingsFactory.buildInsert();

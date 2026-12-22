@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { relative } from "node:path";
 import { BaseSequencer, type TestSpecification } from "vitest/node";
@@ -27,9 +28,9 @@ function loadTimingsFile(
 ): Record<string, number> {
   if (!filePath || !existsSync(filePath)) return {};
   try {
-    const parsed: Record<string, number> = JSON.parse(
-      readFileSync(filePath, "utf8"),
-    );
+    const parsed = Schema.decodeSync(
+      Schema.fromJsonString(Schema.JsonObject),
+    )(readFileSync(filePath, "utf8"));
     const cleaned: Record<string, number> = {};
     for (const [key, value] of Object.entries(parsed)) {
       if (typeof value === "number" && Number.isFinite(value) && value >= 0) {

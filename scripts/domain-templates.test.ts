@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { Schema } from "effect";
 import {
   domainApiTest,
   domainExtensions,
@@ -25,12 +26,17 @@ describe("domain-templates", () => {
   });
 
   it("emits modern Effect 4.2.1 package.json, api.ts, service.ts, and testing.ts templates", () => {
-    const pkg = JSON.parse(domainPackageJson("fixture-notes")) as {
-      sideEffects?: boolean;
-      exports?: Record<string, string>;
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
+    const Dependencies = Schema.optionalKey(Schema.Record(Schema.String, Schema.String));
+    const pkg = Schema.decodeSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          sideEffects: Schema.optionalKey(Schema.Boolean),
+          exports: Dependencies,
+          dependencies: Dependencies,
+          devDependencies: Dependencies,
+        }),
+      ),
+    )(domainPackageJson("fixture-notes"));
     expect(pkg.sideEffects).toBe(false);
     expect(pkg.exports?.["./api"]).toBe("./src/api.ts");
     expect(pkg.exports?.["./schema"]).toBe("./src/schema.ts");
@@ -101,6 +107,8 @@ describe("domain-templates", () => {
     expect(apiTest).toContain("page.items");
     expect(apiTest).toContain("page.hasMore");
     expect(apiTest).not.toContain("Page(");
+    // Apps reach domains only through the application package.
+    expect(apiTest).not.toContain("@tx-agent-kit/fixture-notes");
   });
 
   it("wires new domains cleanly into EdgeApi, operationCatalog, and apps/api/src/index.ts", () => {
@@ -141,7 +149,7 @@ describe("domain-templates", () => {
       "FixtureNotes",
     );
     expect(wiredServer).toContain(
-      'import { FixtureNotesListQuery } from "@tx-agent-kit/fixture-notes/api";',
+      'import { FixtureNotesListQuery } from "@tx-agent-kit/application/api";',
     );
     expect(wiredServer).toContain(
       'HttpApiBuilder.group(EdgeApi, "fixture_notes"',

@@ -2,7 +2,12 @@ import type { DatabaseBinding } from "@tx-agent-kit/runtime";
 import { attempt, failure, type EdgeEnv } from "@tx-agent-kit/runtime";
 import { findLifecycleCampaign, isLifecycleCampaignId } from "@tx-agent-kit/email";
 import { Effect, Schema } from "effect";
+import { CampaignStepSchema } from "@tx-agent-kit/email/api";
 import { renderLifecycleStep } from "./lifecycle-jobs";
+
+const decodeCampaignSteps = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Array(CampaignStepSchema)),
+);
 const EMAIL_IDEMPOTENCY_WINDOW_MS = 23 * 60 * 60 * 1000;
 
 /**
@@ -267,9 +272,10 @@ const resolveDueStep = (env: EdgeEnv, row: DueEnrollment) =>
         }
       );
     }
-    const steps = (
-      typeof row.steps === "string" ? JSON.parse(row.steps) : (row.steps ?? [])
-    ) as { delayMs: number; subject: string; body: string }[];
+    const steps =
+      typeof row.steps === "string"
+        ? yield* decodeCampaignSteps(row.steps).pipe(Effect.orDie)
+        : (row.steps ?? []);
     const current = steps[row.step];
     return (
       current && {

@@ -17,6 +17,8 @@ import {
 } from "@tx-agent-kit/runtime";
 import { Schema } from "effect";
 
+const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
+
 export type NativeBridgeEnv = AppEnv & {
   readonly onNativeWake?: (tenantId: string, jobId: string) => Promise<void>;
 };
@@ -68,10 +70,9 @@ async function handleNativeBridge(
     }
   }
   if (request.method !== "POST") return new Response(null, { status: 405 });
-  // unknown-input: HTTP JSON is checked as an event reference and decoded again for completion.
-  let body: unknown;
+  let body: Schema.Json;
   try {
-    body = await request.json();
+    body = decodeJson(await request.text());
   } catch {
     return Response.json({ error: "Invalid JSON" }, { status: 400 });
   }
@@ -175,7 +176,7 @@ async function handleNativeBridge(
     }
     return new Response(null, { status: 404 });
   } catch (error) {
-    const code = (error as { code?: string }).code;
+    const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
     return Response.json(
       { error: "Native bridge operation failed" },
       {

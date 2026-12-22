@@ -27,7 +27,14 @@ import { NativeTenantServices, meteringLayer } from "../layers";
 import { loadNativeDispatchScoped, pushNativeEvent } from "../native-jobs";
 import { op } from "../operation";
 import { pricingPolicy } from "../pricing";
-import { Ok, Resource, Tenant, TenantList, toListQueryInput } from "./shared";
+import {
+  Ok,
+  Resource,
+  signedIn,
+  Tenant,
+  TenantList,
+  toListQueryInput,
+} from "./shared";
 
 const NativeDeliveryServices = Layer.mergeAll(NativeJobs.Live, Outbox.Live);
 
@@ -74,7 +81,7 @@ export const nativeJobsOperations = [
       newBudgetCredits: Schema.Int,
     }),
     JobBudgetSchema,
-    (c, i) =>
+    signedIn((c, i) =>
       withTenantLayer(c.env, i.tenantId, NativeTenantServices, (placement) =>
         Effect.gen(function* () {
           const meteringService = yield* Metering;
@@ -84,7 +91,7 @@ export const nativeJobsOperations = [
             i.requestId,
             i.expectedRevision,
             i.newBudgetCredits,
-            c.actor!.userId,
+            c.actor.userId,
           );
           const job = yield* nativeJobs.resume(i.id, i.requestId);
           if (job.status === "ready") {
@@ -99,7 +106,7 @@ export const nativeJobsOperations = [
           }
           return budget;
         }),
-      ),
+      )),
     {
       effects: {
         readOnly: false,
@@ -121,7 +128,7 @@ export const nativeJobsOperations = [
       expectedRevision: Schema.Int,
     }),
     BudgetRequestSchema,
-    (c, i) =>
+    signedIn((c, i) =>
       withTenantLayer(c.env, i.tenantId, NativeTenantServices, () =>
         Effect.gen(function* () {
           const meteringService = yield* Metering;
@@ -130,12 +137,12 @@ export const nativeJobsOperations = [
             i.id,
             i.requestId,
             i.expectedRevision,
-            c.actor!.userId,
+            c.actor.userId,
           );
           yield* nativeJobs.cancel(i.id);
           return request;
         }),
-      ),
+      )),
     {
       effects: {
         readOnly: false,
@@ -158,7 +165,7 @@ export const nativeJobsOperations = [
       evidence: Schema.String,
     }),
     JobBudgetSchema,
-    (c, i) =>
+    signedIn((c, i) =>
       withTenantLayer(c.env, i.tenantId, NativeTenantServices, (placement) =>
         Effect.gen(function* () {
           const meteringService = yield* Metering;
@@ -168,7 +175,7 @@ export const nativeJobsOperations = [
             i.actionId,
             i.actualCredits,
             i.evidence,
-            c.actor!.userId,
+            c.actor.userId,
           );
           const job = yield* nativeJobs.get(i.id);
           if (["failed", "cancelled", "succeeded"].includes(job.status))
@@ -187,7 +194,7 @@ export const nativeJobsOperations = [
           }
           return budget;
         }),
-      ),
+      )),
     {
       effects: {
         readOnly: false,
@@ -210,9 +217,10 @@ export const nativeJobsOperations = [
         c.env,
         i.tenantId,
         Outbox.use((s) =>
-          s
-            .deliveriesPage(toListQueryInput(i, EventDeliveryListQuery))
-            .pipe(Effect.map((page) => [...page.items])),
+          toListQueryInput(i, EventDeliveryListQuery).pipe(
+            Effect.flatMap((query) => s.deliveriesPage(query)),
+            Effect.map((page) => [...page.items]),
+          ),
         ),
         Outbox.Live,
       ),
@@ -340,9 +348,10 @@ export const nativeJobsOperations = [
         c.env,
         i.tenantId,
         NativeJobs.use((s) =>
-          s
-            .listPage(toListQueryInput(i, NativeJobListQuery))
-            .pipe(Effect.map((page) => [...page.items])),
+          toListQueryInput(i, NativeJobListQuery).pipe(
+            Effect.flatMap((query) => s.listPage(query)),
+            Effect.map((page) => [...page.items]),
+          ),
         ),
         NativeJobs.Live,
       ),

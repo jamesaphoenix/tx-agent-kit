@@ -1,14 +1,14 @@
 import {
   createApplication,
+  Credits,
   executeNativeMeter,
   inTenant,
   loadNativeDispatch,
+  NativeJobs,
   prepareNativeJob,
   resolveTenant,
   settleNativeJob,
 } from "@tx-agent-kit/application";
-import { Credits } from "@tx-agent-kit/credits";
-import { NativeJobs } from "@tx-agent-kit/native-jobs";
 import {
   currentTrace,
   observe,
@@ -17,7 +17,7 @@ import {
 } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Schema } from "effect";
-import { expect, it } from "vitest";
+import { assert, expect, it } from "vitest";
 import { createApiFetchHandler } from "./index";
 
 const Span = Schema.Struct({
@@ -49,11 +49,19 @@ const LokiResponse = Schema.Struct({
   }),
 });
 
+const decodeUrls = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      collector: Schema.String,
+      jaeger: Schema.String,
+      prometheus: Schema.String,
+      loki: Schema.String,
+    }),
+  ),
+);
+
 it("correlates HTTP input, authentication, domain and early infrastructure failures without exporting inputs", async () => {
-  const urls = JSON.parse(process.env.OTEL_TEST_URLS ?? "{}") as Record<
-    "collector" | "jaeger" | "prometheus" | "loki",
-    string
-  >;
+  const urls = decodeUrls(process.env.OTEL_TEST_URLS);
   const testEnv = {
     ...env,
     OTEL_EXPORTER_OTLP_ENDPOINT: urls.collector,
@@ -188,10 +196,7 @@ async function eventually<A>(
 }
 
 it("ingests real API, database, outbox, native metering and settlement spans, logs and exact invocation deltas", async () => {
-  const urls = JSON.parse(process.env.OTEL_TEST_URLS ?? "{}") as Record<
-    "collector" | "jaeger" | "prometheus" | "loki",
-    string
-  >;
+  const urls = decodeUrls(process.env.OTEL_TEST_URLS);
   const testEnv = {
     ...env,
     TEMPORAL_ENABLED: "true",
@@ -362,8 +367,9 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
   const spans = ingested.data[0].spans;
   const reserve = spans.find(
     (s) => s.operationName === "workflow.native.reserve",
-  )!;
-  const activity = spans.find((s) => s.operationName === "native.activity")!;
+  );
+  const activity = spans.find((s) => s.operationName === "native.activity");
+  assert(reserve && activity, "the trace carries the reserve and activity spans");
   expect(
     activity.references.some(
       (reference) => reference.spanID === reserve.spanID,
@@ -422,9 +428,9 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
       ),
     (value) => expect(Number(value.data.result[0]?.value[1])).toBe(8),
   );
-  const noTrace = (await (
-    await fetch(`${urls.jaeger}/api/traces/${unsampled}`)
-  ).json()) as { data: object[] };
+  const noTrace = Schema.decodeUnknownSync(
+    Schema.Struct({ data: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.Json))) }),
+  )(await (await fetch(`${urls.jaeger}/api/traces/${unsampled}`)).json());
   expect(noTrace.data ?? []).toHaveLength(0);
   await eventually(
     async () =>

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { assert, describe, it, expect } from "vitest";
 import { Effect } from "effect";
 import { createServer } from "node:http";
 import { failure } from "./index";
@@ -317,9 +317,10 @@ it("validates OTLP endpoints and restricts CF-Access credentials to HTTPS", asyn
   const httpsUrl = resolveAllowedOtlpUrl({
     OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example.com",
   });
-  expect(httpsUrl?.href).toBe("https://otel.example.com/");
+  assert(httpsUrl);
+  expect(httpsUrl.href).toBe("https://otel.example.com/");
   expect(
-    resolveOtlpHeaders(httpsUrl!, {
+    resolveOtlpHeaders(httpsUrl, {
       OTEL_ACCESS_CLIENT_ID: "cf-id",
       OTEL_ACCESS_CLIENT_SECRET: "cf-secret",
     }),
@@ -328,7 +329,7 @@ it("validates OTLP endpoints and restricts CF-Access credentials to HTTPS", asyn
     "CF-Access-Client-Secret": "cf-secret",
   });
   expect(
-    resolveOtlpHeaders(httpsUrl!, {
+    resolveOtlpHeaders(httpsUrl, {
       OTEL_ACCESS_CLIENT_ID: "cf-id",
       OTEL_ACCESS_CLIENT_SECRET: "   ",
     }),
@@ -339,9 +340,9 @@ it("validates OTLP endpoints and restricts CF-Access credentials to HTTPS", asyn
     OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.internal:4318",
     allowInsecureInternal: true,
   });
-  expect(internalUrl).toBeDefined();
+  assert(internalUrl);
   expect(
-    resolveOtlpHeaders(internalUrl!, {
+    resolveOtlpHeaders(internalUrl, {
       OTEL_ACCESS_CLIENT_ID: "cf-id",
       OTEL_ACCESS_CLIENT_SECRET: "cf-secret",
     }),

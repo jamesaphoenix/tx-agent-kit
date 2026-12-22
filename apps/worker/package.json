@@ -16,7 +16,6 @@
     "@temporalio/worker": "1.24.0",
     "@temporalio/workflow": "1.24.0",
     "@tx-agent-kit/application": "workspace:*",
-    "@tx-agent-kit/native-jobs": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
     "pg": "catalog:",
     "@effect/platform-node": "catalog:",

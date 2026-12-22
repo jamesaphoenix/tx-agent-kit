@@ -139,10 +139,11 @@ export const isTransientTemporalError = (error: Thrown, depth = 0): boolean => {
  * Bounded log attributes for a failure. Exception messages and causes are
  * dropped, matching the native SDK logger policy in logger.ts.
  */
-export const failureAttributes = (error: Thrown) => {
-  const code = error instanceof Error ? grpcCode(error) : undefined;
+export const failureAttributes = <E>(thrown: E) => {
+  const error = thrown instanceof Error ? thrown : undefined;
+  const code = error ? grpcCode(error) : undefined;
   return {
-    errorName: error instanceof Error ? error.name.slice(0, 64) : "NonError",
+    errorName: error ? error.name.slice(0, 64) : "NonError",
     ...(code === undefined ? {} : { grpcCode: code }),
     transient: isTransientTemporalError(error),
   };

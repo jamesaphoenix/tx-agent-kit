@@ -1,6 +1,12 @@
 import { Schema } from "effect";
 import type { Operation } from "@tx-agent-kit/application";
 import type { JsonObject, JsonValue } from "@tx-agent-kit/runtime";
+const isJsonObject = (value: JsonValue | undefined): value is JsonObject =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const jsonObjects = (value: JsonValue | undefined): ReadonlyArray<JsonObject> =>
+  Array.isArray(value) ? value.filter(isJsonObject) : [];
+const jsonObject = (value: JsonValue | undefined): JsonObject =>
+  isJsonObject(value) ? value : {};
 /** Examples come from the input contract; validation rejects unsupported schema features. */
 export function operationExample(operation: Operation): {
   inputSchema: JsonObject;
@@ -12,20 +18,17 @@ export function operationExample(operation: Operation): {
   const example = (schema: JsonObject, key = "", depth = 0): JsonValue => {
     if (depth > 8) return null;
     if (typeof schema.$ref === "string") {
-      const name = schema.$ref.split("/").at(-1)!;
-      const definitions = (document.$defs ?? document.definitions) as
-        JsonObject | undefined;
-      return definitions?.[name]
-        ? example(definitions[name] as JsonObject, key, depth + 1)
-        : null;
+      const name = schema.$ref.slice(schema.$ref.lastIndexOf("/") + 1);
+      const definition = jsonObject(document.$defs ?? document.definitions)[name];
+      return isJsonObject(definition) ? example(definition, key, depth + 1) : null;
     }
     if (schema.const !== undefined) return schema.const;
     if (Array.isArray(schema.enum)) return schema.enum[0] ?? null;
     if (schema.default !== undefined) return schema.default;
-    const choices = (schema.anyOf ?? schema.oneOf) as JsonObject[] | undefined;
-    if (choices?.length)
+    const [first, ...rest] = jsonObjects(schema.anyOf ?? schema.oneOf);
+    if (first)
       return example(
-        choices.find((choice) => choice.type !== "null") ?? choices[0],
+        [first, ...rest].find((choice) => choice.type !== "null") ?? first,
         key,
         depth + 1,
       );
@@ -33,19 +36,21 @@ export function operationExample(operation: Operation): {
       ? schema.type.find((type) => type !== "null")
       : schema.type;
     if (type === "object") {
-      const fields = (schema.properties ?? {}) as Record<string, JsonObject>,
-        required = (schema.required ?? []) as string[];
+      const fields = jsonObject(schema.properties),
+        required = Array.isArray(schema.required)
+          ? schema.required.filter((key) => typeof key === "string")
+          : [];
       return Object.fromEntries(
         required.map((key) => [
           key,
-          example(fields[key] ?? {}, key, depth + 1),
+          example(jsonObject(fields[key]), key, depth + 1),
         ]),
       );
     }
     if (type === "array")
       return Array.from(
         { length: typeof schema.minItems === "number" ? schema.minItems : 0 },
-        () => example((schema.items ?? {}) as JsonObject, key, depth + 1),
+        () => example(jsonObject(schema.items), key, depth + 1),
       );
     if (type === "boolean") return false;
     if (type === "integer" || type === "number")
@@ -79,7 +84,7 @@ export function operationExample(operation: Operation): {
     }
     return {};
   };
-  const value = example(document) as JsonObject;
+  const value = jsonObject(example(document));
   try {
     Schema.decodeUnknownSync(operation.input)(value);
     return { inputSchema: document, example: value };

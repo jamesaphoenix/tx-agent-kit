@@ -29,9 +29,10 @@ export const automationsOperations = [
         c.env,
         i.tenantId,
         Automations.use((s) =>
-          s
-            .listPage(toListQueryInput(i, AutomationListQuery))
-            .pipe(Effect.map((page) => [...page.items])),
+          toListQueryInput(i, AutomationListQuery).pipe(
+            Effect.flatMap((query) => s.listPage(query)),
+            Effect.map((page) => [...page.items]),
+          ),
         ),
         Automations.Live,
       ),
@@ -116,9 +117,10 @@ export const automationsOperations = [
         c.env,
         i.tenantId,
         Automations.use((s) =>
-          s
-            .historyPage(i.id, toListQueryInput(i, AutomationRunListQuery))
-            .pipe(Effect.map((page) => [...page.items])),
+          toListQueryInput(i, AutomationRunListQuery).pipe(
+            Effect.flatMap((query) => s.historyPage(i.id, query)),
+            Effect.map((page) => [...page.items]),
+          ),
         ),
         Automations.Live,
       ),

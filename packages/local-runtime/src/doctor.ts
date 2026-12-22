@@ -65,7 +65,7 @@ const defaultPostgresProbe: PostgresConnectivityProbe = (connectionString) =>
       );
       return yield* Effect.tryPromise({
         try: () => pool.query("SELECT 1"),
-        catch: (cause) => causeMessage(cause as Error),
+        catch: (cause) => causeMessage(cause),
       }).pipe(
         Effect.as({ ok: true as const }),
         Effect.catch((message) => Effect.succeed({ ok: false as const, message })),
@@ -211,11 +211,12 @@ export class LocalDoctor extends Context.Service<
             );
 
             if (snapshot.runtime && snapshot.worktree) {
+              const { id: worktreeId } = snapshot.worktree;
               const apiTarget = snapshot.runtime.apiUrl ?? snapshot.runtime.api;
               const webTarget = snapshot.runtime.webUrl ?? snapshot.runtime.web;
               const apiHealthy = yield* Effect.tryPromise({
                 try: () =>
-                  assertLocalEndpoint(apiTarget, snapshot.worktree!.id),
+                  assertLocalEndpoint(apiTarget, worktreeId),
                 catch: () =>
                   new LocalRuntimeError({
                     code: "API_UNHEALTHY",

@@ -13,6 +13,12 @@ import {
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
+import { Option, Schema } from "effect";
+import { causeCode } from "@tx-agent-kit/local-runtime/errors";
+import {
+  WorktreeContextSchema,
+  type WorktreeContext,
+} from "@tx-agent-kit/local-runtime/state";
 import {
   DEFAULT_API_PORT,
   DEFAULT_DEVTOOLS_MCP_PORT,
@@ -21,22 +27,12 @@ import {
   availablePortPromise as availablePort,
 } from "@tx-agent-kit/local-runtime";
 const exec = promisify(execFile);
-export interface WorktreeContext {
-  version: 1;
-  id: string;
-  project: string;
-  root: string;
-  primary: string;
-  prefix: string;
-  schema: string;
-  token: string;
-  ports: {
-    api: number;
-    web: number;
-    dispatcher: number;
-    devtoolsMcp?: number;
-  };
-}
+export type { WorktreeContext };
+const decodeWorktreeContext = Schema.decodeOption(
+  Schema.fromJsonString(WorktreeContextSchema),
+);
+const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
+const decodeRegisteredContext = Schema.decodeUnknownOption(WorktreeContextSchema);
 export async function repositoryIdentity(root: string) {
   root = await realpath(root);
   const common = (
@@ -67,17 +63,17 @@ export async function readWorktreeContext(
   root: string,
 ): Promise<WorktreeContext | undefined> {
   const identity = await repositoryIdentity(root);
-  let value: WorktreeContext;
+  let text: string;
   try {
-    value = JSON.parse(
-      await readFile(join(identity.root, "state/worktree.json"), "utf8"),
-    );
+    text = await readFile(join(identity.root, "state/worktree.json"), "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if (causeCode(error) === "ENOENT") return;
     throw error;
   }
+  // The schema fixes the version and the shape; ownership is checked against this checkout.
+  const value = Option.getOrUndefined(decodeWorktreeContext(text));
   if (
-    value.version !== 1 ||
+    value === undefined ||
     value.root !== identity.root ||
     value.primary !== identity.primary ||
     value.project !== identity.project ||
@@ -85,10 +81,7 @@ export async function readWorktreeContext(
     value.schema !== `wt_${value.id}` ||
     value.prefix !== `tx-${identity.project}-${value.id}` ||
     !/^[a-f0-9]{64}$/.test(value.token) ||
-    !value.ports ||
-    Object.values(value.ports).some(
-      (port) => !Number.isInteger(port) || port < 1024 || port > 65535,
-    )
+    Object.values(value.ports).some((port) => port !== undefined && (port < 1024 || port > 65535))
   )
     throw new Error(
       "Invalid worktree resource ownership; do not copy state between checkouts",
@@ -123,9 +116,12 @@ export async function registeredContexts(root: string) {
   const values: WorktreeContext[] = [];
   for (const file of await readdir(join(shared, "worktrees")).catch(() => [])) {
     if (!/^[a-f0-9]{24}\.json$/.test(file)) continue;
-    const value = JSON.parse(
-      await readFile(join(shared, "worktrees", file), "utf8"),
-    ) as WorktreeContext;
+    // Unreadable JSON still throws; a parsed entry of the wrong shape owns nothing.
+    const registered = decodeRegisteredContext(
+      parseJson(await readFile(join(shared, "worktrees", file), "utf8")),
+    );
+    if (Option.isNone(registered)) continue;
+    const value = registered.value;
     // A copied/tampered registry must never grant access to another resource prefix.
     const actual = await readWorktreeContext(value.root).catch(() => undefined);
     if (actual?.id === value.id && actual.token === value.token)
@@ -208,7 +204,7 @@ export async function assertWorktreeAvailable(root: string) {
   try {
     await access(join(root, "state/removing.json"));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if (causeCode(error) === "ENOENT") return;
     throw error;
   }
   throw new Error(

@@ -167,28 +167,28 @@ export const LandingPage = Html.component({
           .class("grid gap-8 border-t border-border py-14 sm:grid-cols-3")
           .children(
             ...[
-              [
-                "01",
-                "Team access",
-                "Keep your organization, people, and settings together.",
-              ],
-              [
-                "02",
-                "Usage and billing",
-                "Review your credit balance, transactions and spending limits.",
-              ],
-              [
-                "03",
-                "Feedback and roadmap",
-                "Suggest ideas, vote, and follow what is being built.",
-              ],
-            ].map(([num, title, desc]) =>
-              h.div.key(num!).children(
+              {
+                num: "01",
+                title: "Team access",
+                desc: "Keep your organization, people, and settings together.",
+              },
+              {
+                num: "02",
+                title: "Usage and billing",
+                desc: "Review your credit balance, transactions and spending limits.",
+              },
+              {
+                num: "03",
+                title: "Feedback and roadmap",
+                desc: "Suggest ideas, vote, and follow what is being built.",
+              },
+            ].map(({ num, title, desc }) =>
+              h.div.key(num).children(
                 h.span.class("font-mono text-xs text-primary").children(`${num} /`),
-                h.h3.class("mt-4 text-lg font-medium tracking-tight").children(title!),
+                h.h3.class("mt-4 text-lg font-medium tracking-tight").children(title),
                 h.p
                   .class("mt-2 max-w-xs text-sm leading-6 text-muted-foreground")
-                  .children(desc!),
+                  .children(desc),
               ),
             ),
           ),

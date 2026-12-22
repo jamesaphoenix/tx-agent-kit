@@ -1,7 +1,8 @@
 import { controlTables } from "@tx-agent-kit/organization";
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { expect, it } from "vitest";
+import { Schema } from "effect";
+import { assert, expect, it } from "vitest";
 import { createApplication } from "./application";
 import { createAuth } from "./auth";
 const signup = async (app: ReturnType<typeof createApplication>) => {
@@ -111,7 +112,10 @@ it("delivers reset and invitation links, changes passwords and accepts only the 
       redirectTo: env.APP_URL + "/reset-password",
     },
   });
-  const token = new URL(emails.at(-1)!.text).pathname.split("/").at(-1)!;
+  const resetEmail = emails.at(-1);
+  assert.exists(resetEmail);
+  const token = new URL(resetEmail.text).pathname.split("/").at(-1);
+  assert.exists(token);
   await auth.api.resetPassword({
     body: { token, newPassword: "replacement-password-123" },
   });
@@ -168,14 +172,18 @@ it.each(["api:read","op:listOrganizations"])("authenticates a PKCE OAuth token w
     }),
   );
   expect(response.status).toBe(302);
-  const consentURL = new URL(response.headers.get("location")!, env.APP_URL);
+  const location = response.headers.get("location");
+  assert.exists(location);
+  const consentURL = new URL(location, env.APP_URL);
   expect(consentURL.searchParams.get("error_description")).toBeNull();
   expect(consentURL.pathname).toBe("/authorize");
+  const authorization = actor.headers.get("authorization");
+  assert.exists(authorization);
   const consentResponse = await app.auth.handler(
     new Request(env.APP_URL + "/api/auth/oauth2/consent", {
       method: "POST",
       headers: {
-        authorization: actor.headers.get("authorization")!,
+        authorization,
         origin: env.APP_URL,
         "content-type": "application/json",
       },
@@ -186,10 +194,11 @@ it.each(["api:read","op:listOrganizations"])("authenticates a PKCE OAuth token w
     }),
   );
   expect(consentResponse.status).toBe(200);
-  const consent = (await consentResponse.json()) as {
-    url: string;
-  };
-  const code = new URL(consent.url).searchParams.get("code")!;
+  const consent = await Schema.decodeUnknownPromise(
+    Schema.Struct({ url: Schema.String }),
+  )(await consentResponse.json());
+  const code = new URL(consent.url).searchParams.get("code");
+  assert.exists(code);
   const tokenResponse = await app.auth.handler(
     new Request(env.APP_URL + "/api/auth/oauth2/token", {
       method: "POST",
@@ -205,9 +214,9 @@ it.each(["api:read","op:listOrganizations"])("authenticates a PKCE OAuth token w
     }),
   );
   expect(tokenResponse.status).toBe(200);
-  const token = (await tokenResponse.json()) as {
-    access_token: string;
-  };
+  const token = await Schema.decodeUnknownPromise(
+    Schema.Struct({ access_token: Schema.String }),
+  )(await tokenResponse.json());
   const principal = await run(
     app.authenticate(
       new Headers({ authorization: "Bearer " + token.access_token }),

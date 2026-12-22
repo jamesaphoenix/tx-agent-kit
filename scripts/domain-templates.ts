@@ -442,10 +442,12 @@ export function wireDomainIntoApi(
       : "resourceParams";
   const importSnippet = `import {
   Create${typeName},
+  ${typeName}ListQuery,
   ${typeName}PageSchema,
   ${typeName}Row,
   Update${typeName},
 } from "@tx-agent-kit/${name}/api";
+export { ${typeName}ListQuery, ${typeName}PageSchema, ${typeName}Row };
 // scaffold:api-imports`;
   const groupSnippet = `const ${id}Group = HttpApiGroup.make("${id}")
   .add(
@@ -519,7 +521,7 @@ export function wireDomainIntoApiServer(
       throw new Error(`Missing ${marker} in apps/api/src/index.ts`);
     }
   }
-  const importSnippet = `import { ${typeName}ListQuery } from "@tx-agent-kit/${name}/api";
+  const importSnippet = `import { ${typeName}ListQuery } from "@tx-agent-kit/application/api";
 // scaffold:api-handler-imports`;
   const handlerSnippet = `const ${id}Handlers = HttpApiBuilder.group(EdgeApi, "${id}", (handlers) =>
   handlers
@@ -581,7 +583,7 @@ export function domainApiTest(
       },
     ]),
   );
-  return `import { expect, it } from "vitest";
+  return `import { assert, expect, it } from "vitest";
 import { Schema } from "effect";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { run, type JsonObject } from "@tx-agent-kit/runtime";
@@ -590,7 +592,7 @@ import {
   ${typeName}ListQuery,
   ${typeName}PageSchema,
   ${typeName}Row,
-} from "@tx-agent-kit/${name}/api";
+} from "@tx-agent-kit/application/api";
 import { createApiFetchHandler } from "./index";
 
 it(${JSON.stringify(`${name}: HTTP CRUD forwards typed filters and scope-bound cursor pages`)}, async () => {
@@ -635,11 +637,12 @@ it(${JSON.stringify(`${name}: HTTP CRUD forwards typed filters and scope-bound c
   );
   expect(page.items).toHaveLength(1);
   expect(page.hasMore).toBe(true);
-  expect(page.nextCursor).not.toBeNull();
+  const cursor = page.nextCursor;
+  assert(cursor !== null, "a full first page carries a next cursor");
 
   const nextResponse = await call(
     "GET",
-    query + "&cursor=" + encodeURIComponent(page.nextCursor!),
+    query + "&cursor=" + encodeURIComponent(cursor),
   );
   expect(nextResponse.status).toBe(200);
   const next = Schema.decodeUnknownSync(${typeName}PageSchema)(

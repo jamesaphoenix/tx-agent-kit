@@ -17,7 +17,7 @@ The root `.oxlintrc.json` loads `plugin.mjs`. Custom rules visit the AST already
 | Rule                                    | Severity                        | Invariant                                                                                                                                                              |
 | --------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agent-kit/max-file-lines`              | `error`                         | Tiered file code-line cap (`800` lines default modules, `2,000` lines composition roots/tests) with SOLID/DRY/KISS de-duplication and 2-3 subagent modular architecture guidance               |
-| `agent-kit/import-boundaries`           | `error`                         | Public package APIs, `/api` and `/schema` subpaths, domain-relative imports, inert database registry and client-only browser imports                                   |
+| `agent-kit/import-boundaries`           | `error`                         | Imports flow `packages/domains` -> `packages/application` -> `apps`, never back up, and apps reach domains only through application. Public package APIs, `/api` and `/schema` subpaths, domain-relative imports, inert database registry and client-only browser imports                                   |
 | `agent-kit/effect-core`                 | `error`                         | Typed failures rather than throws, no `new Promise(...)`, Effect orchestration rather than async functions, and Effect/runtime `run` only at platform boundaries       |
 | `agent-kit/domain-schema`               | `error`                         | Literal-named Drizzle tables declared only in their domain's `src/schema.ts` or `src/schema.internal.ts`                                                               |
 | `agent-kit/domain-layout`               | `error`                         | Flat domain layout under `packages/domains/<owner>/src/`; no speculative ports/adapters/repositories/application/use-cases/infrastructure/controllers/dtos folders     |
@@ -32,7 +32,11 @@ The root `.oxlintrc.json` loads `plugin.mjs`. Custom rules visit the AST already
 | `agent-kit/effect-platform-io`          | `error`                         | Prefer `@effect/platform-node` (`FileSystem`, `Command`, `Path`) over raw `node:fs` / `node:child_process` in `apps/cli/src` and `packages/local-runtime/src`          |
 | `agent-kit/effect-ui`                   | `error`                         | Enforce Effect UI discipline in `apps/web/src`: ban legacy React/MSW/Faker imports and raw `fetch()` outside `EdgeClient`/`AuthClient`                                 |
 | `agent-kit/enforce-drizzle-list-query`  | `error`                         | Require `@tx-agent-kit/query/drizzle` `runListQuery` instead of manual `.offset()` pagination in domain list endpoints                                                 |
-| `typescript/no-explicit-any`            | `error` (domain/app core)       | Native Oxlint rule scoped to domain/application core, excluding tests and the vendor auth callback boundary                                                            |
+| `agent-kit/no-raw-sql`                  | `error`                         | Database access outside `packages/domains` goes through Drizzle and the owning domain service; shrinking `legacy` list |
+| `agent-kit/schema-decoders`             | `error`                         | External data is decoded with Effect Schema: no `JSON.parse` in production code, `response.json<T>()` or hand-written field-checking type guards |
+| `typescript/consistent-type-assertions` | `error`                         | No `as T` or `<T>x` anywhere, tests included; `as const` is allowed |
+| `typescript/no-non-null-assertion`      | `error`                         | No `x!`; narrow or assert the value exists |
+| `typescript/no-explicit-any`            | `error`                         | No explicit `any` anywhere, tests included |
 
 Each custom rule has a co-located `*.test.ts` using Oxlint's native RuleTester. `plugin.test.ts` also invokes the real CLI with the real configuration against disposable files, proving registration, diagnostics, native-rule scope and nested-directory execution. Preserve these assertions when changing enforcement.
 
@@ -46,7 +50,9 @@ Use `pnpm exec tsx packages/tooling/lint/sync-factories.ts --fix` to automatical
 
 Domain directories are discovered at invocation time and memoized per repo root. Newly scaffolded domains receive the same rules and ownership checks without editing a domain-name allowlist. Root configuration and tooling are copied into newly scaffolded projects.
 
-Input decoder exceptions live in `rules/validated-input.mjs`. Each requires a direct raw-input parameter or local JSON variable, an immediate leading `unknown-input:` comment, and an AST-verified decoder call or type-predicate narrowing check in its enclosing function. They never exempt a whole file or its outputs. Add positive and negative regressions when introducing a decoder.
+The `legacy` lists in `.oxlintrc.json` name files that predate a rule. `legacy-lists.test.ts` lets them shrink but not grow, and fails when a listed file no longer needs its entry.
+
+Input decoder exceptions live in `rules/validated-input.mjs`. Each requires a direct raw-input parameter or local JSON variable, an immediate leading `unknown-input:` comment, and an AST-verified schema decode in its enclosing function. They never exempt a whole file or its outputs. Add positive and negative regressions when introducing a decoder.
 
 ## Effect semantic diagnostics
 

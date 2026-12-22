@@ -1,4 +1,5 @@
 import { ControlDatabase, type DatabaseClient } from "@tx-agent-kit/runtime";
+import { offlineDatabase } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";
 import type Stripe from "stripe";
 import { describe, expect, it, vi } from "vitest";
@@ -23,15 +24,13 @@ function makeSubscriptionSelectStub(
     readonly updatedAt: number;
   }>,
 ): DatabaseClient {
-  return new Proxy({} as DatabaseClient, {
-    get: (_target, prop) =>
-      prop === "select"
-        ? () => ({
-            from: () => ({
-              where: () => Promise.resolve([...rows]),
-            }),
-          })
-        : undefined,
+  // Billing only reads through select(); nothing here may reach Postgres.
+  return Object.assign(offlineDatabase().client, {
+    select: () => ({
+      from: () => ({
+        where: () => Promise.resolve([...rows]),
+      }),
+    }),
   });
 }
 
@@ -87,14 +86,14 @@ describe("Billing service port and schema projections", () => {
           currency: "usd",
           hosted_invoice_url: "https://stripe.test/in_123",
           created: 1700000000,
-        } as Stripe.Invoice,
+        },
       ]),
     );
     const createPortalSession = vi.fn(
       (params: Stripe.BillingPortal.SessionCreateParams) =>
         Effect.succeed({
           url: `https://billing.stripe.test/portal?return=${encodeURIComponent(params.return_url ?? "")}`,
-        } as Stripe.BillingPortal.Session),
+        }),
     );
     const fakeDb = makeSubscriptionSelectStub([
       {
@@ -110,7 +109,7 @@ describe("Billing service port and schema projections", () => {
     const createCheckoutSession = vi.fn(() =>
       Effect.succeed({
         url: "https://checkout.stripe.test/session",
-      } as Stripe.Checkout.Session),
+      }),
     );
     const layer = Billing.Live.pipe(
       Layer.provide(Layer.succeed(ControlDatabase, { client: fakeDb })),

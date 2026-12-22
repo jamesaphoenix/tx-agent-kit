@@ -20,6 +20,7 @@ import {
   inTenant,
   placeTenant,
   type ApplicationContext,
+  type SignedInContext,
 } from "../context";
 
 export const ID = ApiId;
@@ -47,6 +48,7 @@ export const ListParams = Schema.Struct({
 export const TenantList = Tenant.pipe(Schema.fieldsAssign(ListParams.fields));
 export const ResourceList = Resource.pipe(Schema.fieldsAssign(ListParams.fields));
 
+/** Map list parameters onto a domain list query, rejecting a sort field the query does not allow. */
 export function toListQueryInput<SortKey extends string>(
   input: {
     readonly limit?: number | undefined;
@@ -55,22 +57,34 @@ export function toListQueryInput<SortKey extends string>(
     readonly sortBy?: string | undefined;
     readonly sortOrder?: "asc" | "desc" | undefined;
   },
-  _def: { readonly sortable: ReadonlyArray<SortKey> },
+  def: { readonly sortable: ReadonlyArray<SortKey> },
   defaultLimit = 100,
-): {
-  readonly limit: number;
-  readonly cursor?: string | undefined;
-  readonly offset?: number | undefined;
-  readonly sortBy?: SortKey | undefined;
-  readonly sortOrder?: "asc" | "desc" | undefined;
-} {
-  return {
+): Effect.Effect<
+  {
+    readonly limit: number;
+    readonly cursor?: string | undefined;
+    readonly offset?: number | undefined;
+    readonly sortBy?: SortKey | undefined;
+    readonly sortOrder?: "asc" | "desc" | undefined;
+  },
+  DomainError
+> {
+  const requested = input.sortBy;
+  const sortBy =
+    requested === undefined
+      ? undefined
+      : def.sortable.find((key) => key === requested);
+  if (requested !== undefined && sortBy === undefined)
+    return Effect.fail(
+      failure("invalid", `Field "${requested}" is not sortable`),
+    );
+  return Effect.succeed({
     limit: input.limit ?? defaultLimit,
     ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
     ...(input.offset !== undefined ? { offset: input.offset } : {}),
-    ...(input.sortBy !== undefined ? { sortBy: input.sortBy as SortKey } : {}),
+    ...(sortBy !== undefined ? { sortBy } : {}),
     ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
-  };
+  });
 }
 
 export const Ok = ApiOkSchema;
@@ -79,11 +93,21 @@ export const Workspace = TeamSchema;
 export const Member = MemberWithProfileSchema;
 export const Invite = InvitationSchema;
 
-export const actor = (c: ApplicationContext) => c.actor!;
+/** Run a handler that needs the caller, failing as unauthorized when nobody is signed in. */
+export const signedIn =
+  <I, A>(
+    handler: (c: SignedInContext, input: I) => Effect.Effect<A, DomainError>,
+  ) =>
+  (c: ApplicationContext, input: I): Effect.Effect<A, DomainError> => {
+    const current = c.actor;
+    return current
+      ? handler({ ...c, actor: current }, input)
+      : Effect.fail(failure("unauthorized", "Please sign in."));
+  };
 
-export const systemAdmin = (c: ApplicationContext) =>
+export const systemAdmin = (c: SignedInContext) =>
   Effect.gen(function* () {
-    const isAdmin = yield* systemAdministrator(c.env, actor(c));
+    const isAdmin = yield* systemAdministrator(c.env, c.actor);
     if (!isAdmin)
       return yield* failure("forbidden", "Product administrator access required.");
   });
@@ -104,10 +128,10 @@ export const workspace = (
     return row;
   });
 
-export const permission = (c: ApplicationContext, tenantId: string) =>
+export const permission = (c: SignedInContext, tenantId: string) =>
   inControl(
     c.env,
-    Organizations.use((s) => s.authorize(actor(c).userId, tenantId, true)),
+    Organizations.use((s) => s.authorize(c.actor.userId, tenantId, true)),
     Organizations.Live,
   ).pipe(
     Effect.as(true),

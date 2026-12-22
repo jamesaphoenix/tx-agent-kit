@@ -24,7 +24,7 @@ const program = Effect.gen(function* () {
       catch: (cause) =>
         new LocalRuntimeError({
           code: "POSTGRES_ENSURE_FAILED",
-          message: causeMessage(cause as Error),
+          message: causeMessage(cause),
         }),
     });
     yield* infra.ensureLocalInfra(root);
@@ -38,7 +38,7 @@ const program = Effect.gen(function* () {
       catch: (cause) =>
         new LocalRuntimeError({
           code: "INFRA_STOP_FAILED",
-          message: causeMessage(cause as Error),
+          message: causeMessage(cause),
         }),
     });
     yield* Console.log(JSON.stringify(result));

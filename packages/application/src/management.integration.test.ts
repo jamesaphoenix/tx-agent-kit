@@ -1,7 +1,16 @@
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { expect, it } from "vitest";
+import { assert, expect, it } from "vitest";
 import { createApplication } from "./application";
+
+const sessionEmail = async (
+  app: ReturnType<typeof createApplication>,
+  headers: Headers,
+) => {
+  const session = await app.auth.api.getSession({ headers });
+  assert.exists(session);
+  return session.user.email;
+};
 const fixture = async () => {
   const app = createApplication(env);
   const login = await app.auth.api.signUpEmail({
@@ -32,9 +41,7 @@ it("transfers ownership atomically, protects owners, and deletes only as the new
       "createInvitation",
       {
         tenantId: org.id,
-        email: (await app.auth.api.getSession({
-          headers: other.actor.headers,
-        }))!.user.email,
+        email: await sessionEmail(app, other.actor.headers),
         role: "member",
       },
       actor,
@@ -52,13 +59,15 @@ it("transfers ownership atomically, protects owners, and deletes only as the new
     target = members.find(
       (m: { userId: string }) => m.userId === other.actor.userId,
     );
+  assert.exists(self);
+  assert.exists(target);
   await expect(
-    run(app.execute("removeMember", { tenantId: org.id, id: self!.id }, actor)),
+    run(app.execute("removeMember", { tenantId: org.id, id: self.id }, actor)),
   ).rejects.toThrow();
   await run(
     app.execute(
       "transferOwnership",
-      { tenantId: org.id, id: target!.id },
+      { tenantId: org.id, id: target.id },
       actor,
     ),
   );
@@ -95,6 +104,7 @@ it("uses scoped API keys for permitted vendor writes without permitting tenant o
   const principal = await run(
     app.authenticate(new Headers({ authorization: "Bearer " + key.key })),
   );
+  assert.exists(principal);
   const workspace = await run(
     app.execute(
       "createWorkspace",
@@ -128,7 +138,7 @@ it("uses scoped API keys for permitted vendor writes without permitting tenant o
   await run(
     app.execute("revokeApiKey", { tenantId: org.id, id: key.id }, actor),
   );
-  expect(await run(app.authenticate(principal!.headers))).toBeUndefined();
+  expect(await run(app.authenticate(principal.headers))).toBeUndefined();
 });
 
 it("handles multi-role owners consistently and isolates team member listings by organization", async () => {
@@ -143,8 +153,7 @@ it("handles multi-role owners consistently and isolates team member listings by 
       "createInvitation",
       {
         tenantId: other.org.id,
-        email: (await app.auth.api.getSession({ headers: actor.headers }))!.user
-          .email,
+        email: await sessionEmail(app, actor.headers),
         role: "member",
       },
       other.actor,
@@ -183,9 +192,7 @@ it("handles multi-role owners consistently and isolates team member listings by 
       "createInvitation",
       {
         tenantId: orgA.id,
-        email: (await app.auth.api.getSession({
-          headers: multiRoleUser.actor.headers,
-        }))!.user.email,
+        email: await sessionEmail(app, multiRoleUser.actor.headers),
         role: "member",
       },
       actor,
@@ -205,9 +212,7 @@ it("handles multi-role owners consistently and isolates team member listings by 
       "createInvitation",
       {
         tenantId: orgA.id,
-        email: (await app.auth.api.getSession({
-          headers: other.actor.headers,
-        }))!.user.email,
+        email: await sessionEmail(app, other.actor.headers),
         role: "member",
       },
       actor,
@@ -218,12 +223,12 @@ it("handles multi-role owners consistently and isolates team member listings by 
     app.execute("listMembers", { tenantId: orgA.id, limit: 10 }, actor),
   );
   const targetA = membersA.find((m) => m.userId === other.actor.userId);
-  expect(targetA).toBeDefined();
+  assert.exists(targetA);
   await expect(
     run(
       app.execute(
         "transferOwnership",
-        { tenantId: orgA.id, id: targetA!.id },
+        { tenantId: orgA.id, id: targetA.id },
         multiRoleUser.actor,
       ),
     ),

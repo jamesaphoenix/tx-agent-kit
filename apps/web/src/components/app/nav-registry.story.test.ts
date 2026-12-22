@@ -159,7 +159,7 @@ describe("nav-registry and PageShell navigation", () => {
       expect(story.model.paletteQuery).toBe("API keys");
 
       story
-        .send(PageShellMessage.SelectedPaletteValue({ value: "settings-api-keys" }))
+        .send(PageShellMessage.SelectedPaletteValue({ value: "page:settings-api-keys" }))
         .expectExact(Router.push(AppRoute, AppRoute.SettingsApiKeys()))
         .resolve(Router.Push, "navigated");
       expect(story.model.paletteOpen).toBe(false);
@@ -258,6 +258,11 @@ describe("nav-registry and PageShell navigation", () => {
 
           // Zero nested <nav> even with overlays rendered.
           expect(hasNestedNav(play.root.container)).toBe(false);
+
+          // Picking a page works even when the query already is its exact name.
+          yield* play.type(searchInput, "API keys");
+          yield* play.click(Locator.text("API keys").pipe(Locator.inside(paletteList)));
+          expect(env.history.entries()).toContain("/settings/api-keys");
         }).pipe(env.provide);
       }),
   );

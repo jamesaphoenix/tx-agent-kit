@@ -144,6 +144,7 @@ export function FilterSortToolbar<Msg>(
   h: Html.H<Msg>,
   options: FilterSortToolbarOptions<Msg>,
 ) {
+  const { statusOptions, statusValue, onStatus, sortOptions, sortBy, onSortBy } = options;
   return h.div
     .class("flex flex-wrap items-center gap-3")
     .attr("data-slot", "filter-sort-toolbar")
@@ -158,16 +159,14 @@ export function FilterSortToolbar<Msg>(
           placeholder: options.searchPlaceholder ?? "Search...",
         }),
       ),
-      options.statusOptions !== undefined &&
-        options.statusValue !== undefined &&
-        options.onStatus !== undefined
+      statusOptions !== undefined && statusValue !== undefined && onStatus !== undefined
         ? NativeSelect(h, {
-            value: options.statusValue,
-            onChange: ({ value }) => options.onStatus!(value),
+            value: statusValue,
+            onChange: ({ value }) => onStatus(value),
           })
             .attr("aria-label", options.statusLabel ?? "Filter status")
             .children(
-              options.statusOptions.map((item) =>
+              statusOptions.map((item) =>
                 NativeSelectOption(h)
                   .key(item.value)
                   .attr("value", item.value)
@@ -175,16 +174,14 @@ export function FilterSortToolbar<Msg>(
               ),
             )
         : undefined,
-      options.sortOptions !== undefined &&
-        options.sortBy !== undefined &&
-        options.onSortBy !== undefined
+      sortOptions !== undefined && sortBy !== undefined && onSortBy !== undefined
         ? NativeSelect(h, {
-            value: options.sortBy,
-            onChange: ({ value }) => options.onSortBy!(value),
+            value: sortBy,
+            onChange: ({ value }) => onSortBy(value),
           })
             .attr("aria-label", "Sort field")
             .children(
-              options.sortOptions.map((item) =>
+              sortOptions.map((item) =>
                 NativeSelectOption(h)
                   .key(item.value)
                   .attr("value", item.value)

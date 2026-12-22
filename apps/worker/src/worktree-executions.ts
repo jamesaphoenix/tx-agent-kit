@@ -21,9 +21,15 @@ export async function atomicJson(path: string, value: object): Promise<void> {
   await rename(temp, path);
 }
 
+/** The settings that decide who owns a Temporal execution. */
+export type ExecutionOwner = Pick<
+  NativeConfig,
+  "environment" | "worktreeRoot" | "prefix" | "address" | "namespace"
+>;
+
 /** Record before starting: cleanup must not depend on eventually consistent Temporal visibility. */
 export async function recordWorktreeExecution(
-  config: NativeConfig,
+  config: ExecutionOwner,
   workflowId: string,
   target: OwnedExecution["target"],
 ): Promise<void> {

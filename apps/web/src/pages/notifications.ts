@@ -9,21 +9,13 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { ToastProvider, toast } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
 import { formatErrorMessage } from "@/lib/errors";
+import { formatEventLabel } from "@/lib/event-label";
 import {
   EmailPreferencesQuery,
   NotificationsQuery,
   ReadNotificationCommand,
   SetEmailPreferencesCommand,
 } from "@/queries";
-
-function formatNotificationTitle(raw: string): string {
-  const match = /^([a-z][a-z0-9_-]*):\s*([a-z0-9_ -]+)$/.exec(raw.trim());
-  if (!match) return raw;
-  const domain = match[1]!;
-  const action = match[2]!.replaceAll("_", " ").trim();
-  const label = action.includes(" ") ? action : `${domain} ${action}`;
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
 
 const NotificationsMessage = UiSchema.TaggedEnum({
   ToggledEmailSubscription: { checked: Schema.Boolean },
@@ -163,7 +155,7 @@ export const NotificationsPage = Html.component({
                           : undefined,
                         h.span
                           .class("text-sm font-medium")
-                          .children(formatNotificationTitle(item.title)),
+                          .children(formatEventLabel(item.title)),
                         !item.readAt
                           ? Badge(h, { variant: "default" }).children("Unread")
                           : Badge(h, { variant: "secondary" }).children("Read"),
