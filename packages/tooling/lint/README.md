@@ -56,6 +56,18 @@ The `legacy` lists in `.oxlintrc.json` name files that predate a rule. `legacy-l
 
 Input decoder exceptions live in `rules/validated-input.mjs`. Each requires a direct raw-input parameter or local JSON variable, an immediate leading `unknown-input:` comment, and an AST-verified schema decode in its enclosing function. They never exempt a whole file or its outputs. Add positive and negative regressions when introducing a decoder.
 
+## Protecting the rules
+
+`.github/CODEOWNERS` names the files that decide what passes, and the ruleset in `.github/rulesets/main.json` requires the owner's review before a change to them reaches `main`. Other pull requests need no approval, but every change to `main` goes through one.
+
+GitHub does not copy rulesets into a new repository. In a new project, put its owner in `CODEOWNERS`, then run:
+
+```sh
+gh api --method POST "repos/{owner}/{repo}/rulesets" --input .github/rulesets/main.json
+```
+
+GitHub does not let anyone approve their own pull request. When the owner's account opened it, an administrator merges it with "bypass rules" after reading the diff. Agents must not do that: `gh pr merge --admin` on these files needs the owner's explicit approval.
+
 ## Effect semantic diagnostics
 
 `pnpm lint:effect` invokes the pinned official language-service CLI against the root TypeScript configuration with errors and warnings enforced. The editor plugin uses that same configuration. Compiler patching is unnecessary; `pnpm type-check` and Effect semantic checking remain separate required gates.
