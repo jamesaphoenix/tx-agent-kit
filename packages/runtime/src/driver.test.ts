@@ -59,6 +59,62 @@ describe("Postgres DatabaseBinding.transaction", () => {
     expect(clientEmitter.listenerCount("error")).toBe(0);
   });
 
+  it("waits longer before each retry of a collided transaction, without holding its connection", async () => {
+    vi.useFakeTimers();
+    const random = vi.spyOn(Math, "random").mockReturnValue(1);
+    try {
+      const release = vi.fn();
+      const { pool } = makeFakePool(
+        async () => ({ rows: [], rowCount: 0 }),
+        release,
+      );
+      const collision = Object.assign(new Error("could not serialize access"), {
+        code: "40001",
+      });
+      const action = vi
+        .fn<() => Promise<string>>()
+        .mockRejectedValueOnce(collision)
+        .mockRejectedValueOnce(collision)
+        .mockResolvedValue("ok");
+
+      const result = new DatabaseBinding(pool).transaction(action);
+      await vi.advanceTimersByTimeAsync(4);
+      expect(action).toHaveBeenCalledTimes(1);
+      expect(release).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(action).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(9);
+      expect(action).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toBe("ok");
+    } finally {
+      random.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up on a transaction that keeps colliding", async () => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    try {
+      const { pool } = makeFakePool(
+        async () => ({ rows: [], rowCount: 0 }),
+        vi.fn(),
+      );
+      const collision = Object.assign(new Error("deadlock detected"), {
+        code: "40P01",
+      });
+      const action = vi.fn(async () => {
+        throw collision;
+      });
+      await expect(
+        new DatabaseBinding(pool).transaction(action),
+      ).rejects.toBe(collision);
+      expect(action).toHaveBeenCalledTimes(21);
+    } finally {
+      random.mockRestore();
+    }
+  });
+
   it("handles checked-out client 'error' events without crashing Node and destroys the client", async () => {
     const release = vi.fn();
     const query = vi.fn(async () => ({ rows: [], rowCount: 0 }));
