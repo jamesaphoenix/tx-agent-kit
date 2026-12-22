@@ -475,6 +475,15 @@ describe("Unified background worker", () => {
     expect(overrides.OTEL_ALLOW_INSECURE_INTERNAL).toBe("true");
   });
 
+  it("loads the settings automatic top-up needs", () => {
+    const settings = {
+      STRIPE_SECRET_KEY: "sk_test_fixture",
+      STRIPE_TOPUP_PRICE_ID: "price_fixture",
+      STRIPE_TOPUP_CREDITS: "100",
+    };
+    expect(readWorkerOverrides(settings)).toMatchObject(settings);
+  });
+
   it("prefers POSTGRES_*_URL over *_DATABASE_URL and rejects single DATABASE_URL plane collapse", () => {
     const both = {
       POSTGRES_CONTROL_DB_URL: "postgres://localhost/control_new",

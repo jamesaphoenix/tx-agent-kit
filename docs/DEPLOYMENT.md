@@ -50,6 +50,6 @@ op run --env-file=.env.prod -- pnpm db:migrate prod
 
 ## Stripe
 
-When you use Stripe, add a webhook endpoint for `/api/billing/webhook` on your domain, with the API version of the installed `stripe` package. Select `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.payment_failed`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `charge.dispute.created` and `charge.dispute.closed`. Put its signing secret in `STRIPE_WEBHOOK_SECRET`.
+When you use Stripe, add a webhook endpoint for `/api/billing/webhook` on your domain, with the API version of the installed `stripe` package. Select `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.payment_failed`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `charge.dispute.created` and `charge.dispute.closed`. Put its signing secret in `STRIPE_WEBHOOK_SECRET`. Set `STRIPE_TOPUP_CREDITS` to the number of credits one top-up buys. The API and the worker both read it.
 
 Local Arize Phoenix (`docker-compose.phoenix.yml`, `pnpm phoenix:up`, UI + OTLP HTTP at `http://127.0.0.1:6006`) stays local-only and is excluded from staging/production releases.
