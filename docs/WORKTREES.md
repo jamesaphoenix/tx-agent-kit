@@ -32,7 +32,7 @@ pnpm cli dev status --json
 pnpm cli dev doctor --json
 ```
 
-`worktree:create` defaults to the calling checkout's exact `HEAD`. Managed worktrees live inside the primary checkout's `.worktrees/`, `.claude/worktrees/`, or T3 Code worktree directories. Setup installs dependencies, provisions the worktree's Postgres schemas, and seeds its own personas. `dev status` and `dev doctor` are strictly read-only.
+`worktree:create` defaults to the calling checkout's exact `HEAD`. `--no-setup` creates only the checkout. If setup fails, the checkout is kept and the command to resume is printed. Managed worktrees live inside the primary checkout's `.worktrees/`, `.claude/worktrees/`, or T3 Code worktree directories. Setup installs dependencies, provisions the worktree's Postgres schemas, and seeds its own personas. `dev status` and `dev doctor` are strictly read-only.
 
 Postgres connection search paths contain only the owned schema (`wt_<id>`). Roles cannot read another worktree's schema, and migrations and `LISTEN`/`NOTIFY` channels are schema-scoped. Local API health responses stamp `x-tx-worktree` with the worktree ID; CLI attaches only after verifying that identity matches.
 

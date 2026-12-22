@@ -1,46 +1,60 @@
 # tx-agent-kit
 
-Node.js, Postgres, Temporal, and Effect 4.2.1 SaaS starter with Effect UI (`shadcn-effect`) and a CLI-driven application architecture. No em dashes in project content.
+Node.js, Postgres and Temporal SaaS starter on Effect 4.2.1. It has no Cloudflare runtime. `CLAUDE.md` links to this file. No em dashes in project content.
 
-## Architecture and Effect 4.2.1 rules
+## Where to look
 
-- Read `docs/ARCHITECTURE.md` and `docs/EFFECT.md` before changing architecture.
-- Pure Node.js + Postgres runtime (no Cloudflare Workers, Wrangler, Miniflare, D1, or Hyperdrive). Postgres owns all application data (control plane + tenant shards).
-- Before adding a helper, search existing exports and nearby code; use native JavaScript for generic work, put browser-safe runtime primitives in `@tx-agent-kit/runtime/{errors,json,url}` or `@tx-agent-kit/config`, keep domain rules in their owning package, and consolidate only functions with matching behaviour and errors.
-- Domains live in `packages/domains/<name>`:
-  - Package root exports public Effect services and domain types.
-  - `/api` exports browser-safe Effect schemas, `defineListQuery` definitions, and HTTP error unions (never `schema.internal`, services, DB drivers, or Node builtins).
-  - `/schema` exports public Drizzle Postgres tables for database tooling and `/api` derivation.
-  - `/schema.internal` exports server-only internal Drizzle tables (secrets, claim tokens, webhooks, outbox, placement, reversals) that must never leak into `/api` or `apps/web`.
-  - `/testing` exports `makeTableFactory` row builders and `testFactories` for every table owned by the domain.
-- Imports flow one way: `packages/domains/*` -> `packages/application` -> `apps/*`. App source reaches domains only through `@tx-agent-kit/application` (`/api` in the browser); if something is missing there, add a use case or re-export. Domains never import application or apps, and application never imports apps. `agent-kit/import-boundaries` enforces it.
-- No type assertions (`as T`, `as any`, `as unknown as T`, `<T>x`), non-null assertions (`!`) or explicit `any`, including tests; `as const` is fine. Prove the type instead: decode with a schema, narrow with a check, or fix the declaration it came from.
-- The quieter ways to invent a type are rejected too: written type predicates (`value is T`), `!` on declarations, function overloads, `declare`, Effect's `cast` and `hole`, the `Function` type, method-style signatures (`save(note): void`), and values that reach production code as a hidden `any` (`response.json()`, `Reflect.get`). Let TypeScript infer a guard, or narrow with `isReadonlyArray` / `isJsonObject`.
-- Never switch a check off: no `@ts-ignore`, `@ts-nocheck`, lint-disable comments or nested lint configuration. A test may use `@ts-expect-error` with a reason.
-- The lint rules, TypeScript configs and `.github/` belong to the owner in `.github/CODEOWNERS`. Do not loosen them to pass a check, and never merge a change to them by bypassing review without the owner's explicit approval.
-- Never write decoders by hand. External and persisted data (request bodies, JSON files, provider responses, environment JSON) goes through an Effect Schema, never `JSON.parse` plus field checks, a hand-written type guard, or `response.json<T>()`.
-- Database access is Drizzle only, through the owning domain's tables and service. No raw SQL outside `packages/domains`.
-- The `legacy` lists in `.oxlintrc.json` name the files that predate these rules. They may only shrink; `legacy-lists.test.ts` fails if one grows or a listed file is already clean.
-- Import another domain's exported schema, `/api`, or service by package name. Never import its internals or cross workspace boundaries with relative paths.
-- Domains own tables, contracts, typed errors and Effect services. Domain services may import public sibling services; the dependency graph must remain acyclic. `packages/application` composes services, coordinates cross-domain workflows, and exposes `EdgeApi` + `makeEdgeClient` + `deriveMcpTools` from `@tx-agent-kit/application/api`. Apps own transport and platform composition. Do not add ports, repositories or a Layer per use case without a concrete need.
-- Use Effect 4 `Context.Service` with deterministic keys (`@tx-agent-kit/<pkg>/<module>/<Service>`) and explicit `Layer.effect` / `Layer.scoped` / `Layer.succeed` construction. Keep each service and its open-dependency `Live` Layer together in `service.ts`; split substantial implementations when useful. Capture dependencies during construction rather than leaking them into method requirements. Pure rules remain ordinary functions.
-- Assemble domain Layers in `packages/application`. Apps supply configuration, database bindings and resource lifecycles via `openNodeAppEnv`. Keep authenticated actor and tenant scope invocation-local (`inTenant`, `withTenantLayer`, `inControl`, `provideScoped`). Never bake production dependencies into test Layers or override dependencies after a dependent service has captured them.
-- `unknown` is permitted only on reviewed incoming user/API input declarations that immediately decode it with an Effect Schema. No internal `unknown` values, return types, collection elements, type aliases, `Schema.Unknown` or double casts through `unknown`, including tests. Use concrete domain types, inferred operation results, `JsonValue` / `JsonObject` for genuinely dynamic JSON, and generic result-preserving helpers. Register new input decoders in `packages/tooling/lint/rules/validated-input.mjs` with a regression.
-- Expected business and infrastructure errors use typed Effect failures (`Schema.TaggedError` / `Data.TaggedError`, yieldable directly with `yield* error` without wrapping in `Effect.fail`). No `throw` statements, explicit `any` or Promise orchestration in Effect core implementations. Vendor callbacks and app/process boundaries may translate failures to the vendor's required rejected Promise or exception. Run Effects at those boundaries, not inside other Effects.
-- Drizzle (`drizzle-orm@1.0.0-rc.4`) is authoritative: derive Effect schemas with `drizzle-orm/effect-schema`, and use `drizzle-orm/node-postgres` (do not import `drizzle-orm/effect-postgres`). `packages/db` aggregates table-only exports for Postgres migrations; never import services into the schema registry. Typed database clients are scoped via `ControlDatabase` / `Database` Layers.
-- Use `@tx-agent-kit/query` (`defineListQuery` in browser-safe domain `/api`, `defineTableListQuery` + `runListQuery` from `@tx-agent-kit/query/drizzle` in server `service.ts`) for cursor-paginated, sorted, filtered list endpoints.
-- Every registered table (including `schema.internal.ts` tables) requires a typed `@tx-agent-kit/testing` (`makeTableFactory`) builder and `testFactories` entry. Run `pnpm factories:sync` after schema changes. Keep testing imports out of production. CRUD operations declare complete resource metadata; custom operations remain explicit. Follow `docs/CRUD.md`.
-- Metered native jobs allocate before paid work, preserve exact cost evidence, reserve approval increases before resuming, and hold ambiguous usage for audited reconciliation. Follow `docs/METERED-JOBS.md`.
-- Feedback Growth Hub (in-app reports, 1-click signed email feedback, Stripe cancellation capture, ratings rankings, `/admin/feedback`, and `/v1/private/feedback/*` for the shared `feedback-hub` MCP) lives in `packages/domains/feedback`. Follow [docs/FEEDBACK.md](docs/FEEDBACK.md).
-- Lifecycle emails (welcome, activation, thank-you, win-back) are defined only in `packages/domains/email/src/lifecycle.ts` and are on by default. Follow [docs/LIFECYCLE-EMAILS.md](docs/LIFECYCLE-EMAILS.md).
-- Use `pnpm scaffold:domain` for repetitive domain setup. Keep business rules handwritten and small.
-- Keep files modular and anti-slop (`agent-kit/max-file-lines`): normal modules cap at `800` code lines and composition roots/tests cap at `2,000` code lines (excluding blank lines, comments, and `*.generated.*`). Keep code SOLID, DRY, and KISS and always de-duplicate shared logic instead of copy-pasting; if an area has no established folder structure for a new capability yet, launch 2-3 subagents to propose competing modular architectures and implement the most SOLID, DRY, KISS option.
+| Before you change | Read |
+| --- | --- |
+| How the system fits together | [ARCHITECTURE](docs/ARCHITECTURE.md) |
+| Services, Layers, errors, test placement | [EFFECT](docs/EFFECT.md) |
+| Tables, factories, lists, CRUD | [CRUD](docs/CRUD.md), [DATABASE](docs/DATABASE.md) |
+| Who may call an operation, and from where | [OPERATION-POLICY](docs/OPERATION-POLICY.md) |
+| Paid jobs and credit budgets | [METERED-JOBS](docs/METERED-JOBS.md) |
+| Temporal workers | [TEMPORAL](docs/TEMPORAL.md) |
+| Feedback, lifecycle emails | [FEEDBACK](docs/FEEDBACK.md), [LIFECYCLE-EMAILS](docs/LIFECYCLE-EMAILS.md) |
+| Web design | [SAAS-UI](docs/SAAS-UI.md) |
+| Traces, Sentry, PostHog | [OBSERVABILITY](docs/OBSERVABILITY.md) |
+| Setup, CLI, worktrees, releases | [SETUP](docs/SETUP.md), [CLI](docs/CLI.md), [WORKTREES](docs/WORKTREES.md), [DEPLOYMENT](docs/DEPLOYMENT.md) |
+| Lint rules | [lint README](packages/tooling/lint/README.md) |
+
+## Project choices
+
+<!-- execution:decision:start -->
+Temporal decision: undecided.
+Worker types when enabled: rendering, agent-runtime. Temporal service is externally provisioned.
+<!-- execution:decision:end -->
+
+<!-- observability:decision:start -->
+Observability decisions: none. Ask the user for each unset environment. GCP via an own-hardware Collector is recommended for staging/prod; off requires an explicit decision.
+<!-- observability:decision:end -->
+
+- Setup writes these blocks. The values the template ships with are presets, not the user's decision.
+- If a choice you need is undecided, ask the user and wait.
+- Record the answer with `pnpm --silent run setup --temporal yes|no --observability console|local|gcp|off --non-interactive --json`.
+- Once a choice is saved, state it when you plan related work and do not ask again unless the user wants to switch.
 
 ## App structure
 
-This is the agreed layout. **The code is moving to it one feature at a time, starting with billing, so check what exists before you import.** Until a feature has moved, change it where it lives today (`apps/web/src/pages`, `apps/web/src/queries`, `apps/api/src/index.ts`, `packages/application/src/operations`). Move a whole feature in its own change, never half of one, and do not mix a move with a behaviour change.
+Imports flow one way: `packages/domains/*` -> `packages/application` -> `apps/*`. Apps reach domains only through `@tx-agent-kit/application` (`/api` in the browser). If something is missing there, add a use case or a re-export.
 
 Split by feature, not by operation. A feature has the same name in every layer.
+
+**This is the agreed layout, and the code has not moved to it yet, so check what exists before you import.** Until a feature has moved, change it where it lives today (`apps/web/src/pages`, `apps/web/src/queries`, `apps/api/src/index.ts`, `packages/application/src/operations`). Move a whole feature in its own change, and do not mix a move with a behaviour change.
+
+### `packages/domains/<name>`
+
+```text
+.                             public Effect services and domain types
+/api                          browser-safe schemas, list queries, HTTP errors
+/schema                       public Drizzle tables
+/schema.internal              server-only tables: secrets, claim tokens, outbox
+/testing                      a row factory for every table
+```
+
+- Domains own their tables, business rules, typed errors and services. A domain may use another domain's public service, as long as the dependency graph has no cycles.
+- `pnpm scaffold:domain` creates a domain with its operations, API endpoints and tests. Write the business rules by hand.
+- Do not add ports, repositories or a Layer per use case without a concrete need.
 
 ### `packages/application/src`
 
@@ -119,59 +133,77 @@ middleware/
 - Both are thin: they turn a command or tool call into an operation and print the result. Build request paths with one shared function in `packages/application`, not one per app.
 - Operation commands are generated from the contracts. Handwritten commands (`dev`, `auth`, `setup`, `context`) get a file each.
 
-## Web UI and frontend testing
+### `apps/worker`
 
-- `apps/web` is pure `effect/ui` + `shadcn-effect` + Tailwind CSS + Vite + `@effect/ui-devtools` MCP. Zero React, zero Next.js, zero Orval, zero MSW, zero Faker, zero `ra-core`. No Drizzle runtime or server/internal schema imports in `apps/web` (consume `@tx-agent-kit/application/api`, domain `/api`, and browser-safe runtime subpaths).
-- Keep `shadcn-effect` primitives (`apps/web/src/components/ui`) and `@/*` aliases under `apps/web`. Keep colors and radii in semantic theme tokens, use Tailwind for layout, and follow [docs/SAAS-UI.md](docs/SAAS-UI.md) when designing or refining the SaaS workbench UI.
-- Frontend tests (`pnpm test:frontend`) use `@effect/vitest`, `effect/ui/html/testing` (`HtmlPlay`, `HtmlScene`, `HtmlLocator`), `effect/ui/testing` (`Locator`, `Story`), and `makeWebTestEnv` in `apps/web/src/testing.ts` against happy-dom with deterministic typed service test Layers. Retain real API/database integration tests for permissions and persistence, plus a small browser journey suite (`pnpm test:browser`). Run `pnpm test:frontend` without a dev server or database.
+- Runs the outbox, maintenance sweeps and the optional Temporal workers. Its business logic lives in `packages/application`.
 
-## Platform, workers, telemetry and quality gates
+## Code rules
 
-- `apps/api` is a pure Node.js HTTP server (`startApiServer`, default port `4000`) serving `EdgeApi`, Better Auth, webhooks, `/health`, and built `apps/web/dist` static assets.
-- `apps/worker` is a pure Node.js outbox/maintenance runner and optional Temporal rendering/agent-runtime worker (`apps/worker/src/index.ts`). The Temporal service is provisioned externally.
-- `apps/mcp` exposes authenticated MCP stdio and HTTP servers derived directly from `EdgeApi`.
-- Resolve tenant placement from the directory. Every tenant query includes `tenantId`. Missing placement fails closed.
-- Use Postgres serializable transactions for atomic writes. Credit ledger and usage records are immutable audit trails and never pruned.
-- Arize Phoenix (`docker-compose.phoenix.yml`, `pnpm phoenix:up`) is optional and local-only (UI + OTLP HTTP at `http://127.0.0.1:6006`). Optional production telemetry goes through an own-hardware Collector to GCP. Follow `docs/OBSERVABILITY.md`; preserve W3C context across durable events and keep metrics bounded.
-- TDD. Run focused tests while iterating; lint and type-check at the final gate.
-- Root `tsconfig.json` enables `strict`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax`, plus pinned `@effect/language-service` Effect v4 correctness and anti-pattern diagnostics. `pnpm lint` runs `pnpm lint:oxlint` (`--deny-warnings`), `pnpm lint:project`, and `pnpm lint:effect`.
-- Lint lives in `packages/tooling/lint`: source rules run through Oxlint, project checks cover table ownership, tenant columns, factory coverage, package cycles, hardcoded secrets, and internal table leaks. Add co-located regressions there, not new root boundary scripts.
-- CLI (`apps/cli`) uses pure `effect/cli` + `@tx-agent-kit/local-runtime` + `effect/http` (`HttpClient`). It defaults to direct local execution against the worktree's Postgres schemas via `openNodeAppEnv` (zero HTTP hop), isolates ignored state per Git worktree, uses real sessions, and requires explicit remote profiles.
-- Tests are co-located: `*.test.ts` for focused rules/services, `*.integration.test.ts` for real Node + Postgres integration (`vitest.integration.config.ts`), `*.play.test.ts` / `*.story.test.ts` for Effect UI tests, and `*.native.test.ts` for worker/Temporal tests. No root `tests/` directory.
-- Prefer real local Postgres instances (or isolated `test_*` schemas via `@tx-agent-kit/testing/postgres`) for migrations, constraints, tenant isolation, concurrency and financial invariants. Substitute external providers for ordinary tests. Test runtimes dispose cleanly on completion and interruption; no `pnpm dev` or provider credentials required for ordinary tests.
-- `pnpm dev` runs via `@tx-agent-kit/local-runtime`, shares worktree state with CLI, allocates ports (API 4000+, Web 3310+, DevTools MCP 4774+), supervises Node `apps/api`, `apps/worker`, and Vite `apps/web`, and owns the runtime lock. Never tear down shared external infrastructure.
-- Secret templates contain only `op://` references. No secrets or hardcoded personal account IDs in git.
+Lint enforces most of these. When a check fails, fix the code.
 
-## Execution setup
+**Types**
 
-- Read `execution.config.json` and `observability.config.json` before platform work. If a required user choice is undecided, ask the user and wait for their answer. Presets are not decisions.
-- Humans use `pnpm run setup` interactively. Agents use `pnpm --silent run setup --temporal yes|no --observability console|local|gcp|off --non-interactive --json` after receiving the user's choice. `pnpm run setup help` lists connection flags.
-- Run `pnpm run setup doctor` for the read-only checklist. Keep secrets out of CLI flags and pass them through `op run`.
-- Worker activities use shared public services with direct Postgres connections and fresh tenant placement scopes.
+- No type assertions, `!` or `any`, tests included. `as const` is fine. Decode with a schema, narrow with a check, or fix the declaration the value came from.
+- No quieter versions of the same thing: written type predicates, function overloads, `declare`, Effect's `cast` and `hole`, the `Function` type, method-style signatures, or a hidden `any` from a library.
+- `unknown` is only for incoming user or API input that a schema decodes straight away. Register a new decoder in `packages/tooling/lint/rules/validated-input.mjs` with a test. Use `JsonValue` or `JsonObject` for genuinely dynamic JSON.
+- Never write a decoder by hand. Request bodies, files, provider responses and environment JSON go through an Effect Schema.
 
-## Native execution choice
+**Effect**
 
-<!-- execution:decision:start -->
-Temporal decision: undecided.
-Worker types when enabled: rendering, agent-runtime. Temporal service is externally provisioned.
-<!-- execution:decision:end -->
+- A service is a `Context.Service` with a key like `@tx-agent-kit/<pkg>/<module>/<Service>`, next to its `Live` Layer in `service.ts`. Capture dependencies when it is built. Pure rules stay ordinary functions.
+- Expected failures are typed errors: `yield* error`, never `throw`. Run Effects only where an app or vendor callback starts, never inside another Effect.
+- `packages/application` assembles Layers. Apps supply configuration and lifecycles through `openNodeAppEnv`. Keep the signed-in user and tenant scoped to one call (`inTenant`, `withTenantLayer`, `inControl`).
 
-<!-- observability:decision:start -->
-Observability decisions: none. Ask the user for each unset environment. GCP via an own-hardware Collector is recommended for staging/prod; off requires an explicit decision.
-<!-- observability:decision:end -->
+**Data**
 
-- Operation exposure and grants follow [docs/OPERATION-POLICY.md](docs/OPERATION-POLICY.md). Agent command references are generated in [docs/generated/agent-operations.md](docs/generated/agent-operations.md) via `pnpm exec tsx scripts/generate-agent-instructions.ts` and checked with `pnpm agents:check`; use live discovery before calling. Do not edit generated agent references.
-- Use `pnpm worktree:create` and `pnpm worktree list|setup|verify|stop|remove` for lifecycle management. Preserve diagnostics and remove only clean merged worktrees. `pnpm check --json --label NAME -- COMMAND` retains diagnostic artifacts. External HTTP tests can use `@tx-agent-kit/http-vcr` with explicit record/replay and an origin allowlist.
+- Drizzle tables are the source of truth. Derive schemas with `drizzle-orm/effect-schema`, and go through the owning domain's service. No raw SQL outside `packages/domains`.
+- Every tenant query includes `tenantId`. Look up tenant placement in the directory, and fail closed when it is missing.
+- Use `@tx-agent-kit/query` for paginated, sorted or filtered lists.
+- Write atomically with serializable Postgres transactions. Never edit or prune the credit ledger or usage records.
+- Reserve credits before paid work, and hold unclear usage for reconciliation instead of refunding it.
+- Run `pnpm factories:sync` after changing a table.
 
-## Local worktree resources
+**Shape**
 
-- Follow [docs/WORKTREES.md](docs/WORKTREES.md). Local Postgres uses one shared Docker Postgres server with separate per-worktree schemas (`wt_<id>`) and restricted roles; Temporal uses the configured shared namespace and prefixed rendering/agent-runtime queues.
-- Use the versioned ignored worktree manifest (`state/worktree.json`) and shared connection resolver. Do not invent cache keys, ports, Temporal prefixes or direct Postgres URLs independently. Never copy state between checkouts.
-- Worktree stop/remove must preserve shared infrastructure and other worktrees. Only explicit `pnpm infra:stop --yes` may stop repository-owned shared services after checking active runtimes and locks. Never manage the external Temporal service or shared external infrastructure.
+- Search existing exports before adding a helper. Browser-safe helpers go in `@tx-agent-kit/runtime/{errors,json,url}` or `@tx-agent-kit/config`. Merge two functions only when their behaviour and errors match.
+- Files stay under 800 lines of code, or 2,000 for tests and composition roots.
+- If a new capability has no obvious home, have 2-3 subagents propose competing layouts and build the simplest.
 
-## Agent debugging with Effect UI DevTools (MCP, WebMCP, OpenTUI)
+**Web**
 
-- `apps/web` runs `DevToolsVite.plugin({ dispatch: true, port })` in dev (`apps/web/vite.config.ts`) and mounts `DevTools.layer({ position: "BottomRight", webMcp: { dispatch: true } })` in dev only (`apps/web/src/main.ts`, tree-shaken out of production builds).
-- Agents can connect to the live DevTools MCP server (or browser WebMCP via `navigator.modelContext`) to read the Effect UI `MessageLog`, inspect live Component `Model` state, Commands, Subscriptions, and causal chains, and (when allowed) dispatch `Message`s directly into running components.
-- Discover the worktree's live DevTools MCP URL with `pnpm --silent cli dev status --json` (read-only; reads `devtoolsMcpUrl`, default `http://127.0.0.1:4774/mcp`, port controlled by `EFFECT_UI_DEVTOOLS_PORT`).
-- Terminal UI apps built with `@effect/ui-opentui` stream their logs into the exact same browser inspector and MCP server by providing `DevToolsHeadless.layer({ server })` from `@effect/ui-devtools/DevToolsHeadless` (or `terminalDevToolsLayer()` from `@tx-agent-kit/local-runtime/devtools`). When Vite is not running, start the standalone inspector server with `pnpm exec effect-ui-devtools`.
+- `apps/web` is `effect/ui`, `shadcn-effect` and Tailwind. No React, Orval, MSW or Faker, and no server or database imports.
+- Colours and radii come from semantic theme tokens.
+- To inspect the running app, get `devtoolsMcpUrl` from `pnpm --silent cli dev status --json`. See [CLI](docs/CLI.md#inspect-the-running-web-app).
+
+**Secrets**
+
+- Secret templates contain only `op://` references. No secrets or personal account IDs in git, and none in CLI flags: pass them through `op run`.
+
+## The rules have an owner
+
+- The lint rules, TypeScript configs and `.github/` belong to the owner in `.github/CODEOWNERS`. Do not loosen them to pass a check, and never merge a change to them by bypassing review without the owner's explicit approval.
+- Never switch a check off: no `@ts-ignore`, `@ts-nocheck`, lint-disable comments or nested lint configuration. A test may use `@ts-expect-error` with a reason.
+- The `legacy` lists in `.oxlintrc.json` name files that predate a rule. They may only shrink.
+
+## Tests and checks
+
+Write the failing test first. Run focused tests while you work, then lint and type-check once at the end. Tests live beside the code they cover; there is no root `tests/` directory.
+
+| Files | Covers | Command |
+| --- | --- | --- |
+| `*.test.ts` | Rules and services | `pnpm test` |
+| `*.integration.test.ts` | Real services and database: migrations, tenant isolation, money, concurrency | `pnpm test:integration` |
+| `*.play.test.ts`, `*.story.test.ts` | Web pages and components, with no server or database | `pnpm test:frontend` |
+| `*.native.test.ts` | The worker and Temporal | `pnpm test:worker` |
+| `*.browser.test.ts` | A few critical journeys, against `pnpm dev` | `pnpm test:browser` |
+
+- Final gate: `pnpm lint`, `pnpm type-check` and `pnpm agents:check`.
+- After changing an operation, run `pnpm exec tsx scripts/generate-agent-instructions.ts`. Never edit `docs/generated` by hand.
+- After changing setup, database scoping, native routing or worktree cleanup, also run `pnpm test:hermetic`.
+- Replace external providers with test Layers or recorded HTTP ([http-vcr](packages/tooling/http-vcr/README.md)). Ordinary tests need no `pnpm dev` and no credentials.
+
+## Local worktrees
+
+- Create, check, stop and remove worktrees with `pnpm worktree:create` and `pnpm worktree`. Remove only clean, merged ones.
+- `pnpm dev` and the CLI share the worktree's data, ports and lock. Take ports, database URLs and Temporal prefixes from the worktree manifest. Never copy `state/` between checkouts.
+- Never stop shared services or the external Temporal service as part of other work. `pnpm infra:stop --yes` is the only command that stops this repository's shared services.
