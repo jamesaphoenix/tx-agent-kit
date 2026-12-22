@@ -36,6 +36,7 @@ import {
   defineTableListQuery,
   escapeLikePattern,
   runListQuery,
+  runListQueryFrom,
   type DrizzleListDatabase,
   type DrizzleSelectFromChain,
 } from "./drizzle";
@@ -1070,7 +1071,7 @@ describe("@tx-agent-kit/query", () => {
         expect(page1.total).toBeUndefined();
 
         // With includeTotal: true and custom from projection
-        const pageWithTotal = yield* runListQuery(
+        const pageWithTotal = yield* runListQueryFrom(
           fakeDb,
           pgItems,
           pgTableQuery,

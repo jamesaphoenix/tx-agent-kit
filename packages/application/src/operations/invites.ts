@@ -5,8 +5,8 @@ import { inControl } from "../context";
 import { op } from "../operation";
 import { ID, Invite, Ok, Resource, signedIn, Tenant } from "./shared";
 
-export const invitesOperations = [
-  op(
+export const invitesOperations = {
+  listInvitations: op(
     "listInvitations",
     "invites list",
     "GET",
@@ -29,7 +29,7 @@ export const invitesOperations = [
       admin: true,
     },
   ),
-  op(
+  revokeInvitation: op(
     "revokeInvitation",
     "invites revoke",
     "POST",
@@ -63,7 +63,7 @@ export const invitesOperations = [
       admin: true,
     },
   ),
-  op(
+  acceptInvitation: op(
     "acceptInvitation",
     "invites accept",
     "POST",
@@ -89,4 +89,4 @@ export const invitesOperations = [
       },
     },
   ),
-];
+};

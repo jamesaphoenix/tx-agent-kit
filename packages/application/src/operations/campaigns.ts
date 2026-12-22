@@ -3,8 +3,8 @@ import { Effect, Schema } from "effect";
 import { inTenant } from "../context";
 import { op } from "../operation";
 import { ID, Name, Ok, Resource, TenantList, toListQueryInput } from "./shared";
-export const campaignsOperations = [
-  op(
+export const campaignsOperations = {
+  listCampaigns: op(
     "listCampaigns",
     "campaigns list",
     "GET",
@@ -34,7 +34,7 @@ export const campaignsOperations = [
       module: "campaigns",
     },
   ),
-  op(
+  createCampaign: op(
     "createCampaign",
     "campaigns create",
     "POST",
@@ -76,7 +76,7 @@ export const campaignsOperations = [
       module: "campaigns",
     },
   ),
-  op(
+  enrollCampaign: op(
     "enrollCampaign",
     "campaigns enroll",
     "POST",
@@ -107,7 +107,7 @@ export const campaignsOperations = [
       module: "campaigns",
     },
   ),
-  op(
+  cancelCampaign: op(
     "cancelCampaign",
     "campaigns cancel",
     "POST",
@@ -132,4 +132,4 @@ export const campaignsOperations = [
       module: "campaigns",
     },
   ),
-];
+};

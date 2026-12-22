@@ -8,7 +8,7 @@ import {
 import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
 import {
   defineTableListQuery,
-  runListQuery,
+  runListQueryFrom,
 } from "@tx-agent-kit/query/drizzle";
 import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -88,7 +88,7 @@ export class FeedbackService extends Context.Service<FeedbackService>()(
         listPage: (
           input: ListQueryInput<typeof FeedbackListQuery> = {},
         ) =>
-          runListQuery(db, feedbackRequests, FeedbackTableQuery, input, {
+          runListQueryFrom(db, feedbackRequests, FeedbackTableQuery, input, {
             scopeKey: "public:feedback",
             where: [],
             dialect: authDatabaseProvider,

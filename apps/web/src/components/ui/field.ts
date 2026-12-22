@@ -226,20 +226,11 @@ const errorList = <Msg>(h: Html.H<Msg>, errors: ReadonlyArray<string>) => {
  */
 export function FieldError<Msg>(
   h: Html.H<Msg>,
-  options: ClassOption & { readonly field: FieldParts; readonly errors?: ReadonlyArray<string> | undefined }
-): FieldErrorElement<Msg> | undefined
-export function FieldError<Msg>(
-  h: Html.H<Msg>,
-  options: ClassOption & { readonly errors: ReadonlyArray<string> }
-): FieldErrorElement<Msg> | undefined
-export function FieldError<Msg>(h: Html.H<Msg>, options?: ClassOption): FieldErrorElement<Msg>
-export function FieldError<Msg>(
-  h: Html.H<Msg>,
   options: ClassOption & {
     readonly field?: FieldParts | undefined
     readonly errors?: ReadonlyArray<string> | undefined
   } = {}
-) {
+): FieldErrorElement<Msg> | undefined {
   if (options.errors !== undefined && options.errors.length === 0) return undefined
   const element = fieldErrorElement(h, options.class)
   const filled = options.errors === undefined ? element : element.children(errorList(h, options.errors))

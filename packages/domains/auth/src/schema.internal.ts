@@ -1,11 +1,14 @@
 // Server-only internal auth tables (sessions, credentials, tokens, API keys, OAuth).
 // Never import this module from browser-safe /api contracts.
 import {
-  table,
+  boolean,
   currentTimestamp,
-  text,
-  integer,
   index,
+  integer,
+  json,
+  table,
+  text,
+  timestampMs,
   uniqueIndex,
 } from "@tx-agent-kit/runtime/schema";
 import { user } from "./schema";
@@ -14,12 +17,12 @@ export const session = table(
   "session",
   {
     id: text("id").primaryKey(),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: timestampMs("expires_at").notNull(),
     token: text("token").notNull().unique(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
+    createdAt: timestampMs("created_at")
       .default(currentTimestamp)
       .notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    updatedAt: timestampMs("updated_at")
       .$onUpdate(() => /* @__PURE__ */ new Date())
       .notNull(),
     ipAddress: text("ip_address"),
@@ -45,18 +48,14 @@ export const account = table(
     accessToken: text("access_token"),
     refreshToken: text("refresh_token"),
     idToken: text("id_token"),
-    accessTokenExpiresAt: integer("access_token_expires_at", {
-      mode: "timestamp_ms",
-    }),
-    refreshTokenExpiresAt: integer("refresh_token_expires_at", {
-      mode: "timestamp_ms",
-    }),
+    accessTokenExpiresAt: timestampMs("access_token_expires_at"),
+    refreshTokenExpiresAt: timestampMs("refresh_token_expires_at"),
     scope: text("scope"),
     password: text("password"),
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
+    createdAt: timestampMs("created_at")
       .default(currentTimestamp)
       .notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    updatedAt: timestampMs("updated_at")
       .$onUpdate(() => /* @__PURE__ */ new Date())
       .notNull(),
   },
@@ -69,11 +68,11 @@ export const verification = table(
     id: text("id").primaryKey(),
     identifier: text("identifier").notNull(),
     value: text("value").notNull(),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
+    expiresAt: timestampMs("expires_at").notNull(),
+    createdAt: timestampMs("created_at")
       .default(currentTimestamp)
       .notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    updatedAt: timestampMs("updated_at")
       .default(currentTimestamp)
       .$onUpdate(() => /* @__PURE__ */ new Date())
       .notNull(),
@@ -93,19 +92,17 @@ export const apikey = table(
     key: text("key").notNull(),
     refillInterval: integer("refill_interval"),
     refillAmount: integer("refill_amount"),
-    lastRefillAt: integer("last_refill_at", { mode: "timestamp_ms" }),
-    enabled: integer("enabled", { mode: "boolean" }).default(true),
-    rateLimitEnabled: integer("rate_limit_enabled", {
-      mode: "boolean",
-    }).default(true),
+    lastRefillAt: timestampMs("last_refill_at"),
+    enabled: boolean("enabled").default(true),
+    rateLimitEnabled: boolean("rate_limit_enabled").default(true),
     rateLimitTimeWindow: integer("rate_limit_time_window").default(60000),
     rateLimitMax: integer("rate_limit_max").default(1000),
     requestCount: integer("request_count").default(0),
     remaining: integer("remaining"),
-    lastRequest: integer("last_request", { mode: "timestamp_ms" }),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
-    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    lastRequest: timestampMs("last_request"),
+    expiresAt: timestampMs("expires_at"),
+    createdAt: timestampMs("created_at").notNull(),
+    updatedAt: timestampMs("updated_at").notNull(),
     permissions: text("permissions"),
     metadata: text("metadata"),
   },
@@ -123,9 +120,9 @@ export const deviceCode = table(
     deviceCode: text("device_code").notNull(),
     userCode: text("user_code").notNull(),
     userId: text("user_id"),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: timestampMs("expires_at").notNull(),
     status: text("status").notNull(),
-    lastPolledAt: integer("last_polled_at", { mode: "timestamp_ms" }),
+    lastPolledAt: timestampMs("last_polled_at"),
     pollingInterval: integer("polling_interval"),
     clientId: text("client_id"),
     scope: text("scope"),
@@ -143,45 +140,40 @@ export const oauthClient = table(
     clientId: text("client_id").notNull().unique(),
     clientSecret: text("client_secret"),
     clientDiscoveryId: text("client_discovery_id"),
-    disabled: integer("disabled", { mode: "boolean" }).default(false),
-    skipConsent: integer("skip_consent", { mode: "boolean" }),
-    enableEndSession: integer("enable_end_session", { mode: "boolean" }),
+    disabled: boolean("disabled").default(false),
+    skipConsent: boolean("skip_consent"),
+    enableEndSession: boolean("enable_end_session"),
     subjectType: text("subject_type"),
-    scopes: text("scopes", { mode: "json" }),
-    clientCredentialsScopes: text("client_credentials_scopes", {
-      mode: "json",
-    }).default([]),
+    scopes: json("scopes"),
+    clientCredentialsScopes: json("client_credentials_scopes").default([]),
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
-    createdAt: integer("created_at", { mode: "timestamp_ms" }),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
+    createdAt: timestampMs("created_at"),
+    updatedAt: timestampMs("updated_at"),
     name: text("name"),
     uri: text("uri"),
     icon: text("icon"),
-    contacts: text("contacts", { mode: "json" }),
+    contacts: json("contacts"),
     tos: text("tos"),
     policy: text("policy"),
     softwareId: text("software_id"),
     softwareVersion: text("software_version"),
     softwareStatement: text("software_statement"),
-    redirectUris: text("redirect_uris", { mode: "json" }).notNull(),
-    postLogoutRedirectUris: text("post_logout_redirect_uris", { mode: "json" }),
+    redirectUris: json("redirect_uris").notNull(),
+    postLogoutRedirectUris: json("post_logout_redirect_uris"),
     backchannelLogoutUri: text("backchannel_logout_uri"),
-    backchannelLogoutSessionRequired: integer(
-      "backchannel_logout_session_required",
-      { mode: "boolean" },
+    backchannelLogoutSessionRequired: boolean(
+      "backchannel_logout_session_required"
     ),
     tokenEndpointAuthMethod: text("token_endpoint_auth_method"),
     applicationType: text("application_type"),
     jwks: text("jwks"),
     jwksUri: text("jwks_uri"),
-    grantTypes: text("grant_types", { mode: "json" }),
-    responseTypes: text("response_types", { mode: "json" }),
-    requirePKCE: integer("require_pkce", { mode: "boolean" }),
-    dpopBoundAccessTokens: integer("dpop_bound_access_tokens", {
-      mode: "boolean",
-    }).default(false),
+    grantTypes: json("grant_types"),
+    responseTypes: json("response_types"),
+    requirePKCE: boolean("require_pkce"),
+    dpopBoundAccessTokens: boolean("dpop_bound_access_tokens").default(false),
     referenceId: text("reference_id"),
-    metadata: text("metadata", { mode: "json" }),
+    metadata: json("metadata"),
   },
   (table) => [index("oauthClient_userId_idx").on(table.userId)],
 );
@@ -194,16 +186,14 @@ export const oauthResource = table("oauth_resource", {
   refreshTokenTtl: integer("refresh_token_ttl"),
   signingAlgorithm: text("signing_algorithm"),
   signingKeyId: text("signing_key_id"),
-  allowedScopes: text("allowed_scopes", { mode: "json" }),
-  customClaims: text("custom_claims", { mode: "json" }),
-  dpopBoundAccessTokensRequired: integer("dpop_bound_access_tokens_required", {
-    mode: "boolean",
-  }).default(false),
-  disabled: integer("disabled", { mode: "boolean" }).default(false),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }),
-  updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
+  allowedScopes: json("allowed_scopes"),
+  customClaims: json("custom_claims"),
+  dpopBoundAccessTokensRequired: boolean("dpop_bound_access_tokens_required").default(false),
+  disabled: boolean("disabled").default(false),
+  createdAt: timestampMs("created_at"),
+  updatedAt: timestampMs("updated_at"),
   policyVersion: integer("policy_version").default(1),
-  metadata: text("metadata", { mode: "json" }),
+  metadata: json("metadata"),
 });
 
 export const oauthClientResource = table(
@@ -216,8 +206,8 @@ export const oauthClientResource = table(
     resourceId: text("resource_id")
       .notNull()
       .references(() => oauthResource.identifier, { onDelete: "cascade" }),
-    metadata: text("metadata", { mode: "json" }),
-    createdAt: integer("created_at", { mode: "timestamp_ms" }),
+    metadata: json("metadata"),
+    createdAt: timestampMs("created_at"),
   },
   (table) => [
     uniqueIndex("oauthClientResource_clientId_resourceId_uidx").on(
@@ -245,21 +235,17 @@ export const oauthRefreshToken = table(
       .references(() => user.id, { onDelete: "cascade" }),
     referenceId: text("reference_id"),
     authorizationCodeId: text("authorization_code_id"),
-    resources: text("resources", { mode: "json" }),
-    requestedUserInfoClaims: text("requested_user_info_claims", {
-      mode: "json",
-    }),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-    revoked: integer("revoked", { mode: "timestamp_ms" }),
-    rotatedAt: integer("rotated_at", { mode: "timestamp_ms" }),
+    resources: json("resources"),
+    requestedUserInfoClaims: json("requested_user_info_claims"),
+    expiresAt: timestampMs("expires_at").notNull(),
+    createdAt: timestampMs("created_at").notNull(),
+    revoked: timestampMs("revoked"),
+    rotatedAt: timestampMs("rotated_at"),
     rotationReplayResponse: text("rotation_replay_response"),
-    rotationReplayExpiresAt: integer("rotation_replay_expires_at", {
-      mode: "timestamp_ms",
-    }),
-    authTime: integer("auth_time", { mode: "timestamp_ms" }),
-    confirmation: text("confirmation", { mode: "json" }),
-    scopes: text("scopes", { mode: "json" }).notNull(),
+    rotationReplayExpiresAt: timestampMs("rotation_replay_expires_at"),
+    authTime: timestampMs("auth_time"),
+    confirmation: json("confirmation"),
+    scopes: json("scopes").notNull(),
   },
   (table) => [
     index("oauthRefreshToken_clientId_idx").on(table.clientId),
@@ -285,18 +271,16 @@ export const oauthAccessToken = table(
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     referenceId: text("reference_id"),
     authorizationCodeId: text("authorization_code_id"),
-    resources: text("resources", { mode: "json" }),
-    requestedUserInfoClaims: text("requested_user_info_claims", {
-      mode: "json",
-    }),
+    resources: json("resources"),
+    requestedUserInfoClaims: json("requested_user_info_claims"),
     refreshId: text("refresh_id").references(() => oauthRefreshToken.id, {
       onDelete: "cascade",
     }),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-    revoked: integer("revoked", { mode: "timestamp_ms" }),
-    confirmation: text("confirmation", { mode: "json" }),
-    scopes: text("scopes", { mode: "json" }).notNull(),
+    expiresAt: timestampMs("expires_at").notNull(),
+    createdAt: timestampMs("created_at").notNull(),
+    revoked: timestampMs("revoked"),
+    confirmation: json("confirmation"),
+    scopes: json("scopes").notNull(),
   },
   (table) => [
     index("oauthAccessToken_clientId_idx").on(table.clientId),
@@ -318,13 +302,11 @@ export const oauthConsent = table(
       .references(() => oauthClient.clientId, { onDelete: "cascade" }),
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     referenceId: text("reference_id"),
-    resources: text("resources", { mode: "json" }),
-    requestedUserInfoClaims: text("requested_user_info_claims", {
-      mode: "json",
-    }),
-    scopes: text("scopes", { mode: "json" }).notNull(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    resources: json("resources"),
+    requestedUserInfoClaims: json("requested_user_info_claims"),
+    scopes: json("scopes").notNull(),
+    createdAt: timestampMs("created_at").notNull(),
+    updatedAt: timestampMs("updated_at").notNull(),
   },
   (table) => [
     index("oauthConsent_clientId_idx").on(table.clientId),
@@ -334,7 +316,7 @@ export const oauthConsent = table(
 
 export const oauthClientAssertion = table("oauth_client_assertion", {
   id: text("id").primaryKey(),
-  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  expiresAt: timestampMs("expires_at").notNull(),
 });
 
 export const internalControlTables = {

@@ -14,7 +14,7 @@ The scaffold registers list/get/create/update/delete operations as `crud` and ad
 
 Lists use `@tx-agent-kit/query`:
 - Declare `defineListQuery({ name, defaultSort, sortable, filters })` in the domain's browser-safe `/api` module.
-- Bind the Drizzle table and execute it in server `service.ts` with `defineTableListQuery(table, ...)` and `runListQuery(db, table, spec, input, { scopeKey, where, dialect })` from `@tx-agent-kit/query/drizzle`.
+- Bind the Drizzle table and execute it in server `service.ts` with `defineTableListQuery(table, ...)` and `runListQuery(db, table, spec, input, { scopeKey, where, dialect })` from `@tx-agent-kit/query/drizzle`. For a join or chosen columns, use `runListQueryFrom` and pass the select as `from`.
 - Oxlint (`agent-kit/enforce-drizzle-list-query`) verifies list query specs stay bound to real Drizzle columns.
 - Cursors are opaque, bound to resource, scope (`tenantId` / `workspaceId`), sort, and declared field filters. Reusing a cursor in another scope or filter fails validation.
 - Default page size is 25 and maximum is 100. Lists return `{ data, nextCursor, hasNextPage }`.

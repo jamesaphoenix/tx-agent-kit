@@ -10,7 +10,7 @@ import {
 import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
 import {
   defineTableListQuery,
-  runListQuery,
+  runListQueryFrom,
 } from "@tx-agent-kit/query/drizzle";
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -184,7 +184,7 @@ export class Outbox extends Context.Service<Outbox>()("@tx-agent-kit/outbox/serv
       deliveriesPage: (
         input: ListQueryInput<typeof EventDeliveryListQuery> = {},
       ) =>
-        runListQuery(db, eventDeliveries, EventDeliveryTableQuery, input, {
+        runListQueryFrom(db, eventDeliveries, EventDeliveryTableQuery, input, {
           scopeKey: `tenant:${tenantId}:consumer:temporal`,
           where: [
             eq(eventDeliveries.tenantId, tenantId),

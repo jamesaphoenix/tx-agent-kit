@@ -42,8 +42,8 @@ const rejectNativeReservation = (id: string) =>
     }
   });
 
-export const creditsOperations = [
-  op(
+export const creditsOperations = {
+  getCreditAccount: op(
     "getCreditAccount",
     "credits balance",
     "GET",
@@ -61,7 +61,7 @@ export const creditsOperations = [
       group: "credits",
     },
   ),
-  op(
+  getCreditLedger: op(
     "getCreditLedger",
     "credits ledger",
     "GET",
@@ -85,7 +85,7 @@ export const creditsOperations = [
       group: "credits",
     },
   ),
-  op(
+  getUsage: op(
     "getUsage",
     "credits usage",
     "GET",
@@ -109,7 +109,7 @@ export const creditsOperations = [
       group: "credits",
     },
   ),
-  op(
+  reserveCredits: op(
     "reserveCredits",
     "credits reserve",
     "POST",
@@ -128,7 +128,7 @@ export const creditsOperations = [
       group: "credits",
     },
   ),
-  op(
+  commitCredits: op(
     "commitCredits",
     "credits commit",
     "POST",
@@ -154,7 +154,7 @@ export const creditsOperations = [
       group: "credits",
     },
   ),
-  op(
+  releaseCredits: op(
     "releaseCredits",
     "credits release",
     "POST",
@@ -180,7 +180,7 @@ export const creditsOperations = [
       group: "credits",
     },
   ),
-  op(
+  setSpendCap: op(
     "setSpendCap",
     "credits cap",
     "PATCH",
@@ -211,4 +211,4 @@ export const creditsOperations = [
       group: "credits",
     },
   ),
-];
+};

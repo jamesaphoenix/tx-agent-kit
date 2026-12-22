@@ -3,8 +3,8 @@ import { Schema } from "effect";
 import { inTenant } from "../context";
 import { op } from "../operation";
 import { ID, Ok, signedIn } from "./shared";
-export const notificationsOperations = [
-  op(
+export const notificationsOperations = {
+  readNotification: op(
     "readNotification",
     "notifications read",
     "PATCH",
@@ -28,4 +28,4 @@ export const notificationsOperations = [
       },
     },
   ),
-];
+};

@@ -2,6 +2,7 @@ import type { Schema } from "effect";
 import {
   index,
   integer,
+  json,
   primaryKey,
   table,
   text,
@@ -15,7 +16,7 @@ export const nativeJobs = table(
       .$type<"rendering" | "agent-runtime">()
       .notNull(),
     kind: text("kind").notNull(),
-    input: text("input", { mode: "json" }).$type<Schema.JsonObject>().notNull(),
+    input: json("input").$type<Schema.JsonObject>().notNull(),
     status: text("status", {
       enum: ["requested", "ready", "awaiting_approval", "succeeded", "failed", "cancelled"],
     })
@@ -24,9 +25,9 @@ export const nativeJobs = table(
     credits: integer("credits").notNull(),
     billingMode: text("billing_mode", {enum:["fixed","metered"]}).notNull().default("fixed"),
     pricingPolicyId: text("pricing_policy_id"),
-    checkpoint: text("checkpoint", {mode:"json"}).$type<Schema.JsonObject>(),
+    checkpoint: json("checkpoint").$type<Schema.JsonObject>(),
     deadlineAt: integer("deadline_at").notNull(),
-    result: text("result", { mode: "json" }).$type<Schema.JsonObject>(),
+    result: json("result").$type<Schema.JsonObject>(),
     createdAt: integer("created_at").notNull(),
     completedAt: integer("completed_at"),
   },

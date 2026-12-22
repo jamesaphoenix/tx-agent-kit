@@ -19,12 +19,13 @@ import { notificationsOperations } from "./operations/notifications";
 import { organizationsOperations } from "./operations/organizations";
 import { permissionsOperations } from "./operations/permissions";
 import { workspaceOperations } from "./operations/workspace";
-export type Operation = (typeof operations)[number];
-
 import { nativeJobsOperations } from "./operations/native-jobs";
 // scaffold:imports
 
-export const operations = [
+/** Checks at compile time that every operation sits under its own id. */
+const keyedById = <Ops extends { readonly [Id in keyof Ops]: { readonly id: Id } }>(ops: Ops) => ops;
+
+export const operationsById = keyedById({
   ...nativeJobsOperations,
   // scaffold:operations
   ...authOperations,
@@ -48,27 +49,14 @@ export const operations = [
   ...adminOperations,
   ...campaignsOperations,
   ...automationsOperations,
-];
+});
 
-export type OperationById = { [D in Operation as D["id"]]: D };
+export type OperationById = typeof operationsById;
 export type OperationId = keyof OperationById;
+export type Operation = OperationById[OperationId];
 
-// TypeScript cannot infer a keyed object built at runtime, so the overload states
-// the result type and the body builds it: each entry is stored under its own id.
-function indexById<const Ops extends ReadonlyArray<{ readonly id: string }>>(
-  ops: Ops,
-): { [O in Ops[number] as O["id"]]: O };
-function indexById(
-  ops: ReadonlyArray<{ readonly id: string }>,
-): Readonly<Record<string, { readonly id: string }>> {
-  return Object.fromEntries(ops.map((operation) => [operation.id, operation]));
-}
+export const operations: readonly Operation[] = Object.values(operationsById);
 
-export const operationsById: OperationById = indexById(operations);
-
-type Definition = (typeof operations)[number];
-type OperationOutputs = { [D in Definition as D["id"]]: D["output"]["Type"] };
-export type OperationResult<Id extends string> =
-  Id extends keyof OperationOutputs
-    ? OperationOutputs[Id]
-    : OperationOutputs[keyof OperationOutputs];
+export type OperationResult<Id extends string> = Id extends OperationId
+  ? OperationById[Id]["output"]["Type"]
+  : Operation["output"]["Type"];

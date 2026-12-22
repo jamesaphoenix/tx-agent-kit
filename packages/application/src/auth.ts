@@ -152,7 +152,7 @@ export const createAuth = (config: AuthConfig) => {
     baseURL: config.baseURL,
     basePath: "/api/auth",
     database: drizzleAdapter(config.schemaOnly ? {} : connect(config.control), {
-      provider: authDatabaseProvider,
+      provider: config.schemaOnly ? "sqlite" : authDatabaseProvider,
       schema: {
         ...authAdapterSchema,
         ...config.organizationSchema,

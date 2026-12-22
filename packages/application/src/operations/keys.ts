@@ -7,8 +7,8 @@ import { canDelegate, normalizeGrants } from "../policy";
 import { op } from "../operation";
 import { ID, Name, Ok, Resource, signedIn, Tenant } from "./shared";
 
-export const keysOperations = [
-  op(
+export const keysOperations = {
+  listApiKeys: op(
     "listApiKeys",
     "keys list",
     "GET",
@@ -31,7 +31,7 @@ export const keysOperations = [
       admin: true,
     },
   ),
-  op(
+  createApiKey: op(
     "createApiKey",
     "keys create",
     "POST",
@@ -88,7 +88,7 @@ export const keysOperations = [
       admin: true,
     },
   ),
-  op(
+  revokeApiKey: op(
     "revokeApiKey",
     "keys revoke",
     "DELETE",
@@ -122,4 +122,4 @@ export const keysOperations = [
       admin: true,
     },
   ),
-];
+};

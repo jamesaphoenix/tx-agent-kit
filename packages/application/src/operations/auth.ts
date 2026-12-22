@@ -2,8 +2,8 @@ import { Effect, Schema } from "effect";
 import { Capability, discoverCapabilities } from "../capabilities";
 import { op } from "../operation";
 import { Empty, ID, signedIn } from "./shared";
-export const authOperations = [
-  op(
+export const authOperations = {
+  getCapabilities: op(
     "getCapabilities",
     "api capabilities",
     "GET",
@@ -34,7 +34,7 @@ export const authOperations = [
       },
     },
   ),
-  op(
+  identity: op(
     "identity",
     "auth identity",
     "GET",
@@ -61,4 +61,4 @@ export const authOperations = [
       protocol: "identity",
     },
   ),
-];
+};

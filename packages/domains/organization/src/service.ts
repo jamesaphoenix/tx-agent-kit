@@ -8,7 +8,7 @@ import {
 import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
 import {
   defineTableListQuery,
-  runListQuery,
+  runListQueryFrom,
 } from "@tx-agent-kit/query/drizzle";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -183,7 +183,7 @@ export class Organizations extends Context.Service<Organizations>()(
           userId: string,
           input: ListQueryInput<typeof OrganizationListQuery> = {},
         ) =>
-          runListQuery(db, organization, OrganizationTableQuery, input, {
+          runListQueryFrom(db, organization, OrganizationTableQuery, input, {
             scopeKey: `user:${userId}`,
             where: [eq(member.userId, userId)],
             dialect: authDatabaseProvider,
@@ -218,7 +218,7 @@ export class Organizations extends Context.Service<Organizations>()(
           tenantId: string,
           input: ListQueryInput<typeof MemberListQuery> = {},
         ) =>
-          runListQuery(db, member, MemberTableQuery, input, {
+          runListQueryFrom(db, member, MemberTableQuery, input, {
             scopeKey: `tenant:${tenantId}`,
             where: [eq(member.organizationId, tenantId)],
             dialect: authDatabaseProvider,

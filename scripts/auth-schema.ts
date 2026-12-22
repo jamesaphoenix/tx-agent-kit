@@ -60,12 +60,12 @@ const AUTH_SCHEMA_TARGETS: readonly AuthSchemaTarget[] = [
 ];
 
 function renderRuntimeSchemaImports(body: string): string {
-  const symbols: string[] = ["table"];
-  if (body.includes("currentTimestamp")) symbols.push("currentTimestamp");
-  if (body.includes("text(")) symbols.push("text");
-  if (body.includes("integer(")) symbols.push("integer");
-  if (body.includes("index(")) symbols.push("index");
-  if (body.includes("uniqueIndex(")) symbols.push("uniqueIndex");
+  const helpers = ["boolean", "index", "integer", "json", "text", "timestampMs", "uniqueIndex"];
+  const symbols = [
+    ...helpers.filter((helper) => new RegExp(`\\b${helper}\\(`).test(body)),
+    ...(body.includes("currentTimestamp") ? ["currentTimestamp"] : []),
+    "table",
+  ].sort((left, right) => left.localeCompare(right));
   return `import { ${symbols.join(", ")} } from "@tx-agent-kit/runtime/schema";\n`;
 }
 
@@ -121,6 +121,9 @@ export function splitAuthSchema(text: string): SplitAuthSchemaOutput[] {
     const body = matched
       .join("\n\n")
       .replaceAll("sqliteTable(", "table(")
+      .replace(/integer\(\s*("[^"]+"),\s*\{\s*mode: "boolean",?\s*\},?\s*\)/g, "boolean($1)")
+      .replace(/integer\(\s*("[^"]+"),\s*\{\s*mode: "timestamp_ms",?\s*\},?\s*\)/g, "timestampMs($1)")
+      .replace(/text\(\s*("[^"]+"),\s*\{\s*mode: "json",?\s*\},?\s*\)/g, "json($1)")
       .replaceAll(
         "sql`(cast(unixepoch('subsecond') * 1000 as integer))`",
         "currentTimestamp",

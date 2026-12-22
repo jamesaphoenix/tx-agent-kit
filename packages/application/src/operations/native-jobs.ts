@@ -38,8 +38,8 @@ import {
 
 const NativeDeliveryServices = Layer.mergeAll(NativeJobs.Live, Outbox.Live);
 
-export const nativeJobsOperations = [
-  op(
+export const nativeJobsOperations = {
+  nativeBudget: op(
     "nativeBudget",
     "native budget",
     "GET",
@@ -69,7 +69,7 @@ export const nativeJobsOperations = [
       },
     },
   ),
-  op(
+  approveNativeBudget: op(
     "approveNativeBudget",
     "native approve",
     "POST",
@@ -111,7 +111,7 @@ export const nativeJobsOperations = [
       admin: true,
     },
   ),
-  op(
+  rejectNativeBudget: op(
     "rejectNativeBudget",
     "native reject",
     "POST",
@@ -141,7 +141,7 @@ export const nativeJobsOperations = [
       admin: true,
     },
   ),
-  op(
+  reconcileNativeUsage: op(
     "reconcileNativeUsage",
     "native reconcile",
     "POST",
@@ -183,7 +183,7 @@ export const nativeJobsOperations = [
       admin: true,
     },
   ),
-  op(
+  nativeDeliveries: op(
     "nativeDeliveries",
     "native deliveries",
     "GET",
@@ -212,7 +212,7 @@ export const nativeJobsOperations = [
       admin: true,
     },
   ),
-  op(
+  replayNativeDelivery: op(
     "replayNativeDelivery",
     "native replay",
     "POST",
@@ -249,7 +249,7 @@ export const nativeJobsOperations = [
       admin: true,
     },
   ),
-  op(
+  requestNativeJob: op(
     "requestNativeJob",
     "native request",
     "POST",
@@ -291,7 +291,7 @@ export const nativeJobsOperations = [
       admin: true,
     },
   ),
-  op(
+  getNativeJob: op(
     "getNativeJob",
     "native status",
     "GET",
@@ -314,7 +314,7 @@ export const nativeJobsOperations = [
       },
     },
   ),
-  op(
+  listNativeJobs: op(
     "listNativeJobs",
     "native list",
     "GET",
@@ -342,7 +342,7 @@ export const nativeJobsOperations = [
       },
     },
   ),
-  op(
+  cancelNativeJob: op(
     "cancelNativeJob",
     "native cancel",
     "POST",
@@ -366,4 +366,4 @@ export const nativeJobsOperations = [
       admin: true,
     },
   ),
-];
+};

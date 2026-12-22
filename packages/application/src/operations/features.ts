@@ -15,8 +15,8 @@ import {
   TenantList,
   toListQueryInput,
 } from "./shared";
-export const featuresOperations = [
-  op(
+export const featuresOperations = {
+  listFeatures: op(
     "listFeatures",
     "features list",
     "GET",
@@ -40,7 +40,7 @@ export const featuresOperations = [
       group: "features",
     },
   ),
-  op(
+  createFeature: op(
     "createFeature",
     "features create",
     "POST",
@@ -65,7 +65,7 @@ export const featuresOperations = [
       group: "features",
     },
   ),
-  op(
+  voteFeature: op(
     "voteFeature",
     "features vote",
     "POST",
@@ -83,7 +83,7 @@ export const featuresOperations = [
       group: "features",
     },
   ),
-  op(
+  setFeatureStatus: op(
     "setFeatureStatus",
     "features status",
     "PATCH",
@@ -106,4 +106,4 @@ export const featuresOperations = [
       group: "features",
     },
   ),
-];
+};

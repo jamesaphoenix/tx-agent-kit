@@ -22,8 +22,8 @@ import {
 import { op } from "../operation";
 import { Empty, ID, signedIn, systemAdmin } from "./shared";
 
-export const adminOperations = [
-  op(
+export const adminOperations = {
+  adminOrganizations: op(
     "adminOrganizations",
     "admin organizations",
     "GET",
@@ -51,7 +51,7 @@ export const adminOperations = [
       module: "admin",
     },
   ),
-  op(
+  getAdminFeedbackSummary: op(
     "getAdminFeedbackSummary",
     "admin feedback-summary",
     "GET",
@@ -81,7 +81,7 @@ export const adminOperations = [
       group: "admin",
     },
   ),
-  op(
+  listAdminFeedbackItems: op(
     "listAdminFeedbackItems",
     "admin feedback-items",
     "GET",
@@ -132,7 +132,7 @@ export const adminOperations = [
       group: "admin",
     },
   ),
-  op(
+  getAdminFeedbackRankings: op(
     "getAdminFeedbackRankings",
     "admin feedback-rankings",
     "GET",
@@ -160,7 +160,7 @@ export const adminOperations = [
       group: "admin",
     },
   ),
-  op(
+  updateAdminFeedbackTriage: op(
     "updateAdminFeedbackTriage",
     "admin feedback-triage",
     "PATCH",
@@ -199,4 +199,4 @@ export const adminOperations = [
       group: "admin",
     },
   ),
-];
+};

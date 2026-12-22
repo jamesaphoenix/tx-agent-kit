@@ -1,7 +1,7 @@
 // Server-only internal outbox tables (domain events, event deliveries).
 // Never import this module from browser-safe /api contracts.
 import type { Schema } from "effect";
-import { index, integer, table, text } from "@tx-agent-kit/runtime/schema";
+import { index, integer, json, table, text } from "@tx-agent-kit/runtime/schema";
 
 export const domainEvents = table(
   "domain_events",
@@ -9,10 +9,10 @@ export const domainEvents = table(
     id: text("id").primaryKey(),
     tenantId: text("tenant_id").notNull(),
     type: text("type").notNull(),
-    payload: text("payload", { mode: "json" })
+    payload: json("payload")
       .$type<Schema.JsonObject>()
       .notNull(),
-    traceContext: text("trace_context", { mode: "json" }).$type<{
+    traceContext: json("trace_context").$type<{
       traceparent: string;
       tracestate?: string;
     }>(),

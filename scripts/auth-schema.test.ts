@@ -45,6 +45,9 @@ describe("splitAuthSchema", () => {
     const authPublic = byPath.get("packages/domains/auth/src/schema.ts") ?? "";
     expect(authPublic).toContain('export const user = table("user"');
     expect(authPublic).toContain("currentTimestamp");
+    // The runtime's column helpers replace SQLite's modes, so one schema serves both databases.
+    expect(authPublic).toContain('createdAt: timestampMs("created_at")');
+    expect(authPublic).not.toContain("mode:");
     expect(authPublic).toContain("export const controlTables = { user };");
     expect(authPublic).not.toContain("export const session");
     expect(authPublic).not.toContain("export const apikey");

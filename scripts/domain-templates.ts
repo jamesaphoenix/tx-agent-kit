@@ -66,13 +66,20 @@ export function domainSchemaSource(
         return `  ${field.key}: text(${JSON.stringify(field.key)}).notNull(),`;
       }
       if (field.type === "boolean") {
-        return `  ${field.key}: integer(${JSON.stringify(field.key)}, { mode: "boolean" }).notNull(),`;
+        return `  ${field.key}: boolean(${JSON.stringify(field.key)}).notNull(),`;
       }
       return `  ${field.key}: integer(${JSON.stringify(field.key)}).notNull(),`;
     }),
   ];
 
-  return `import { table, text, integer, index } from "@tx-agent-kit/runtime/schema";
+  const helpers = [
+    ...(fields.some((field) => field.type === "boolean") ? ["boolean"] : []),
+    "index",
+    "integer",
+    "table",
+    "text",
+  ];
+  return `import { ${helpers.join(", ")} } from "@tx-agent-kit/runtime/schema";
 
 export const ${id} = table(
   ${JSON.stringify(id)},

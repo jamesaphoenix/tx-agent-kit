@@ -5,6 +5,7 @@ import {
   check,
   index,
   integer,
+  json,
   primaryKey,
   table,
   text,
@@ -50,7 +51,7 @@ export const meteredActions = table(
     reconciledBy: text("reconciled_by"),
     providerReference: text("provider_reference"),
     providerCostUsd: text("provider_cost_usd"),
-    result: text("result", { mode: "json" }).$type<
+    result: json("result").$type<
       import("effect").Schema.JsonObject
     >(),
     createdAt: integer("created_at").notNull(),

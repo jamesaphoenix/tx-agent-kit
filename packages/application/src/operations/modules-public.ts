@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect";
 import { op } from "../operation";
 import { Empty } from "./shared";
-export const modulesPublicOperations = [
-  op(
+export const modulesPublicOperations = {
+  getModules: op(
     "getModules",
     "modules list",
     "GET",
@@ -22,4 +22,4 @@ export const modulesPublicOperations = [
       group: "modulesPublic",
     },
   ),
-];
+};

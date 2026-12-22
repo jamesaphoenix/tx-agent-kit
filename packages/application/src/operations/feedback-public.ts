@@ -17,8 +17,8 @@ import {
 import { op } from "../operation";
 import { ID, ListParams, toListQueryInput } from "./shared";
 
-export const feedbackPublicOperations = [
-  op(
+export const feedbackPublicOperations = {
+  listFeedback: op(
     "listFeedback",
     "feedback list",
     "GET",
@@ -47,7 +47,7 @@ export const feedbackPublicOperations = [
       group: "feedbackPublic",
     },
   ),
-  op(
+  listFeedbackComments: op(
     "listFeedbackComments",
     "feedback comments",
     "GET",
@@ -71,7 +71,7 @@ export const feedbackPublicOperations = [
       group: "feedbackPublic",
     },
   ),
-  op(
+  getEmailFeedbackSession: op(
     "getEmailFeedbackSession",
     "feedback email-session",
     "GET",
@@ -91,7 +91,7 @@ export const feedbackPublicOperations = [
       group: "feedbackPublic",
     },
   ),
-  op(
+  submitEmailFeedback: op(
     "submitEmailFeedback",
     "feedback email-submit",
     "POST",
@@ -111,4 +111,4 @@ export const feedbackPublicOperations = [
       group: "feedbackPublic",
     },
   ),
-];
+};
