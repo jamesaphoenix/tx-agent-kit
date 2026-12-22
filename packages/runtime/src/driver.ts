@@ -87,6 +87,15 @@ class Statement {
   }
 }
 
+const MAX_TRANSACTION_RETRIES = 20;
+
+// Transactions that collided and retry at once collide again, until every retry is spent. A
+// random wait, growing with each attempt, spreads them out.
+const waitBeforeRetry = (retry: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, Math.random() * Math.min(5 * 2 ** retry, 250));
+  });
+
 export class DatabaseBinding {
   readonly client: DatabaseClient;
   constructor(readonly pool: Pool) {
@@ -131,11 +140,17 @@ export class DatabaseBinding {
           typeof error === "object" && error !== null && "code" in error
             ? error.code
             : undefined;
-        if (retry >= 20 || (code !== "40001" && code !== "40P01")) throw error;
+        if (
+          retry >= MAX_TRANSACTION_RETRIES ||
+          (code !== "40001" && code !== "40P01")
+        )
+          throw error;
       } finally {
         connection.off("error", onError);
         connection.release(destroy);
       }
+      // After the release, so a waiting transaction does not hold a pooled connection.
+      await waitBeforeRetry(retry);
     }
   }
 
