@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Schema } from "effect";
@@ -112,6 +112,37 @@ describe("domain-templates", () => {
     expect(apiTest).not.toContain("Page(");
     // Apps reach domains only through the application package.
     expect(apiTest).not.toContain("@domains/fixture-notes");
+  });
+
+  it("generates feature files whose shared imports exist", () => {
+    const feature = resolve(
+      import.meta.dirname,
+      "../packages/application/src/features/fixture-notes",
+    );
+    const fields = [{ key: "title", type: "text" as const }];
+    const sources = [
+      domainOperationsSource(
+        "fixture-notes",
+        "fixture_notes",
+        "FixtureNotes",
+        "workspace",
+        fields,
+      ),
+      domainContractSource(
+        "fixture-notes",
+        "fixture_notes",
+        "FixtureNotes",
+        "workspace",
+        fields,
+      ),
+    ];
+    const imports = sources.flatMap((source) =>
+      [...source.matchAll(/from "(\.\.\/[^"]+)"/g)].map((match) => match[1] ?? ""),
+    );
+    expect(imports).toContain("../../platform/operation");
+    expect(
+      imports.filter((path) => !existsSync(`${resolve(feature, path)}.ts`)),
+    ).toEqual([]);
   });
 
   it("declares each operation once, in the feature's contract", () => {

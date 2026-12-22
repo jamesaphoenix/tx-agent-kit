@@ -529,8 +529,8 @@ export function domainOperationsSource(
   return `import { ${typeName}Service } from "@domains/${name}";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import type { Effect } from "effect";
-import { inTenant, type ApplicationContext } from "../../context";
-import { implement } from "../../operation";
+import { inTenant, type ApplicationContext } from "../../platform/context";
+import { implement } from "../../platform/operation";
 import * as contract from "./contract";
 
 const ${id} = <A>(
