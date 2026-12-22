@@ -6,13 +6,9 @@ import { keysContracts, keysGroup } from "./features/api-keys/contract";
 import { listAuditLog } from "./features/audit/contract";
 import { authContracts, authGroup } from "./features/auth/contract";
 import { automationsContracts, automationsGroup } from "./features/automation/contract";
-import {
-  billingContracts,
-  billingGroup,
-  creditsContracts,
-  creditsGroup,
-} from "./features/billing/contract";
+import { billingContracts, billingGroup } from "./features/billing/contract";
 import { campaignsContracts, campaignsGroup } from "./features/campaigns/contract";
+import { creditsContracts, creditsGroup } from "./features/credits/contract";
 import {
   emailContracts,
   emailGroup,

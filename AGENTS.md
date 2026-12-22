@@ -88,13 +88,12 @@ app/                          everything around the pages
 features/
   billing/
     billing-page.ts           layout only
-    credits-page.ts
     components/               used by this feature only
     queries.ts                every API read and write for the feature
     testing.ts                fake API responses
     billing.play.test.ts
   auth/  onboarding/  dashboard/  organization/  account/  api-keys/
-  feature-board/  feedback/  email/  campaigns/  automation/
+  feature-board/  feedback/  email/  campaigns/  automation/  credits/
   notifications/  native-jobs/  audit/  admin/  data-explorer/  marketing/
 components/
   ui/                         design system: button, dialog, input, table
