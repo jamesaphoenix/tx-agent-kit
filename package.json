@@ -71,6 +71,7 @@
     "@types/node": "^24.0.0",
     "@types/pg": "catalog:",
     "@types/proper-lockfile": "^4.1.4",
+    "auth": "1.7.6",
     "drizzle-kit": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
