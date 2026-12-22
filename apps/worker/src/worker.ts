@@ -27,7 +27,7 @@ import { nativeTelemetry } from "./telemetry";
 const config = await nativeConfiguration();
 
 const telemetry = await nativeTelemetry(config.environment, target);
-Runtime.install({ logger: nativeLogger() });
+Runtime.install({ logger: nativeLogger(), ...telemetry.runtimeOptions });
 const queue = taskQueue(config, target);
 // Runtime.install owns SIGINT/SIGTERM and shuts the worker down. These extra
 // listeners record that the shutdown was requested, stop startup retries and

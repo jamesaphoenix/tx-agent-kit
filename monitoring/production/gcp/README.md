@@ -25,7 +25,6 @@ monitoring/production/gcp/
 |   |-- warning-api-memory-high.json
 |   |-- warning-host-cpu-high.json
 |   |-- warning-host-memory-high.json
-|   |-- warning-outbox-poller-saturation.json
 |   |-- warning-rate-limit-spike.json
 |   |-- warning-request-validation-spike.json
 |   `-- warning-worker-memory-high.json
@@ -154,11 +153,11 @@ sum(rate(http_server_requests_total{deployment_environment_name="prod"}[5m]))
 
 ## Validation
 
-The PromQL in every alert and dashboard JSON is validated offline (syntax + behaviour)
-via `promtool`:
+`scripts/monitoring-queries.test.ts` runs with the unit tests. It fails when a shipped alert or
+dashboard queries a metric nothing exports, or a `histogram_quantile` threshold that the histogram's
+buckets can never exceed.
 
-```bash
-pnpm monitoring:validate
-```
-
-See `scripts/monitoring/README.md` for details.
+`critical-no-active-workers`, `critical-temporal-schedule-to-start` and
+`critical-temporal-workflow-failure` read metrics that only a Temporal
+worker exports. Leave them out if the app runs without Temporal: `critical-no-active-workers` fires
+whenever no worker is reporting.

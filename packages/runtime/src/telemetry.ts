@@ -96,7 +96,8 @@ const invocations = Metric.counter("application.invocations", {
 });
 const failures = Metric.counter("application.failures", { incremental: true });
 const duration = Metric.histogram("application.duration", {
-  boundaries: [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000, 30000],
+  // Quantiles never read above the last bucket, so it sits above the 30s outbox-age alert.
+  boundaries: [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000, 30000, 60000],
 });
 
 /** Export a bounded category, never an exception message or a user-controlled tag. */

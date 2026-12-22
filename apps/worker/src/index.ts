@@ -800,7 +800,7 @@ async function startTemporalWorkers(options: {
 }): Promise<TemporalWorkersHandle> {
   const telemetry = await nativeTelemetry(options.config.environment, "worker");
   if (!temporalRuntimeInstalled) {
-    Runtime.install({ logger: nativeLogger() });
+    Runtime.install({ logger: nativeLogger(), ...telemetry.runtimeOptions });
     temporalRuntimeInstalled = true;
   }
 

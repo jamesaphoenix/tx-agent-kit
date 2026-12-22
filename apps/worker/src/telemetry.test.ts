@@ -105,6 +105,7 @@ describe("nativeTelemetry OTLP hardening", () => {
     const blocked = await nativeTelemetry("staging", "worker");
     await blocked.shutdown();
     expect(blocked.plugins).toHaveLength(0);
+    expect(blocked.runtimeOptions).toEqual({});
     expect(createdExporters).toHaveLength(0);
 
     process.env.OTEL_ALLOW_INSECURE_INTERNAL = "true";
@@ -134,6 +135,21 @@ describe("nativeTelemetry OTLP hardening", () => {
       expect(createdExporters[0]?.headers).toEqual({
         "CF-Access-Client-Id": "cf-id",
         "CF-Access-Client-Secret": "cf-secret",
+      });
+      expect(telemetry.runtimeOptions).toMatchObject({
+        telemetryOptions: {
+          metrics: {
+            otel: {
+              url: "https://otel.example.com:4318/v1/metrics",
+              http: true,
+              headers: {
+                "CF-Access-Client-Id": "cf-id",
+                "CF-Access-Client-Secret": "cf-secret",
+              },
+            },
+            globalTags: { "service.name": "tx-agent-kit-prod-worker" },
+          },
+        },
       });
     } finally {
       await telemetry.shutdown();
