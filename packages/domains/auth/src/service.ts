@@ -2,8 +2,8 @@ import { ControlDatabase, attempt } from "@tx-agent-kit/runtime";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import type { ApiKeyPublic, UserPublic } from "./api";
-import { controlTables, user } from "./schema";
-import { apikey, internalControlTables } from "./schema.internal";
+import { apikey, controlTables, user } from "./schema";
+import { internalControlTables } from "./schema.internal";
 
 type CheckDtoParity<Dto, Row extends Dto> = [
   keyof Row extends keyof Dto ? true : never,

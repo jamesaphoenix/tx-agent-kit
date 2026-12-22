@@ -19,7 +19,7 @@ import {
   type DomainEventRecord,
   type EventDeliveryPublic,
 } from "./api";
-import { domainEvents, eventDeliveries } from "./schema.internal";
+import { domainEvents, eventDeliveries } from "./schema";
 
 type CheckDtoParity<
   Dto,

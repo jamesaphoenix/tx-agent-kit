@@ -38,7 +38,7 @@ export const teamMember = sqliteTable("team_member", { id: text("id").primaryKey
 `;
 
 describe("splitAuthSchema", () => {
-  it("routes only user into auth/src/schema.ts and 12 internal tables into auth/src/schema.internal.ts", () => {
+  it("puts the tables with an API record in auth/src/schema.ts and the other 11 in auth/src/schema.internal.ts", () => {
     const outputs = splitAuthSchema(SAMPLE_BETTER_AUTH_SCHEMA);
     const byPath = new Map(outputs.map((entry) => [entry.outputPath, entry.content]));
 
@@ -48,9 +48,9 @@ describe("splitAuthSchema", () => {
     // The runtime's column helpers replace SQLite's modes, so one schema serves both databases.
     expect(authPublic).toContain('createdAt: timestampMs("created_at")');
     expect(authPublic).not.toContain("mode:");
-    expect(authPublic).toContain("export const controlTables = { user };");
+    expect(authPublic).toContain('export const apikey = table("apikey"');
+    expect(authPublic).toContain("export const controlTables = { user, apikey };");
     expect(authPublic).not.toContain("export const session");
-    expect(authPublic).not.toContain("export const apikey");
     expect(authPublic).not.toContain("uniqueIndex");
 
     const authInternal =
@@ -60,9 +60,10 @@ describe("splitAuthSchema", () => {
     expect(authInternal).toContain('export const session = table("session"');
     expect(authInternal).toContain('export const oauthClientAssertion = table("oauth_client_assertion"');
     expect(authInternal).toContain(
-      "export const internalControlTables = { session, account, verification, apikey, deviceCode, oauthClient, oauthRefreshToken, oauthAccessToken, oauthConsent, oauthResource, oauthClientResource, oauthClientAssertion };",
+      "export const internalControlTables = { session, account, verification, deviceCode, oauthClient, oauthRefreshToken, oauthAccessToken, oauthConsent, oauthResource, oauthClientResource, oauthClientAssertion };",
     );
     expect(authInternal).not.toContain('export const user = table("user"');
+    expect(authInternal).not.toContain("export const apikey");
 
     const orgSchema =
       byPath.get("packages/domains/organization/src/schema.ts") ?? "";

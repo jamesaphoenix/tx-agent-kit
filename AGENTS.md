@@ -49,8 +49,8 @@ Imported as `@domains/<name>`, so an import shows which domain it came from. Ent
 ```text
 .                             public Effect services and domain types
 /api                          browser-safe schemas, list queries, HTTP errors
-/schema                       public Drizzle tables
-/schema.internal              server-only tables: secrets, claim tokens, outbox
+/schema                       tables that an /api record or another domain uses
+/schema.internal              every other table: sessions, credentials, payment receipts
 /testing                      a row factory for every table
 ```
 

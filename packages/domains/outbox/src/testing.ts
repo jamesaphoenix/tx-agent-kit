@@ -1,6 +1,6 @@
 // Test-only row builders backed by @tx-agent-kit/testing.
 import { makeTableFactory } from "@tx-agent-kit/testing";
-import { domainEvents, eventDeliveries } from "./schema.internal";
+import { domainEvents, eventDeliveries } from "./schema";
 
 export const domainEventsFactory = makeTableFactory(domainEvents, {
   required: ["tenantId"],

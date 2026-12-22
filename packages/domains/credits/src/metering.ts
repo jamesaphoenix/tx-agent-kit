@@ -10,8 +10,8 @@ import {
   type JsonObject,
 } from "@tx-agent-kit/runtime";
 import { Credits } from "./service";
-import { jobBudgets, budgetRequests } from "./schema";
-import { budgetFundings, meteredActions } from "./schema.internal";
+import { budgetRequests, jobBudgets, meteredActions } from "./schema";
+import { budgetFundings } from "./schema.internal";
 import { priceUsage, type PricingPolicy } from "./cost";
 
 export const MeteredActionSchema = createSelectSchema(meteredActions, {

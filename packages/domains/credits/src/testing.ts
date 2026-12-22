@@ -6,13 +6,10 @@ import {
   creditLedger,
   creditReservations,
   jobBudgets,
+  meteredActions,
   usageRecords,
 } from "./schema";
-import {
-  budgetFundings,
-  creditReversals,
-  meteredActions,
-} from "./schema.internal";
+import { budgetFundings, creditReversals } from "./schema.internal";
 
 export const creditAccountsFactory = makeTableFactory(creditAccounts, {
   required: ["tenantId"],

@@ -1,9 +1,8 @@
 // Test-only row builders backed by @tx-agent-kit/testing.
 import { makeTableFactory } from "@tx-agent-kit/testing";
-import { user } from "./schema";
+import { apikey, user } from "./schema";
 import {
   account,
-  apikey,
   deviceCode,
   oauthAccessToken,
   oauthClient,
