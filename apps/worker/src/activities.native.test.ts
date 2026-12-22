@@ -8,13 +8,15 @@ import {
 } from "@tx-agent-kit/application";
 import { nativeEventId, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
+import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
 import { Effect } from "effect";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { activities } from "./activities";
 import type { NativeConfig } from "./config";
 import { closeNativeDatabasePools, loadDispatch } from "./data";
 import { dispatchNative } from "./dispatch";
+import { registrations } from "./registry";
 
 const postgresConfigured = Boolean(
   process.env.DATABASE_URL ||
@@ -24,7 +26,7 @@ const postgresConfigured = Boolean(
 );
 
 it.skipIf(!postgresConfigured)(
-  "executes the real native activities against shared Postgres services",
+  "runs the real native activities on Postgres, and reports a failed job once after its last retry",
   async () => {
     const fallback = process.env.DATABASE_URL ?? "";
     const urls = {
@@ -32,38 +34,50 @@ it.skipIf(!postgresConfigured)(
       SHARD_0: process.env.TEST_SHARD_0_URL ?? fallback,
       SHARD_1: process.env.TEST_SHARD_1_URL ?? fallback,
     };
+    vi.stubEnv("SENTRY_DSN", TEST_SENTRY_DSN);
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response());
+    let attempts = 0;
+    registrations.rendering.broken = async () => {
+      attempts++;
+      throw new Error("Could not render the video of person@example.test");
+    };
     let temporal: TestWorkflowEnvironment | undefined;
     try {
       const tenantId = `native-activity-${crypto.randomUUID()}`;
-      const jobId = `native-job-${crypto.randomUUID()}`;
       await run(placeTenant(env, tenantId, "shard-0"));
-      await run(
-        inTenantDatabase(
-          env,
-          env.SHARD_0,
-          tenantId,
-          Credits.use((s) =>
-            Effect.gen(function* () {
-              yield* s.grant("fixture", 10);
-              yield* s.reserveInternal(jobId, 2, "native:rendering:smoke", 120000);
+      const readyJob = async (id: string, kind: string) => {
+        await run(
+          inTenantDatabase(
+            env,
+            env.SHARD_0,
+            tenantId,
+            Credits.use((s) =>
+              Effect.gen(function* () {
+                yield* s.grant(id, 10);
+                yield* s.reserveInternal(id, 2, `native:rendering:${kind}`, 120000);
+              }),
+            ),
+            Credits.Live,
+          ),
+        );
+        await run(
+          nativeJob(env, tenantId, (s) =>
+            s.request({
+              id,
+              target: "rendering",
+              kind,
+              input: {},
+              credits: 2,
+              deadlineAt: Date.now() + 60000,
             }),
           ),
-          Credits.Live,
-        ),
-      );
-      await run(
-        nativeJob(env, tenantId, (s) =>
-          s.request({
-            id: jobId,
-            target: "rendering",
-            kind: "smoke",
-            input: {},
-            credits: 2,
-            deadlineAt: Date.now() + 60000,
-          }),
-        ),
-      );
-      await run(nativeJob(env, tenantId, (s) => s.ready(jobId)));
+        );
+        await run(nativeJob(env, tenantId, (s) => s.ready(id)));
+      };
+      await readyJob("smoke-job", "smoke");
+      await readyJob("broken-job", "broken");
       temporal = await TestWorkflowEnvironment.createTimeSkipping();
       const { client } = temporal;
       const config: NativeConfig = {
@@ -84,11 +98,6 @@ it.skipIf(!postgresConfigured)(
           address: "unused:7233",
         },
       };
-      const message = {
-        tenantId,
-        databaseId: "shard-0",
-        eventId: nativeEventId("requested", tenantId, jobId),
-      };
       const worker = await Worker.create({
         connection: temporal.nativeConnection,
         taskQueue: "native-activity-rendering",
@@ -97,22 +106,51 @@ it.skipIf(!postgresConfigured)(
         ),
         activities: activities(config, "rendering"),
       });
-      await worker.runUntil(async () => {
+      const execute = async (id: string) => {
+        const message = {
+          tenantId,
+          databaseId: "shard-0",
+          eventId: nativeEventId("requested", tenantId, id),
+        };
         await dispatchNative(
           client,
           config,
           message,
           await loadDispatch(config, message),
         );
-        const result = await client.workflow
-          .getHandle(`native-activity:native:${tenantId}:${jobId}`)
+        return client.workflow
+          .getHandle(`native-activity:native:${tenantId}:${id}`)
           .result();
-        expect(result).toEqual({ ok: true, target: "rendering" });
+      };
+      const storedJob = (id: string) =>
+        run(nativeJob(env, tenantId, (s) => s.get(id)));
+      await worker.runUntil(async () => {
+        expect(await execute("smoke-job")).toEqual({
+          ok: true,
+          target: "rendering",
+        });
+        expect(sentryReports(fetch.mock.calls)).toEqual([]);
+        await expect(execute("broken-job")).rejects.toThrow();
       });
-      const job = await run(nativeJob(env, tenantId, (s) => s.get(jobId)));
-      expect(job.status).toBe("succeeded");
-      expect(job.result).toEqual({ ok: true, target: "rendering" });
+      expect(await storedJob("smoke-job")).toMatchObject({
+        status: "succeeded",
+        result: { ok: true, target: "rendering" },
+      });
+      expect(await storedJob("broken-job")).toMatchObject({ status: "failed" });
+      expect(attempts).toBe(3);
+      expect(sentryReports(fetch.mock.calls)).toEqual([
+        {
+          type: "NativeJobFailed",
+          value: "A native job failed after its last retry",
+          environment: "local",
+          tags: { target: "rendering", kind: "broken" },
+        },
+      ]);
+      expect(JSON.stringify(fetch.mock.calls)).not.toContain("person@");
     } finally {
+      delete registrations.rendering.broken;
+      fetch.mockRestore();
+      vi.unstubAllEnvs();
       await temporal?.teardown();
       await closeNativeDatabasePools();
     }

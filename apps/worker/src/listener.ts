@@ -10,6 +10,8 @@ export interface ListenerOptions {
   reconnectMs?: number;
   deliver: (message: NativeMessage) => Promise<void>;
   databaseId: string;
+  /** Called once for a delivery that has used up its retries. */
+  onDead?: () => Promise<void>;
   onDrain?: () => void;
   onReady?: () => void;
 }
@@ -106,7 +108,7 @@ export async function startListener(options: ListenerOptions) {
                   now,
                 });
                 const dead = outcome.status === "dead";
-                await pool.query(
+                const { rowCount } = await pool.query(
                   "UPDATE event_deliveries SET status=$1,lease_until=NULL,claim_token=NULL,next_attempt_at=$2 WHERE id=$3 AND claim_token=$4",
                   [
                     outcome.status,
@@ -120,6 +122,8 @@ export async function startListener(options: ListenerOptions) {
                     ? "Native outbox delivery dead-lettered; inspect and explicitly replay"
                     : "Native outbox delivery will retry",
                 );
+                // No row means another listener took this delivery over, so it is not ours to report.
+                if (dead && rowCount) await options.onDead?.();
               }
             }),
           );

@@ -30,7 +30,7 @@ The HTTP boundary covers authentication, malformed input, routing and database a
 
 Health probes (`GET` or `HEAD` on the health operation's exact path) are deliberately untraced: they skip spans, metrics, logs and trace headers, because each observed request builds and flushes its own exporters. Uptime and load balancer monitors that probe from many regions multiply health traffic, so restrict probe regions and keep intervals modest. The health route and the untraced set derive from the operation catalog (`protocol: "health"`).
 
-`observe` installs Effect 4 OTLP tracing, a structured logger and metric exporters for one invocation. It uses a fresh metric registry, delta metrics, bounded batches and a bounded shutdown flush. Product success does not depend on export success. Metric attributes are operation names from the registered catalog, never tenant IDs, job IDs, user IDs, raw paths or arbitrary error text. Metrics still count unsampled invocations.
+`observe` installs Effect 4 OTLP tracing, a structured logger and metric exporters for one invocation. It keeps one metric registry per configuration, and sends every metric in it, with cumulative values, at the end of each invocation. A gauge that was not updated is therefore sent again with its old value. Batches and the shutdown flush are bounded. Product success does not depend on export success. Metric attributes are operation names from the registered catalog, never tenant IDs, job IDs, user IDs, raw paths or arbitrary error text. Metrics still count unsampled invocations.
 
 `currentTrace` and `continueTrace` preserve validated W3C `traceparent` and bounded `tracestate`. Domain events store their producer context in the same transaction as application data. Worker outbox processors and direct Postgres native metering resume that context. Retries create attempt spans under the durable producer. Approval events capture the approving invocation. Temporal signal interceptors propagate that invocation, and the resumed activity records an explicit link to the approval trace while retaining its original job parent. Do not invent a new job trace on each retry. Keep Effects inside the observed runtime: call `run(observe(program, ...))` at Effect boundaries. Wrapping a separate `run()` inside `observedCallback` loses the active Effect context; Oxlint rejects this pattern. `observedCallback` is for vendor Promise boundaries.
 
@@ -56,6 +56,8 @@ This sends one public request to `/api/modules` (health probes are untraced) wit
 
 `monitoring/production/gcp/dashboards/*.json` and `monitoring/production/gcp/alerts/*.json` use GMP PromQL and can be applied with `monitoring/production/gcp/apply.sh` (see `monitoring/production/gcp/README.md`). The dashboards cover HTTP traffic, 5xx ratio, p95 duration, domain failures, container/host resource usage, and Collector health, export failures and queue occupancy. Durations are milliseconds. Query labels are bounded; never add tenant, job or trace IDs.
 
+Alerts must stay silent while the product is idle, so an alert on a missing, low or old value may only read metrics that are sent on a timer (`scripts/monitoring-queries.test.ts` checks this). For the outbox that is `application_outbox_delivered_until_seconds`, which the worker sends every minute: the time up to which it has dealt with every event. It is the current time while nothing waits, and it stands still when the drain hangs or Postgres is down. `critical-outbox-dispatcher-stale` fires when it is more than ten minutes old, or missing.
+
 Create the dashboard using `gcloud monitoring dashboards create --project PROJECT --config-from-file rendered-dashboard.json`. Create alert policies with `gcloud monitoring policies create --project PROJECT --policy-from-file rendered-alert.json`. The reader/provisioning identity needs dashboard and alert-policy permissions; the Collector writer does not. The policies have a five-minute duration and no notification channels. Attach reviewed channels explicitly for production, and verify the queries against actual ingested metrics. A successfully created policy does not prove an incident or notification was triggered. See Google's [dashboard API](https://docs.cloud.google.com/monitoring/dashboards/api-examples) and [PromQL alert API](https://docs.cloud.google.com/monitoring/promql/create-promql-alerts).
 
 ## PostHog and Sentry
@@ -65,4 +67,18 @@ Both PostHog and Sentry are built into the stack as optional, env-gated integrat
 - **Web PostHog (`apps/web/src/lib/product-analytics.ts`)**: lazily imports `posthog-js` only when `VITE_POSTHOG_KEY` is set (default EU host `https://eu.i.posthog.com`). Session replay is gated at the SDK level (`disable_session_recording` + `startSessionRecording`/`stopSessionRecording`) so replays only run on funnel pages (`/pricing`, `/sign-up`, `/sign-in`, `/forgot-password`, `/reset-password`, `/invite/*`, `/authorize`, `/device`, `/onboarding`) and for signed-in users, never on logged-out public website/SEO pages (`/`, `/blog/*`, `/feedback`, `/roadmap`, `/changelog`, `/terms`, `/privacy`, `/unsubscribe/*`). Inputs are masked (`maskAllInputs: true`) and active replay URLs flow into the Feedback Growth Hub dialog.
 - **Server PostHog (`packages/runtime/src/product-analytics.ts`)**: `captureServerEvent` posts to PostHog's HTTP `/capture/` endpoint when `POSTHOG_API_KEY` is configured and swallows transport failures.
 - **Web Sentry (`apps/web/src/lib/sentry.ts`)**: lazily imports `@sentry/browser` when `VITE_SENTRY_DSN` or `VITE_SENTRY_SPOTLIGHT=true` is set, with `sendDefaultPii: false`, query-string stripping in `beforeSend`, and user ID syncing on sign-in/sign-out.
-- **Server Sentry (`packages/runtime/src/sentry.ts` + `apps/api/src/middleware/telemetry.ts`)**: `captureServerException` reports 5xx and unhandled HTTP failures via Sentry's Envelope API (or local Spotlight when `SENTRY_SPOTLIGHT=true`), redacting secrets with `redactTelemetry` and attaching the active W3C `trace_id`/`span_id`.
+- **Server Sentry (`packages/runtime/src/sentry.ts`)**: when `SENTRY_DSN` is set, `captureServerException` sends failures via Sentry's Envelope API (or local Spotlight when `SENTRY_SPOTLIGHT=true`), redacting secrets with `redactTelemetry` and attaching the active W3C `trace_id`/`span_id`. The API reports 5xx and unhandled failures. Background work reports a failure once, after its last retry, as listed below.
+
+### Background failures in Sentry
+
+| Error type | What happened |
+| --- | --- |
+| `WorkerStepFailed` | A step the worker repeats failed five runs in a row. The `step` tag names it, such as `sendPendingEmails` or `drainPendingEvents`. It is reported again only after it has worked in between |
+| `EventDeliveryFailed` | An outbox event failed for five days and will not be tried again. The `event` tag names its type |
+| `EmailExpired` | Email stayed unsent for 23 hours and was dropped |
+| `NativeJobFailed` | A Temporal job failed its last attempt |
+| `NativeJobUnfinished` | No worker finished a ready Temporal job before its deadline |
+| `NativeDeliveryFailed` | Temporal did not accept a job event for five days |
+| `NativeProcessFailed` | The worker process could not start, or stopped with an error |
+
+These reports carry fixed text, a step or target name and an error code. Never add an error message, address or tenant ID: `redactTelemetry` removes credentials, not personal data.

@@ -14,6 +14,7 @@ import {
 } from "@domains/email";
 import {
   attempt,
+  captureServerException,
   failure,
   type DatabaseBinding,
   type EdgeEnv,
@@ -50,6 +51,7 @@ export const sendPendingEmails = (
     const pending = yield* pendingSends(database, tenantId);
     let sent = 0;
     let skipped = 0;
+    let reportedExpiry = false;
     for (const email of pending) {
       const preference = yield* recipientPreference(
         database,
@@ -87,6 +89,16 @@ export const sendPendingEmails = (
             tenantId: email.tenantId,
           },
         );
+        // Reported at the first one, so an error later in this sweep cannot hide the loss.
+        if (!reportedExpiry) {
+          reportedExpiry = true;
+          yield* Effect.promise(() =>
+            captureServerException(env, {
+              errorType: "EmailExpired",
+              message: "Unsent email was dropped after 23 hours",
+            }),
+          );
+        }
         continue;
       }
       if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
@@ -138,7 +150,8 @@ export const sendPendingEmails = (
               status: response.status,
             },
           );
-          break;
+          // Every other send would be rejected too, and this must not pass for a sweep that worked.
+          return yield* failure("unavailable", "Resend rejected the API key");
         }
         const isNonRetryableClientError =
           response.status >= 400 &&

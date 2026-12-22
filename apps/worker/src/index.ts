@@ -10,7 +10,9 @@ import {
   notifyEventRecipient,
   pruneTransientRecords,
   publishDomainEvent,
+  recordOutboxProgress,
   releaseExpiredReservation,
+  reportDeadEvent,
   resolveTenant,
   sendPendingEmails,
   supportedEvents,
@@ -21,6 +23,7 @@ import {
   type DrainNativeCreatedResult,
 } from "@tx-agent-kit/application";
 import {
+  fromCause,
   normalizeDatabaseUrlKey,
   observe,
   openNodeAppEnv,
@@ -61,6 +64,12 @@ import {
   superviseWorker,
   type NativeLog,
 } from "./resilience";
+import {
+  repeatedSteps,
+  reportFailedExit,
+  reportUndeliveredJob,
+  type RepeatedStep,
+} from "./sentry";
 import { nativeSpan, nativeTelemetry } from "./telemetry";
 
 export interface EventJobResult {
@@ -317,12 +326,14 @@ async function fetchPendingSupportedEvents(
   return results.filter((row) => !excludedSet.has(row.id));
 }
 
+/** Counts a failed event. `dead` is true when it will not be tried again. */
 export async function recordWorkerEventFailure(
   database: DatabaseBinding,
   row: PendingDomainEventRow,
   options?: { readonly now?: number; readonly random?: () => number },
-): Promise<void> {
-  if (!database.pool || typeof database.pool.query !== "function") return;
+): Promise<{ readonly dead: boolean }> {
+  if (!database.pool || typeof database.pool.query !== "function")
+    return { dead: false };
   const deliveryId = `${row.tenant_id}:worker:${row.id}`;
   const now = options?.now ?? Date.now();
   const random = options?.random ?? Math.random;
@@ -343,7 +354,7 @@ export async function recordWorkerEventFailure(
   const jitter = Math.min(1, Math.max(0, OUTBOX_RETRY.policy.jitterRatio));
   const jitterFactor = 1 - jitter * randomValue;
   try {
-    await database.pool.query(
+    const { rows } = await database.pool.query<{ status: string }>(
       `INSERT INTO event_deliveries (
          id, tenant_id, event_id, consumer, status, attempts, lease_until, claim_token, next_attempt_at
        )
@@ -370,7 +381,8 @@ export async function recordWorkerEventFailure(
                )::bigint
              END
          WHERE event_deliveries.claim_token IS NULL
-            OR event_deliveries.claim_token = $11`,
+            OR event_deliveries.claim_token = $11
+       RETURNING status`,
       [
         deliveryId,
         row.tenant_id,
@@ -385,8 +397,10 @@ export async function recordWorkerEventFailure(
         row.claim_token ?? null,
       ],
     );
+    return { dead: rows[0]?.status === "dead" };
   } catch {
     /* keep drain loop resilient if delivery tracking is unavailable */
+    return { dead: false };
   }
 }
 
@@ -421,6 +435,7 @@ export async function drainPendingEvents(
     readonly maxBatches?: number;
     readonly leaseMs?: number;
     readonly log?: NativeLog;
+    readonly step?: RepeatedStep;
     readonly processEvent?: (message: OutboxMessage) => Promise<void>;
     readonly drainNativeCreated?: (
       database: DatabaseBinding,
@@ -442,6 +457,7 @@ export async function drainPendingEvents(
   );
   const leaseMs = options?.leaseMs ?? WORKER_EVENT_LEASE_MS;
   const log = options?.log ?? nativeProcessLog;
+  const step = options?.step ?? repeatedSteps(env);
   const processEvent =
     options?.processEvent ??
     (async (message: OutboxMessage) => {
@@ -484,12 +500,13 @@ export async function drainPendingEvents(
           shardProcessed += 1;
         } catch (error) {
           failed += 1;
-          await recordWorkerEventFailure(database, row);
+          const { dead } = await recordWorkerEventFailure(database, row);
           log("WARN", "Outbox domain event processing failed", {
             databaseId,
             eventId: row.id,
             ...failureAttributes(error),
           });
+          if (dead) await reportDeadEvent(env, row.type, fromCause(error).code);
         }
       }
 
@@ -498,7 +515,11 @@ export async function drainPendingEvents(
 
     for (let batch = 0; batch < maxBatches; batch += 1) {
       try {
-        const nativeResult = await drainNative(database, limit);
+        const nativeResult = await step(
+          "drainNativeCreatedEvents",
+          () => drainNative(database, limit),
+          databaseId,
+        );
         processed += nativeResult.processed;
         failed += nativeResult.failed;
         const fetched =
@@ -537,9 +558,11 @@ export async function runMaintenanceSweep(
   options?: {
     readonly includePrune?: boolean;
     readonly log?: NativeLog;
+    readonly step?: RepeatedStep;
   },
 ): Promise<MaintenanceSweepResult> {
   const log = options?.log ?? nativeProcessLog;
+  const step = options?.step ?? repeatedSteps(env);
   const includePrune = options?.includePrune ?? true;
   const shards = uniqueShards(env);
 
@@ -553,16 +576,17 @@ export async function runMaintenanceSweep(
   let errors = 0;
 
   const guard = async <A>(
-    step: string,
+    name: string,
     databaseId: string,
     action: () => Promise<A>,
+    id = databaseId,
   ): Promise<A | undefined> => {
     try {
-      return await action();
+      return await step(name, action, id);
     } catch (error) {
       errors += 1;
       log("WARN", "Worker maintenance step failed", {
-        step,
+        step: name,
         databaseId,
         ...failureAttributes(error),
       });
@@ -600,18 +624,19 @@ export async function runMaintenanceSweep(
           "releaseExpiredReservation",
           databaseId,
           () => run(releaseExpiredReservation(database, env, row)),
+          `${databaseId}:${row.id}`,
         );
         if (released !== undefined) reservationsReleased += 1;
       }
     }
 
-    const nativeResult = await guard("sweepOverdueNativeJobs", databaseId, () =>
-      run(sweepOverdueNativeJobs(env, database)),
-    );
-    if (nativeResult) {
-      nativeJobsSettled += nativeResult.settled;
-      errors += nativeResult.failed;
-    }
+    await guard("sweepOverdueNativeJobs", databaseId, async () => {
+      const { settled, failed } = await run(
+        sweepOverdueNativeJobs(env, database),
+      );
+      nativeJobsSettled += settled;
+      if (failed > 0) throw new Error(`Could not settle ${failed} native jobs`);
+    });
 
     if (includePrune) {
       const pruneResult = await guard("pruneTransientRecords", databaseId, () =>
@@ -902,6 +927,9 @@ async function startTemporalWorkers(options: {
               dispatchNative(client, options.config, resolvedMessage, dispatch),
             );
           },
+          onDead: async () => {
+            await reportUndeliveredJob(options.config);
+          },
         }),
       );
     }
@@ -1001,14 +1029,16 @@ export async function startBackgroundWorker(
   const enableTemporal =
     options.enableTemporal ?? options.env.TEMPORAL_ENABLED === "true";
 
+  const step = repeatedSteps(options.env);
   const runDrainStep =
-    options.drain ?? (() => drainPendingEvents(options.env, { log }));
+    options.drain ?? (() => drainPendingEvents(options.env, { log, step }));
   const runMaintenanceStep =
     options.maintenance ??
     ((opts: { readonly includePrune: boolean }) =>
       runMaintenanceSweep(options.env, {
         includePrune: opts.includePrune,
         log,
+        step,
       }));
 
   let stopped = false;
@@ -1017,6 +1047,7 @@ export async function startBackgroundWorker(
   let drainPending = false;
   let maintenancePromise: Promise<MaintenanceSweepResult> | undefined;
   let maintenanceCycles = 0;
+  let progressPromise: Promise<void> | undefined;
 
   const abortController = new AbortController();
   const notifiers: OutboxNotifierHandle[] = [];
@@ -1034,7 +1065,7 @@ export async function startBackgroundWorker(
       while (drainPending && !stopped) {
         drainPending = false;
         try {
-          const result = await runDrainStep();
+          const result = await step("drainPendingEvents", runDrainStep);
           totalProcessed += result.processed;
           totalFailed += result.failed;
         } catch (error) {
@@ -1075,7 +1106,9 @@ export async function startBackgroundWorker(
     maintenanceCycles += 1;
     const includePrune =
       opts?.includePrune ?? maintenanceCycles % pruneEveryCycles === 0;
-    maintenancePromise = runMaintenanceStep({ includePrune })
+    maintenancePromise = step("runMaintenanceSweep", () =>
+      runMaintenanceStep({ includePrune }),
+    )
       .catch((error) => {
         log("ERROR", "Maintenance sweep failed", {
           ...failureAttributes(error),
@@ -1096,6 +1129,29 @@ export async function startBackgroundWorker(
         maintenancePromise = undefined;
       });
     return maintenancePromise;
+  };
+
+  // Kept apart from draining and maintenance, so that it still runs when one of them hangs.
+  const recordProgressNow = () => {
+    progressPromise ??= step("recordOutboxProgress", async () => {
+      await run(
+        observe(
+          recordOutboxProgress(
+            uniqueShards(options.env).map(({ database }) => database),
+          ),
+          "worker.outbox",
+          options.env,
+        ),
+      );
+    })
+      .catch((error) => {
+        log("WARN", "Outbox progress check failed", {
+          ...failureAttributes(error),
+        });
+      })
+      .finally(() => {
+        progressPromise = undefined;
+      });
   };
 
   if (options.enableListen !== false && options.shardUrls) {
@@ -1131,6 +1187,13 @@ export async function startBackgroundWorker(
         }, maintenanceIntervalMs)
       : undefined;
   maintenanceTimer?.unref?.();
+
+  // An alert fires when this goes missing, so it runs every minute however rare maintenance is.
+  const progressTimer =
+    maintenanceIntervalMs > 0
+      ? setInterval(recordProgressNow, Math.min(maintenanceIntervalMs, 60_000))
+      : undefined;
+  progressTimer?.unref?.();
 
   if (enableTemporal) {
     const startTemporalFn =
@@ -1175,6 +1238,7 @@ export async function startBackgroundWorker(
     abortController.abort();
     if (pollTimer) clearInterval(pollTimer);
     if (maintenanceTimer) clearInterval(maintenanceTimer);
+    if (progressTimer) clearInterval(progressTimer);
     await Promise.all(notifiers.map((notifier) => notifier.close()));
     await temporalBoot;
     if (temporalHandle) {
@@ -1183,6 +1247,7 @@ export async function startBackgroundWorker(
     }
     await drainingPromise;
     await maintenancePromise;
+    await progressPromise;
     if (options.dispose) {
       await options.dispose();
     }
@@ -1300,6 +1365,10 @@ function parseTemporalTargets(): readonly ("rendering" | "agent-runtime")[] {
   return targets.length > 0 ? targets : ["rendering", "agent-runtime"];
 }
 
+const processEnvironment = () => ({
+  environment: process.env.ENVIRONMENT ?? "local",
+});
+
 export async function runWorkerLifecycle(options: {
   readonly start: (
     onFatal: (code: 0 | 1) => void,
@@ -1352,6 +1421,7 @@ export async function runWorkerLifecycle(options: {
       log,
       attributes: { process: "worker" },
       steps: [
+        reportFailedExit(processEnvironment(), exitCode, "worker"),
         {
           name: "worker.boot.settle",
           run: async () => {
@@ -1450,10 +1520,11 @@ const isMain =
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 
 if (isMain) {
-  void runCli().catch((error) => {
+  void runCli().catch(async (error) => {
     nativeProcessLog("ERROR", "Failed to start background worker", {
       ...failureAttributes(error),
     });
+    await reportFailedExit(processEnvironment(), 1, "worker").run();
     process.exit(1);
   });
 }
