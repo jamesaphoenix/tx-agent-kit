@@ -4,7 +4,7 @@ import { stripePaymentsTest } from "@domains/billing/testing";
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import type Stripe from "stripe";
-import { expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 import { createApplication } from "../application";
 import { applyStripeEvent } from "./billing-events";
 import { stripeEvent } from "../testing";
@@ -42,17 +42,6 @@ const payingCard = () => {
         made.set(payment.id, payment);
         return payment;
       }),
-    // A sweep also asks about payments that earlier tests left behind. Leave those alone.
-    intent: (id: string) =>
-      Effect.sync(
-        (): BillingPaymentIntent => ({
-          id,
-          status: "processing",
-          client_secret: null,
-          amount_received: 0,
-          metadata: {},
-        }),
-      ),
     confirmIntent: (id: string) =>
       Effect.sync(
         (): BillingPaymentIntent => ({
@@ -65,6 +54,13 @@ const payingCard = () => {
       ),
   };
 };
+
+// A sweep covers every organization, so switch off the ones other tests left behind.
+beforeEach(async () => {
+  await env.CONTROL_DB.prepare(
+    "UPDATE billing_preferences SET enabled = FALSE",
+  ).run();
+});
 
 const fixture = async () => {
   const app = createApplication(env),
@@ -1207,11 +1203,10 @@ it("does not emit billing.payment_failed or flip preferences to failed on transi
     .bind(customerFailTenant.id)
     .run();
 
-  const { price, intent } = payingCard();
+  const { price } = payingCard();
   // Making a payment is not planned here, so it would fail the test.
   const customerFailPayments = stripePaymentsTest({
     price,
-    intent,
     customer: () =>
       Effect.fail(
         new DomainError({
