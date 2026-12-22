@@ -36,6 +36,89 @@ Node.js, Postgres, Temporal, and Effect 4.2.1 SaaS starter with Effect UI (`shad
 - Use `pnpm scaffold:domain` for repetitive domain setup. Keep business rules handwritten and small.
 - Keep files modular and anti-slop (`agent-kit/max-file-lines`): normal modules cap at `800` code lines and composition roots/tests cap at `2,000` code lines (excluding blank lines, comments, and `*.generated.*`). Keep code SOLID, DRY, and KISS and always de-duplicate shared logic instead of copy-pasting; if an area has no established folder structure for a new capability yet, launch 2-3 subagents to propose competing modular architectures and implement the most SOLID, DRY, KISS option.
 
+## App structure
+
+This is the agreed layout. **The code is moving to it one feature at a time, starting with billing, so check what exists before you import.** Until a feature has moved, change it where it lives today (`apps/web/src/pages`, `apps/web/src/queries`, `apps/api/src/index.ts`, `packages/application/src/operations`). Move a whole feature in its own change, never half of one, and do not mix a move with a behaviour change.
+
+Split by feature, not by operation. A feature has the same name in every layer.
+
+### `packages/application/src`
+
+```text
+features/<name>/
+  contract.ts                 browser-safe: path, command, input, output, access, effects
+  operations.ts               check access, call the domain, return
+workflows/                    work that spans several domains
+platform/                     auth, context, permissions, Layers
+```
+
+- Business rules live in `packages/domains`, not here.
+- A feature never imports another feature. Work that needs two of them goes in `workflows/`.
+- Index files list features and contain no logic.
+- Declare an operation once, in its contract. The API, CLI, MCP tools and web client derive from it.
+
+### `apps/web/src`
+
+```text
+main.ts                       starts the app
+app/                          everything around the pages
+  app.ts                      signed in or out, and which view to show
+  workbench.ts                signed-in area, organization switching
+  shell.ts                    sidebar, header, page frame
+  routes.ts   navigation.ts
+  layers.ts                   joins every feature's queries
+features/
+  billing/
+    billing-page.ts           layout only
+    credits-page.ts
+    components/               used by this feature only
+    queries.ts                every API read and write for the feature
+    testing.ts                fake API responses
+    billing.play.test.ts
+  auth/  onboarding/  dashboard/  organization/  account/  api-keys/
+  feature-board/  feedback/  email/  campaigns/  automations/
+  notifications/  native-jobs/  audit/  admin/  data-explorer/  marketing/
+components/
+  ui/                         design system: button, dialog, input, table
+  shared/                     query-view, section-card, command-form, confirm-action
+lib/                          API client, errors, analytics, Sentry
+testing/                      shared test setup
+```
+
+- Imports go `app` -> `features` -> `components` and `lib`, never back.
+- A feature may import another feature's `queries.ts`, but not its pages or components.
+- A small feature is a page and `queries.ts`. Add `components/` when the page gets long.
+- Used by one feature: keep it in that feature. Used by several: `components/shared`. Purely visual: `components/ui`.
+
+### `apps/api/src`
+
+```text
+index.ts                      process entry: read configuration, start the server
+server.ts                     Node HTTP server: body limits, shutdown
+router.ts                     picks the handler for each request
+api/                          normal operations
+  handlers.ts                 connects contracts to operations
+  authentication.ts           who is calling
+  run-operation.ts            calls packages/application, maps errors
+routes/                       only what is not a normal operation
+  auth.ts                     Better Auth, and the paths we block
+  oauth-metadata.ts           /.well-known/*
+  stripe-webhook.ts
+  native-bridge.ts            internal calls from native jobs
+  private-feedback.ts         token-protected feedback API
+  site.ts                     web files, redirects, 404s, noindex
+  health.ts
+middleware/
+  rate-limit.ts   telemetry.ts
+```
+
+- There is no `features/` folder here on purpose. `apps/api` turns HTTP into a call to `packages/application`, so adding an operation should not add logic here.
+
+### `apps/cli` and `apps/mcp`
+
+- Both are thin: they turn a command or tool call into an operation and print the result. Build request paths with one shared function in `packages/application`, not one per app.
+- Operation commands are generated from the contracts. Handwritten commands (`dev`, `auth`, `setup`, `context`) get a file each.
+
 ## Web UI and frontend testing
 
 - `apps/web` is pure `effect/ui` + `shadcn-effect` + Tailwind CSS + Vite + `@effect/ui-devtools` MCP. Zero React, zero Next.js, zero Orval, zero MSW, zero Faker, zero `ra-core`. No Drizzle runtime or server/internal schema imports in `apps/web` (consume `@tx-agent-kit/application/api`, domain `/api`, and browser-safe runtime subpaths).

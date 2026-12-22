@@ -22,6 +22,8 @@ apps/mcp                 Node.js stdio and HTTP MCP server derived from EdgeApi
 apps/web                 Pure effect/ui + shadcn-effect + Tailwind + Vite + @effect/ui-devtools
 ```
 
+The folder layout inside `packages/application` and each app, and where new code goes, is in [AGENTS.md](../AGENTS.md#app-structure).
+
 Domains expose five clean boundaries:
 - Package root (`.`): public Effect services and domain types.
 - `/api`: browser-safe Effect schemas, `defineListQuery` definitions, and HTTP errors. Never imports `schema.internal`, services, DB drivers, or Node builtins.
