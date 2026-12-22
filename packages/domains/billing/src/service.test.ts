@@ -3,15 +3,8 @@ import { offlineDatabase } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";
 import type Stripe from "stripe";
 import { describe, expect, it, vi } from "vitest";
-import {
-  BillingPreferencePublicSchema,
-  SubscriptionPublicSchema,
-} from "./api";
-import {
-  createBillingPreferencesFactory,
-  createSubscriptionsFactory,
-  stripePaymentsTest,
-} from "./testing";
+import { SubscriptionPublicSchema } from "./api";
+import { stripePaymentsTest } from "./testing";
 import { Billing, BillingConfiguration, billingCapabilities } from "./service";
 
 function makeSubscriptionSelectStub(
@@ -55,25 +48,13 @@ describe("billingCapabilities", () => {
 });
 
 describe("Billing service port and schema projections", () => {
-  it("omits sensitive fields from public billing schemas", () => {
-    expect("clientSecret" in BillingPreferencePublicSchema.fields).toBe(false);
-    expect("pendingPaymentIntentId" in BillingPreferencePublicSchema.fields).toBe(
-      false,
+  it("leaves the Stripe ids out of the subscription a member sees", () => {
+    expect(SubscriptionPublicSchema.fields).not.toHaveProperty(
+      "stripeCustomerId",
     );
-    expect("stripeCustomerId" in SubscriptionPublicSchema.fields).toBe(false);
-    expect("stripeSubscriptionId" in SubscriptionPublicSchema.fields).toBe(
-      false,
+    expect(SubscriptionPublicSchema.fields).not.toHaveProperty(
+      "stripeSubscriptionId",
     );
-
-    const sub = createSubscriptionsFactory({
-      tenantId: "org-1",
-      stripeCustomerId: "cus_1",
-    });
-    expect(sub.stripeSubscriptionId).toBeNull();
-    expect(sub.priceId).toBeNull();
-
-    const pref = createBillingPreferencesFactory({ tenantId: "org-1" });
-    expect(pref.pendingPaymentIntentId).toBeNull();
   });
 
   it("uses ControlDatabase and delegates Stripe invoice history through StripePayments port", async () => {

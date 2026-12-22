@@ -9,7 +9,6 @@ import { recordColumns } from "@tx-agent-kit/query/drizzle";
 import { and, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
-  BillingPreferencePublicSchema,
   SubscriptionPublicSchema,
   billingCapabilities,
 } from "./api";
@@ -225,27 +224,6 @@ export class Billing extends Context.Service<Billing>()(
             const [row] = yield* attempt(() =>
               db
                 .select()
-                .from(billingPreferences)
-                .where(eq(billingPreferences.tenantId, tenantId)),
-            );
-            return yield* required(row, "Billing preferences not found.");
-          }),
-        rechargePublic: (tenantId: string) =>
-          Effect.gen(function* () {
-            yield* attempt(() =>
-              db
-                .insert(billingPreferences)
-                .values({ tenantId })
-                .onConflictDoNothing(),
-            );
-            const [row] = yield* attempt(() =>
-              db
-                .select(
-                  recordColumns(
-                    billingPreferences,
-                    BillingPreferencePublicSchema,
-                  ),
-                )
                 .from(billingPreferences)
                 .where(eq(billingPreferences.tenantId, tenantId)),
             );

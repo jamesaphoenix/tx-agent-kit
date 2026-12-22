@@ -52,7 +52,6 @@ import { mcpTools, type McpToolDefinition } from "./platform/mcp-tools";
 
 export {
   BillingPreferenceAdminSchema,
-  BillingPreferencePublicSchema,
   SubscriptionPublicSchema,
   type BillingCapabilitiesValue,
   type BillingInvoice,

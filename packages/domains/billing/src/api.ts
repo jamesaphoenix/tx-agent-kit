@@ -21,22 +21,6 @@ export const SubscriptionPublicSchema = publicRecord(
   },
 );
 
-/** The recharge settings a member may see. */
-export const BillingPreferencePublicSchema = publicRecord(
-  createSelectSchema(billingPreferences),
-  {
-    public: [
-      "tenantId",
-      "enabled",
-      "threshold",
-      "monthlyLimitCents",
-      "lastAttemptAt",
-      "status",
-    ],
-    private: ["pendingPaymentIntentId", "clientSecret"],
-  },
-);
-
 /** For administrators only: `clientSecret` lets the browser confirm a 3DS payment. */
 export const BillingPreferenceAdminSchema = publicRecord(
   createSelectSchema(billingPreferences),
