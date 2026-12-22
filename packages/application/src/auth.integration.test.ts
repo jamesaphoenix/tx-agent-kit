@@ -223,6 +223,21 @@ it.each(["api:read","op:listOrganizations"])("authenticates a PKCE OAuth token w
     ),
   );
   expect(principal?.userId).toBe(actor.userId);
+  await expect(
+    run(
+      app.authenticate(
+        new Headers({ authorization: "Bearer not-" + token.access_token }),
+      ),
+    ),
+  ).resolves.toBeUndefined();
+  const overHttp = await app.auth.handler(
+    new Request(env.APP_URL + "/api/auth/verify-access-token", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: token.access_token }),
+    }),
+  );
+  expect(overHttp.status).toBe(404);
   expect(await run(app.execute("listOrganizations", {}, principal))).toEqual(
     [],
   );
