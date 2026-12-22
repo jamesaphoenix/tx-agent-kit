@@ -647,7 +647,7 @@ export function toQueryFields({ filters, sorts, ...input }: QueryFields): QueryF
   }
   if (sorts !== undefined) {
     fields.sorts = isReadonlyArray(sorts)
-      ? sorts.map((sort) => (isJsonObject(sort) ? `${sort.field}:${sort.order}` : sort)).join(",")
+      ? sorts.map((sort) => (isJsonObject(sort) ? [sort.field, sort.order].join(":") : sort)).join(",")
       : sorts;
   }
   return fields;

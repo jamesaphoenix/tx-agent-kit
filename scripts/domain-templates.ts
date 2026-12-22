@@ -601,7 +601,7 @@ export function domainApiTest(
 ) {
   const example = { text: "example", integer: 1, boolean: true };
   const other = { text: "other", integer: 2, boolean: false };
-  const each = (value: (type: DomainField["type"]) => unknown) =>
+  const each = <Value>(value: (type: DomainField["type"]) => Value) =>
     JSON.stringify(Object.fromEntries(fields.map(({ key, type }) => [key, value(type)])));
   const workspace = scope === "workspace" ? ", workspaceId" : "";
 
