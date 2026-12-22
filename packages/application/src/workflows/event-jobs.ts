@@ -85,7 +85,12 @@ export function eventRecipients(
   return Effect.gen(function* () {
     const memberRows = yield* inControl(
       env,
-      Organizations.use((s) => s.listMembersWithUsers(tenantId, 100)),
+      Organizations.use((s) =>
+        // Billing news is for the people who can act on it, and none of them may miss it.
+        event.type.startsWith("billing.")
+          ? s.listAdministratorsWithUsers(tenantId)
+          : s.listMembersWithUsers(tenantId, 100),
+      ),
       Organizations.Live,
     );
     const members = memberRows.map((m) => ({

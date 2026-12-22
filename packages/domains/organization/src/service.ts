@@ -10,7 +10,7 @@ import {
   defineTableListQuery,
   runListQueryFrom,
 } from "@tx-agent-kit/query/drizzle";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, or, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
   MemberListQuery,
@@ -85,11 +85,28 @@ const hasRole = (roles: string, target: string) =>
     .map((role) => role.trim())
     .includes(target);
 
+/** `hasRole` for a WHERE clause. */
+const holdsRole = (target: string) =>
+  sql`(',' || replace(${member.role}, ' ', '') || ',') LIKE ${`%,${target},%`}`;
+
 export class Organizations extends Context.Service<Organizations>()(
   "@domains/organization/service/Organizations",
   {
     make: Effect.gen(function* () {
       const { client: db } = yield* ControlDatabase;
+      const membersWithUsers = () =>
+        db
+          .select({
+            id: member.id,
+            organizationId: member.organizationId,
+            userId: member.userId,
+            role: member.role,
+            createdAt: member.createdAt,
+            name: user.name,
+            email: user.email,
+          })
+          .from(member)
+          .innerJoin(user, eq(user.id, member.userId));
       return {
         transferOwnership: (
           userId: string,
@@ -255,21 +272,21 @@ export class Organizations extends Context.Service<Organizations>()(
           ),
         listMembersWithUsers: (tenantId: string, limit?: number) =>
           attempt(() => {
-            const query = db
-              .select({
-                id: member.id,
-                organizationId: member.organizationId,
-                userId: member.userId,
-                role: member.role,
-                createdAt: member.createdAt,
-                name: user.name,
-                email: user.email,
-              })
-              .from(member)
-              .innerJoin(user, eq(user.id, member.userId))
-              .where(eq(member.organizationId, tenantId));
+            const query = membersWithUsers().where(
+              eq(member.organizationId, tenantId),
+            );
             return limit !== undefined ? query.limit(limit) : query;
           }),
+        /** Every owner and administrator, without a limit, so nobody who must know is left out. */
+        listAdministratorsWithUsers: (tenantId: string) =>
+          attempt(() =>
+            membersWithUsers().where(
+              and(
+                eq(member.organizationId, tenantId),
+                or(holdsRole("owner"), holdsRole("admin")),
+              ),
+            ),
+          ),
         listInvitations: (tenantId: string) =>
           attempt(() =>
             db
