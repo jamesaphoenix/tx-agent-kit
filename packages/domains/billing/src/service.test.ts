@@ -10,8 +10,8 @@ import {
 import {
   createBillingPreferencesFactory,
   createSubscriptionsFactory,
+  stripePaymentsTest,
 } from "./testing";
-import { StripePayments } from "./payments";
 import { Billing, BillingConfiguration, billingCapabilities } from "./service";
 
 function makeSubscriptionSelectStub(
@@ -100,7 +100,7 @@ describe("Billing service port and schema projections", () => {
         tenantId: "org-1",
         stripeCustomerId: "cus_123",
         stripeSubscriptionId: "sub_123",
-        status: "active",
+        status: "canceled",
         priceId: "price_1",
         updatedAt: 100,
       },
@@ -122,12 +122,7 @@ describe("Billing service port and schema projections", () => {
         }),
       ),
       Layer.provide(
-        Layer.succeed(StripePayments, {
-          price: () => Effect.die("unused"),
-          customer: () => Effect.die("unused"),
-          intent: () => Effect.die("unused"),
-          charge: () => Effect.die("unused"),
-          createCustomer: () => Effect.die("unused"),
+        stripePaymentsTest({
           createPortalSession,
           createCheckoutSession,
           listInvoices,
@@ -172,6 +167,53 @@ describe("Billing service port and schema projections", () => {
       expect.objectContaining({
         success_url: "https://app.test/billing?org=org-1&checkout=success",
         cancel_url: "https://app.test/billing?org=org-1",
+      }),
+    );
+  });
+
+  it("marks the payment of a Checkout top-up as a credit purchase", async () => {
+    const createCheckoutSession = vi.fn(
+      (_input: Stripe.Checkout.SessionCreateParams) =>
+        Effect.succeed({ url: "https://checkout.stripe.test/session" }),
+    );
+    const layer = Billing.Live.pipe(
+      Layer.provide(
+        Layer.succeed(ControlDatabase, {
+          client: makeSubscriptionSelectStub([
+            {
+              tenantId: "org-1",
+              stripeCustomerId: "cus_123",
+              stripeSubscriptionId: null,
+              status: "incomplete",
+              priceId: null,
+              updatedAt: 0,
+            },
+          ]),
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(BillingConfiguration, {
+          ENVIRONMENT: "prod",
+          APP_URL: "https://app.test",
+          STRIPE_SECRET_KEY: "sk_test_fake",
+          STRIPE_TOPUP_PRICE_ID: "price_topup",
+          STRIPE_TOPUP_CREDITS: "100",
+        }),
+      ),
+      Layer.provide(stripePaymentsTest({ createCheckoutSession })),
+    );
+    await Effect.runPromise(
+      Billing.use((s) => s.checkout("org-1", "topup")).pipe(
+        Effect.provide(layer),
+      ),
+    );
+    // Refunds and disputes name this payment, not the Checkout session.
+    expect(createCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payment_intent_data: {
+          metadata: { kind: "credits", tenantId: "org-1", credits: "100" },
+          setup_future_usage: "off_session",
+        },
       }),
     );
   });

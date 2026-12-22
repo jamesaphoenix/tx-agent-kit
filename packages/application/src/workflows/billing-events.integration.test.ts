@@ -1,19 +1,66 @@
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import type { BillingPaymentIntent } from "@domains/billing";
+import { stripePaymentsTest } from "@domains/billing/testing";
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import type Stripe from "stripe";
-import { expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 import { createApplication } from "../application";
-import { applyStripeEvent, recordRecharge } from "./billing-events";
+import { applyStripeEvent } from "./billing-events";
 import { stripeEvent } from "../testing";
-/** Stripe stores metadata values as strings and drops null keys. */
-const receivedMetadata = (params: Stripe.PaymentIntentCreateParams): Stripe.Metadata =>
-  Object.fromEntries(
-    Object.entries(params.metadata ?? {}).flatMap(([key, value]) =>
-      value === null ? [] : [[key, String(value)]],
-    ),
-  );
+
+/** The Stripe calls behind a saved card that always pays. */
+const payingCard = () => {
+  const made = new Map<string, BillingPaymentIntent>();
+  return {
+    price: () =>
+      Effect.succeed({
+        active: true,
+        unit_amount: 100,
+        recurring: null,
+        currency: "gbp",
+      }),
+    customer: (id: string) =>
+      Effect.succeed({
+        id,
+        invoice_settings: { default_payment_method: "pm_saved" },
+      }),
+    createIntent: (input: Stripe.PaymentIntentCreateParams) =>
+      Effect.sync((): BillingPaymentIntent => {
+        const payment: BillingPaymentIntent = {
+          id: `pi_${crypto.randomUUID()}`,
+          status: "requires_confirmation",
+          client_secret: null,
+          amount_received: 0,
+          // Stripe stores metadata values as strings and drops null keys.
+          metadata: Object.fromEntries(
+            Object.entries(input.metadata ?? {}).flatMap(([key, value]) =>
+              value === null ? [] : [[key, String(value)]],
+            ),
+          ),
+        };
+        made.set(payment.id, payment);
+        return payment;
+      }),
+    confirmIntent: (id: string) =>
+      Effect.sync(
+        (): BillingPaymentIntent => ({
+          id,
+          status: "succeeded",
+          client_secret: null,
+          amount_received: 100,
+          metadata: made.get(id)?.metadata ?? {},
+        }),
+      ),
+  };
+};
+
+// A sweep covers every organization, so switch off the ones other tests left behind.
+beforeEach(async () => {
+  await env.CONTROL_DB.prepare(
+    "UPDATE billing_preferences SET enabled = FALSE",
+  ).run();
+});
 
 const fixture = async () => {
   const app = createApplication(env),
@@ -39,6 +86,20 @@ const fixture = async () => {
 };
 const event = (type: Stripe.Event.Type, data: object, created = 100) =>
   run(stripeEvent(type, data, created));
+/** A Stripe that answers every payment lookup with this payment. */
+const stripeWithIntent = (intent: Partial<BillingPaymentIntent>) =>
+  stripePaymentsTest({
+    intent: (id) =>
+      Effect.succeed({
+        id,
+        status: "succeeded",
+        client_secret: null,
+        amount_received: 0,
+        metadata: {},
+        ...intent,
+      }),
+  });
+
 it("ignores older subscription deliveries and retains canceled state for timestamp ties", async () => {
   const { id } = await fixture();
   const sub = {
@@ -158,6 +219,42 @@ it("grants a paid purchase once, reverses partial refunds cumulatively and ignor
     }>();
   expect(reversals?.amount).toBe(50);
 });
+it("adds the credits of a Checkout purchase once when two Stripe events report it", async () => {
+  const { id, app, actor } = await fixture();
+  const paymentIntentId = `pi_${id}`;
+  for (const delivery of [
+    await event("payment_intent.succeeded", {
+      id: paymentIntentId,
+      object: "payment_intent",
+      status: "succeeded",
+      amount_received: 1000,
+      metadata: { kind: "credits", tenantId: id, credits: "100" },
+    }),
+    await event("checkout.session.completed", {
+      id: `cs_${id}`,
+      object: "checkout.session",
+      mode: "payment",
+      payment_status: "paid",
+      metadata: { kind: "credits", tenantId: id, credits: "100" },
+      client_reference_id: id,
+      payment_intent: paymentIntentId,
+      amount_total: 1000,
+    }),
+  ]) {
+    await run(applyStripeEvent(env, delivery));
+    expect(
+      (await run(app.execute("getCreditAccount", { tenantId: id }, actor)))
+        .balance,
+    ).toBe(100);
+  }
+  expect(
+    await env.CONTROL_DB.prepare(
+      "SELECT COUNT(*) AS purchases FROM credit_purchases WHERE tenant_id = ?",
+    )
+      .bind(id)
+      .first<{ purchases: number }>(),
+  ).toEqual({ purchases: 1 });
+});
 it("records a spent-credit refund debt and freezes further usage without negative balance", async () => {
   const { id, app, actor } = await fixture(),
     pi = "pi_" + id;
@@ -210,19 +307,24 @@ it("records a spent-credit refund debt and freezes further usage without negativ
       .first(),
   ).toMatchObject({ entitlement: 100, debited: 20 });
 });
-it("reconciles synchronous recharge and duplicate webhook delivery without a stuck pending payment", async () => {
+it("records a repeated recharge delivery once without a stuck pending payment", async () => {
   const { id, app, actor } = await fixture();
   await run(app.execute("getRecharge", { tenantId: id }, actor));
+  await env.CONTROL_DB.prepare(
+    "UPDATE billing_preferences SET status = 'processing', pending_payment_intent_id = ? WHERE tenant_id = ?",
+  )
+    .bind("pi_" + id, id)
+    .run();
   const intent = {
     id: "pi_" + id,
     status: "succeeded",
     amount_received: 1000,
-    metadata: { kind: "recharge", tenantId: id, credits: "100" },
+    metadata: { kind: "credits", tenantId: id, credits: "100" },
   } satisfies Pick<
     Stripe.PaymentIntent,
     "id" | "status" | "amount_received" | "metadata"
   >;
-  await run(recordRecharge(env, intent));
+  await run(applyStripeEvent(env, await event("payment_intent.succeeded", intent)));
   await run(applyStripeEvent(env, await event("payment_intent.succeeded", intent)));
   expect(
     (await run(app.execute("getCreditAccount", { tenantId: id }, actor)))
@@ -293,7 +395,6 @@ it("retains resolved dispute states after late creation and keeps lost disputes 
 
 it("persists 3DS recovery when an injected payment provider fails in the typed channel", async () => {
   const { id } = await fixture();
-  const { StripePayments } = await import("@domains/billing");
   const { DomainError } = await import("@tx-agent-kit/runtime");
   const { sweepRecharge } = await import("./billing-events");
   const pending = {
@@ -339,7 +440,7 @@ it("persists 3DS recovery when an injected payment provider fails in the typed c
     statement_descriptor_suffix: null,
     transfer_group: null,
   } satisfies Stripe.PaymentIntent;
-  const payments = Layer.succeed(StripePayments, {
+  const payments = stripePaymentsTest({
     price: () =>
       Effect.succeed({
         active: true,
@@ -353,7 +454,8 @@ it("persists 3DS recovery when an injected payment provider fails in the typed c
         invoice_settings: { default_payment_method: "pm_fixture" },
       }),
     intent: () => Effect.succeed(pending),
-    charge: () =>
+    createIntent: () => Effect.succeed(pending),
+    confirmIntent: () =>
       Effect.fail(
         new DomainError({
           code: "unavailable",
@@ -361,20 +463,6 @@ it("persists 3DS recovery when an injected payment provider fails in the typed c
           cause: { payment_intent: pending },
         }),
       ),
-    createCustomer: () =>
-      Effect.succeed({
-        id: "cus_" + id,
-        invoice_settings: { default_payment_method: "pm_fixture" },
-      }),
-    createPortalSession: () =>
-      Effect.succeed({
-        url: "https://billing.stripe.test/portal",
-      }),
-    createCheckoutSession: () =>
-      Effect.succeed({
-        url: "https://checkout.stripe.test/session",
-      }),
-    listInvoices: () => Effect.succeed([]),
   });
   await env.CONTROL_DB.prepare(
     "INSERT INTO subscriptions (tenant_id,stripe_customer_id,updated_at) VALUES (?,?,0)",
@@ -421,53 +509,69 @@ it("persists 3DS recovery when an injected payment provider fails in the typed c
   ).resolves.toEqual({ attempted: 0 });
 });
 
-it("acknowledges subscription invoice refunds and non-credit disputes cleanly without retry storms", async () => {
-  const { id } = await fixture();
-  const refundEvent = await event("charge.refunded", {
-    id: "ch_sub_" + id,
-    payment_intent: "pi_sub_" + id,
-    invoice: "in_sub_" + id,
+// `satisfies` keeps these to fields the pinned Stripe API really sends: it no longer
+// says on a charge or a dispute which invoice was paid.
+const refundedCharge = (id: string, paymentIntentId: string) =>
+  ({
+    id: `ch_${id}`,
+    object: "charge",
+    amount: 2900,
     amount_refunded: 2900,
+    payment_intent: paymentIntentId,
     metadata: {},
-  });
-  await expect(run(applyStripeEvent(env, refundEvent))).resolves.toBeUndefined();
-  expect(
-    await env.CONTROL_DB.prepare(
-      "SELECT id FROM billing_webhook_events WHERE id = ?",
-    )
-      .bind(refundEvent.id)
-      .first(),
-  ).toMatchObject({ id: refundEvent.id });
-
-  const disputeEvent = await event("charge.dispute.created", {
-    id: "dp_sub_" + id,
-    payment_intent: "pi_sub_" + id,
+  }) satisfies Partial<Stripe.Charge>;
+const openDispute = (id: string, paymentIntentId: string) =>
+  ({
+    id: `dp_${id}`,
+    object: "dispute",
+    amount: 2900,
+    charge: `ch_${id}`,
+    payment_intent: paymentIntentId,
     status: "needs_response",
-    metadata: { kind: "subscription" },
-  });
-  await expect(
-    run(applyStripeEvent(env, disputeEvent)),
-  ).resolves.toBeUndefined();
+    metadata: {},
+  }) satisfies Partial<Stripe.Dispute>;
 
-  // Out-of-order credit refund (no invoice, non-excluded metadata) must still reject so Stripe retries.
-  await expect(
-    run(
-      applyStripeEvent(
-        env,
-        await event("charge.refunded", {
-          id: "ch_early_" + id,
-          payment_intent: "pi_missing_" + id,
-          amount_refunded: 500,
-          metadata: {},
-        }),
-      ),
-    ),
-  ).rejects.toMatchObject({ code: "invalid" });
-});
+const refundsAndDisputes = [
+  ["charge.refunded", refundedCharge],
+  ["charge.dispute.created", openDispute],
+] as const;
+
+it.each(refundsAndDisputes)(
+  "acknowledges %s on a payment that did not buy credits",
+  async (type, payload) => {
+    const { id } = await fixture();
+    const delivery = await event(type, payload(id, `pi_sub_${id}`));
+    // Stripe creates the payment for a subscription invoice, so it carries none of our metadata.
+    await run(
+      applyStripeEvent(env, delivery, stripeWithIntent({ metadata: {} })),
+    );
+    expect(
+      await env.CONTROL_DB.prepare(
+        "SELECT id FROM billing_webhook_events WHERE id = ?",
+      )
+        .bind(delivery.id)
+        .first(),
+    ).toMatchObject({ id: delivery.id });
+  },
+);
+
+it.each(refundsAndDisputes)(
+  "asks Stripe to retry %s when it arrives before the credit purchase",
+  async (type, payload) => {
+    const { id } = await fixture();
+    const delivery = await event(type, payload(id, `pi_early_${id}`));
+    const topup = stripeWithIntent({
+      metadata: { kind: "credits", tenantId: id, credits: "100" },
+    });
+    await expect(
+      run(applyStripeEvent(env, delivery, topup)),
+    ).rejects.toMatchObject({ code: "invalid" });
+  },
+);
 
 it("avoids cross-shard polling, prevents processing double-claims, and unwedges canceled pending intents", async () => {
   const { id } = await fixture();
-  const { Billing, StripePayments } = await import("@domains/billing");
+  const { Billing } = await import("@domains/billing");
   const { vi } = await import("vitest");
   const { sweepRecharge } = await import("./billing-events");
   const { inControl } = await import("../platform/context");
@@ -481,8 +585,10 @@ it("avoids cross-shard polling, prevents processing double-claims, and unwedges 
     metadata: {},
   };
 
-  const intentSpy = vi.fn(() => Effect.succeed(canceledIntent));
-  const payments = Layer.succeed(StripePayments, {
+  const intentSpy = vi.fn((intentId: string) =>
+    Effect.succeed({ ...canceledIntent, id: intentId }),
+  );
+  const payments = stripePaymentsTest({
     price: () =>
       Effect.succeed({
         active: true,
@@ -490,13 +596,7 @@ it("avoids cross-shard polling, prevents processing double-claims, and unwedges 
         recurring: null,
         currency: "gbp",
       }),
-    customer: () => Effect.die("unused"),
     intent: intentSpy,
-    charge: () => Effect.die("unused"),
-    createCustomer: () => Effect.die("unused"),
-    createPortalSession: () => Effect.die("unused"),
-    createCheckoutSession: () => Effect.die("unused"),
-    listInvoices: () => Effect.succeed([]),
   });
 
   await env.CONTROL_DB.prepare(
@@ -539,39 +639,35 @@ it("avoids cross-shard polling, prevents processing double-claims, and unwedges 
 
   // Concurrent claimRechargeAttempt: only ONE caller wins, and a still-processing row cannot be reclaimed inside the lease window.
   const now = Date.now();
-  const cycleStart = Math.floor(now / 900000) * 900000;
   const [claimA, claimB] = await Promise.all([
     run(
       inControl(
         env,
-        Billing.use((s) => s.claimRechargeAttempt(id, now, cycleStart)),
+        Billing.use((s) => s.claimRechargeAttempt(id, now)),
         billingLayer(env),
       ),
     ),
     run(
       inControl(
         env,
-        Billing.use((s) => s.claimRechargeAttempt(id, now, cycleStart)),
+        Billing.use((s) => s.claimRechargeAttempt(id, now)),
         billingLayer(env),
       ),
     ),
   ]);
   expect([claimA, claimB].filter(Boolean)).toHaveLength(1);
-  // Even if next cycle starts 1 minute later, status='processing' inside 15-minute lease blocks reclaiming!
   const reclaimInsideLease = await run(
     inControl(
       env,
-      Billing.use((s) =>
-        s.claimRechargeAttempt(id, now + 60_000, now + 60_000),
-      ),
+      Billing.use((s) => s.claimRechargeAttempt(id, now + 60_000)),
       billingLayer(env),
     ),
   );
   expect(reclaimInsideLease).toBe(false);
 });
 
-it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline recovery, placement check, and per-tenant isolation", async () => {
-  const { Billing, StripePayments } = await import("@domains/billing");
+it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, placement check, and per-tenant isolation", async () => {
+  const { Billing } = await import("@domains/billing");
   const { Credits } = await import("@domains/credits");
   const { connect, DomainError } = await import("@tx-agent-kit/runtime");
   const { vi } = await import("vitest");
@@ -587,7 +683,7 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
     LOCAL_EXTERNAL_EFFECTS: "true",
   };
 
-  // 1. Cross-cycle sliding cooldown: two claims 700ms apart across a 15-minute cycle boundary must NOT both win.
+  // 1. Sliding cooldown: two claims less than 15 minutes apart must not both win.
   const cooldownTenant = await fixture();
   await env.CONTROL_DB.prepare(
     "INSERT INTO billing_preferences (tenant_id,enabled,threshold,monthly_limit_cents) VALUES (?,TRUE,10,1000)",
@@ -595,17 +691,11 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
     .bind(cooldownTenant.id)
     .run();
 
-  const boundary = 900_000 * 2_000_000;
+  const firstAttempt = 900_000 * 2_000_000;
   const firstClaim = await run(
     inControl(
       configured,
-      Billing.use((s) =>
-        s.claimRechargeAttempt(
-          cooldownTenant.id,
-          boundary - 100,
-          boundary - 900_000,
-        ),
-      ),
+      Billing.use((s) => s.claimRechargeAttempt(cooldownTenant.id, firstAttempt)),
       billingLayer(configured),
     ),
   );
@@ -614,21 +704,20 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
   await run(
     inControl(
       configured,
-      Billing.use((s) => s.resetRechargeIdle(cooldownTenant.id)),
+      Billing.use((s) => s.settleRecharge(cooldownTenant.id, null, "idle")),
       billingLayer(configured),
     ),
   );
-  // 700ms later (inside the NEXT 15-minute cycle): sliding 15-minute cooldown MUST reject!
-  const crossBoundaryClaim = await run(
+  const insideCooldownClaim = await run(
     inControl(
       configured,
       Billing.use((s) =>
-        s.claimRechargeAttempt(cooldownTenant.id, boundary + 600, boundary),
+        s.claimRechargeAttempt(cooldownTenant.id, firstAttempt + 700),
       ),
       billingLayer(configured),
     ),
   );
-  expect(crossBoundaryClaim).toBe(false);
+  expect(insideCooldownClaim).toBe(false);
   // After the full 15-minute sliding window elapses, claiming succeeds again.
   const afterCooldownClaim = await run(
     inControl(
@@ -636,8 +725,7 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
       Billing.use((s) =>
         s.claimRechargeAttempt(
           cooldownTenant.id,
-          boundary - 100 + 15 * 60_000 + 1,
-          boundary + 900_000,
+          firstAttempt + 15 * 60_000 + 1,
         ),
       ),
       billingLayer(configured),
@@ -662,7 +750,14 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
   )
     .bind(declinedTenant.id)
     .run();
-  const declinePayments = Layer.succeed(StripePayments, {
+  const declinedIntent: BillingPaymentIntent = {
+    id: "pi_declined_" + declinedTenant.id,
+    status: "requires_payment_method",
+    client_secret: "secret_declined",
+    amount_received: 0,
+    metadata: {},
+  };
+  const declinePayments = stripePaymentsTest({
     price: () =>
       Effect.succeed({
         active: true,
@@ -675,25 +770,15 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
         id: "cus_decline_" + declinedTenant.id,
         invoice_settings: { default_payment_method: "pm_declined" },
       }),
-    intent: () => Effect.die("unused"),
-    charge: () =>
+    intent: () => Effect.succeed(declinedIntent),
+    createIntent: () => Effect.succeed(declinedIntent),
+    confirmIntent: () =>
       Effect.fail(
         new DomainError({
           code: "unavailable",
           message: "Your card was declined",
-          cause: {
-            payment_intent: {
-              id: "pi_declined_" + declinedTenant.id,
-              status: "requires_payment_method",
-              client_secret: "secret_declined",
-            },
-          },
         }),
       ),
-    createCustomer: () => Effect.die("unused"),
-    createPortalSession: () => Effect.die("unused"),
-    createCheckoutSession: () => Effect.die("unused"),
-    listInvoices: () => Effect.succeed([]),
   });
   // Passing wrong databaseId skips the tenant via Tenancy placement verification.
   await expect(
@@ -787,7 +872,7 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
         },
       });
     });
-  const recheckPayments = Layer.succeed(StripePayments, {
+  const recheckPayments = stripePaymentsTest({
     price: () =>
       Effect.succeed({
         active: true,
@@ -796,12 +881,7 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
         currency: "gbp",
       }),
     customer: () => Effect.die("must not fetch customer after re-check skip"),
-    intent: () => Effect.die("unused"),
-    charge: recheckChargeSpy,
-    createCustomer: () => Effect.die("unused"),
-    createPortalSession: () => Effect.die("unused"),
-    createCheckoutSession: () => Effect.die("unused"),
-    listInvoices: () => Effect.succeed([]),
+    createIntent: recheckChargeSpy,
   });
   try {
     await expect(
@@ -849,7 +929,14 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
     .bind(healthyTenant.id)
     .run();
 
-  const isolationPayments = Layer.succeed(StripePayments, {
+  const healthyIntent: BillingPaymentIntent = {
+    id: "pi_ok_" + healthyTenant.id,
+    status: "requires_confirmation",
+    client_secret: null,
+    amount_received: 0,
+    metadata: { kind: "credits", tenantId: healthyTenant.id, credits: "10" },
+  };
+  const isolationPayments = stripePaymentsTest({
     price: () =>
       Effect.succeed({
         active: true,
@@ -869,23 +956,13 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
           message: "Stripe transient outage for broken tenant",
         }),
       ),
-    charge: (params) =>
+    createIntent: () => Effect.succeed(healthyIntent),
+    confirmIntent: () =>
       Effect.succeed({
-        id: "pi_ok_" + healthyTenant.id,
+        ...healthyIntent,
         status: "succeeded",
-        client_secret: null,
-        amount_received: params.amount,
-        // Stripe stores metadata values as strings and drops null keys.
-        metadata: Object.fromEntries(
-          Object.entries(params.metadata ?? {}).flatMap(([key, value]) =>
-            value === null ? [] : [[key, String(value)]],
-          ),
-        ),
+        amount_received: 100,
       }),
-    createCustomer: () => Effect.die("unused"),
-    createPortalSession: () => Effect.die("unused"),
-    createCheckoutSession: () => Effect.die("unused"),
-    listInvoices: () => Effect.succeed([]),
   });
 
   await expect(
@@ -905,7 +982,6 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
 });
 
 it("processes shard-1 tenants in sweepRecharge when shard-0 and shard-1 share one DatabaseBinding", async () => {
-  const { StripePayments } = await import("@domains/billing");
   const { sweepRecharge } = await import("./billing-events");
 
   const sharedEnv = {
@@ -951,41 +1027,7 @@ it("processes shard-1 tenants in sweepRecharge when shard-0 and shard-1 share on
     return { app, actor, id: org.id };
   };
 
-  const makePayments = () =>
-    Layer.succeed(StripePayments, {
-      price: () =>
-        Effect.succeed({
-          active: true,
-          unit_amount: 100,
-          recurring: null,
-          currency: "gbp",
-        }),
-      customer: (customerId) =>
-        Effect.succeed({
-          id: customerId,
-          invoice_settings: { default_payment_method: "pm_shared" },
-        }),
-      intent: (id) =>
-        Effect.succeed({
-          id,
-          status: "requires_action",
-          amount_received: 0,
-          metadata: {},
-          client_secret: null,
-        }),
-      charge: (params) =>
-        Effect.succeed({
-          id: "pi_shared_" + (params.metadata?.tenantId ?? crypto.randomUUID()),
-          status: "succeeded",
-          amount_received: params.amount,
-          metadata: receivedMetadata(params),
-          client_secret: null,
-        }),
-      createCustomer: () => Effect.die("unused"),
-      createPortalSession: () => Effect.die("unused"),
-      createCheckoutSession: () => Effect.die("unused"),
-      listInvoices: () => Effect.succeed([]),
-    });
+  const makePayments = () => stripePaymentsTest(payingCard());
 
   // 1. Omitted databaseId sweeps all tenants backed by the shared DatabaseBinding (including shard-1).
   const tenantDefault = await createShard1Tenant();
@@ -1069,7 +1111,6 @@ it("processes shard-1 tenants in sweepRecharge when shard-0 and shard-1 share on
 });
 
 it("processes shard-1 tenants when SHARD_0 and SHARD_1 are distinct DatabaseBinding instances and allowedDatabaseIds includes both", async () => {
-  const { StripePayments } = await import("@domains/billing");
   const { DatabaseBinding } = await import("@tx-agent-kit/runtime");
   const { sweepRecharge } = await import("./billing-events");
 
@@ -1117,40 +1158,7 @@ it("processes shard-1 tenants when SHARD_0 and SHARD_1 are distinct DatabaseBind
     .bind(org.id)
     .run();
 
-  const payments = Layer.succeed(StripePayments, {
-    price: () =>
-      Effect.succeed({
-        active: true,
-        unit_amount: 100,
-        recurring: null,
-        currency: "gbp",
-      }),
-    customer: (customerId) =>
-      Effect.succeed({
-        id: customerId,
-        invoice_settings: { default_payment_method: "pm_distinct" },
-      }),
-    intent: (id) =>
-      Effect.succeed({
-        id,
-        status: "requires_action",
-        amount_received: 0,
-        metadata: {},
-        client_secret: null,
-      }),
-    charge: (params) =>
-      Effect.succeed({
-        id: "pi_distinct_" + org.id,
-        status: "succeeded",
-        amount_received: params.amount,
-        metadata: receivedMetadata(params),
-        client_secret: null,
-      }),
-    createCustomer: () => Effect.die("unused"),
-    createPortalSession: () => Effect.die("unused"),
-    createCheckoutSession: () => Effect.die("unused"),
-    listInvoices: () => Effect.succeed([]),
-  });
+  const payments = stripePaymentsTest(payingCard());
 
   await expect(
     run(
@@ -1170,7 +1178,6 @@ it("processes shard-1 tenants when SHARD_0 and SHARD_1 are distinct DatabaseBind
 });
 
 it("does not emit billing.payment_failed or flip preferences to failed on transient stripe.customer or post-charge DB errors", async () => {
-  const { StripePayments } = await import("@domains/billing");
   const { DomainError } = await import("@tx-agent-kit/runtime");
   const { vi } = await import("vitest");
   const { sweepRecharge } = await import("./billing-events");
@@ -1196,14 +1203,10 @@ it("does not emit billing.payment_failed or flip preferences to failed on transi
     .bind(customerFailTenant.id)
     .run();
 
-  const customerFailPayments = Layer.succeed(StripePayments, {
-    price: () =>
-      Effect.succeed({
-        active: true,
-        unit_amount: 100,
-        recurring: null,
-        currency: "gbp",
-      }),
+  const { price } = payingCard();
+  // Making a payment is not planned here, so it would fail the test.
+  const customerFailPayments = stripePaymentsTest({
+    price,
     customer: () =>
       Effect.fail(
         new DomainError({
@@ -1211,19 +1214,6 @@ it("does not emit billing.payment_failed or flip preferences to failed on transi
           message: "Stripe API transient 503",
         }),
       ),
-    intent: (id) =>
-      Effect.succeed({
-        id,
-        status: "requires_action",
-        amount_received: 0,
-        metadata: {},
-        client_secret: null,
-      }),
-    charge: () => Effect.die("must not charge when customer lookup fails"),
-    createCustomer: () => Effect.die("unused"),
-    createPortalSession: () => Effect.die("unused"),
-    createCheckoutSession: () => Effect.die("unused"),
-    listInvoices: () => Effect.succeed([]),
   });
 
   await expect(
@@ -1257,7 +1247,7 @@ it("does not emit billing.payment_failed or flip preferences to failed on transi
     .bind(customerFailTenant.id)
     .run();
 
-  // 2. Post-charge DB error inside recordRecharge must NOT flip status='failed' or emit billing.payment_failed.
+  // 2. A database error after the charge must NOT flip status='failed' or emit billing.payment_failed.
   const dbFailTenant = await fixture();
   await env.CONTROL_DB.prepare(
     "INSERT INTO subscriptions (tenant_id,stripe_customer_id,updated_at) VALUES (?,?,0)",
@@ -1271,43 +1261,16 @@ it("does not emit billing.payment_failed or flip preferences to failed on transi
     .run();
 
   let batchSpy: ReturnType<typeof vi.spyOn> | undefined;
-  const postChargeDbFailPayments = Layer.succeed(StripePayments, {
-    price: () =>
-      Effect.succeed({
-        active: true,
-        unit_amount: 100,
-        recurring: null,
-        currency: "gbp",
+  const card = payingCard();
+  const postChargeDbFailPayments = stripePaymentsTest({
+    ...card,
+    confirmIntent: (id) =>
+      Effect.suspend(() => {
+        batchSpy = vi
+          .spyOn(env.SHARD_0.client, "batch")
+          .mockRejectedValueOnce(new Error("transient shard DB error"));
+        return card.confirmIntent(id);
       }),
-    customer: (customerId) =>
-      Effect.succeed({
-        id: customerId,
-        invoice_settings: { default_payment_method: "pm_post_db_fail" },
-      }),
-    intent: (id) =>
-      Effect.succeed({
-        id,
-        status: "requires_action",
-        amount_received: 0,
-        metadata: {},
-        client_secret: null,
-      }),
-    charge: (params) => {
-      batchSpy = vi
-        .spyOn(env.SHARD_0.client, "batch")
-        .mockRejectedValueOnce(new Error("transient shard DB error"));
-      return Effect.succeed({
-        id: "pi_post_dbfail_" + dbFailTenant.id,
-        status: "succeeded",
-        amount_received: params.amount,
-        metadata: receivedMetadata(params),
-        client_secret: null,
-      });
-    },
-    createCustomer: () => Effect.die("unused"),
-    createPortalSession: () => Effect.die("unused"),
-    createCheckoutSession: () => Effect.die("unused"),
-    listInvoices: () => Effect.succeed([]),
   });
 
   try {

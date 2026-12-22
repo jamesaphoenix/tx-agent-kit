@@ -46,6 +46,13 @@ describe("BillingPage and StripeMount lifecycle", () => {
 
           yield* play.expect(Locator.text("active")).toExist();
           yield* play.expect(Locator.text("Automatic credit recharge")).toExist();
+          // A second plan would bill the organization twice.
+          yield* play
+            .expect(HtmlLocator.role("button", { name: "Choose a plan" }))
+            .toHaveCount(0);
+          yield* play
+            .expect(HtmlLocator.role("button", { name: "Manage subscription" }))
+            .toExist();
 
           // Update recharge threshold & monthly limit.
           yield* play.type(
@@ -165,6 +172,13 @@ describe("BillingPage and StripeMount lifecycle", () => {
         const env = makeWebTestEnv({
           url: "/billing",
           billing: {
+            subscription: [],
+            billingCapabilities: {
+              checkoutAvailable: true,
+              portalAvailable: false,
+              topupAvailable: true,
+              message: null,
+            },
             stripePublicKey: { key: "pk_test_confirm" },
             recharge: {
               tenantId: "org-1",
