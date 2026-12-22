@@ -24,9 +24,6 @@
           "apps/api/src/native-bridge.ts",
           "apps/worker/src/index.ts",
           "apps/worker/src/listener.ts",
-          "packages/application/src/automation-jobs.ts",
-          "packages/application/src/email-jobs.ts",
-          "packages/application/src/maintenance-jobs.ts",
           "packages/application/src/native-jobs.ts",
           "packages/runtime/src/driver.ts"
         ]
