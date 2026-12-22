@@ -159,13 +159,15 @@ it("runs due automations idempotently and honors pause and module defaults", asy
   await run(sweepAutomations(env.SHARD_0, enabled));
   await run(sweepAutomations(env.SHARD_0, enabled));
   expect(
-    await run(
-      app.execute(
-        "automationHistory",
-        { tenantId: org.id, id: automation.id },
-        actor,
-      ),
-    ),
+    (
+      await run(
+        app.execute(
+          "automationHistory",
+          { tenantId: org.id, id: automation.id },
+          actor,
+        ),
+      )
+    ).items,
   ).toHaveLength(1);
   await run(
     app.execute(
@@ -181,13 +183,15 @@ it("runs due automations idempotently and honors pause and module defaults", asy
     .run();
   await run(sweepAutomations(env.SHARD_0, enabled));
   expect(
-    await run(
-      app.execute(
-        "automationHistory",
-        { tenantId: org.id, id: automation.id },
-        actor,
-      ),
-    ),
+    (
+      await run(
+        app.execute(
+          "automationHistory",
+          { tenantId: org.id, id: automation.id },
+          actor,
+        ),
+      )
+    ).items,
   ).toHaveLength(1);
 });
 

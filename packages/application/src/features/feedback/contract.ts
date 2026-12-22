@@ -2,7 +2,9 @@ import {
   CreateFeedback,
   EmailFeedbackSessionQuerySchema,
   EmailFeedbackSessionResponseSchema,
+  FeedbackCommentListQuery,
   FeedbackCommentSchema,
+  FeedbackListQuery,
   FeedbackRatingSchema,
   FeedbackReportSchema,
   FeedbackSchema,
@@ -18,6 +20,7 @@ import {
   contract,
   DELETE,
   idParams,
+  listContract,
   publicGroup,
   READ,
   rootBodyContract,
@@ -36,10 +39,11 @@ export const listFeedback = rootListContract({
   path: "/api/feedback",
   access: "public",
   effects: READ,
-  output: Schema.Array(FeedbackSchema),
+  query: FeedbackListQuery,
+  item: FeedbackSchema,
 });
 
-export const listFeedbackComments = contract("GET", {
+export const listFeedbackComments = listContract({
   id: "listFeedbackComments",
   group: "feedbackPublic",
   command: "feedback comments",
@@ -47,7 +51,8 @@ export const listFeedbackComments = contract("GET", {
   access: "public",
   effects: READ,
   params: idParams,
-  output: Schema.Array(FeedbackCommentSchema),
+  query: FeedbackCommentListQuery,
+  item: FeedbackCommentSchema,
 });
 
 export const getEmailFeedbackSession = rootQueryContract({

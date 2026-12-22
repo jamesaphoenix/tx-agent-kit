@@ -8,10 +8,18 @@ import {
   required,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { recordColumns, runListQueryFrom } from "@tx-agent-kit/query/drizzle";
-import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import {
+  recordColumns,
+  runListQuery,
+  runListQueryFrom,
+} from "@tx-agent-kit/query/drizzle";
+import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { EventDeliveryListQuery, EventDeliveryPublicSchema } from "./api";
+import {
+  DomainEventListQuery,
+  EventDeliveryListQuery,
+  EventDeliveryPublicSchema,
+} from "./api";
 import { domainEvents, eventDeliveries } from "./schema";
 
 export const insertEventQuery = (
@@ -59,17 +67,17 @@ export class Outbox extends Context.Service<Outbox>()("@domains/outbox/service/O
             )
             .limit(1),
         ),
-      listEvents: (limit = 100) =>
-        attempt(() =>
-          db
-            .select()
-            .from(domainEvents)
-            .where(eq(domainEvents.tenantId, tenantId))
-            .orderBy(
-              sql`${domainEvents.publishedAt} is not null`,
-              desc(domainEvents.createdAt),
-            )
-            .limit(limit),
+      eventsPage: (input: ListQueryInput<typeof DomainEventListQuery> = {}) =>
+        runListQuery(db, domainEvents, DomainEventListQuery, input, {
+          scopeKey: `tenant:${tenantId}`,
+          where: [eq(domainEvents.tenantId, tenantId)],
+          dialect: authDatabaseProvider,
+        }).pipe(
+          Effect.mapError((err) =>
+            err._tag === "QueryError"
+              ? failure("invalid", err.message)
+              : failure("unavailable", err.message),
+          ),
         ),
       recordEvent: (row: typeof domainEvents.$inferInsert) =>
         attempt(() =>
@@ -108,23 +116,6 @@ export class Outbox extends Context.Service<Outbox>()("@domains/outbox/service/O
             .where(
               and(eq(domainEvents.id, id), eq(domainEvents.tenantId, tenantId)),
             ),
-        ),
-      deliveries: () =>
-        attempt(() =>
-          db
-            .select(publicDeliveryColumns)
-            .from(eventDeliveries)
-            .where(
-              and(
-                eq(eventDeliveries.tenantId, tenantId),
-                eq(eventDeliveries.consumer, "temporal"),
-              ),
-            )
-            .orderBy(
-              sql`CASE WHEN ${eventDeliveries.status}='dead' THEN 0 WHEN ${eventDeliveries.status}='pending' THEN 1 ELSE 2 END`,
-              eventDeliveries.nextAttemptAt,
-            )
-            .limit(100),
         ),
       deliveriesPage: (
         input: ListQueryInput<typeof EventDeliveryListQuery> = {},

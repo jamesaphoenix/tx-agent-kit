@@ -22,7 +22,7 @@ it("allocates atomically, records actual usage once and charges incurred usage o
  await expect(execute(tenant,Metering.use(s=>s.record(job,actionId,action.claimToken,{credits:8,providerReference:"call-0",providerCostUsd:"0.08",result:{ok:true}})))).rejects.toThrow();
  await execute(tenant,Metering.use(s=>s.close(job)));
  expect((await execute(tenant,Credits.use(s=>s.account()))).balance).toBe(93);
- expect((await execute(tenant,Credits.use(s=>s.usage()))).filter(u=>u.amount===7)).toHaveLength(1);
+ expect((await execute(tenant,Credits.use(s=>s.usagePage()))).items.filter(u=>u.amount===7)).toHaveLength(1);
 });
 it("requires a funded, revision-checked approval and isolates tenant budgets",async()=>{
  const tenant=crypto.randomUUID(),job=crypto.randomUUID();await execute(tenant,Credits.use(s=>s.grant("seed",100)));

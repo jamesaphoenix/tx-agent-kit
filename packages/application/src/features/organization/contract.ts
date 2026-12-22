@@ -1,7 +1,9 @@
 import { CreditAccountSchema } from "@domains/credits/api";
 import {
   InvitationSchema,
+  MemberListQuery,
   MemberSchema,
+  OrganizationListQuery,
   OrganizationSummary,
   TeamSchema,
 } from "@domains/organization/api";
@@ -39,7 +41,8 @@ export const listOrganizations = rootListContract({
   path: "/api/organizations",
   access: "user",
   effects: READ,
-  output: Schema.Array(OrganizationSummary),
+  query: OrganizationListQuery,
+  item: OrganizationSummary,
 });
 
 export const createOrganization = rootBodyContract("POST", {
@@ -199,7 +202,8 @@ export const listMembers = listContract({
   access: "member",
   effects: READ,
   params: tenantParams,
-  output: Schema.Array(MemberWithProfileSchema),
+  query: MemberListQuery,
+  item: MemberWithProfileSchema,
 });
 
 export const updateMember = bodyContract("PATCH", {

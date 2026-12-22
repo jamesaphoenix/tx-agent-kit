@@ -18,13 +18,6 @@ export class Automations extends Context.Service<Automations>()(
     make: Effect.gen(function* () {
       const { tenantId, tenantClient: db } = yield* Database;
       return {
-        list: () =>
-          attempt(() =>
-            db
-              .select()
-              .from(automations)
-              .where(eq(automations.tenantId, tenantId)),
-          ),
         listPage: (
           input: ListQueryInput<typeof AutomationListQuery> = {},
         ) =>
@@ -77,19 +70,6 @@ export class Automations extends Context.Service<Automations>()(
               .set({ enabled: false })
               .where(eq(automations.tenantId, tenantId)),
           ).pipe(Effect.asVoid),
-        history: (id: string) =>
-          attempt(() =>
-            db
-              .select()
-              .from(automationRuns)
-              .where(
-                and(
-                  eq(automationRuns.tenantId, tenantId),
-                  eq(automationRuns.automationId, id),
-                ),
-              )
-              .limit(100),
-          ),
         historyPage: (
           id: string,
           input: ListQueryInput<typeof AutomationRunListQuery> = {},

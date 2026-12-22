@@ -70,10 +70,6 @@ export class Campaigns extends Context.Service<Campaigns>()(
         );
       };
       return {
-        list: () =>
-          attempt(() =>
-            db.select().from(campaigns).where(eq(campaigns.tenantId, tenantId)),
-          ),
         listPage: (
           input: ListQueryInput<typeof CampaignListQuery> = {},
         ) =>

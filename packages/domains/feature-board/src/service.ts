@@ -9,7 +9,7 @@ import {
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
 import { runListQuery } from "@tx-agent-kit/query/drizzle";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { FeatureListQuery, type CreateFeature } from "./api";
 import { features, votes } from "./schema";
@@ -30,15 +30,6 @@ export class FeatureBoard extends Context.Service<FeatureBoard>()(
           Effect.flatMap((rows) => required(rows[0], "Feature not found")),
         );
       return {
-        list: () =>
-          attempt(() =>
-            db
-              .select()
-              .from(features)
-              .where(eq(features.tenantId, tenantId))
-              .orderBy(desc(features.createdAt))
-              .limit(100),
-          ),
         listPage: (
           input: ListQueryInput<typeof FeatureListQuery> = {},
         ) =>
@@ -63,8 +54,7 @@ export class FeatureBoard extends Context.Service<FeatureBoard>()(
                   eq(votes.tenantId, tenantId),
                   eq(votes.featureId, featureId),
                 ),
-              )
-              .limit(limit),
+              ),
           ),
         create: (userId: string, input: typeof CreateFeature.Type) =>
           Effect.gen(function* () {

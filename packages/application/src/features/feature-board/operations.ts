@@ -1,10 +1,9 @@
-import { FeatureBoard, FeatureListQuery } from "@domains/feature-board";
+import { FeatureBoard } from "@domains/feature-board";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inTenant, type ApplicationContext } from "../../platform/context";
 import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
-import { listItems } from "../../platform/list";
 import * as contract from "./contract";
 
 const board = <A>(
@@ -15,7 +14,7 @@ const board = <A>(
 
 export const featuresOperations = {
   listFeatures: implement(contract.listFeatures, (c, i) =>
-    board(c, i, (s) => listItems(i, FeatureListQuery, s.listPage)),
+    board(c, i, (s) => s.listPage(i)),
   ),
   createFeature: implement(
     contract.createFeature,

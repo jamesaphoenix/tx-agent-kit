@@ -1,10 +1,9 @@
-import { MemberListQuery, OrganizationListQuery, Organizations } from "@domains/organization";
+import { Organizations } from "@domains/organization";
 import { attempt, failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inControl, type ApplicationContext, type SignedInContext } from "../../platform/context";
 import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
-import { listItems } from "../../platform/list";
 import { bootstrapOrganization, createOrganization } from "../../workflows/create-organization";
 import { deleteOrganization } from "../../workflows/delete-organization";
 import * as contract from "./contract";
@@ -45,11 +44,7 @@ const findWorkspace = (c: ApplicationContext, tenantId: string, id: string) =>
 export const organizationsOperations = {
   listOrganizations: implement(
     contract.listOrganizations,
-    signedIn((c, i) =>
-      organizations(c, (s) =>
-        listItems(i, OrganizationListQuery, (query) => s.listPage(c.actor.userId, query)),
-      ),
-    ),
+    signedIn((c, i) => organizations(c, (s) => s.listPage(c.actor.userId, i))),
   ),
   createOrganization: implement(contract.createOrganization, signedIn(createOrganization)),
   bootstrapOrganization: implement(contract.bootstrapOrganization, (c, i) => bootstrapOrganization(c, i.tenantId)),
@@ -189,9 +184,7 @@ export const workspaceOperations = {
 
 export const membersOperations = {
   listMembers: implement(contract.listMembers, (c, i) =>
-    organizations(c, (s) =>
-      listItems(i, MemberListQuery, (query) => s.membersPage(i.tenantId, query)),
-    ),
+    organizations(c, (s) => s.membersPage(i.tenantId, i)),
   ),
   updateMember: implement(
     contract.updateMember,

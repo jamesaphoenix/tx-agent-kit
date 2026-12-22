@@ -24,6 +24,8 @@ import {
 } from "drizzle-orm";
 import {
   canonicalizeFilters,
+  decodeCursor,
+  encodeCursor,
   findOneOf,
   ownValue,
   MAX_SORTS,
@@ -836,7 +838,7 @@ export function compileListQuery<
     let decodedCursor: CursorPayload | undefined;
     let direction: CursorDirection = "forward";
     if (rawInput.cursor !== undefined) {
-      decodedCursor = yield* def.decodeCursor(
+      decodedCursor = yield* decodeCursor(
         rawInput.cursor,
         expectedScopeHash,
       );
@@ -1000,7 +1002,7 @@ export function compileListQuery<
       const items = direction === "backward" ? sliced.reverse() : sliced;
 
       const encodeRowCursor = (row: Row, cursorDir: CursorDirection): string =>
-        def.encodeCursor({
+        encodeCursor({
           scopeHash: expectedScopeHash,
           direction: cursorDir,
           values: sortCandidateKeysList.map((keys) => readRowScalar(row, keys)),

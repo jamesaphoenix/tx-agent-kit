@@ -6,10 +6,14 @@ import {
   required,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQueryFrom } from "@tx-agent-kit/query/drizzle";
-import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
+import { runListQuery, runListQueryFrom } from "@tx-agent-kit/query/drizzle";
+import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { FeedbackListQuery, type CreateFeedback } from "./api";
+import {
+  FeedbackCommentListQuery,
+  FeedbackListQuery,
+  type CreateFeedback,
+} from "./api";
 import { feedbackComments, feedbackRequests, feedbackVotes } from "./schema";
 
 export class FeedbackService extends Context.Service<FeedbackService>()(
@@ -27,20 +31,6 @@ export class FeedbackService extends Context.Service<FeedbackService>()(
           Effect.flatMap((rows) => required(rows[0], "Feedback not found.")),
         );
       return {
-        list: () =>
-          attempt(() =>
-            db
-              .select({
-                ...getTableColumns(feedbackRequests),
-                voteCount:
-                  sql<number>`(select count(*) from feedback_votes where request_id = feedback_requests.id)`.mapWith(
-                    Number,
-                  ),
-              })
-              .from(feedbackRequests)
-              .orderBy(desc(feedbackRequests.createdAt))
-              .limit(100),
-          ),
         listPage: (
           input: ListQueryInput<typeof FeedbackListQuery> = {},
         ) =>
@@ -143,15 +133,28 @@ export class FeedbackService extends Context.Service<FeedbackService>()(
             );
             return yield* required(row, "Comment was not created.");
           }),
-        comments: (id: string) =>
+        commentsPage: (
+          id: string,
+          input: ListQueryInput<typeof FeedbackCommentListQuery> = {},
+        ) =>
           Effect.gen(function* () {
             yield* find(id);
-            return yield* attempt(() =>
-              db
-                .select()
-                .from(feedbackComments)
-                .where(eq(feedbackComments.requestId, id))
-                .limit(100),
+            return yield* runListQuery(
+              db,
+              feedbackComments,
+              FeedbackCommentListQuery,
+              input,
+              {
+                scopeKey: `request:${id}`,
+                where: [eq(feedbackComments.requestId, id)],
+                dialect: authDatabaseProvider,
+              },
+            ).pipe(
+              Effect.mapError((err) =>
+                err._tag === "QueryError"
+                  ? failure("invalid", err.message)
+                  : failure("unavailable", err.message),
+              ),
             );
           }),
       };

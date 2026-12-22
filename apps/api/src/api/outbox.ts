@@ -9,6 +9,6 @@ export const jobsHandlers = HttpApiBuilder.group(EdgeApi, "jobs", (handlers) =>
       runAuthed(operationsById.drainJobs, { ...req.params }),
     )
     .handle("listJobs", (req) =>
-      runAuthed(operationsById.listJobs, { ...req.params }),
+      runAuthed(operationsById.listJobs, { ...req.params, ...req.query }),
     ),
 );

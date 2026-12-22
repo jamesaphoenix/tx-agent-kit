@@ -12,7 +12,7 @@ import {
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
 import { runListQuery } from "@tx-agent-kit/query/drizzle";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
 import {
   NativeJobListQuery,
@@ -135,15 +135,6 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
         });
       return {
         get,
-        list: () =>
-          attempt(() =>
-            db
-              .select()
-              .from(nativeJobs)
-              .where(eq(nativeJobs.tenantId, tenantId))
-              .orderBy(desc(nativeJobs.createdAt))
-              .limit(100),
-          ),
         listPage: (
           input: ListQueryInput<typeof NativeJobListQuery> = {},
         ) =>

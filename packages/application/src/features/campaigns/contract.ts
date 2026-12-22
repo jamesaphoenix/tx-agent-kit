@@ -1,4 +1,4 @@
-import { CampaignSchema } from "@domains/email/api";
+import { CampaignListQuery, CampaignSchema } from "@domains/email/api";
 import { Schema } from "effect";
 import {
   ApiEmail,
@@ -23,7 +23,8 @@ export const listCampaigns = listContract({
   effects: READ,
   module: "campaigns",
   params: tenantParams,
-  output: Schema.Array(CampaignSchema),
+  query: CampaignListQuery,
+  item: CampaignSchema,
 });
 
 export const createCampaign = bodyContract("POST", {

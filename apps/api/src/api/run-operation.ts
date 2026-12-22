@@ -1,12 +1,7 @@
 import type { createApplication, Operation } from "@tx-agent-kit/application";
 import { Principal } from "@tx-agent-kit/application/api";
-import {
-  UnavailableError,
-  ValidationError,
-  toHttpError,
-} from "@tx-agent-kit/runtime/errors";
-import { Context, Effect, Schema } from "effect";
-import { HttpServerRequest } from "effect/http";
+import { UnavailableError, toHttpError } from "@tx-agent-kit/runtime/errors";
+import { Context, Effect } from "effect";
 
 export const RequestApp = Context.Reference<
   ReturnType<typeof createApplication> | undefined
@@ -39,33 +34,6 @@ export const runAuthed = <Op extends Operation>(
         .pipe(Effect.mapError(toHttpError)),
     ),
   );
-
-interface ListQuery {
-  readonly fromSearchParams: (
-    input: URLSearchParams,
-  ) => Effect.Effect<object, { readonly message: string }>;
-}
-
-/**
- * Handler for a list whose query string also carries filters, such as `filter.status.eq=open`.
- * The domain's list query reads them, and the operation's input schema checks the result.
- */
-export const fromFilteredList =
-  <Op extends Operation>(operation: Op, listQuery: ListQuery) =>
-  (request: { readonly params: object }) =>
-    Effect.gen(function* () {
-      const { url } = yield* HttpServerRequest.HttpServerRequest;
-      const query = yield* listQuery.fromSearchParams(
-        new URL(url, "http://localhost").searchParams,
-      );
-      return yield* Schema.decodeUnknownEffect(Schema.toType(operation.input))({
-        ...request.params,
-        ...query,
-      });
-    }).pipe(
-      Effect.mapError((error) => new ValidationError({ message: error.message })),
-      Effect.flatMap((input) => runAuthed(operation, input)),
-    );
 
 /** Handler for an operation whose input is entirely in the path. */
 export const fromPath =

@@ -459,15 +459,6 @@ export class Credits extends Context.Service<Credits>()(
             const changes = results[1]?.meta?.changes ?? 0;
             return { released: changes > 0 };
           }),
-        ledger: () =>
-          attempt(() =>
-            db
-              .select()
-              .from(creditLedger)
-              .where(eq(creditLedger.tenantId, tenantId))
-              .orderBy(desc(creditLedger.createdAt))
-              .limit(100),
-          ),
         ledgerPage: (
           input: ListQueryInput<typeof CreditLedgerListQuery> = {},
         ) =>
@@ -481,15 +472,6 @@ export class Credits extends Context.Service<Credits>()(
                 ? failure("invalid", err.message)
                 : failure("unavailable", err.message),
             ),
-          ),
-        usage: () =>
-          attempt(() =>
-            db
-              .select()
-              .from(usageRecords)
-              .where(eq(usageRecords.tenantId, tenantId))
-              .orderBy(desc(usageRecords.createdAt))
-              .limit(100),
           ),
         usagePage: (
           input: ListQueryInput<typeof UsageRecordListQuery> = {},

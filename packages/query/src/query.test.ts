@@ -738,8 +738,15 @@ describe("@tx-agent-kit/query", () => {
     );
   });
 
-  describe("URL search params round-trip and Effect schemas", () => {
-    it.effect("round-trips complex query input through toSearchParams and fromSearchParams", () =>
+  describe("query strings", () => {
+    // An HTTP endpoint reads its query string through the same kind of codec, from text to values.
+    const query = Schema.toCodecStringTree(itemsQuery.QuerySchema);
+    const strict = { onExcessProperty: "error" } as const;
+    const decode = Schema.decodeUnknownEffect(query, strict);
+    const reasonFor = (fields: Record<string, string | string[]>) =>
+      Effect.flip(decode(fields)).pipe(Effect.map((error) => error.message));
+
+    it.effect("sends and reads every input a list takes", () =>
       Effect.gen(function* () {
         const input: ListQueryInput<typeof itemsQuery> = {
           limit: 15,
@@ -759,98 +766,79 @@ describe("@tx-agent-kit/query", () => {
           },
         };
 
-        const params = itemsQuery.toSearchParams(input);
-        const parsedFromParams = yield* itemsQuery.fromSearchParams(params);
-        expect(parsedFromParams).toEqual(input);
-
-        const parsedFromString = yield* itemsQuery.fromSearchParams(
-          `?${params.toString()}`,
-        );
-        expect(parsedFromString).toEqual(input);
+        const fields = yield* Schema.encodeEffect(query, strict)(input);
+        expect(fields).toEqual({
+          limit: "15",
+          sortBy: "score",
+          sortOrder: "asc",
+          sorts: "priority:desc,createdAt:asc",
+          includeTotal: "true",
+          "filter.title.contains": "hello",
+          "filter.title.in": ["a,b", "c"],
+          "filter.score.gte": "5",
+          "filter.score.lte": "99",
+          "filter.score.in": ["10", "20"],
+          "filter.featured.eq": "false",
+          "filter.status.eq": "open",
+          "filter.status.in": ["open", "done"],
+          "filter.createdAt.gt": "2026-01-01T00:00:00.000Z",
+        });
+        expect(yield* decode(fields)).toEqual(input);
+        expect(yield* decode({})).toEqual({});
       }),
     );
 
-    it.effect("rejects malformed URL search params with typed QueryError", () =>
+    it.effect.each([
+      ["limit", "0"],
+      ["limit", "51"],
+      ["limit", "1.5"],
+      ["limit", ""],
+      ["offset", "501"],
+      ["sortBy", "unknown"],
+      ["sortOrder", "up"],
+      ["sorts", "title"],
+      ["sorts", "title:asc:desc"],
+      ["sorts", "password:asc"],
+      ["sorts", "id:asc,title:asc,score:asc,priority:asc,createdAt:asc"],
+      ["includeTotal", "maybe"],
+      ["filter.status.eq", "archived"],
+      ["filter.status.contains", "open"],
+      ["filter.score.gte", "NaN"],
+      ["filter.score.gte", ""],
+      ["filter.featured.eq", "maybe"],
+      ["filter.createdAt.gt", "yesterday"],
+      ["filter.password.eq", "x"],
+      ["filter.__proto__.eq", "x"],
+      ["filter.toString.eq", "x"],
+      ["filter.constructor.eq", "x"],
+      ["filter.status", "open"],
+      ["status", "open"],
+    ])("names the parameter when %s=%s is wrong", ([name, value]) =>
       Effect.gen(function* () {
-        const badSort = yield* Effect.flip(
-          itemsQuery.fromSearchParams("sortBy=unknown"),
-        );
-        expect(badSort.code).toBe("INVALID_SORT");
-
-        const badEnum = yield* Effect.flip(
-          itemsQuery.fromSearchParams("filter.status.eq=archived"),
-        );
-        expect(badEnum.code).toBe("INVALID_FILTER");
-
-        const badNumber = yield* Effect.flip(
-          itemsQuery.fromSearchParams("filter.score.gte=NaN"),
-        );
-        expect(badNumber.code).toBe("INVALID_FILTER");
-
-        const badOffset = yield* Effect.flip(
-          itemsQuery.fromSearchParams("offset=99999"),
-        );
-        expect(badOffset.code).toBe("OFFSET_TOO_LARGE");
-
-        const conflict = yield* Effect.flip(
-          itemsQuery.fromSearchParams("cursor=abc&offset=10"),
-        );
-        expect(conflict.code).toBe("CONFLICTING_PAGINATION");
-
-        // Prototype-chain filter names must be rejected cleanly with INVALID_FILTER
-        for (const protoField of ["__proto__", "toString", "constructor", "valueOf"]) {
-          const protoErr = yield* Effect.flip(
-            itemsQuery.fromSearchParams(`filter.${protoField}.eq=1`),
-          );
-          expect(protoErr.code).toBe("INVALID_FILTER");
-        }
-
-        const compiledProtoErr = yield* Effect.flip(
-          compileListQuery(
-            itemsQuery,
-            {
-              filters: Object.fromEntries([["toString", { eq: "x" }]]),
-            },
-            pgMapping("t1"),
-          ),
-        );
-        expect(compiledProtoErr.code).toBe("INVALID_FILTER");
+        expect(yield* reasonFor({ [name]: value })).toContain(name);
       }),
     );
 
-    it("provides defaultInput(), InputSchema, and PageSchema", () => {
-      expect(itemsQuery.defaultInput()).toEqual({
-        limit: 20,
-        sortBy: "createdAt",
-        sortOrder: "desc",
-      });
-
-      const decodedInput = Schema.decodeUnknownSync(itemsQuery.InputSchema)({
-        limit: 10,
-        sortBy: "title",
-        sortOrder: "asc",
-        filters: {
-          status: { eq: "done" },
-          score: { gte: 1 },
-        },
-      });
-      expect(decodedInput.limit).toBe(10);
-      expect(decodedInput.filters?.status?.eq).toBe("done");
-
-      const itemSchema = Schema.Struct({ id: Schema.String, title: Schema.String });
-      const pageSchema = itemsQuery.PageSchema(itemSchema);
-      const decodedPage = Schema.decodeUnknownSync(pageSchema)({
-        items: [{ id: "1", title: "First" }],
-        nextCursor: "tok",
-        prevCursor: null,
-        hasMore: true,
-        total: 42,
-        limit: 10,
-      });
-      expect(decodedPage.items).toHaveLength(1);
-      expect(decodedPage.total).toBe(42);
-    });
+    it.effect("rejects a value list longer than the database query allows", () =>
+      Effect.gen(function* () {
+        const tooMany = Array.from({ length: 101 }, (_, index) => String(index));
+        expect(yield* reasonFor({ "filter.score.in": tooMany })).toContain("filter.score.in");
+      }),
+    );
   });
+
+  it.effect("rejects a filter named after an inherited object property", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        compileListQuery(
+          itemsQuery,
+          { filters: Object.fromEntries([["toString", { eq: "x" }]]) },
+          pgMapping("t1"),
+        ),
+      );
+      expect(error.code).toBe("INVALID_FILTER");
+    }),
+  );
 
   it("selects only the columns a record shows", () => {
     const Item = Schema.Struct({ title: Schema.String, id: Schema.String });

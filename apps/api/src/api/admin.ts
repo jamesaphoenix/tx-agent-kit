@@ -5,7 +5,7 @@ import { runAuthed } from "./run-operation";
 
 export const adminHandlers = HttpApiBuilder.group(EdgeApi, "admin", (handlers) =>
   handlers
-    .handle("adminOrganizations", () => runAuthed(operationsById.adminOrganizations, {}))
+    .handle("adminOrganizations", (req) => runAuthed(operationsById.adminOrganizations, req.query))
     .handle("getAdminFeedbackSummary", (req) =>
       runAuthed(operationsById.getAdminFeedbackSummary, req.query),
     )

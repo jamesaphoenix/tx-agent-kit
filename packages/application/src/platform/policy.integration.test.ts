@@ -185,7 +185,7 @@ it("rechecks current role after discovery, including owner and system administra
   const members = await run(
     app.execute("listMembers", { tenantId: org.id }, actor),
   );
-  const adminMember = members.find((row) => row.userId === admin.userId);
+  const adminMember = members.items.find((row) => row.userId === admin.userId);
   assert.exists(adminMember);
   await app.auth.api.updateMemberRole({
     headers: actor.headers,

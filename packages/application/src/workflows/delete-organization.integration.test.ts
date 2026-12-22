@@ -30,7 +30,7 @@ const signUp = async () => {
     remove: (tenantId: string) =>
       run(app.execute("deleteOrganization", { tenantId }, actor)),
     exists: async (id: string) =>
-      (await run(app.execute("listOrganizations", {}, actor))).some(
+      (await run(app.execute("listOrganizations", {}, actor))).items.some(
         (organization) => organization.id === id,
       ),
   };

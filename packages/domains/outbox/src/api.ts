@@ -28,6 +28,13 @@ export const DomainEventSchema = publicRecord(
   },
 );
 
+export const DomainEventListQuery = defineListQuery({
+  name: "outbox.events",
+  defaultSort: { field: "createdAt", order: "desc" },
+  sortable: ["createdAt", "type", "id"],
+  filters: { type: Filter.text() },
+});
+
 export const OutboxMessageSchema = Schema.Struct({
   eventId: Schema.String,
   tenantId: Schema.String,

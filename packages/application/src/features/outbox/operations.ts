@@ -13,7 +13,7 @@ export const jobsOperations = {
     inTenant(
       c.env,
       i.tenantId,
-      Outbox.use((s) => s.listEvents(100)),
+      Outbox.use((s) => s.eventsPage(i)),
       Outbox.Live,
     ),
   ),

@@ -116,8 +116,8 @@ it("delivers reset and invitation links, changes passwords and accepts only the 
   ).rejects.toThrow();
   await run(app.execute("acceptInvitation", { id: invite.id }, recipient));
   expect(
-    (await run(app.execute("listOrganizations", {}, recipient))).some(
-      (row: { id: string }) => row.id === org.id,
+    (await run(app.execute("listOrganizations", {}, recipient))).items.some(
+      (row) => row.id === org.id,
     ),
   ).toBe(true);
   await auth.api.requestPasswordReset({
@@ -252,9 +252,7 @@ it.each(["api:read","op:listOrganizations"])("authenticates a PKCE OAuth token w
     }),
   );
   expect(overHttp.status).toBe(404);
-  expect(await run(app.execute("listOrganizations", {}, principal))).toEqual(
-    [],
-  );
+  expect((await run(app.execute("listOrganizations", {}, principal))).items).toEqual([]);
   await expect(
     run(
       app.execute(
