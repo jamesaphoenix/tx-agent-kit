@@ -13,12 +13,6 @@ function filterFactoryFor(type: DomainField["type"]): string {
   return "Filter.number()";
 }
 
-function schemaTypeFor(type: DomainField["type"]): string {
-  if (type === "text") return "Schema.String";
-  if (type === "boolean") return "Schema.Boolean";
-  return "Schema.Int";
-}
-
 export function domainPackageJson(name: string): string {
   return JSON.stringify(
     {
@@ -99,15 +93,17 @@ export function domainApiSource(
   scope: DomainScope,
   fields: readonly DomainField[],
 ): string {
-  const rowFields = [
-    "  id: Schema.String,",
-    "  tenantId: Schema.String,",
-    ...(scope === "workspace" ? ["  workspaceId: Schema.String,"] : []),
-    "  createdAt: Schema.Int,",
-    ...fields.map((field) => `  ${field.key}: ${schemaTypeFor(field.type)},`),
-  ];
+  const publicColumns = [
+    "id",
+    "tenantId",
+    ...(scope === "workspace" ? ["workspaceId"] : []),
+    "createdAt",
+    ...fields.map((field) => field.key),
+  ]
+    .map((column) => `    ${JSON.stringify(column)},`)
+    .join("\n");
   const createFields = fields
-    .map((field) => `  ${field.key}: ${schemaTypeFor(field.type)},`)
+    .map((field) => `  ${field.key}: ${typeName}Schema.fields.${field.key},`)
     .join("\n");
   const updateFields = fields
     .map(
@@ -119,15 +115,18 @@ export function domainApiSource(
     .map((field) => `    ${field.key}: ${filterFactoryFor(field.type)},`)
     .join("\n");
 
-  return `import { Schema } from "effect";
-import { defineListQuery, Filter } from "@tx-agent-kit/query";
+  return `import { createSelectSchema } from "drizzle-orm/effect-schema";
+import { Schema } from "effect";
+import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
 import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
+import { ${id} } from "./schema";
 
-export const ${typeName}Schema = Schema.Struct({
-${rowFields.join("\n")}
+export const ${typeName}Schema = publicRecord(createSelectSchema(${id}), {
+  public: [
+${publicColumns}
+  ],
+  private: [],
 });
-export type ${typeName}Record = typeof ${typeName}Schema.Type;
-export const ${typeName}Row = ${typeName}Schema;
 
 export const Create${typeName} = Schema.Struct({
 ${createFields}
@@ -158,7 +157,6 @@ export function domainServiceSource(
   id: string,
   typeName: string,
   scope: DomainScope,
-  fields: readonly DomainField[],
 ): string {
   const workspace = scope === "workspace";
   const scopeArg = workspace ? "workspaceId: string, " : "";
@@ -169,12 +167,6 @@ export function domainServiceSource(
   const scopeKeyExpr = workspace
     ? "`tenant:${tenantId}:workspace:${workspaceId}`"
     : "`tenant:${tenantId}`";
-  const tableFilterDefs = fields
-    .map(
-      (field) =>
-        `    ${field.key}: { column: ${id}.${field.key}, filter: ${filterFactoryFor(field.type)} },`,
-    )
-    .join("\n");
 
   return `import { Context, Effect, Layer, Schema } from "effect";
 import { and, eq } from "drizzle-orm";
@@ -185,41 +177,14 @@ import {
   failure,
   required,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQuery,
-} from "@tx-agent-kit/query/drizzle";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { ${id} } from "./schema";
 import {
-  Create${typeName},
   ${typeName}ListQuery,
   Update${typeName},
-  type ${typeName}Record,
+  type Create${typeName},
 } from "./api";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _${id}DtoParity: CheckDtoParity<
-  ${typeName}Record,
-  typeof ${id}.$inferSelect
-> = [true, true];
-void _${id}DtoParity;
-
-const ${typeName}TableQuery = defineTableListQuery(${id}, {
-  name: ${typeName}ListQuery.name,
-  id: ${id}.id,
-  defaultSort: ${typeName}ListQuery.defaultSort,
-  sortable: {
-    createdAt: ${id}.createdAt,
-    id: ${id}.id,
-  },
-  filters: {
-${tableFilterDefs}
-  },
-});
 
 export class ${typeName}Service extends Context.Service<${typeName}Service>()(
   ${JSON.stringify(`@domains/${name}/service/${typeName}Service`)},
@@ -230,7 +195,7 @@ export class ${typeName}Service extends Context.Service<${typeName}Service>()(
         list: (
           ${scopeArg}input: ListQueryInput<typeof ${typeName}ListQuery> = {},
         ) =>
-          runListQuery(db, ${id}, ${typeName}TableQuery, input, {
+          runListQuery(db, ${id}, ${typeName}ListQuery, input, {
             scopeKey: ${scopeKeyExpr},
             where: [eq(${id}.tenantId, tenantId)${whereClause}],
             dialect: authDatabaseProvider,
@@ -359,7 +324,7 @@ export function domainExtensions(
   fields: readonly DomainField[],
 ) {
   const api = domainApiSource(name, id, typeName, scope, fields);
-  const service = domainServiceSource(name, id, typeName, scope, fields);
+  const service = domainServiceSource(name, id, typeName, scope);
   const factory = domainTestingSource(id, typeName, scope);
   return { api, service, factory };
 }
@@ -456,7 +421,7 @@ export function domainContractSource(
   Create${typeName},
   ${typeName}ListQuery,
   ${typeName}PageSchema,
-  ${typeName}Row,
+  ${typeName}Schema,
   Update${typeName},
 } from "@domains/${name}/api";
 import { Schema } from "effect";
@@ -475,19 +440,19 @@ export const list = {
 };
 
 export const get = contract("GET", {
-${definition("get", `${route}/:id`, "member", "READ", [`params: ${item}`, `output: ${typeName}Row`])}
+${definition("get", `${route}/:id`, "member", "READ", [`params: ${item}`, `output: ${typeName}Schema`])}
 });
 
 export const create = bodyContract("POST", {
-${definition("create", route, "admin", "WRITE", [`params: ${collection}`, `body: Create${typeName}`, `output: ${typeName}Row`])}
+${definition("create", route, "admin", "WRITE", [`params: ${collection}`, `body: Create${typeName}`, `output: ${typeName}Schema`])}
 });
 
 export const update = bodyContract("PATCH", {
-${definition("update", `${route}/:id`, "admin", "WRITE", [`params: ${item}`, `body: Update${typeName}`, `output: ${typeName}Row`])}
+${definition("update", `${route}/:id`, "admin", "WRITE", [`params: ${item}`, `body: Update${typeName}`, `output: ${typeName}Schema`])}
 });
 
 export const remove = contract("DELETE", {
-${definition("remove", `${route}/:id`, "admin", "DELETE", [`params: ${item}`, `output: ${typeName}Row`])}
+${definition("remove", `${route}/:id`, "admin", "DELETE", [`params: ${item}`, `output: ${typeName}Schema`])}
 });
 
 export const ${id}Contracts = [list, get, create, update, remove] as const;
@@ -574,7 +539,7 @@ export function wireDomainIntoApi(
     )
     .replace(
       "// scaffold:api-exports",
-      `export { ${typeName}ListQuery, ${typeName}PageSchema, ${typeName}Row } from "@domains/${name}/api";\n// scaffold:api-exports`,
+      `export { ${typeName}ListQuery, ${typeName}PageSchema, ${typeName}Schema } from "@domains/${name}/api";\n// scaffold:api-exports`,
     )
     .replace("// scaffold:api-groups", `${id}Group,\n  // scaffold:api-groups`)
     .replace("// scaffold:api-contracts", `...${id}Contracts,\n  // scaffold:api-contracts`);
@@ -667,7 +632,7 @@ import { createTenantScenario } from "@tx-agent-kit/application/testing";
 import {
   ${typeName}ListQuery,
   ${typeName}PageSchema,
-  ${typeName}Row,
+  ${typeName}Schema,
 } from "@tx-agent-kit/application/api";
 import { createApiFetchHandler } from "./router";
 
@@ -731,7 +696,7 @@ it(${JSON.stringify(`${name}: HTTP CRUD forwards typed filters and scope-bound c
 
   const one = await call("GET", "/" + page.items[0].id);
   expect(one.status).toBe(200);
-  expect(Schema.decodeUnknownSync(${typeName}Row)(await one.json()).id).toBe(
+  expect(Schema.decodeUnknownSync(${typeName}Schema)(await one.json()).id).toBe(
     page.items[0].id,
   );
 });`;
