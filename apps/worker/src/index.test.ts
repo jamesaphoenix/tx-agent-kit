@@ -86,8 +86,14 @@ describe("Unified background worker", () => {
     // Startup drain ran immediately.
     expect(drainCalls.length).toBeGreaterThanOrEqual(1);
 
-    // Wait for at least two maintenance ticks and additional poll ticks.
-    await new Promise((resolve) => setTimeout(resolve, 90));
+    // Wait for the ticks themselves: a fixed delay fails on a busy machine.
+    await vi.waitFor(
+      () => {
+        expect(drainCalls.length).toBeGreaterThanOrEqual(2);
+        expect(maintenancePruneFlags.length).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 5_000 },
+    );
 
     await worker.close();
     // Second close is idempotent.
