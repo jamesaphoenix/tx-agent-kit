@@ -10,6 +10,8 @@ Local worktrees share one repository-owned Postgres container while keeping appl
 
 The versioned identity in ignored `state/worktree.json` is reused across restarts. Its registry and shared Postgres descriptor live under the primary checkout's `state/shared/`. Do not copy ignored state between checkouts. Recreating a removed worktree allocates a new identity.
 
+The code that creates, locks, checks and removes all of this is in `packages/local-runtime`. The CLI and `scripts/worktree` call it, so a fix there reaches both.
+
 ## Setup for humans and agents
 
 After cloning, install dependencies and initialize this checkout:

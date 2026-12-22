@@ -92,8 +92,9 @@ const devStatusCommand = Command.make("status", {}, () =>
     // Strictly read-only: only reads config and state manifests, never seeds or mutates storage.
     const shared = yield* rootBaseCommand;
     const state = yield* WorktreeState;
+    const doctor = yield* LocalDoctor;
     const root = yield* state.repositoryRoot();
-    const snapshot = yield* state.readStatusSnapshot(root, shared.persona);
+    const snapshot = yield* doctor.readStatusSnapshot(root, shared.persona);
     const payload = buildDevStatusPayload(snapshot);
     yield* emitCommandOutput("dev status", payload, shared, formatDevStatusHuman);
   }),

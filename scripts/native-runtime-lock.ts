@@ -1,9 +1,9 @@
 import { mkdir, rm, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { assertWorktreeAvailable } from "./worktree/context";
 import { lock } from "proper-lockfile";
 import { Schema } from "effect";
 import { causeCode } from "@tx-agent-kit/local-runtime/errors";
+import { assertWorktreeAvailable } from "@tx-agent-kit/local-runtime/state";
 const decodeRuntimeOwner = Schema.decodeSync(
   Schema.fromJsonString(
     Schema.NullOr(Schema.Struct({ root: Schema.String, pid: Schema.Number })),

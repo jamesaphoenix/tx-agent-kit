@@ -9,8 +9,7 @@ import {
   Path,
   Schema,
 } from "effect";
-import type { Scope } from "effect/Scope";
-import { assertLocalEndpoint, type DatabaseUrls } from "@tx-agent-kit/runtime";
+import { assertLocalEndpoint } from "@tx-agent-kit/runtime";
 import {
   LocalRuntimeError,
   LockError,
@@ -21,21 +20,25 @@ import {
   isPlatformNotFound,
 } from "./errors.ts";
 import {
+  atomicWriteJson,
+  decodeJsonText,
+  makePrivateDirectory,
+  readFileIfExists,
+} from "./files.ts";
+import {
   DEFAULT_API_PORT,
   DEFAULT_DEVTOOLS_MCP_PORT,
   DEFAULT_DISPATCHER_PORT,
   DEFAULT_WEB_PORT,
-  POSTGRES_BINDINGS,
+  WorktreeContextSchema,
   WorktreeState,
   availablePort,
   type RepositoryIdentity,
   type WorktreeContext,
-  type WorktreePostgres,
 } from "./state.ts";
 import { ProcessSupervisor, withFileLock } from "./process.ts";
 
-export const postgresConnectionVariable = (binding: string): string =>
-  `POSTGRES_${binding}_URL`;
+const decodeRegisteredContext = Schema.decodeUnknownOption(WorktreeContextSchema);
 
 export interface LocalInfraService {
   readonly withSharedLock: <A, E, R>(
@@ -52,25 +55,17 @@ export interface LocalInfraService {
     WorktreeContext,
     WorktreeOwnershipError | LockError | LocalRuntimeError
   >;
-  readonly configureLocalPostgresEnv: (
-    root: string,
-  ) => Effect.Effect<
-    DatabaseUrls,
-    WorktreeOwnershipError | LocalRuntimeError | ProcessFailedError
-  >;
   readonly waitForLocalEndpoint: (
     url: string,
     worktreeId: string,
     timeoutMs?: number,
     path?: string,
   ) => Effect.Effect<void, ReadinessTimeoutError>;
+  /** Registers this worktree and brings its database up to date. */
   readonly ensureLocalInfra: (
     root: string,
   ) => Effect.Effect<
-    {
-      readonly context: WorktreeContext;
-      readonly postgresUrls: DatabaseUrls;
-    },
+    void,
     WorktreeOwnershipError | LockError | LocalRuntimeError | ProcessFailedError
   >;
 }
@@ -111,17 +106,7 @@ export class LocalInfra extends Context.Service<
         Effect.scoped(
           Effect.gen(function* () {
             const identity = yield* state.repositoryIdentity(root);
-            yield* fs
-              .makeDirectory(identity.shared, { recursive: true, mode: 0o700 })
-              .pipe(
-                Effect.mapError(
-                  (error) =>
-                    new LocalRuntimeError({
-                      code: "FS_MKDIR_FAILED",
-                      message: `Failed to create ${identity.shared}: ${error.message}`,
-                    }),
-                ),
-              );
+            yield* makePrivateDirectory(fs, identity.shared);
             const guard = path.join(identity.shared, `${name}.guard`);
             yield* touchGuardFile(guard);
             yield* withFileLock(guard, {
@@ -154,83 +139,32 @@ export class LocalInfra extends Context.Service<
           const verified: WorktreeContext[] = [];
           for (const file of entries) {
             if (!/^[a-f0-9]{24}\.json$/.test(file)) continue;
-            const raw = yield* fs
-              .readFileString(path.join(dir, file), "utf8")
-              .pipe(Effect.catch(() => Effect.succeed("")));
-            if (!raw) continue;
-            const candidate = yield* Schema.decodeEffect(
-              Schema.fromJsonString(
-                Schema.Struct({
-                  id: Schema.String,
-                  root: Schema.String,
-                  token: Schema.String,
-                }),
-              ),
-            )(raw).pipe(Effect.catch(() => Effect.succeed(undefined)));
-            if (!candidate) continue;
-            const actualOpt = yield* state
-              .readWorktreeContext(candidate.root)
+            // An entry disappears when its worktree is removed.
+            const text = yield* readFileIfExists(fs, path.join(dir, file));
+            if (Option.isNone(text)) continue;
+            // Unreadable JSON fails, because it may hide a worktree in use. JSON of another shape
+            // owns nothing.
+            const json = yield* decodeJsonText(
+              Schema.Json,
+              text.value,
+              `state/shared/worktrees/${file}`,
+            );
+            const entry = decodeRegisteredContext(json);
+            if (Option.isNone(entry)) continue;
+            // The worktree's own file decides, so a copied or edited entry never grants access.
+            const actual = yield* state
+              .readWorktreeContext(entry.value.root)
               .pipe(
-                Effect.catch(() =>
-                  Effect.succeed(Option.none<WorktreeContext>()),
-                ),
+                Effect.catch(() => Effect.succeed(Option.none<WorktreeContext>())),
               );
-            const actual = Option.getOrUndefined(actualOpt);
             if (
-              actual &&
-              actual.id === candidate.id &&
-              actual.token === candidate.token
-            ) {
-              verified.push(actual);
-            }
+              Option.isSome(actual) &&
+              actual.value.id === entry.value.id &&
+              actual.value.token === entry.value.token
+            )
+              verified.push(actual.value);
           }
           return verified;
-        });
-
-      const writeRegistryEntry = (
-        registryDir: string,
-        context: WorktreeContext,
-      ): Effect.Effect<void, LocalRuntimeError> =>
-        Effect.gen(function* () {
-          yield* fs
-            .makeDirectory(registryDir, { recursive: true, mode: 0o700 })
-            .pipe(
-              Effect.mapError(
-                (error) =>
-                  new LocalRuntimeError({
-                    code: "FS_MKDIR_FAILED",
-                    message: `Failed to create ${registryDir}: ${error.message}`,
-                  }),
-              ),
-            );
-          const target = path.join(registryDir, `${context.id}.json`);
-          const temp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
-          yield* fs
-            .writeFileString(temp, `${JSON.stringify(context)}\n`, {
-              mode: 0o600,
-              flag: "wx",
-            })
-            .pipe(
-              Effect.mapError(
-                (error) =>
-                  new LocalRuntimeError({
-                    code: "FS_WRITE_FAILED",
-                    message: `Failed to write ${temp}: ${error.message}`,
-                  }),
-              ),
-            );
-          yield* fs.rename(temp, target).pipe(
-            Effect.tapError(() =>
-              fs.remove(temp, { force: true }).pipe(Effect.ignore),
-            ),
-            Effect.mapError(
-              (error) =>
-                new LocalRuntimeError({
-                  code: "FS_RENAME_FAILED",
-                  message: `Failed to register worktree ${target}: ${error.message}`,
-                }),
-            ),
-          );
         });
 
       const ensureWorktreeContext = (
@@ -244,17 +178,28 @@ export class LocalInfra extends Context.Service<
           return yield* withSharedLock(root, "registry", (identity) =>
             Effect.gen(function* () {
               yield* state.assertWorktreeAvailable(root);
-              const registryDir = path.join(identity.shared, "worktrees");
-              const existingOpt = yield* state.readWorktreeContext(root);
+              const register = (context: WorktreeContext) =>
+                atomicWriteJson(
+                  fs,
+                  path.join(identity.shared, "worktrees"),
+                  `${context.id}.json`,
+                  WorktreeContextSchema,
+                  context,
+                );
+              const existing = Option.getOrUndefined(
+                yield* state.readWorktreeContext(root),
+              );
+              if (existing?.ports.devtoolsMcp !== undefined) {
+                yield* register(existing);
+                return existing;
+              }
               const contexts = yield* registeredContexts(root);
               const used = new Set<number>();
-              for (const entry of contexts) {
-                used.add(entry.ports.api);
-                used.add(entry.ports.web);
-                used.add(entry.ports.dispatcher);
-                if (entry.ports.devtoolsMcp !== undefined) {
-                  used.add(entry.ports.devtoolsMcp);
-                }
+              for (const { ports } of existing ? [...contexts, existing] : contexts) {
+                used.add(ports.api);
+                used.add(ports.web);
+                used.add(ports.dispatcher);
+                if (ports.devtoolsMcp !== undefined) used.add(ports.devtoolsMcp);
               }
               const allocate = (preferred: number) =>
                 Effect.gen(function* () {
@@ -268,25 +213,15 @@ export class LocalInfra extends Context.Service<
                   return port;
                 });
 
-              if (Option.isSome(existingOpt)) {
-                const existing = existingOpt.value;
-                if (existing.ports.devtoolsMcp !== undefined) {
-                  yield* writeRegistryEntry(registryDir, existing);
-                  return existing;
-                }
-                used.add(existing.ports.api);
-                used.add(existing.ports.web);
-                used.add(existing.ports.dispatcher);
+              if (existing) {
+                // Older worktrees have no DevTools port yet.
                 const devtoolsMcp = yield* allocate(DEFAULT_DEVTOOLS_MCP_PORT);
                 const upgraded: WorktreeContext = {
                   ...existing,
-                  ports: {
-                    ...existing.ports,
-                    devtoolsMcp,
-                  },
+                  ports: { ...existing.ports, devtoolsMcp },
                 };
                 yield* state.writeWorktreeContext(identity.root, upgraded);
-                yield* writeRegistryEntry(registryDir, upgraded);
+                yield* register(upgraded);
                 return upgraded;
               }
 
@@ -307,61 +242,10 @@ export class LocalInfra extends Context.Service<
                 ports: { api, web, dispatcher, devtoolsMcp },
               };
               yield* state.writeWorktreeContext(identity.root, value);
-              yield* writeRegistryEntry(registryDir, value);
+              yield* register(value);
               return value;
             }),
           );
-        });
-
-      const configureLocalPostgresEnv = (
-        root: string,
-      ): Effect.Effect<
-        DatabaseUrls,
-        WorktreeOwnershipError | LocalRuntimeError | ProcessFailedError
-      > =>
-        Effect.gen(function* () {
-          let ownedOpt: Option.Option<WorktreePostgres> =
-            yield* state.readWorktreePostgres(root);
-          if (Option.isNone(ownedOpt)) {
-            yield* processes.runCommand(
-              "pnpm",
-              ["exec", "tsx", "scripts/infra.ts", "ensure"],
-              { cwd: root, stderrOnly: true },
-            );
-            ownedOpt = yield* state.readWorktreePostgres(root);
-          }
-          const owned = Option.getOrUndefined(ownedOpt);
-          if (!owned) {
-            return yield* new LocalRuntimeError({
-              code: "POSTGRES_NOT_PROVISIONED",
-              message:
-                "Run pnpm infra:ensure to create this worktree's local Postgres schemas",
-            });
-          }
-          const controlUrl = owned.urls.CONTROL_DB;
-          const shard0Url = owned.urls.SHARD_0;
-          const shard1Url = owned.urls.SHARD_1;
-          if (!controlUrl || !shard0Url || !shard1Url) {
-            return yield* new LocalRuntimeError({
-              code: "POSTGRES_URLS_INCOMPLETE",
-              message:
-                "Worktree Postgres descriptor is missing CONTROL_DB, SHARD_0, or SHARD_1 URLs",
-            });
-          }
-          for (const binding of POSTGRES_BINDINGS) {
-            const url = owned.urls[binding];
-            if (url) {
-              process.env[postgresConnectionVariable(binding)] = url;
-            }
-          }
-          process.env.CONTROL_DATABASE_URL = controlUrl;
-          process.env.SHARD_0_DATABASE_URL = shard0Url;
-          process.env.SHARD_1_DATABASE_URL = shard1Url;
-          return {
-            CONTROL_DB: controlUrl,
-            SHARD_0: shard0Url,
-            SHARD_1: shard1Url,
-          };
         });
 
       const waitForLocalEndpoint = (
@@ -395,36 +279,25 @@ export class LocalInfra extends Context.Service<
       const ensureLocalInfra = (
         root: string,
       ): Effect.Effect<
-        {
-          readonly context: WorktreeContext;
-          readonly postgresUrls: DatabaseUrls;
-        },
+        void,
         WorktreeOwnershipError | LockError | LocalRuntimeError | ProcessFailedError
       > =>
         Effect.gen(function* () {
-          const context = yield* ensureWorktreeContext(root);
+          yield* ensureWorktreeContext(root);
+          // Migrating also creates this worktree's part of the database.
           yield* processes.runCommand("pnpm", ["db:migrate:local"], {
             cwd: root,
             stderrOnly: true,
           });
-          // Migrating (re)starts Postgres, which can change its port, so read the URLs afterwards.
-          const postgresUrls = yield* configureLocalPostgresEnv(root);
-          return {
-            context,
-            postgresUrls,
-          };
         });
 
       return {
         withSharedLock,
         registeredContexts,
         ensureWorktreeContext,
-        configureLocalPostgresEnv,
         waitForLocalEndpoint,
         ensureLocalInfra,
       };
     }),
   );
 }
-
-export type LocalInfraScope = Scope;

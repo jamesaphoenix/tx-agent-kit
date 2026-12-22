@@ -1,4 +1,4 @@
-import { WorktreeState } from "@tx-agent-kit/local-runtime";
+import { LocalDoctor, WorktreeState } from "@tx-agent-kit/local-runtime";
 import { Effect, Option } from "effect";
 import { Command } from "effect/cli";
 import { CliExecution } from "../execution";
@@ -24,8 +24,9 @@ const contextShowCommand = Command.make("show", {}, () =>
   Effect.gen(function* () {
     const shared = yield* rootBaseCommand;
     const state = yield* WorktreeState;
+    const doctor = yield* LocalDoctor;
     const root = yield* state.repositoryRoot();
-    const snapshot = yield* state.readStatusSnapshot(root, shared.persona);
+    const snapshot = yield* doctor.readStatusSnapshot(root, shared.persona);
     yield* emitCommandOutput(
       "context show",
       {

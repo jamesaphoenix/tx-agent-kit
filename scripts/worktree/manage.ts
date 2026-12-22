@@ -1,6 +1,4 @@
 import { command } from "../process";
-import { ensureWorktreeContext } from "./context";
-import { ensureWorktreePostgres } from "./postgres";
 import {
   stopWorktree,
   listWorktrees,
@@ -36,8 +34,6 @@ switch (action) {
   case "setup": {
     const entry = await managedWorktree(root, branch);
     await command("pnpm", ["install", "--frozen-lockfile"], entry.path, true);
-    await ensureWorktreeContext(entry.path);
-    await ensureWorktreePostgres(entry.path);
     await command("pnpm", ["cli", "dev", "seed", "--all"], entry.path, true);
     result = { path: entry.path, ready: true };
     break;

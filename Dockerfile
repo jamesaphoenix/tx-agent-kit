@@ -38,7 +38,6 @@ COPY --from=builder --chown=node:node /app/apps/mcp ./apps/mcp
 COPY --from=builder --chown=node:node /app/apps/web/package.json ./apps/web/package.json
 COPY --from=builder --chown=node:node /app/apps/web/dist ./apps/web/dist
 COPY --from=builder --chown=node:node /app/scripts/migrate.ts /app/scripts/postgres-connections.ts /app/scripts/postgres-migrations.ts ./scripts/
-COPY --from=builder --chown=node:node /app/scripts/worktree ./scripts/worktree
 
 USER node
 EXPOSE 4000

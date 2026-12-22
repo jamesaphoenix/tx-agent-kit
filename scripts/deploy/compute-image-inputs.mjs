@@ -218,7 +218,6 @@ export function computeImageInputsFromTree({
       if (documentationOnly(normalized)) return false;
       if (isTestFile(normalized)) return false;
       if (ROOT_IMAGE_FILES.has(normalized)) return true;
-      if (normalized.startsWith("scripts/worktree/")) return true;
       if (normalized.startsWith("packages/db/migrations/postgres/")) return true;
       return packagePrefixes.some((prefix) => normalized.startsWith(prefix));
     })

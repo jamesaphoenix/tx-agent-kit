@@ -5,15 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Effect, Layer, Option, Schema, Stdio, Stream, Terminal } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { NodeServices } from "@effect/platform-node";
 import {
-  LocalDoctor,
-  LocalInfra,
-  LocalSeed,
+  LocalRuntimeLive,
+  LocalServicesLive,
   LockError,
   ProcessSupervisor,
   WorktreeState,
+  repositoryIdentity,
   sharedPostgresContainerName,
   type LocalPersona,
   type ProcessSupervisorService,
@@ -192,13 +190,8 @@ const makeTestHarness = (
       }),
   };
 
-  const basePlatform = Layer.mergeAll(
-    NodeServices.layer,
-    FetchHttpClient.layer,
-  );
-
   // Override repositoryRoot on WorktreeState so tests never depend on process.cwd().
-  const WorktreeStateForRepo = Layer.effect(
+  const localRuntime = Layer.effect(
     WorktreeState,
     Effect.gen(function* () {
       const real = yield* WorktreeState;
@@ -207,19 +200,7 @@ const makeTestHarness = (
         repositoryRoot: () => Effect.succeed(repoRoot),
       };
     }),
-  ).pipe(Layer.provide(WorktreeState.Live), Layer.provide(basePlatform));
-
-  const coreLayer = Layer.mergeAll(
-    WorktreeStateForRepo,
-    ProcessSupervisor.Live,
-  ).pipe(Layer.provideMerge(basePlatform));
-
-  const infraAndSeed = Layer.mergeAll(
-    LocalInfra.Live,
-    LocalSeed.Live,
-  ).pipe(Layer.provideMerge(coreLayer));
-
-  const doctorLayer = LocalDoctor.Live.pipe(Layer.provideMerge(infraAndSeed));
+  ).pipe(Layer.provideMerge(LocalRuntimeLive));
 
   const stdioOverride =
     options.stdinText !== undefined
@@ -244,7 +225,7 @@ const makeTestHarness = (
   );
 
   const testLayer = Layer.mergeAll(
-    doctorLayer,
+    localRuntime,
     Layer.succeed(CliExecution, executionService),
     Layer.succeed(CliOutputWriter, {
       writeStdout: (text) =>
@@ -347,16 +328,7 @@ describe("tx-kit Effect 4 CLI", () => {
     const token = "b".repeat(64);
     const pgPassword = "c".repeat(64);
     const schema = `wt_${id}`;
-    const identity = await Effect.runPromise(
-      Effect.gen(function* () {
-        const state = yield* WorktreeState;
-        return yield* state.repositoryIdentity(repo);
-      }).pipe(
-        Effect.provide(
-          WorktreeState.Live.pipe(Layer.provide(NodeServices.layer)),
-        ),
-      ),
-    );
+    const identity = await repositoryIdentity(repo);
     const container = sharedPostgresContainerName(identity.project);
 
     await mkdir(join(repo, "state/postgres"), { recursive: true });
@@ -781,16 +753,7 @@ describe("tx-kit Effect 4 CLI", () => {
     const repo = await makeTempGitRepo();
     tempDirs.push(repo);
 
-    const identity = await Effect.runPromise(
-      Effect.gen(function* () {
-        const state = yield* WorktreeState;
-        return yield* state.repositoryIdentity(repo);
-      }).pipe(
-        Effect.provide(
-          WorktreeState.Live.pipe(Layer.provide(NodeServices.layer)),
-        ),
-      ),
-    );
+    const identity = await repositoryIdentity(repo);
     const id = "b".repeat(24);
     const schema = `wt_${id}`;
     const token = "c".repeat(64);
@@ -902,18 +865,6 @@ describe("tx-kit Effect 4 CLI", () => {
           }),
       };
 
-      const basePlatform = Layer.mergeAll(
-        NodeServices.layer,
-        FetchHttpClient.layer,
-      );
-      const coreLayer = Layer.mergeAll(
-        WorktreeState.Live,
-        ProcessSupervisor.Live,
-      ).pipe(Layer.provideMerge(basePlatform));
-      const fullLayer = Layer.mergeAll(LocalInfra.Live, LocalSeed.Live).pipe(
-        Layer.provideMerge(coreLayer),
-      );
-
       // Even with an active pnpm dev runtime and unseeded personas passed out of order,
       // seedLocalPersonas must seed owner BEFORE admin without throwing PERSONA_NOT_SEEDED.
       const outcomes = await Effect.runPromise(
@@ -925,7 +876,7 @@ describe("tx-kit Effect 4 CLI", () => {
             },
           }),
           createApp: () => fakeApp,
-        }).pipe(Effect.provide(fullLayer)),
+        }).pipe(Effect.provide(LocalServicesLive)),
       );
 
       expect(disposed).toBe(true);
@@ -993,16 +944,7 @@ describe("tx-kit Effect 4 CLI", () => {
     const repo = await makeTempGitRepo();
     tempDirs.push(repo);
 
-    const identity = await Effect.runPromise(
-      Effect.gen(function* () {
-        const state = yield* WorktreeState;
-        return yield* state.repositoryIdentity(repo);
-      }).pipe(
-        Effect.provide(
-          WorktreeState.Live.pipe(Layer.provide(NodeServices.layer)),
-        ),
-      ),
-    );
+    const identity = await repositoryIdentity(repo);
     const id = "e".repeat(24);
     const schema = `wt_${id}`;
     const token = "f".repeat(64);
@@ -1062,11 +1004,6 @@ describe("tx-kit Effect 4 CLI", () => {
       const lockAttempts: string[] = [];
       let runtimeReads = 0;
 
-      const basePlatform = Layer.mergeAll(
-        NodeServices.layer,
-        FetchHttpClient.layer,
-      );
-
       const stateWithRace = Layer.effect(
         WorktreeState,
         Effect.gen(function* () {
@@ -1093,7 +1030,7 @@ describe("tx-kit Effect 4 CLI", () => {
           };
           return wrapped;
         }),
-      ).pipe(Layer.provide(WorktreeState.Live), Layer.provide(basePlatform));
+      );
 
       const processWithContention = Layer.effect(
         ProcessSupervisor,
@@ -1118,15 +1055,12 @@ describe("tx-kit Effect 4 CLI", () => {
           };
           return wrapped;
         }),
-      ).pipe(Layer.provide(ProcessSupervisor.Live), Layer.provide(basePlatform));
+      );
 
-      const coreLayer = Layer.mergeAll(
+      const racingServices = Layer.mergeAll(
         stateWithRace,
         processWithContention,
-      ).pipe(Layer.provideMerge(basePlatform));
-      const fullLayer = Layer.mergeAll(LocalInfra.Live, LocalSeed.Live).pipe(
-        Layer.provideMerge(coreLayer),
-      );
+      ).pipe(Layer.provideMerge(LocalServicesLive));
 
       const fakeApp: SeedApplication = {
         auth: {
@@ -1161,7 +1095,7 @@ describe("tx-kit Effect 4 CLI", () => {
             dispose: async () => {},
           }),
           createApp: () => fakeApp,
-        }).pipe(Effect.provide(fullLayer)),
+        }).pipe(Effect.provide(racingServices)),
       );
 
       expect(lockAttempts).toEqual(["state", "state/seed"]);

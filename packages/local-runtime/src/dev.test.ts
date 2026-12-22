@@ -3,17 +3,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { Cause, Context, Effect, Exit, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { describe, expect, it } from "vitest";
 import {
   DevRuntime,
+  LocalDatabase,
   LocalInfra,
   LocalSeed,
+  LocalServicesLive,
   LockError,
   ProcessSupervisor,
   ReadinessTimeoutError,
   WorktreeState,
   type DevelopmentRuntime,
+  type LocalDatabaseService,
   type LocalInfraService,
   type LocalSeedService,
   type ProcessSupervisorService,
@@ -26,12 +28,35 @@ const override = <I, S extends object>(
 ): Layer.Layer<I, never, I> =>
   Layer.effect(service, Effect.map(service, (live) => ({ ...live, ...patch })));
 
-// Not LocalRuntimeLive: it contains DevRuntime.Live, and layers are memoised by reference, so
-// the DevRuntime under test would be built once with the live services instead of the overrides.
-const liveServices = Layer.mergeAll(LocalInfra.Live, LocalSeed.Live).pipe(
-  Layer.provideMerge(Layer.mergeAll(WorktreeState.Live, ProcessSupervisor.Live)),
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)),
-);
+const postgresUrls = (password: string) => ({
+  CONTROL_DB: `postgres://wt_a:${password}@127.0.0.1:55432/control_db`,
+  SHARD_0: `postgres://wt_a:${password}@127.0.0.1:55432/shard_0`,
+  SHARD_1: `postgres://wt_a:${password}@127.0.0.1:55432/shard_1`,
+});
+
+/** DevRuntime with these methods replaced; the rest come from the live services. */
+const devRuntime = (patches: {
+  readonly state: Partial<WorktreeStateService>;
+  readonly infra: Partial<LocalInfraService>;
+  readonly database: Partial<LocalDatabaseService>;
+  readonly seed: Partial<LocalSeedService>;
+  readonly processes: Partial<ProcessSupervisorService>;
+}) =>
+  DevRuntime.Live.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        override(WorktreeState, patches.state),
+        override(LocalInfra, patches.infra),
+        override(LocalDatabase, patches.database),
+        override(LocalSeed, patches.seed),
+        override(ProcessSupervisor, patches.processes),
+        NodeServices.layer,
+      ),
+    ),
+    // Not LocalRuntimeLive: layers are memoised by reference, so its DevRuntime.Live would be
+    // built with the live services instead of the overrides.
+    Layer.provide(LocalServicesLive),
+  );
 
 describe("DevRuntime lock ordering & Node supervision", () => {
   it("acquires the directory lock before checking active runtime, seeding, building, or spawning Node processes", async () => {
@@ -69,14 +94,6 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             token: "b".repeat(64),
             ports: { api: 4000, web: 3310, dispatcher: 14311, devtoolsMcp: 4779 },
           }),
-        configureLocalPostgresEnv: () => {
-          events.push("configureLocalPostgresEnv");
-          return Effect.succeed({
-            CONTROL_DB: "postgres://wt_a:secret@127.0.0.1:55432/control_db",
-            SHARD_0: "postgres://wt_a:secret@127.0.0.1:55432/shard_0",
-            SHARD_1: "postgres://wt_a:secret@127.0.0.1:55432/shard_1",
-          });
-        },
         waitForLocalEndpoint: (url: string) => {
           events.push(`waitForLocalEndpoint:${url}`);
           return Effect.fail(
@@ -86,6 +103,13 @@ describe("DevRuntime lock ordering & Node supervision", () => {
               message: "Simulated readiness stop for lock-order test",
             }),
           );
+        },
+      };
+
+      const databaseMock: Partial<LocalDatabaseService> = {
+        configureLocalDatabaseEnv: () => {
+          events.push("configureLocalDatabaseEnv");
+          return Effect.succeed(postgresUrls("secret"));
         },
       };
 
@@ -129,18 +153,13 @@ describe("DevRuntime lock ordering & Node supervision", () => {
         },
       };
 
-      const layer = DevRuntime.Live.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            override(WorktreeState, stateMock),
-            override(LocalInfra, infraMock),
-            override(LocalSeed, seedMock),
-            override(ProcessSupervisor, processMock),
-            NodeServices.layer,
-          ),
-        ),
-        Layer.provide(liveServices),
-      );
+      const layer = devRuntime({
+        state: stateMock,
+        infra: infraMock,
+        database: databaseMock,
+        seed: seedMock,
+        processes: processMock,
+      });
 
       const exit = await Effect.runPromiseExit(
         Effect.gen(function* () {
@@ -156,7 +175,7 @@ describe("DevRuntime lock ordering & Node supervision", () => {
         "readActiveRuntime",
         "ensureLocalSecrets",
         "runCommand:pnpm --silent cli dev seed --all",
-        "configureLocalPostgresEnv",
+        "configureLocalDatabaseEnv",
         "acquireDirectoryLock:state",
         "runCommand:pnpm build",
         "spawnSupervised:api:pnpm exec",
@@ -220,14 +239,12 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             token: "b".repeat(64),
             ports: { api: 4000, web: 3310, dispatcher: 14311, devtoolsMcp: 4781 },
           }),
-        configureLocalPostgresEnv: () =>
-          Effect.succeed({
-            CONTROL_DB: "postgres://wt_a:secret@127.0.0.1:55432/control_db",
-            SHARD_0: "postgres://wt_a:secret@127.0.0.1:55432/shard_0",
-            SHARD_1: "postgres://wt_a:secret@127.0.0.1:55432/shard_1",
-          }),
         // Never resolves: if DevRuntime did not race against apiProc.waitExit this test would hang.
         waitForLocalEndpoint: () => Effect.never,
+      };
+
+      const databaseMock: Partial<LocalDatabaseService> = {
+        configureLocalDatabaseEnv: () => Effect.succeed(postgresUrls("secret")),
       };
 
       const seedMock: Partial<LocalSeedService> = {
@@ -249,24 +266,19 @@ describe("DevRuntime lock ordering & Node supervision", () => {
           }),
       };
 
-      const layer = DevRuntime.Live.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            override(WorktreeState, stateMock),
-            override(LocalInfra, infraMock),
-            override(LocalSeed, seedMock),
-            override(ProcessSupervisor, processMock),
-            NodeServices.layer,
-          ),
-        ),
-        Layer.provide(liveServices),
-      );
+      const layer = devRuntime({
+        state: stateMock,
+        infra: infraMock,
+        database: databaseMock,
+        seed: seedMock,
+        processes: processMock,
+      });
 
       const startedAt = Date.now();
       const exit = await Effect.runPromiseExit(
         Effect.gen(function* () {
           const dev = yield* DevRuntime;
-          return yield* dev.startDevRuntime({ root, skipSeed: true });
+          return yield* dev.startDevRuntime({ root });
         }).pipe(Effect.provide(layer)),
       );
       const elapsedMs = Date.now() - startedAt;
@@ -321,13 +333,11 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             token: "b".repeat(64),
             ports: { api: 4000, web: 3310, dispatcher: 14311, devtoolsMcp: 4789 },
           }),
-        configureLocalPostgresEnv: () =>
-          Effect.succeed({
-            CONTROL_DB: "postgres://wt_a:supersecretpw@127.0.0.1:55432/control_db",
-            SHARD_0: "postgres://wt_a:supersecretpw@127.0.0.1:55432/shard_0",
-            SHARD_1: "postgres://wt_a:supersecretpw@127.0.0.1:55432/shard_1",
-          }),
         waitForLocalEndpoint: () => Effect.void,
+      };
+
+      const databaseMock: Partial<LocalDatabaseService> = {
+        configureLocalDatabaseEnv: () => Effect.succeed(postgresUrls("supersecretpw")),
       };
 
       const seedMock: Partial<LocalSeedService> = {
@@ -366,23 +376,18 @@ describe("DevRuntime lock ordering & Node supervision", () => {
           }),
       };
 
-      const layer = DevRuntime.Live.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            override(WorktreeState, stateMock),
-            override(LocalInfra, infraMock),
-            override(LocalSeed, seedMock),
-            override(ProcessSupervisor, processMock),
-            NodeServices.layer,
-          ),
-        ),
-        Layer.provide(liveServices),
-      );
+      const layer = devRuntime({
+        state: stateMock,
+        infra: infraMock,
+        database: databaseMock,
+        seed: seedMock,
+        processes: processMock,
+      });
 
       await Effect.runPromise(
         Effect.gen(function* () {
           const dev = yield* DevRuntime;
-          return yield* dev.startDevRuntime({ root, skipSeed: true });
+          return yield* dev.startDevRuntime({ root });
         }).pipe(Effect.provide(layer)),
       );
 
@@ -441,13 +446,11 @@ describe("DevRuntime lock ordering & Node supervision", () => {
             token: "b".repeat(64),
             ports: { api: 4000, web: 3310, dispatcher: 14311, devtoolsMcp: 4791 },
           }),
-        configureLocalPostgresEnv: () =>
-          Effect.succeed({
-            CONTROL_DB: "postgres://wt_a:secret@127.0.0.1:55432/control_db",
-            SHARD_0: "postgres://wt_a:secret@127.0.0.1:55432/shard_0",
-            SHARD_1: "postgres://wt_a:secret@127.0.0.1:55432/shard_1",
-          }),
         waitForLocalEndpoint: () => Effect.never,
+      };
+
+      const databaseMock: Partial<LocalDatabaseService> = {
+        configureLocalDatabaseEnv: () => Effect.succeed(postgresUrls("secret")),
       };
 
       const seedMock: Partial<LocalSeedService> = {
@@ -469,24 +472,19 @@ describe("DevRuntime lock ordering & Node supervision", () => {
           }),
       };
 
-      const layer = DevRuntime.Live.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            override(WorktreeState, stateMock),
-            override(LocalInfra, infraMock),
-            override(LocalSeed, seedMock),
-            override(ProcessSupervisor, processMock),
-            NodeServices.layer,
-          ),
-        ),
-        Layer.provide(liveServices),
-      );
+      const layer = devRuntime({
+        state: stateMock,
+        infra: infraMock,
+        database: databaseMock,
+        seed: seedMock,
+        processes: processMock,
+      });
 
       const startedAt = Date.now();
       const exit = await Effect.runPromiseExit(
         Effect.gen(function* () {
           const dev = yield* DevRuntime;
-          return yield* dev.startDevRuntime({ root, skipSeed: true });
+          return yield* dev.startDevRuntime({ root });
         }).pipe(Effect.provide(layer)),
       );
       const elapsedMs = Date.now() - startedAt;

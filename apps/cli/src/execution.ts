@@ -5,6 +5,7 @@ import {
   type RequestFields,
 } from "@tx-agent-kit/application";
 import {
+  LocalDatabase,
   LocalInfra,
   LocalSeed,
   ProcessSupervisor,
@@ -122,6 +123,7 @@ export class CliExecution extends Context.Service<
     Effect.gen(function* () {
       const state = yield* WorktreeState;
       const infra = yield* LocalInfra;
+      const database = yield* LocalDatabase;
       const seed = yield* LocalSeed;
       const processes = yield* ProcessSupervisor;
       const fs = yield* FileSystem.FileSystem;
@@ -131,6 +133,7 @@ export class CliExecution extends Context.Service<
       const runtimeServices = Context.empty().pipe(
         Context.add(WorktreeState, state),
         Context.add(LocalInfra, infra),
+        Context.add(LocalDatabase, database),
         Context.add(LocalSeed, seed),
         Context.add(ProcessSupervisor, processes),
         Context.add(FileSystem.FileSystem, fs),

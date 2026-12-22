@@ -4,15 +4,16 @@ import { promisify } from "node:util";
 import { cp, mkdir, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { activeRuntime, worktreeSuffix } from "@tx-agent-kit/local-runtime";
-import { causeCode } from "@tx-agent-kit/local-runtime/errors";
-import { assertNativeStopped, decodePidFile } from "../native-runtime-lock";
-import { stopWorktreePostgres, removeWorktreePostgres } from "./postgres";
 import {
-  readWorktreeContext,
+  activeRuntime,
+  causeCode,
   publicWorktreeContext,
+  readWorktreeContext,
+  removeWorktreeDatabase,
   withSharedLock,
-} from "./context";
+  worktreeSuffix,
+} from "@tx-agent-kit/local-runtime";
+import { assertNativeStopped, decodePidFile } from "../native-runtime-lock";
 import { unregisterWorktree } from "./infra";
 const exec = promisify(execFile);
 export const git = async (root: string, args: readonly string[]) =>
@@ -168,7 +169,7 @@ export async function removeWorktree(
             if (causeCode(error) !== "ENOENT") throw error;
           });
         }
-        await removeWorktreePostgres(entry.path);
+        await removeWorktreeDatabase(entry.path);
         if ((await git(entry.path, ["rev-parse", "HEAD"])) !== head)
           throw new Error(
             "Worktree HEAD changed during removal; checkout retained",
@@ -252,6 +253,5 @@ export async function stopWorktree(root: string, branch?: string) {
       throw new Error("Runtime is still shutting down; worktree retained");
     await new Promise((done) => setTimeout(done, 100));
   }
-  await stopWorktreePostgres(entry.path);
   return { path: entry.path, stopped: verified };
 }
