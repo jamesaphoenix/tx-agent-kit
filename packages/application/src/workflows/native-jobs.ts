@@ -13,8 +13,8 @@ import {
 } from "@tx-agent-kit/runtime";
 import type { TenantPlacement } from "@tx-agent-kit/tenancy";
 import { Effect, Layer, Schema } from "effect";
-import { inTenant, inTenantDatabase, withTenantLayer } from "./context";
-import { NativeTenantServices } from "./layers";
+import { inTenant, inTenantDatabase, withTenantLayer } from "../platform/context";
+import { NativeTenantServices } from "../platform/layers";
 import { pricingPolicy } from "./pricing";
 
 const NativeDispatchServices = Layer.mergeAll(NativeJobs.Live, Outbox.Live);

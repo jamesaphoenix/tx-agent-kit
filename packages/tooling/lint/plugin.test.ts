@@ -44,7 +44,7 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
     });
     await mkdir(join(fixture, "apps/web/src"), { recursive: true });
     await mkdir(join(fixture, "apps/api/src"), { recursive: true });
-    await mkdir(join(fixture, "packages/application/src"), { recursive: true });
+    await mkdir(join(fixture, "packages/application/src/platform"), { recursive: true });
     await writeFile(
       join(fixture, "pnpm-workspace.yaml"),
       "packages:\n  - packages/domains/*\n",
@@ -67,12 +67,12 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
       "import { drizzle } from 'drizzle-orm/node-postgres'; export { drizzle };\n",
     );
     await writeFile(
-      join(fixture, "packages/application/src/operation.ts"),
+      join(fixture, "packages/application/src/platform/operation.ts"),
       "export type Handler = () => Promise<any>;\nexport const raw = (db: { select: () => { from: (t: object) => object } }, t: object) => db.select().from(t);\n",
     );
     // Explicit `any` is banned everywhere, including tests and the auth vendor boundary.
     await writeFile(
-      join(fixture, "packages/application/src/auth.ts"),
+      join(fixture, "packages/application/src/platform/auth.ts"),
       "export type VendorInput = any;\n",
     );
     await writeFile(
@@ -186,11 +186,11 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
       "import { Effect } from 'effect'; export const name = Effect.succeed('safe');\n",
     );
     await writeFile(
-      join(fixture, "packages/application/src/operation.ts"),
+      join(fixture, "packages/application/src/platform/operation.ts"),
       "export type Handler = () => Promise<{ id: string }>;\n",
     );
     await writeFile(
-      join(fixture, "packages/application/src/auth.ts"),
+      join(fixture, "packages/application/src/platform/auth.ts"),
       "export type VendorInput = { readonly id: string };\n",
     );
     await writeFile(

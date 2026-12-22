@@ -5,7 +5,7 @@ import {Credits} from "@tx-agent-kit/credits";
 import {member,organization} from "@tx-agent-kit/organization";
 import {attempt,connect,type EdgeEnv} from "@tx-agent-kit/runtime";
 import {createApplication} from "./application";
-import {inTenant} from "./context";
+import {inTenant} from "./platform/context";
 /** An explicit scenario composes public application behaviour on disposable storage. */
 export const createTenantScenario=(env:EdgeEnv,options:{email:string;name?:string;credits?:number})=>Effect.gen(function*(){
  const app=createApplication(env);

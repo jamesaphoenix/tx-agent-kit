@@ -10,7 +10,7 @@ const root = process.cwd();
 const creditsService = resolve(root, "packages/domains/credits/src/service.ts");
 const creditsMetering = resolve(root, "packages/domains/credits/src/metering.ts");
 const workerCleanup = resolve(root, "apps/worker/src/cleanup.ts");
-const appFile = resolve(root, "packages/application/src/billing-events.ts");
+const appFile = resolve(root, "packages/application/src/workflows/billing-events.ts");
 
 new RuleTester({ cwd: root }).run("financial-writes", rule, {
   valid: [

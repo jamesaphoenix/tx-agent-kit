@@ -7,7 +7,7 @@ import {
 } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { authorize, authorizeWorkspace, inControl } from "./context";
-import type { OperationContract } from "./platform/contract";
+import type { OperationContract } from "./contract";
 import { grantAllows } from "./policy";
 
 export interface Selection {

@@ -1,7 +1,7 @@
 import { run, type EdgeEnv } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { expect, it } from "vitest";
-import { createApplication } from "./application";
+import { createApplication } from "../application";
 import { systemAdministrator } from "./authorization";
 
 const signUpListed = async (verified: boolean) => {

@@ -3,7 +3,7 @@ import { DomainError, failure, run, type JsonObject } from "@tx-agent-kit/runtim
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";
 import { expect, it } from "vitest";
-import { createApplication } from "./application";
+import { createApplication } from "../application";
 import { sweepRecharge } from "./billing-events";
 
 const configured = {

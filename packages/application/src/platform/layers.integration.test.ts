@@ -4,7 +4,7 @@ import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";
 import { assert, expect, it } from "vitest";
-import { createApplication } from "./application";
+import { createApplication } from "../application";
 import { inTenant } from "./context";
 
 it("captures an injected email Layer before Better Auth constructs its callbacks", async () => {

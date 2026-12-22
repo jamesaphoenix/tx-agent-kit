@@ -28,7 +28,7 @@
           "apps/api/src/routes/native-bridge.ts",
           "apps/worker/src/index.ts",
           "apps/worker/src/listener.ts",
-          "packages/application/src/native-jobs.ts",
+          "packages/application/src/workflows/native-jobs.ts",
           "packages/runtime/src/driver.ts"
         ]
       }

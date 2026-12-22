@@ -2,8 +2,8 @@ import { Billing } from "@tx-agent-kit/billing";
 import { Organizations } from "@tx-agent-kit/organization";
 import { attempt, failure } from "@tx-agent-kit/runtime";
 import { Effect, Layer } from "effect";
-import { inControl, type SignedInContext } from "../context";
-import { billingLayer } from "../layers";
+import { inControl, type SignedInContext } from "../platform/context";
+import { billingLayer } from "../platform/layers";
 
 /** Delete an organization for its owner, refusing while a subscription still bills for it. */
 export const deleteOrganization = (c: SignedInContext, tenantId: string) =>

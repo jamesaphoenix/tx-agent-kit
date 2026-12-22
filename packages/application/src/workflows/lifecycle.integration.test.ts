@@ -2,7 +2,7 @@ import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Schema } from "effect";
 import { afterEach, assert, expect, it, vi } from "vitest";
-import { createApplication } from "./application";
+import { createApplication } from "../application";
 import { applyStripeEvent } from "./billing-events";
 import { sendPendingEmails, sweepCampaigns } from "./email-jobs";
 import {
@@ -12,7 +12,7 @@ import {
   notifyEventRecipient,
 } from "./event-jobs";
 import { captureDomainEvent } from "./lifecycle-jobs";
-import { stripeEvent } from "./testing";
+import { stripeEvent } from "../testing";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const db = env.SHARD_0;

@@ -5,7 +5,7 @@ import { Context, Effect, Layer } from "effect";
 
 /** Cross-domain guards also cover callers using Better Auth's own endpoints. */
 export class AuthGuards extends Context.Service<AuthGuards>()(
-  "@tx-agent-kit/application/auth-guards/AuthGuards",
+  "@tx-agent-kit/application/platform/auth-guards/AuthGuards",
   {
     make: Effect.gen(function* () {
       const organizations = yield* Organizations;

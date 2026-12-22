@@ -14,7 +14,7 @@ export class AuthService extends Context.Service<
       headers: Headers,
     ) => Effect.Effect<Actor | undefined, DomainError>;
   }
->()("@tx-agent-kit/application/authentication/AuthService") {}
+>()("@tx-agent-kit/application/platform/authentication/AuthService") {}
 export const authenticationLayer = (
   auth: Auth,
   env: Pick<EdgeEnv, "APP_URL">,

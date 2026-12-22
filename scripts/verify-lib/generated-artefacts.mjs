@@ -35,9 +35,9 @@ const triggersAgentsCheck = (filePath) =>
   filePath === "packages/application/src/api.ts" ||
   filePath === "packages/application/src/operations.ts" ||
   filePath === "packages/application/src/resources.ts" ||
-  filePath === "packages/application/src/protocols.ts" ||
-  filePath === "packages/application/src/policy.ts" ||
-  filePath === "packages/application/src/operation.ts" ||
+  filePath === "packages/application/src/platform/protocols.ts" ||
+  filePath === "packages/application/src/platform/policy.ts" ||
+  filePath === "packages/application/src/platform/operation.ts" ||
   /^packages\/domains\/[^/]+\/src\/(?:api|contracts)\.ts$/u.test(filePath) ||
   filePath === "scripts/generate-agent-instructions.ts" ||
   filePath === "scripts/operation-examples.ts" ||

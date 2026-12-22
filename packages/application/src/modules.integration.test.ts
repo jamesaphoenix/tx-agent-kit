@@ -2,9 +2,9 @@ import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { expect, it, vi } from "vitest";
 import { createApplication } from "./application";
-import { sweepAutomations } from "./automation-jobs";
-import { sendPendingEmails, sweepCampaigns } from "./email-jobs";
-import { enrollEventCampaigns } from "./event-jobs";
+import { sweepAutomations } from "./workflows/automation-jobs";
+import { sendPendingEmails, sweepCampaigns } from "./workflows/email-jobs";
+import { enrollEventCampaigns } from "./workflows/event-jobs";
 const fixture = async () => {
   const enabled = { ...env, ENABLED_MODULES: "campaigns,automations" },
     app = createApplication(enabled);

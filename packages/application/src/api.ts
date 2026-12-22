@@ -102,7 +102,7 @@ export {
 } from "./platform/contract";
 export type { McpToolDefinition } from "./platform/mcp-tools";
 export { RequestTargetError, requestTarget, type RequestFields } from "./platform/request";
-export type { Access, Effects, Exposure, Surface } from "./policy";
+export type { Access, Effects, Exposure, Surface } from "./platform/policy";
 
 // These two reads have always been served under `organizations`; their features own them.
 const organizationsGroupContracts = [

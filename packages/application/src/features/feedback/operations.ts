@@ -1,9 +1,9 @@
 import { FeedbackHubService, FeedbackListQuery, FeedbackService } from "@tx-agent-kit/feedback";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
-import { inControl, type ApplicationContext } from "../../context";
-import { getEmailFeedbackSessionByToken, submitEmailFeedbackByToken } from "../../feedback-hub";
-import { implement } from "../../operation";
+import { inControl, type ApplicationContext } from "../../platform/context";
+import { getEmailFeedbackSessionByToken, submitEmailFeedbackByToken } from "../../workflows/feedback-hub";
+import { implement } from "../../platform/operation";
 import { isSystemAdmin, signedIn, systemAdminOnly } from "../../platform/access";
 import { listItems } from "../../platform/list";
 import * as contract from "./contract";

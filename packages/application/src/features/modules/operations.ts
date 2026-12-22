@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { implement } from "../../operation";
+import { implement } from "../../platform/operation";
 import * as contract from "./contract";
 
 export const modulesPublicOperations = {

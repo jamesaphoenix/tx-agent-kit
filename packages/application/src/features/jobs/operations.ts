@@ -1,8 +1,8 @@
 import { Outbox } from "@tx-agent-kit/outbox";
 import { Effect } from "effect";
-import { inTenant } from "../../context";
-import { drainTenantEvents } from "../../event-jobs";
-import { implement } from "../../operation";
+import { inTenant } from "../../platform/context";
+import { drainTenantEvents } from "../../workflows/event-jobs";
+import { implement } from "../../platform/operation";
 import * as contract from "./contract";
 
 export const jobsOperations = {

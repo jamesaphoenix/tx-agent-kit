@@ -1,6 +1,6 @@
 import { Effect } from "effect";
-import { discoverCapabilities } from "../../capabilities";
-import { implement } from "../../operation";
+import { discoverCapabilities } from "../../platform/capabilities";
+import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
 import * as contract from "./contract";
 

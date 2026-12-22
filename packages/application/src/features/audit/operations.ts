@@ -1,6 +1,6 @@
 import { Audit, AuditLogListQuery } from "@tx-agent-kit/audit";
-import { inTenant } from "../../context";
-import { implement } from "../../operation";
+import { inTenant } from "../../platform/context";
+import { implement } from "../../platform/operation";
 import { listItems } from "../../platform/list";
 import * as contract from "./contract";
 

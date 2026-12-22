@@ -40,7 +40,7 @@ Imports flow one way: `packages/domains/*` -> `packages/application` -> `apps/*`
 
 Split by feature, not by operation. A feature has the same name in every layer.
 
-The code matches the layout below, apart from the exception noted under `packages/application`. When you move code, do not mix the move with a behaviour change.
+The code matches the layout below. When you move code, do not mix the move with a behaviour change.
 
 ### `packages/domains/<name>`
 
@@ -62,12 +62,11 @@ The code matches the layout below, apart from the exception noted under `package
 features/<name>/
   contract.ts                 browser-safe: path, command, input, output, access, effects
   operations.ts               check access, call the domain, return
-workflows/                    work that spans several domains
+workflows/                    work that spans several domains: jobs, billing events, sweeps
 platform/                     contract helpers, auth, context, permissions, Layers
 ```
 
 - Business rules live in `packages/domains`, not here.
-- Auth, context, permissions, Layers and the `*-jobs.ts` files still sit directly in `src`. Put new code in the folders above.
 - A feature never imports another feature. Work that needs two of them goes in `workflows/`.
 - Index files list features and contain no logic.
 - Declare an operation once, in its contract, with the helpers in `platform/contract.ts`: `contract`, `listContract` and `bodyContract`, or their `root*` versions when the path has no parameters. The HTTP endpoint, the catalogue behind the CLI, the MCP tools and the web client derive from it. `operations.ts` attaches the server code with `implement(contract, handler)`.

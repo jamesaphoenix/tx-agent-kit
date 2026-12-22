@@ -25,7 +25,7 @@ All feedback tables live on the **control plane** (`packages/domains/feedback`):
 | System-admin Feedback Hub UI | `/admin/feedback` -> `/api/admin/feedback/*` | `systemAdmin` (`SYSTEM_ADMIN_EMAILS`) |
 | Private Feedback API | `/v1/private/feedback/*` | `Authorization: Bearer <FEEDBACK_API_TOKEN>` |
 
-The Private Feedback API (`/v1/private/feedback/*`) and token-only email feedback routes (`/v1/email/feedback`) are classified as protocol routes in `packages/application/src/protocols.ts` and excluded from public MCP and CLI agent surfaces.
+The Private Feedback API (`/v1/private/feedback/*`) and token-only email feedback routes (`/v1/email/feedback`) are classified as protocol routes in `packages/application/src/platform/protocols.ts` and excluded from public MCP and CLI agent surfaces.
 
 ## Private Feedback API Contract
 

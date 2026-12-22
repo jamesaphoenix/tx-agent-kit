@@ -4,7 +4,7 @@ import { buildEmailFeedbackLinks } from "@tx-agent-kit/feedback";
 import { Organizations } from "@tx-agent-kit/organization";
 import { captureServerEvent, type EdgeEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
-import { inControl } from "./context";
+import { inControl } from "../platform/context";
 
 export interface EventRecipient {
   readonly id: string;

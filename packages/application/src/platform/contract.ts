@@ -2,7 +2,7 @@ import { AppHttpErrors, AuthenticationError, ValidationError } from "@tx-agent-k
 import { Array, Context, Schema } from "effect";
 import type { HttpRouter } from "effect/http";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware } from "effect/http-api";
-import type { Access, Effects, Exposure } from "../policy";
+import type { Access, Effects, Exposure } from "./policy";
 
 export const ApiId = Schema.String.pipe(
   Schema.check(Schema.isMinLength(1)),

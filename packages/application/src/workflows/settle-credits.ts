@@ -2,7 +2,7 @@ import { Credits } from "@tx-agent-kit/credits";
 import { NativeJobs } from "@tx-agent-kit/native-jobs";
 import { failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect, Layer } from "effect";
-import { withTenantLayer, type ApplicationContext } from "../context";
+import { withTenantLayer, type ApplicationContext } from "../platform/context";
 
 const CreditSettlementServices = Layer.mergeAll(Credits.Live, NativeJobs.Live);
 

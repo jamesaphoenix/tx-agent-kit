@@ -10,7 +10,7 @@ import {
 } from "@tx-agent-kit/feedback";
 import { failure, type EdgeEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
-import { inControl } from "./context";
+import { inControl } from "../platform/context";
 
 export function resolveFeedbackAppId(
   env: Pick<EdgeEnv, "FEEDBACK_APP_ID">,
