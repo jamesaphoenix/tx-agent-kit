@@ -11,6 +11,7 @@ const jsonFiles = (folder: string) =>
 
 const appSources = [
   read("packages/runtime/src/telemetry.ts"),
+  read("packages/application/src/workflows/maintenance-jobs.ts"),
   read("apps/api/src/middleware/telemetry.ts"),
 ];
 const prometheusName = (name: string) => name.replaceAll(".", "_");
@@ -39,11 +40,14 @@ const temporalHistograms = [
   },
 ];
 const histograms = [...appHistograms, ...temporalHistograms];
-const exported = new Set([
-  ...counters,
-  ...histograms.map((histogram) => histogram.name),
+const gauges = appSources.flatMap((source) =>
+  [...source.matchAll(/Metric\.gauge\(\s*"([^"]+)"/g)].map((match) =>
+    prometheusName(match[1] ?? ""),
+  ),
+);
+/** Sent on a timer by a Temporal worker, or by the Collector about the containers and the host. */
+const platformGauges = [
   "temporal_worker_task_slots_available",
-  "temporal_workflow_failed_total",
   // The Collector's docker_stats and hostmetrics receivers.
   "container_cpu_utilization_ratio",
   "container_memory_percent_ratio",
@@ -52,6 +56,18 @@ const exported = new Set([
   "system_filesystem_utilization_ratio",
   "system_memory_usage_bytes",
   "system_memory_utilization_ratio",
+];
+const exported = new Set([
+  ...counters,
+  ...gauges,
+  ...histograms.map((histogram) => histogram.name),
+  ...platformGauges,
+  "temporal_workflow_failed_total",
+]);
+/** Sent however quiet the product is, so when one is missing, something is broken. */
+const exportedWhenIdle = new Set([
+  "application_outbox_delivered_until_seconds",
+  ...platformGauges,
 ]);
 
 const alertFiles = jsonFiles("monitoring/production/gcp/alerts");
@@ -96,6 +112,16 @@ describe("shipped monitoring queries", () => {
         (metric) => metric !== "temporal_" && !exported.has(metric),
       ),
     ).toEqual([]);
+  });
+
+  // Counters and histograms have no series until something happens, so a quiet product looks broken.
+  it.each(alertFiles)("%s stays silent while the product is idle", (path) => {
+    for (const query of queriesOf(path).filter((query) =>
+      /\babsent|\btime\(|<|==/.test(query),
+    ))
+      expect(
+        metricsOf(query).filter((metric) => !exportedWhenIdle.has(metric)),
+      ).toEqual([]);
   });
 
   it.each(alertFiles)("%s has a reachable quantile threshold", (path) => {

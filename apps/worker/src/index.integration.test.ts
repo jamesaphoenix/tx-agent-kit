@@ -1,10 +1,20 @@
 import { env } from "@tx-agent-kit/runtime/testing";
 import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { createServer } from "node:http";
+import { text } from "node:stream/consumers";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { drainPendingEvents, startBackgroundWorker } from "./index";
 
 const DAY = 24 * 60 * 60 * 1000;
 const silent = () => {};
+const oneShard = () => ({ ...env, SHARD_1: env.SHARD_0 });
+
+/** Test files share one database and run one after another. */
+const clearEvents = async () => {
+  await env.SHARD_0.prepare("DELETE FROM event_deliveries").run();
+  await env.SHARD_0.prepare("DELETE FROM domain_events").run();
+};
+beforeEach(clearEvents);
 
 /** Resend and Sentry accept everything, and Stripe refuses every call. */
 const refuseStripe = () =>
@@ -17,8 +27,9 @@ const refuseStripe = () =>
       : Response.json({ id: "accepted" }),
   );
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
+  await clearEvents();
 });
 
 it("sends email when another sweep fails, and reports that sweep once, on its fifth failed run in a row", async () => {
@@ -31,8 +42,7 @@ it("sends email when another sweep fails, and reports that sweep once, on its fi
     .run();
   const worker = await startBackgroundWorker({
     env: {
-      ...env,
-      SHARD_1: env.SHARD_0,
+      ...oneShard(),
       ENVIRONMENT: "staging",
       RESEND_API_KEY: "test-resend-key",
       EMAIL_FROM: "sender@example.test",
@@ -84,7 +94,7 @@ it("reports an event that failed for five days once, and not one that will be tr
       .run();
   const drain = () =>
     drainPendingEvents(
-      { ...env, SENTRY_DSN: TEST_SENTRY_DSN },
+      { ...oneShard(), SENTRY_DSN: TEST_SENTRY_DSN },
       { log: silent },
     );
   expect(await drain()).toMatchObject({ failed: 2 });
@@ -97,4 +107,59 @@ it("reports an event that failed for five days once, and not one that will be tr
       tags: { event: "feature.created", code: "unavailable" },
     },
   ]);
+});
+
+it("keeps sending how far the outbox is behind while the drain hangs", async () => {
+  const createdAt = Date.now() - DAY;
+  await env.SHARD_0.prepare(
+    "INSERT INTO domain_events (id, tenant_id, type, payload, created_at) VALUES (?, 'tenant', 'feature.created', '{}', ?)",
+  )
+    .bind(crypto.randomUUID(), createdAt)
+    .run();
+  const progress: number[] = [];
+  const collector = createServer(async (request, response) => {
+    const sent = (await text(request)).matchAll(
+      /"name":"application\.outbox\.delivered_until_seconds".*?"asDouble":(\d+)/g,
+    );
+    progress.push(...[...sent].map((match) => Number(match[1])));
+    response.end("{}");
+  });
+  await new Promise<void>((resolve) =>
+    collector.listen(0, "127.0.0.1", resolve),
+  );
+  const address = collector.address();
+  if (!address || typeof address === "string") throw new Error("No test port");
+
+  let release = () => {};
+  const hang = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let drains = 0;
+  const worker = await startBackgroundWorker({
+    env: {
+      ...oneShard(),
+      OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${address.port}`,
+    },
+    enableListen: false,
+    enableTemporal: false,
+    pollIntervalMs: 5,
+    maintenanceIntervalMs: 20,
+    drain: async () => {
+      drains += 1;
+      if (drains > 1) await hang;
+      return { processed: 0, failed: 0 };
+    },
+    log: silent,
+  });
+  try {
+    await vi.waitFor(() => expect(progress.length).toBeGreaterThan(1), {
+      timeout: 10_000,
+    });
+    expect(drains).toBe(2);
+    expect(new Set(progress)).toEqual(new Set([Math.floor(createdAt / 1000)]));
+  } finally {
+    release();
+    await worker.close();
+    await new Promise((resolve) => collector.close(resolve));
+  }
 });

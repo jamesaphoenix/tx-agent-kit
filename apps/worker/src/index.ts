@@ -10,6 +10,7 @@ import {
   notifyEventRecipient,
   pruneTransientRecords,
   publishDomainEvent,
+  recordOutboxProgress,
   releaseExpiredReservation,
   reportDeadEvent,
   resolveTenant,
@@ -1046,6 +1047,7 @@ export async function startBackgroundWorker(
   let drainPending = false;
   let maintenancePromise: Promise<MaintenanceSweepResult> | undefined;
   let maintenanceCycles = 0;
+  let progressPromise: Promise<void> | undefined;
 
   const abortController = new AbortController();
   const notifiers: OutboxNotifierHandle[] = [];
@@ -1129,6 +1131,29 @@ export async function startBackgroundWorker(
     return maintenancePromise;
   };
 
+  // Kept apart from draining and maintenance, so that it still runs when one of them hangs.
+  const recordProgressNow = () => {
+    progressPromise ??= step("recordOutboxProgress", async () => {
+      await run(
+        observe(
+          recordOutboxProgress(
+            uniqueShards(options.env).map(({ database }) => database),
+          ),
+          "worker.outbox",
+          options.env,
+        ),
+      );
+    })
+      .catch((error) => {
+        log("WARN", "Outbox progress check failed", {
+          ...failureAttributes(error),
+        });
+      })
+      .finally(() => {
+        progressPromise = undefined;
+      });
+  };
+
   if (options.enableListen !== false && options.shardUrls) {
     const groups = groupShardConnections(options.shardUrls);
     for (const group of groups) {
@@ -1162,6 +1187,13 @@ export async function startBackgroundWorker(
         }, maintenanceIntervalMs)
       : undefined;
   maintenanceTimer?.unref?.();
+
+  // An alert fires when this goes missing, so it runs every minute however rare maintenance is.
+  const progressTimer =
+    maintenanceIntervalMs > 0
+      ? setInterval(recordProgressNow, Math.min(maintenanceIntervalMs, 60_000))
+      : undefined;
+  progressTimer?.unref?.();
 
   if (enableTemporal) {
     const startTemporalFn =
@@ -1206,6 +1238,7 @@ export async function startBackgroundWorker(
     abortController.abort();
     if (pollTimer) clearInterval(pollTimer);
     if (maintenanceTimer) clearInterval(maintenanceTimer);
+    if (progressTimer) clearInterval(progressTimer);
     await Promise.all(notifiers.map((notifier) => notifier.close()));
     await temporalBoot;
     if (temporalHandle) {
@@ -1214,6 +1247,7 @@ export async function startBackgroundWorker(
     }
     await drainingPromise;
     await maintenancePromise;
+    await progressPromise;
     if (options.dispose) {
       await options.dispose();
     }

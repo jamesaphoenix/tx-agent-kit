@@ -120,7 +120,7 @@ The OTEL/Prometheus exporter transforms instrument names. Apply these rules when
 |----------------|------|---------|
 | Counter | Keep `_total` suffix | `http_server_requests_total`, `application_invocations_total`, `application_failures_total` |
 | Histogram (ms) | Add `_bucket`, `_count`, `_sum` | `http_server_duration_bucket`, `application_duration_bucket` |
-| Gauge | Name as-is | `container_memory_percent_ratio` |
+| Gauge | Name as-is | `container_memory_percent_ratio`, `application_outbox_delivered_until_seconds` |
 
 > Run `curl -s 'http://localhost:9090/api/v1/label/__name__/values' | tr ',' '\n' | grep -E 'http_server|application_'`
 > to validate the rendered names locally once traffic flows.
@@ -151,11 +151,18 @@ policies, duplicate the alert JSON and add a label selector to the PromQL query,
 sum(rate(http_server_requests_total{deployment_environment_name="prod"}[5m]))
 ```
 
+Do this for the alerts that use `absent` when staging and prod share a project. Without the selector they
+stay silent for as long as one of the two still sends the metric.
+
 ## Validation
 
 `scripts/monitoring-queries.test.ts` runs with the unit tests. It fails when a shipped alert or
 dashboard queries a metric nothing exports, or a `histogram_quantile` threshold that the histogram's
 buckets can never exceed.
+
+It also fails for an alert that would fire on an idle product. Counters and histograms have no series
+until a request or an event arrives, so an alert on a missing, low or old value may only read metrics
+that are sent on a timer.
 
 `critical-no-active-workers`, `critical-temporal-schedule-to-start` and
 `critical-temporal-workflow-failure` read metrics that only a Temporal

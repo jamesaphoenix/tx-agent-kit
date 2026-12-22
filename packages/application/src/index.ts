@@ -75,6 +75,7 @@ export {
 export {
   expiredReservations,
   pruneTransientRecords,
+  recordOutboxProgress,
   releaseExpiredReservation,
 } from "./workflows/maintenance-jobs";
 export {
