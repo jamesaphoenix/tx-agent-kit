@@ -1,6 +1,8 @@
+import { recordColumns } from "@tx-agent-kit/query/drizzle";
 import { ControlDatabase, attempt } from "@tx-agent-kit/runtime";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
+import { ApiKeyPublicSchema } from "./api";
 import { apikey, controlTables, user } from "./schema";
 import { internalControlTables } from "./schema.internal";
 
@@ -35,28 +37,14 @@ export class AuthDirectory extends Context.Service<AuthDirectory>()(
         listApiKeys: (tenantId: string) =>
           attempt(() =>
             db
-              .select({
-                id: apikey.id,
-                name: apikey.name,
-                prefix: apikey.prefix,
-                expiresAt: apikey.expiresAt,
-                enabled: apikey.enabled,
-                createdAt: apikey.createdAt,
-              })
+              .select(recordColumns(apikey, ApiKeyPublicSchema))
               .from(apikey)
               .where(eq(apikey.referenceId, tenantId)),
           ),
         findApiKey: (tenantId: string, id: string) =>
           attempt(() =>
             db
-              .select({
-                id: apikey.id,
-                name: apikey.name,
-                prefix: apikey.prefix,
-                expiresAt: apikey.expiresAt,
-                enabled: apikey.enabled,
-                createdAt: apikey.createdAt,
-              })
+              .select(recordColumns(apikey, ApiKeyPublicSchema))
               .from(apikey)
               .where(and(eq(apikey.id, id), eq(apikey.referenceId, tenantId)))
               .limit(1),

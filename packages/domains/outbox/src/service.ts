@@ -8,10 +8,10 @@ import {
   required,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQueryFrom } from "@tx-agent-kit/query/drizzle";
+import { recordColumns, runListQueryFrom } from "@tx-agent-kit/query/drizzle";
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { EventDeliveryListQuery } from "./api";
+import { EventDeliveryListQuery, EventDeliveryPublicSchema } from "./api";
 import { domainEvents, eventDeliveries } from "./schema";
 
 export const insertEventQuery = (
@@ -23,17 +23,10 @@ export const insertEventQuery = (
     ? db.insert(domainEvents).values(event).onConflictDoNothing()
     : db.insert(domainEvents).values(event);
 
-const publicDeliveryColumns = {
-  id: eventDeliveries.id,
-  tenantId: eventDeliveries.tenantId,
-  eventId: eventDeliveries.eventId,
-  consumer: eventDeliveries.consumer,
-  status: eventDeliveries.status,
-  attempts: eventDeliveries.attempts,
-  leaseUntil: eventDeliveries.leaseUntil,
-  nextAttemptAt: eventDeliveries.nextAttemptAt,
-  acceptedAt: eventDeliveries.acceptedAt,
-};
+const publicDeliveryColumns = recordColumns(
+  eventDeliveries,
+  EventDeliveryPublicSchema,
+);
 
 export const eventRow = (
   tenantId: string,

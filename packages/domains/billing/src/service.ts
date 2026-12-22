@@ -5,9 +5,14 @@ import {
   required,
   type EdgeEnv,
 } from "@tx-agent-kit/runtime";
+import { recordColumns } from "@tx-agent-kit/query/drizzle";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { billingCapabilities } from "./api";
+import {
+  BillingPreferencePublicSchema,
+  SubscriptionPublicSchema,
+  billingCapabilities,
+} from "./api";
 import { StripePayments } from "./payments";
 import { billingPreferences, subscriptions } from "./schema";
 import {
@@ -208,14 +213,12 @@ export class Billing extends Context.Service<Billing>()(
             );
             const [row] = yield* attempt(() =>
               db
-                .select({
-                  tenantId: billingPreferences.tenantId,
-                  enabled: billingPreferences.enabled,
-                  threshold: billingPreferences.threshold,
-                  monthlyLimitCents: billingPreferences.monthlyLimitCents,
-                  lastAttemptAt: billingPreferences.lastAttemptAt,
-                  status: billingPreferences.status,
-                })
+                .select(
+                  recordColumns(
+                    billingPreferences,
+                    BillingPreferencePublicSchema,
+                  ),
+                )
                 .from(billingPreferences)
                 .where(eq(billingPreferences.tenantId, tenantId)),
             );
@@ -295,12 +298,7 @@ export class Billing extends Context.Service<Billing>()(
         subscriptionPublic: (tenantId: string) =>
           attempt(() =>
             db
-              .select({
-                tenantId: subscriptions.tenantId,
-                status: subscriptions.status,
-                priceId: subscriptions.priceId,
-                updatedAt: subscriptions.updatedAt,
-              })
+              .select(recordColumns(subscriptions, SubscriptionPublicSchema))
               .from(subscriptions)
               .where(eq(subscriptions.tenantId, tenantId))
               .limit(1),

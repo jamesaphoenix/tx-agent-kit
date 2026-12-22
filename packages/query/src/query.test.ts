@@ -34,6 +34,7 @@ import {
 import {
   compileListQuery,
   escapeLikePattern,
+  recordColumns,
   runListQuery,
   runListQueryFrom,
   type DrizzleListDatabase,
@@ -849,6 +850,16 @@ describe("@tx-agent-kit/query", () => {
       expect(decodedPage.items).toHaveLength(1);
       expect(decodedPage.total).toBe(42);
     });
+  });
+
+  it("selects only the columns a record shows", () => {
+    const Item = Schema.Struct({ title: Schema.String, id: Schema.String });
+    expect(recordColumns(pgItems, Item)).toEqual({
+      id: pgItems.id,
+      title: pgItems.title,
+    });
+    // @ts-expect-error the table has no "votes" column
+    recordColumns(pgItems, Schema.Struct({ votes: Schema.Finite }));
   });
 
   describe("runListQuery", () => {

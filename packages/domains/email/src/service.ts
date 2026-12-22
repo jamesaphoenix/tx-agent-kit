@@ -7,10 +7,10 @@ import {
   type EdgeEnv,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQuery } from "@tx-agent-kit/query/drizzle";
+import { recordColumns, runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, eq } from "drizzle-orm";
 import { Console, Context, Effect, Layer } from "effect";
-import { EmailSendListQuery } from "./api";
+import { EmailPreferencePublicSchema, EmailSendListQuery } from "./api";
 import { emailPreferences, emailSends } from "./schema";
 
 export function emailDeliveryStatus(
@@ -69,12 +69,9 @@ export class Email extends Context.Service<Email>()("@domains/email/service/Emai
       preferences: (recipient: string) =>
         attempt(() =>
           db
-            .select({
-              id: emailPreferences.id,
-              tenantId: emailPreferences.tenantId,
-              recipient: emailPreferences.recipient,
-              unsubscribedAt: emailPreferences.unsubscribedAt,
-            })
+            .select(
+              recordColumns(emailPreferences, EmailPreferencePublicSchema),
+            )
             .from(emailPreferences)
             .where(
               and(

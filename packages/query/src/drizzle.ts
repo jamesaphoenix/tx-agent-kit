@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
 import {
   and,
   asc,
@@ -153,6 +153,15 @@ export interface RunListQueryCustomScope<Row extends object>
   readonly from: () => DrizzleSelectFromChain<Row>;
   readonly countFrom?: (() => DrizzleCountFromChain) | undefined;
 }
+
+/** The columns a record shows, so that a select never loads the private ones. */
+export const recordColumns = <
+  TTable extends Table,
+  Name extends keyof TTable["_"]["columns"] & string,
+>(
+  table: TTable,
+  record: Schema.Struct<Readonly<Record<Name, Schema.Top>>>,
+) => Struct.pick(getTableColumns(table), Struct.keys(record.fields));
 
 /** Escapes LIKE wildcard characters (backslash, percent, underscore). */
 export function escapeLikePattern(value: string): string {
