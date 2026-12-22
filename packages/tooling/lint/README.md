@@ -37,6 +37,8 @@ The root `.oxlintrc.json` loads `plugin.mjs`. Custom rules visit the AST already
 | `typescript/consistent-type-assertions` | `error`                         | No `as T` or `<T>x` anywhere, tests included; `as const` is allowed |
 | `typescript/no-non-null-assertion`      | `error`                         | No `x!`; narrow or assert the value exists |
 | `typescript/no-explicit-any`            | `error`                         | No explicit `any` anywhere, tests included |
+| `typescript/no-unsafe-*`                | `error`                         | Type-aware: a value typed `any` by a library cannot be returned, assigned, passed, called or read in production code. Tests are exempt because Vitest matchers return `any` |
+| `agent-kit/no-type-escapes`             | `error`                         | No written type predicate, `!` on a declaration, overload or `declare`. `legacy` lists the files whose overloads a library's shape requires; `packages/query/src/narrow.ts` holds the only predicates |
 
 Each custom rule has a co-located `*.test.ts` using Oxlint's native RuleTester. `plugin.test.ts` also invokes the real CLI with the real configuration against disposable files, proving registration, diagnostics, native-rule scope and nested-directory execution. Preserve these assertions when changing enforcement.
 
@@ -44,7 +46,7 @@ JavaScript plugins remain an upstream alpha API. Oxlint is pinned to **1.86.0**,
 
 ## Project invariants
 
-`check-project.ts` runs once after Oxlint. It reconciles domain table declarations across both `src/schema.ts` and `src/schema.internal.ts` against the actual Drizzle control/tenant registries, requires non-null `tenantId` (`notNull === true`) on every tenant table, verifies test factory coverage, checks declared workspace dependencies for cycles, scans for hardcoded Cloudflare account IDs / live secrets, and verifies no `schema.internal.ts` export leaks into `/api` or `apps/web/src`.
+`check-project.ts` runs once after Oxlint. It reconciles domain table declarations across both `src/schema.ts` and `src/schema.internal.ts` against the actual Drizzle control/tenant registries, requires non-null `tenantId` (`notNull === true`) on every tenant table, verifies test factory coverage, checks declared workspace dependencies for cycles, scans for hardcoded Cloudflare account IDs / live secrets, verifies no `schema.internal.ts` export leaks into `/api` or `apps/web/src`, and rejects comments and nested configuration that switch the compiler or linter off. That last check lives here because a disable comment would silence an Oxlint rule that looked for it.
 
 Use `pnpm exec tsx packages/tooling/lint/sync-factories.ts --fix` to automatically scaffold missing `makeTableFactory(...)` entries in domain `src/testing.ts` files (inferring non-null FK and ownership required columns with no database default).
 

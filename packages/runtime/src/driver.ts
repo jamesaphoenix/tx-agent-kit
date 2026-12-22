@@ -1,4 +1,9 @@
-import { Pool, types, type PoolClient, type QueryResultRow } from "pg";
+import {
+  Pool,
+  TypeOverrides,
+  type PoolClient,
+  type QueryResultRow,
+} from "pg";
 import type { SQL } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { DatabaseEnv } from "./env";
@@ -24,16 +29,9 @@ export const parseNumeric = (value: string) => {
   return value;
 };
 
-const queryTypes = {
-  getTypeParser: (oid: number, format?: "text" | "binary") =>
-    format !== "binary"
-      ? oid === 20
-        ? parseInteger
-        : oid === 1700
-          ? parseNumeric
-          : types.getTypeParser(oid, format)
-      : types.getTypeParser(oid, format),
-};
+const queryTypes = new TypeOverrides();
+queryTypes.setTypeParser(20, parseInteger);
+queryTypes.setTypeParser(1700, parseNumeric);
 
 interface BatchQuery {
   toSQL(): Pick<ReturnType<SQL["toQuery"]>, "sql" | "params">;

@@ -166,7 +166,7 @@ async function ensureShared(root: string) {
           throw new Error(
             "Owned shared Postgres credentials are unavailable; restore its private descriptor",
           );
-      } else password = Buffer.from(randomBytes(32)).toString("hex");
+      } else password = randomBytes(32).toString("hex");
       server = {
         container,
         root: identity.primary,

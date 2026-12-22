@@ -12,9 +12,8 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "types": ["node"],
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["apps/web/src/*"]
+      "@/*": ["./apps/web/src/*"]
     },
     "allowJs": true,
     "plugins": [

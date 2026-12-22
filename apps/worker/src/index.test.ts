@@ -112,7 +112,7 @@ describe("Unified background worker", () => {
     let maxActive = 0;
     let runs = 0;
 
-    let releaseFirst!: () => void;
+    let releaseFirst: () => void = () => {};
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
@@ -342,12 +342,12 @@ describe("Unified background worker", () => {
   });
 
   it("prevents a stale heartbeat rejection from closing a newly reconnected PgClient", async () => {
-    let rejectFirstHeartbeat!: (error: Error) => void;
-    let firstHeartbeatStarted!: () => void;
+    let rejectFirstHeartbeat: (error: Error) => void = () => {};
+    let firstHeartbeatStarted: () => void = () => {};
     const firstHeartbeatReady = new Promise<void>((resolve) => {
       firstHeartbeatStarted = resolve;
     });
-    let secondClientReady!: () => void;
+    let secondClientReady: () => void = () => {};
     const secondConnected = new Promise<void>((resolve) => {
       secondClientReady = resolve;
     });
@@ -685,7 +685,7 @@ describe("Unified background worker", () => {
 
     const replicaAProcessed: string[] = [];
     const replicaBProcessed: string[] = [];
-    let releaseReplicaA!: () => void;
+    let releaseReplicaA: () => void = () => {};
     const replicaAGate = new Promise<void>((resolve) => {
       releaseReplicaA = resolve;
     });
@@ -894,11 +894,11 @@ describe("Unified background worker", () => {
 
   it("awaits in-flight bootPromise before closing handle and disposing pools on SIGTERM during boot", async () => {
     const events: string[] = [];
-    let finishBoot!: () => void;
+    let finishBoot: () => void = () => {};
     const bootGate = new Promise<void>((resolve) => {
       finishBoot = resolve;
     });
-    let triggerSigterm!: (code: 0 | 1, reason: string) => void;
+    let triggerSigterm: (code: 0 | 1, reason: string) => void = () => {};
 
     const lifecyclePromise = runWorkerLifecycle({
       start: async () => {

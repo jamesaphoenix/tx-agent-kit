@@ -162,9 +162,11 @@ export const sendPendingEmails = (
         }
         continue;
       }
-      const result = yield* attempt(() => response.json()).pipe(
+      const result = yield* attempt(() => response.text()).pipe(
         Effect.flatMap(
-          Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String })),
+          Schema.decodeEffect(
+            Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
+          ),
         ),
         Effect.mapError(() =>
           failure("unavailable", "Email provider returned an invalid response"),

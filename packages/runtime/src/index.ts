@@ -137,6 +137,7 @@ export type JsonValue = Schema.Json;
 export type JsonObject = Schema.JsonObject;
 
 export { canonicalJson, stripJsonc } from "./json";
+export { isJsonObject, isReadonlyArray } from "@tx-agent-kit/query";
 export { isLocalhostUrl } from "./url";
 export type { LocalhostUrlOptions } from "./url";
 

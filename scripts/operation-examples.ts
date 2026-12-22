@@ -1,10 +1,11 @@
 import { Schema } from "effect";
+import { isJsonObject, isReadonlyArray } from "@tx-agent-kit/runtime";
 import type { Operation } from "@tx-agent-kit/application";
 import type { JsonObject, JsonValue } from "@tx-agent-kit/runtime";
-const isJsonObject = (value: JsonValue | undefined): value is JsonObject =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const jsonArray = (value: JsonValue | undefined): ReadonlyArray<JsonValue> =>
+  isReadonlyArray(value) ? value : [];
 const jsonObjects = (value: JsonValue | undefined): ReadonlyArray<JsonObject> =>
-  Array.isArray(value) ? value.filter(isJsonObject) : [];
+  jsonArray(value).filter(isJsonObject);
 const jsonObject = (value: JsonValue | undefined): JsonObject =>
   isJsonObject(value) ? value : {};
 /** Examples come from the input contract; validation rejects unsupported schema features. */
@@ -23,7 +24,7 @@ export function operationExample(operation: Operation): {
       return isJsonObject(definition) ? example(definition, key, depth + 1) : null;
     }
     if (schema.const !== undefined) return schema.const;
-    if (Array.isArray(schema.enum)) return schema.enum[0] ?? null;
+    if (schema.enum !== undefined) return jsonArray(schema.enum)[0] ?? null;
     if (schema.default !== undefined) return schema.default;
     const [first, ...rest] = jsonObjects(schema.anyOf ?? schema.oneOf);
     if (first)
@@ -32,14 +33,14 @@ export function operationExample(operation: Operation): {
         key,
         depth + 1,
       );
-    const type = Array.isArray(schema.type)
-      ? schema.type.find((type) => type !== "null")
-      : schema.type;
+    const type = typeof schema.type === "string"
+      ? schema.type
+      : jsonArray(schema.type).find((type) => type !== "null");
     if (type === "object") {
       const fields = jsonObject(schema.properties),
-        required = Array.isArray(schema.required)
-          ? schema.required.filter((key) => typeof key === "string")
-          : [];
+        required = jsonArray(schema.required).filter(
+          (key) => typeof key === "string",
+        );
       return Object.fromEntries(
         required.map((key) => [
           key,

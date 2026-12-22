@@ -197,8 +197,7 @@ export function parseSchemaTableSpecs(
     }
   }
 
-  const isTableCall = (expr: ts.Expression): expr is ts.CallExpression => {
-    if (!ts.isCallExpression(expr)) return false;
+  const isTableCall = (expr: ts.CallExpression): boolean => {
     const callee = expr.expression;
     if (ts.isIdentifier(callee) && factories.has(callee.text)) return true;
     if (
@@ -230,6 +229,7 @@ export function parseSchemaTableSpecs(
       if (
         !ts.isIdentifier(declaration.name) ||
         !declaration.initializer ||
+        !ts.isCallExpression(declaration.initializer) ||
         !isTableCall(declaration.initializer)
       )
         continue;

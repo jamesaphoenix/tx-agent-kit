@@ -204,7 +204,7 @@ export class LocalInfra extends Context.Service<
               ),
             );
           const target = path.join(registryDir, `${context.id}.json`);
-          const temp = `${target}.${Buffer.from(randomBytes(6)).toString("hex")}.tmp`;
+          const temp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
           yield* fs
             .writeFileString(temp, `${JSON.stringify(context)}\n`, {
               mode: 0o600,
@@ -290,7 +290,7 @@ export class LocalInfra extends Context.Service<
                 return upgraded;
               }
 
-              const id = Buffer.from(randomBytes(12)).toString("hex");
+              const id = randomBytes(12).toString("hex");
               const api = yield* allocate(DEFAULT_API_PORT);
               const web = yield* allocate(DEFAULT_WEB_PORT);
               const dispatcher = yield* allocate(DEFAULT_DISPATCHER_PORT);
@@ -303,7 +303,7 @@ export class LocalInfra extends Context.Service<
                 primary: identity.primary,
                 prefix: `tx-${identity.project}-${id}`,
                 schema: `wt_${id}`,
-                token: Buffer.from(randomBytes(32)).toString("hex"),
+                token: randomBytes(32).toString("hex"),
                 ports: { api, web, dispatcher, devtoolsMcp },
               };
               yield* state.writeWorktreeContext(identity.root, value);

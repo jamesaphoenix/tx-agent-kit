@@ -73,6 +73,7 @@
     "@types/proper-lockfile": "^4.1.4",
     "drizzle-kit": "catalog:",
     "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
     "prettier": "^3.6.2",
     "typescript": "catalog:",
     "vitest": "catalog:"

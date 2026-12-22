@@ -20,6 +20,7 @@ catalog:
   drizzle-kit: 1.0.0-rc.4
   vitest: ^5.1.1
   oxlint: 1.86.0
+  oxlint-tsgolint: 7.1.2000
   typescript: ^5.9.3
   tsx: ^4.21.0
   pg: ^8.23.1

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { controlOwnership, tenantOwnership } from "@tx-agent-kit/db";
-import { getTableName } from "drizzle-orm";
+import { getTableName, type Table } from "drizzle-orm";
 import { Schema } from "effect";
 import { operations, resources } from "@tx-agent-kit/application";
 import { repositoryRoot } from "./context.mjs";
@@ -16,6 +16,7 @@ import { scanInternalTableLeaks } from "./internal-tables";
 import { checkOperationPolicies } from "./operation-policy";
 import { checkDependencyCycles, checkOwnership, schemaTables } from "./project";
 import { scanHardcodedSecrets } from "./secrets";
+import { scanSuppressions } from "./suppressions";
 import { checkTenantColumns } from "./tenant-columns";
 
 const root = repositoryRoot(process.cwd());
@@ -41,13 +42,13 @@ const schemas = await Promise.all(
 
 const registrations = [
   ...Object.entries(controlOwnership).flatMap(([owner, tables]) =>
-    Object.values(tables).map((table) => ({
+    Object.values<Table>(tables).map((table) => ({
       owner,
       name: getTableName(table),
     })),
   ),
   ...Object.entries(tenantOwnership).flatMap(([owner, tables]) =>
-    Object.values(tables).map((table) => ({
+    Object.values<Table>(tables).map((table) => ({
       owner,
       name: getTableName(table),
     })),
@@ -104,9 +105,11 @@ const factories = await Promise.all(
   }),
 );
 
-const [secretFailures, internalLeakFailures] = await Promise.all([
+const [secretFailures, internalLeakFailures, suppressionFailures] =
+  await Promise.all([
   scanHardcodedSecrets(root),
   scanInternalTableLeaks(root),
+  scanSuppressions(root),
 ]);
 
 const failures = [
@@ -132,6 +135,7 @@ const failures = [
   ),
   ...secretFailures,
   ...internalLeakFailures,
+  ...suppressionFailures,
 ];
 
 if (failures.length) {
@@ -139,6 +143,6 @@ if (failures.length) {
   process.exitCode = 1;
 } else {
   console.log(
-    `Project invariants OK: ${schemas.length} domain schemas; ${registrations.length} tables with one owner; acyclic package dependencies; no hardcoded secrets or internal table leaks.`,
+    `Project invariants OK: ${schemas.length} domain schemas; ${registrations.length} tables with one owner; acyclic package dependencies; no hardcoded secrets, internal table leaks or lint suppressions.`,
   );
 }
