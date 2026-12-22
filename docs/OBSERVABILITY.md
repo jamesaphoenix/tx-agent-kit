@@ -40,7 +40,7 @@ Log bodies omit structured input/provider payloads and raw exception causes, red
 
 ## Local verification
 
-For an interactive local telemetry stack, start the `infra` profile in `docker-compose.yml` (backed by `monitoring/local/otel-collector/otel-collector-config.yaml`) and point `OTEL_EXPORTER_OTLP_ENDPOINT` to its published loopback port (`http://127.0.0.1:4320` by default). Stop only that project's containers when finished.
+To look at telemetry on your own machine, run `docker compose up -d` and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4320`. Grafana on `http://localhost:3001` (admin / admin) then shows the metrics, logs and traces, with links from a log line to its trace and back. `docker compose down` stops everything.
 
 ## Explicit GCP canary
 

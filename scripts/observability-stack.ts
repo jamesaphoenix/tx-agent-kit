@@ -49,8 +49,6 @@ export async function observabilityStack() {
     project,
     "-f",
     "docker-compose.yml",
-    "--profile",
-    "infra",
   ];
   const env = {
     ...process.env,
