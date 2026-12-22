@@ -1,9 +1,10 @@
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { Effect } from "effect";
 import { Credits } from "@domains/credits";
 import { Outbox } from "@domains/outbox";
 import { NativeJobs } from "@domains/native-jobs";
 import { env } from "@tx-agent-kit/runtime/testing";
+import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
 import { nativeEventId, nativeResumeEventId, run } from "@tx-agent-kit/runtime";
 import { createApplication } from "../application";
 import { inTenant, resolveTenant } from "../platform/context";
@@ -170,6 +171,58 @@ it("expires lost completions and never charges a job without an accepted success
   const job = await run(settleNativeJob(testEnv, tenantId, request.id));
   expect(job.status).toBe("cancelled");
   expect((await run(credit((s) => s.account()))).balance).toBe(50);
+});
+
+/** Runs `action` with Sentry configured, and returns what reached it. */
+const reportsFrom = async (
+  action: (reporting: typeof testEnv & { SENTRY_DSN: string }) => Promise<void>,
+) => {
+  const transport = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response());
+  try {
+    await action({ ...testEnv, SENTRY_DSN: TEST_SENTRY_DSN });
+    return sentryReports(transport.mock.calls);
+  } finally {
+    transport.mockRestore();
+  }
+};
+
+it("reports a job no worker finished by its deadline once, and not one the user left unapproved", async () => {
+  const lost = input();
+  const { credits: _credits, ...metered } = input();
+  await run(service((s) => s.request(lost)));
+  await run(
+    service((s) =>
+      s.request({
+        ...metered,
+        billing: {
+          mode: "metered",
+          budgetCredits: 10,
+          pricingPolicyId: "standard-v1",
+        },
+      }),
+    ),
+  );
+  await run(prepareNativeJob(testEnv, tenantId, lost.id));
+  await run(prepareNativeJob(testEnv, tenantId, metered.id));
+  await run(service((s) => s.checkpoint(metered.id, {}, true)));
+  const late = Math.max(lost.deadlineAt, metered.deadlineAt) + 1;
+
+  const reports = await reportsFrom(async (reporting) => {
+    for (const id of [lost.id, lost.id, metered.id])
+      expect(
+        (await run(settleNativeJob(reporting, tenantId, id, late))).status,
+      ).toBe("cancelled");
+  });
+  expect(reports).toEqual([
+    {
+      type: "NativeJobUnfinished",
+      value: "No worker finished a native job before its deadline",
+      environment: "local",
+      tags: { target: "rendering" },
+    },
+  ]);
 });
 
 it("rejects racing incompatible completions and preserves the winning durable result", async () => {

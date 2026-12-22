@@ -121,6 +121,7 @@ describe.skipIf(!shardUrl)("Postgres LISTEN/NOTIFY native outbox listener", () =
     await insertAt(id, Date.now() - 4 * DAY, 200);
     const before = Date.now();
     let calls = 0;
+    let dead = 0;
     owned.push(
       await startListener({
         connectionString: shardUrl,
@@ -130,11 +131,15 @@ describe.skipIf(!shardUrl)("Postgres LISTEN/NOTIFY native outbox listener", () =
           calls++;
           throw new Error("temporal unavailable");
         },
+        onDead: async () => {
+          dead++;
+        },
       }),
     );
     const after = Date.now();
     const row = await receipt(id);
     expect(calls).toBe(1);
+    expect(dead).toBe(0);
     expect(row).toMatchObject({ status: "pending", attempts: 201 });
     expect(row.next_attempt_at).toBeGreaterThanOrEqual(before + 24 * 60 * 1000);
     expect(row.next_attempt_at).toBeLessThanOrEqual(after + 30 * 60 * 1000);
@@ -146,16 +151,21 @@ describe.skipIf(!shardUrl)("Postgres LISTEN/NOTIFY native outbox listener", () =
     const fiveDayId = `just-over-five-days-${crypto.randomUUID()}`;
     await insertAt(sixDayId, Date.now() - 6 * DAY, 300);
     await insertAt(fiveDayId, Date.now() - 5 * DAY - 1000, 0);
-    owned.push(
-      await startListener({
-        connectionString: shardUrl,
-        databaseId: "shard-0",
-        recoverySeconds: 3600,
-        deliver: async () => {
-          throw new Error("temporal unavailable");
-        },
-      }),
-    );
+    let dead = 0;
+    const listener = await startListener({
+      connectionString: shardUrl,
+      databaseId: "shard-0",
+      recoverySeconds: 3600,
+      deliver: async () => {
+        throw new Error("temporal unavailable");
+      },
+      onDead: async () => {
+        dead++;
+      },
+    });
+    owned.push(listener);
+    await listener.drain();
+    expect(dead).toBe(2);
     expect(await receipt(sixDayId)).toMatchObject({
       status: "dead",
       attempts: 301,

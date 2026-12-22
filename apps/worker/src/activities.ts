@@ -10,6 +10,7 @@ import { loadDispatch, completeJob, meterJob } from "./data";
 import { BudgetPaused, paidActions } from "./metered";
 import { registeredHandler } from "./registry";
 import type { NativeConfig } from "./config";
+import { reportFailure } from "./sentry";
 export function activities(
   config: NativeConfig,
   target: "rendering" | "agent-runtime",
@@ -70,7 +71,19 @@ export function activities(
       status: "succeeded" | "failed",
       result: JsonObject,
     ) {
-      return completeJob(config, message, status, result);
+      const job = await completeJob(config, message, status, result);
+      // The workflow only sends "failed" after the last retry. A cancelled job stays cancelled.
+      if (job.status === "failed")
+        await reportFailure(config, {
+          errorType: "NativeJobFailed",
+          message: "A native job failed after its last retry",
+          // Callers can ask for any kind, so only name the ones this worker knows.
+          tags: {
+            target,
+            kind: registeredHandler(target, job.kind) ? job.kind : "unknown",
+          },
+        });
+      return job;
     },
     async smokeNative() {
       return { ok: true, target };

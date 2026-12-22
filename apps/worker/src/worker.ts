@@ -4,6 +4,7 @@ import { NativeConnection, Worker, Runtime } from "@temporalio/worker";
 import { fileURLToPath } from "node:url";
 import { nativeConfiguration, taskQueue } from "./config";
 import { activities } from "./activities";
+import { reportFailedExit } from "./sentry";
 import { closeNativeDatabasePools } from "./data";
 import {
   exitAfterCleanup,
@@ -118,6 +119,7 @@ await exitAfterCleanup({
   log: nativeProcessLog,
   attributes: { taskQueue: queue },
   steps: [
+    reportFailedExit(config, exitCode, target),
     {
       name: "connection.close",
       run: async () => {

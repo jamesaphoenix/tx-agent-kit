@@ -3,6 +3,7 @@ import { NativeJobSchema, NativeJobs } from "@domains/native-jobs";
 import { Outbox, TraceContextSchema } from "@domains/outbox";
 import {
   attempt,
+  captureServerException,
   failure,
   nativeEventTypes,
   type DatabaseBinding,
@@ -141,8 +142,19 @@ export function settleNativeJob(
         job.status === "requested" ||
         job.status === "ready" ||
         job.status === "awaiting_approval"
-      )
+      ) {
+        const wasReady = job.status === "ready";
         job = yield* nativeJobs.expire(jobId, now);
+        // A ready job belongs to a Temporal worker. Ending here means none of them finished it.
+        if (wasReady && job.status === "cancelled")
+          yield* Effect.promise(() =>
+            captureServerException(env, {
+              errorType: "NativeJobUnfinished",
+              message: "No worker finished a native job before its deadline",
+              tags: { target: job.target },
+            }),
+          );
+      }
 
       if (job.billingMode === "metered") {
         yield* meteringService

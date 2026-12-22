@@ -8,8 +8,9 @@ import {
   type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { offlineDatabase } from "@tx-agent-kit/runtime/testing";
+import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
 import { EventEmitter } from "node:events";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveOptionalPostgresUrls } from "./config";
 import {
   drainPendingEvents,
@@ -57,6 +58,14 @@ const emptyMaintenanceResult: MaintenanceSweepResult = {
   pruned: 0,
   errors: 0,
 };
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+const acceptReports = () =>
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response());
 
 describe("Unified background worker", () => {
   it("drains outbox on startup, runs periodic polling & maintenance, and shuts down cleanly", async () => {
@@ -897,6 +906,47 @@ describe("Unified background worker", () => {
     expect(drainNativeCreated).toHaveBeenCalledTimes(3);
     expect(result).toEqual({ processed: 4, failed: 1 });
   });
+
+  it.each([
+    {
+      stop: "a Temporal worker that died",
+      code: 1,
+      reports: [
+        {
+          type: "NativeProcessFailed",
+          value: "A native process stopped with an error",
+          environment: "staging",
+          tags: { process: "worker" },
+        },
+      ],
+    },
+    { stop: "a requested shutdown", code: 0, reports: [] },
+  ] as const)(
+    "sends $reports.length report(s) when the process stops for $stop",
+    async ({ code, reports }) => {
+      vi.stubEnv("ENVIRONMENT", "staging");
+      vi.stubEnv("SENTRY_DSN", TEST_SENTRY_DSN);
+      const fetch = acceptReports();
+      const exit = vi.fn();
+      await runWorkerLifecycle({
+        start: async (onFatal) => {
+          setTimeout(() => onFatal(code), 0);
+          return {
+            drainNow: async () => ({ processed: 0, failed: 0 }),
+            runMaintenanceNow: async () => emptyMaintenanceResult,
+            close: async () => {},
+          };
+        },
+        dispose: async () => {},
+        registerSignals: () => {},
+        exit,
+        log: () => {},
+        armBackstop: () => {},
+      });
+      expect(exit).toHaveBeenCalledWith(code);
+      expect(sentryReports(fetch.mock.calls)).toEqual(reports);
+    },
+  );
 
   it("awaits in-flight bootPromise before closing handle and disposing pools on SIGTERM during boot", async () => {
     const events: string[] = [];

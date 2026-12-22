@@ -61,6 +61,7 @@ import {
   superviseWorker,
   type NativeLog,
 } from "./resilience";
+import { reportFailedExit, reportUndeliveredJob } from "./sentry";
 import { nativeSpan, nativeTelemetry } from "./telemetry";
 
 export interface EventJobResult {
@@ -902,6 +903,9 @@ async function startTemporalWorkers(options: {
               dispatchNative(client, options.config, resolvedMessage, dispatch),
             );
           },
+          onDead: async () => {
+            await reportUndeliveredJob(options.config);
+          },
         }),
       );
     }
@@ -1300,6 +1304,10 @@ function parseTemporalTargets(): readonly ("rendering" | "agent-runtime")[] {
   return targets.length > 0 ? targets : ["rendering", "agent-runtime"];
 }
 
+const processEnvironment = () => ({
+  environment: process.env.ENVIRONMENT ?? "local",
+});
+
 export async function runWorkerLifecycle(options: {
   readonly start: (
     onFatal: (code: 0 | 1) => void,
@@ -1352,6 +1360,7 @@ export async function runWorkerLifecycle(options: {
       log,
       attributes: { process: "worker" },
       steps: [
+        reportFailedExit(processEnvironment(), exitCode, "worker"),
         {
           name: "worker.boot.settle",
           run: async () => {
@@ -1450,10 +1459,11 @@ const isMain =
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 
 if (isMain) {
-  void runCli().catch((error) => {
+  void runCli().catch(async (error) => {
     nativeProcessLog("ERROR", "Failed to start background worker", {
       ...failureAttributes(error),
     });
+    await reportFailedExit(processEnvironment(), 1, "worker").run();
     process.exit(1);
   });
 }

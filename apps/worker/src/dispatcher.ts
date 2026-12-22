@@ -22,6 +22,7 @@ import {
   nativeProcessLog,
   retryStartup,
 } from "./resilience";
+import { reportFailedExit, reportUndeliveredJob } from "./sentry";
 import { nativeSpan, nativeTelemetry } from "./telemetry";
 
 // Reject disabled/missing setup before claiming a native process slot.
@@ -123,6 +124,9 @@ const exitCode = await exitCodeOfStartup(
               );
             await deliver({ ...message, databaseId: placement.databaseId });
           },
+          onDead: async () => {
+            await reportUndeliveredJob(config);
+          },
         }),
       );
     console.log(
@@ -150,6 +154,7 @@ await exitAfterCleanup({
   log: nativeProcessLog,
   attributes: { process: "dispatcher" },
   steps: [
+    reportFailedExit(config, exitCode, "dispatcher"),
     {
       name: "listeners.close",
       run: async () => {
