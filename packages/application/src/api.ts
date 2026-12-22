@@ -1,3 +1,4 @@
+export { RequestTargetError, requestTarget, type RequestFields } from "./platform/request";
 import { AuditLogSchema, NotificationSchema } from "@tx-agent-kit/audit/api";
 import { ApiKeyPublicSchema } from "@tx-agent-kit/auth/api";
 import {
