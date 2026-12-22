@@ -7,7 +7,7 @@ export type Variables = Readonly<Record<string, string | undefined>>;
 const optional = Schema.optionalKey(Schema.String);
 
 /** Every setting the API and the worker read. A setting that is not listed here never reaches them. */
-const SettingsSchema = Schema.Struct({
+export const SettingsSchema = Schema.Struct({
   ENVIRONMENT: Schema.Literals(["local", "staging", "prod"]),
   /** The address people open. Links in emails and sign-in redirects start with it. */
   APP_URL: Schema.String,
@@ -60,14 +60,41 @@ const SettingsSchema = Schema.Struct({
 
 export type Settings = typeof SettingsSchema.Type;
 
-const DatabaseVariables = Schema.Struct({
+export const DatabaseVariables = Schema.Struct({
   POSTGRES_CONTROL_DB_URL: Schema.String,
   POSTGRES_SHARD_0_URL: Schema.String,
   POSTGRES_SHARD_1_URL: Schema.String,
 });
 
+const temporalServer = {
+  TEMPORAL_ADDRESS: Schema.String,
+  TEMPORAL_NAMESPACE: Schema.String,
+  /** Starts the name of every queue and workflow, so environments can share a namespace. */
+  TEMPORAL_QUEUE_PREFIX: optional,
+  TEMPORAL_TLS: Schema.Literals(["true", "false"]),
+  /** The PEM root certificate of a server that has a private one. */
+  TEMPORAL_SERVER_CA: optional,
+};
+/** What the worker reads as well once TEMPORAL_ENABLED is "true". */
+export const TemporalVariables = Schema.Union([
+  Schema.Struct({ ...temporalServer, TEMPORAL_AUTH: Schema.Literal("none") }),
+  Schema.Struct({
+    ...temporalServer,
+    TEMPORAL_AUTH: Schema.Literal("api-key"),
+    TEMPORAL_API_KEY: Schema.String,
+  }),
+  Schema.Struct({
+    ...temporalServer,
+    TEMPORAL_AUTH: Schema.Literal("mtls"),
+    TEMPORAL_CLIENT_CERT: Schema.String,
+    TEMPORAL_CLIENT_KEY: Schema.String,
+  }),
+]);
+export type TemporalSettings = typeof TemporalVariables.Type;
+
 const decodeSettings = Schema.decodeUnknownSync(SettingsSchema, { errors: "all" });
 const decodeDatabases = Schema.decodeUnknownSync(DatabaseVariables, { errors: "all" });
+const decodeTemporal = Schema.decodeUnknownSync(TemporalVariables, { errors: "all" });
 
 /** What a process on a developer's machine uses when nothing else is set. */
 export const localSettings = {
@@ -118,4 +145,20 @@ export const readDatabaseUrls = (
     SHARD_0: urls.POSTGRES_SHARD_0_URL,
     SHARD_1: urls.POSTGRES_SHARD_1_URL,
   };
+};
+
+/** Reads how to reach Temporal. Only a local process may leave out where it is. */
+export const readTemporalSettings = (
+  environment: Settings["ENVIRONMENT"],
+  variables: Variables = process.env,
+): TemporalSettings => {
+  const isLocal = environment === "local";
+  return decodeTemporal({
+    TEMPORAL_TLS: isLocal ? "false" : "true",
+    TEMPORAL_AUTH: "none",
+    ...(isLocal
+      ? { TEMPORAL_ADDRESS: "127.0.0.1:7233", TEMPORAL_NAMESPACE: "default" }
+      : {}),
+    ...filledIn(variables),
+  });
 };

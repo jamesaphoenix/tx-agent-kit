@@ -10,24 +10,23 @@ import {
   withSharedLock,
   type WorktreeContext,
 } from "@tx-agent-kit/local-runtime";
-import { assertNativeStopped } from "../native-runtime-lock";
+
+/** Whether `pnpm dev` runs in this checkout, or a command works on its data. */
+export const isWorktreeInUse = async (root: string) => {
+  const isLocked = (path: string) => check(join(root, path), { realpath: false });
+  return (
+    (await activeRuntime(root)) !== undefined ||
+    (await isLocked("state/dev")) ||
+    (await isLocked("state"))
+  );
+};
 
 /** Explicit host operation, never called by worktree stop/remove. */
 export async function stopSharedInfrastructure(root: string) {
   return withSharedLock(root, "registry", async () => {
-    for (const context of await registeredContexts(root)) {
-      if (await activeRuntime(context.root)) {
-        throw new Error(
-          "Shared infrastructure is in use by an active worktree",
-        );
-      }
-      if (await check(join(context.root, "state"), { realpath: false })) {
-        throw new Error(
-          "Shared infrastructure is in use by a CLI/setup process",
-        );
-      }
-      await assertNativeStopped(context.root);
-    }
+    for (const context of await registeredContexts(root))
+      if (await isWorktreeInUse(context.root))
+        throw new Error(`Shared infrastructure is in use by ${context.root}`);
     await stopSharedDatabase(root);
     return { stopped: true, dataRetained: true };
   });

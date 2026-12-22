@@ -13,8 +13,7 @@ import {
   withSharedLock,
   worktreeSuffix,
 } from "@tx-agent-kit/local-runtime";
-import { assertNativeStopped, decodePidFile } from "../native-runtime-lock";
-import { unregisterWorktree } from "./infra";
+import { isWorktreeInUse, unregisterWorktree } from "./infra";
 const exec = promisify(execFile);
 export const git = async (root: string, args: readonly string[]) =>
   (await exec("git", ["-C", root, ...args])).stdout.trim();
@@ -118,27 +117,11 @@ export async function removeWorktree(
       throw new Error(`Worktree is not merged into ${base}`);
     },
   );
-  if (await activeRuntime(entry.path))
-    throw new Error("Stop the worktree development runtime before removal");
+  if (await isWorktreeInUse(entry.path))
+    throw new Error(
+      "Stop pnpm dev and every other command in the worktree before removal",
+    );
   const state = join(entry.path, "state");
-  await assertNativeStopped(entry.path).catch((error) => {
-    if (causeCode(error) !== "ENOENT") throw error;
-  });
-  for (const path of [
-    join(entry.path, "state.lock"),
-    join(state, "postgres.lock"),
-  ]) {
-    const { access } = await import("node:fs/promises");
-    if (
-      await access(path).then(
-        () => true,
-        () => false,
-      )
-    )
-      throw new Error(
-        "Worktree has a runtime/setup lock; stop its owner before removal",
-      );
-  }
   const archive = join(
     primary,
     "state/worktree-archives",
@@ -196,62 +179,29 @@ export async function removeWorktree(
   );
 }
 
-/** Stop only registered runtimes whose process command AND cwd prove ownership. */
+/** Stops the worktree's `pnpm dev`, once its command and folder prove that the process is that. */
 export async function stopWorktree(root: string, branch?: string) {
-  const entry = await managedWorktree(root, branch),
-    { readdir, readFile } = await import("node:fs/promises");
-  const runtime = await activeRuntime(entry.path),
-    pids = new Set<number>(runtime ? [runtime.pid] : []);
-  for (const file of await readdir(join(entry.path, "state")).catch(() => []))
-    if (/^native-\d+\.json$/.test(file))
-      pids.add(
-        decodePidFile(await readFile(join(entry.path, "state", file), "utf8")).pid,
-      );
-  const verified: number[] = [];
-  for (const pid of pids) {
-    if (!Number.isInteger(pid) || pid <= 1)
-      throw new Error("Invalid runtime pid");
-    try {
-      process.kill(pid, 0);
-    } catch (error) {
-      if (causeCode(error) === "ESRCH") continue;
-      throw error;
-    }
-    const command = (await exec("ps", ["-p", String(pid), "-o", "command="]))
-      .stdout;
-    const cwd = (
-      await exec("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"])
-    ).stdout
-      .split("\n")
-      .find((line) => line.startsWith("n"))
-      ?.slice(1);
-    if (
-      !/scripts\/dev\.ts|apps\/worker\/src\/(index|worker|dispatcher)\.ts/.test(
-        command,
-      ) ||
-      !cwd ||
-      (await realpath(cwd)) !== (await realpath(entry.path))
-    )
-      throw new Error(
-        "Runtime ownership could not be proven; stop it manually",
-      );
-    verified.push(pid);
-  }
-  for (const pid of verified) process.kill(pid, "SIGTERM");
-  const deadline = Date.now() + 30000;
-  while (
-    verified.some((pid) => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    })
-  ) {
+  const { path } = await managedWorktree(root, branch);
+  const runtime = await activeRuntime(path);
+  if (!runtime) return { path, stopped: [] };
+  const pid = String(runtime.pid);
+  const command = (await exec("ps", ["-p", pid, "-o", "command="])).stdout;
+  const cwd = (await exec("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"])).stdout
+    .split("\n")
+    .find((line) => line.startsWith("n"))
+    ?.slice(1);
+  if (
+    !command.includes("scripts/dev.ts") ||
+    !cwd ||
+    (await realpath(cwd)) !== (await realpath(path))
+  )
+    throw new Error("Runtime ownership could not be proven; stop it manually");
+  process.kill(runtime.pid, "SIGTERM");
+  const deadline = Date.now() + 30_000;
+  while (await activeRuntime(path)) {
     if (Date.now() > deadline)
       throw new Error("Runtime is still shutting down; worktree retained");
     await new Promise((done) => setTimeout(done, 100));
   }
-  return { path: entry.path, stopped: verified };
+  return { path, stopped: [runtime.pid] };
 }

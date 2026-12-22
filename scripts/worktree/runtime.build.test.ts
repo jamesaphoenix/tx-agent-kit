@@ -4,11 +4,13 @@ import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { promisify } from "node:util";
 import { open, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
 import { causeCode } from "@tx-agent-kit/local-runtime/errors";
 import {
-  DevelopmentRuntimeSchema,
-  type DevelopmentRuntime,
+  activeRuntime,
+  readWorktreeContext,
+  worktreeUrls,
+  type WorktreeContext,
 } from "@tx-agent-kit/local-runtime/state";
 import {
   git,
@@ -21,14 +23,9 @@ interface Fixture {
   branch: string;
   path: string;
   child?: ChildProcess;
-  runtime?: DevelopmentRuntime;
+  /** Once `pnpm dev` is ready. */
+  context?: WorktreeContext;
 }
-const decodeRuntime = Schema.decodeOption(
-  Schema.fromJsonString(DevelopmentRuntimeSchema),
-);
-const decodeToken = Schema.decodeSync(
-  Schema.fromJsonString(Schema.Struct({ token: Schema.String })),
-);
 const decodeUser = Schema.decodeUnknownSync(
   Schema.Struct({ user: Schema.Struct({ id: Schema.String }) }),
 );
@@ -37,11 +34,11 @@ const decodeBalance = Schema.decodeSync(
     Schema.Struct({ data: Schema.Struct({ balance: Schema.Number }) }),
   ),
 );
-const runtimeOf = (fixture: Fixture) => {
-  const runtime = fixture.runtime;
-  assert.ok(runtime, `Runtime for ${fixture.branch} is not ready`);
-  return runtime;
+const contextOf = ({ branch, context }: Fixture) => {
+  assert.ok(context, `Runtime for ${branch} is not ready`);
+  return context;
 };
+const urlsOf = (fixture: Fixture) => worktreeUrls(contextOf(fixture).ports);
 async function stopOwnedChild(child: ChildProcess | undefined) {
   if (!child?.pid || child.exitCode !== null || child.signalCode !== null)
     return;
@@ -67,12 +64,7 @@ test(
   async () => {
     const root = process.cwd(),
       sha = await git(root, ["rev-parse", "HEAD"]);
-    const fixtures: {
-      branch: string;
-      path: string;
-      child?: ChildProcess;
-      runtime?: { root: string; pid: number; api: string; web: string };
-    }[] = [];
+    const fixtures: Fixture[] = [];
     const request = (url: string, init: RequestInit = {}) =>
       fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
     const command = (args: string[], cwd = root) =>
@@ -108,39 +100,17 @@ test(
         child.on("error", () => {});
         await log.close();
         const deadline = Date.now() + 90000;
-        while (Date.now() < deadline) {
-          const runtime = Option.getOrUndefined(
-            decodeRuntime(
-              await readFile(
-                join(entry.path, "state/runtime.json"),
-                "utf8",
-              ).catch(() => "null"),
-            ),
-          );
-          if (runtime) {
-            const response = await request(runtime.api + "/api/health").catch(
-              () => undefined,
-            );
-            if (response?.ok) {
-              fixture.runtime = runtime;
-              break;
-            }
-          }
-          if (child.exitCode !== null)
+        while (!(await activeRuntime(entry.path))) {
+          if (child.exitCode !== null || Date.now() > deadline)
             throw new Error(
-              `Runtime ${name} exited; inspect state/evidence/runtime-${name}.log`,
+              `Runtime ${name} is not ready; inspect state/evidence/runtime-${name}.log`,
             );
           await new Promise((done) => setTimeout(done, 200));
         }
-        assert.ok(
-          fixture.runtime,
-          `Runtime ${name} readiness; inspect state/evidence/runtime-${name}.log`,
-        );
+        const context = await readWorktreeContext(entry.path);
+        if (context) fixture.context = context;
       }
       for (const [index, fixture] of fixtures.entries()) {
-        const context = decodeToken(
-          await readFile(join(fixture.path, "state/worktree.json"), "utf8"),
-        );
         const log = await readFile(
           join(
             root,
@@ -149,23 +119,23 @@ test(
           "utf8",
         );
         assert.ok(
-          !log.includes(context.token),
+          !log.includes(contextOf(fixture).token),
           "Development output must not print storage credentials",
         );
       }
       const [a, b] = fixtures;
-      assert.notEqual(runtimeOf(a).api, runtimeOf(b).api);
-      assert.notEqual(runtimeOf(a).web, runtimeOf(b).web);
+      assert.notEqual(urlsOf(a).apiUrl, urlsOf(b).apiUrl);
+      assert.notEqual(urlsOf(a).webUrl, urlsOf(b).webUrl);
       const accounts = await Promise.all(
         fixtures.map(async (fixture) => {
-          const runtime = runtimeOf(fixture);
+          const { apiUrl, webUrl } = urlsOf(fixture);
           const response = await request(
-            runtime.api + "/api/auth/sign-up/email",
+            `${apiUrl}/api/auth/sign-up/email`,
             {
               method: "POST",
               headers: {
                 "content-type": "application/json",
-                origin: runtime.web,
+                origin: webUrl,
               },
               body: JSON.stringify({
                 name: "Isolation check",
@@ -192,13 +162,13 @@ test(
         "Cookies must be worktree-specific across localhost ports",
       );
       for (let index = 0; index < fixtures.length; index++) {
-        const api = runtimeOf(fixtures[index]).api;
-        const response = await request(api + "/api/auth/get-session", {
+        const { apiUrl } = urlsOf(fixtures[index]);
+        const response = await request(`${apiUrl}/api/auth/get-session`, {
           headers: { cookie: accounts[index].cookie },
         });
         const session = decodeUser(await response.json());
         assert.equal(session.user.id, accounts[index].id);
-        const foreign = await request(api + "/api/auth/get-session", {
+        const foreign = await request(`${apiUrl}/api/auth/get-session`, {
           headers: { cookie: accounts[1 - index].cookie },
         });
         assert.equal(await foreign.json(), null);
@@ -212,7 +182,7 @@ test(
       await removeWorktree(root, a.branch, { yes: true, mergedInto: sha });
       a.path = "";
       assert.equal(
-        (await request(runtimeOf(b).api + "/api/health")).status,
+        (await request(`${urlsOf(b).apiUrl}/api/health`)).status,
         200,
       );
       const surviving = await command(

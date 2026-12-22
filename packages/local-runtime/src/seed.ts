@@ -26,13 +26,6 @@ import { WorktreeState } from "./state.ts";
 export const LOCAL_PERSONAS = ["owner", "admin", "member"] as const;
 export type LocalPersona = (typeof LOCAL_PERSONAS)[number];
 
-export interface SeedPersonaOutcome {
-  readonly persona: LocalPersona;
-  readonly email: string;
-  readonly organization: string | null;
-  readonly workspace: string | null;
-}
-
 export interface ResetLocalOutcome {
   readonly reset: true;
   readonly root: string;
@@ -43,15 +36,12 @@ export interface LocalSecrets {
   readonly authSecret: string;
 }
 
-export const isLocalPersona = (value: string) =>
-  value === "owner" || value === "admin" || value === "member";
-
 /** The saved login of a local persona, with the organization and workspace it last used. */
 export const LocalPersonaContextSchema = Schema.Struct({
   email: Schema.String,
   password: Schema.String,
-  tenantId: Schema.optional(Schema.String),
-  workspaceId: Schema.optional(Schema.String),
+  tenantId: Schema.optionalKey(Schema.String),
+  workspaceId: Schema.optionalKey(Schema.String),
 });
 export type LocalPersonaContext = typeof LocalPersonaContextSchema.Type;
 
@@ -70,24 +60,17 @@ export interface LocalSeedService {
   ) => Effect.Effect<LocalSecrets, LocalRuntimeError>;
   readonly readPersonaContext: (
     root: string,
-    persona: string,
+    persona: LocalPersona,
   ) => Effect.Effect<Option.Option<LocalPersonaContext>, LocalRuntimeError>;
   readonly writePersonaContext: (
     root: string,
-    persona: string,
+    persona: LocalPersona,
     context: LocalPersonaContext,
   ) => Effect.Effect<void, LocalRuntimeError>;
   readonly resetLocalState: (
     root: string,
     confirmed: boolean,
   ) => Effect.Effect<ResetLocalOutcome, LocalRuntimeFailure>;
-  readonly runSeedPersonas: <E, R = never>(
-    root: string,
-    personas: readonly LocalPersona[],
-    seedPersona: (
-      persona: LocalPersona,
-    ) => Effect.Effect<SeedPersonaOutcome, E, R>,
-  ) => Effect.Effect<readonly SeedPersonaOutcome[], E | LocalRuntimeError, R>;
 }
 
 export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
@@ -159,7 +142,7 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
 
       const readPersonaContext = (
         root: string,
-        persona: string,
+        persona: LocalPersona,
       ): Effect.Effect<Option.Option<LocalPersonaContext>, LocalRuntimeError> =>
         Effect.gen(function* () {
           const name = `${persona}-context.json`;
@@ -172,7 +155,7 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
 
       const writePersonaContext = (
         root: string,
-        persona: string,
+        persona: LocalPersona,
         context: LocalPersonaContext,
       ): Effect.Effect<void, LocalRuntimeError> =>
         atomicWriteJson(
@@ -213,15 +196,10 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
           yield* Effect.scoped(
             Effect.gen(function* () {
               // Lock ordering matches DevRuntime: state/dev -> state.
-              yield* processes.acquireDirectoryLock(
-                path.join(root, "state/dev"),
-                {
-                  staleMs: 10_000,
-                  timeoutMs: 15_000,
-                },
-              );
+              yield* processes.acquireDirectoryLock(path.join(root, "state/dev"), {
+                timeoutMs: 15_000,
+              });
               yield* processes.acquireDirectoryLock(path.join(root, "state"), {
-                staleMs: 10_000,
                 timeoutMs: 15_000,
               });
               yield* assertRuntimeStopped(root);
@@ -248,29 +226,11 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
           return { reset: true as const, root };
         });
 
-      const runSeedPersonas = <E, R = never>(
-        root: string,
-        personas: readonly LocalPersona[],
-        seedPersona: (
-          persona: LocalPersona,
-        ) => Effect.Effect<SeedPersonaOutcome, E, R>,
-      ): Effect.Effect<readonly SeedPersonaOutcome[], E | LocalRuntimeError, R> =>
-        Effect.gen(function* () {
-          yield* ensureLocalSecrets(root);
-          const results: SeedPersonaOutcome[] = [];
-          for (const persona of personas) {
-            const outcome = yield* seedPersona(persona);
-            results.push(outcome);
-          }
-          return results;
-        });
-
       return {
         ensureLocalSecrets,
         readPersonaContext,
         writePersonaContext,
         resetLocalState,
-        runSeedPersonas,
       };
     }),
   );

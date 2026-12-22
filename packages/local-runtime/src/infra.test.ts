@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  assertWorktreeAvailable,
   ensureWorktreeContext,
   readWorktreeContext,
   registeredContexts,
@@ -50,7 +49,7 @@ describe("worktree registry", () => {
     expect(a.project).toBe(b.project);
     expect(
       new Set([...Object.values(a.ports), ...Object.values(b.ports)]).size,
-    ).toBe(8);
+    ).toBe(6);
     expect(await registeredContexts(root)).toHaveLength(2);
 
     await copyFile(
@@ -61,19 +60,17 @@ describe("worktree registry", () => {
     expect(await registeredContexts(root)).toEqual([a]);
   });
 
-  it("gives an older worktree a DevTools port and keeps the rest of its identity", async () => {
+  it("says how to go on when an older version set this checkout up", async () => {
     const root = await repository();
     const { ports, ...identity } = await ensureWorktreeContext(root);
-    const { devtoolsMcp: _removed, ...olderPorts } = ports;
+    const { devtoolsMcp: _missing, ...olderPorts } = ports;
     await writeFile(
       join(root, "state/worktree.json"),
       JSON.stringify({ ...identity, ports: olderPorts }),
     );
-    const upgraded = await ensureWorktreeContext(root);
-    expect(upgraded).toMatchObject({ ...identity, ports: olderPorts });
-    expect(upgraded.ports.devtoolsMcp).toBeGreaterThanOrEqual(1024);
-    expect(await readWorktreeContext(root)).toEqual(upgraded);
-    expect(await registeredContexts(root)).toEqual([upgraded]);
+    await expect(ensureWorktreeContext(root)).rejects.toThrow(
+      "Delete state/worktree.json to set this one up again",
+    );
   });
 
   it("fails on an entry it cannot read, because it may hide a worktree in use", async () => {
@@ -88,7 +85,6 @@ describe("worktree registry", () => {
     const root = await repository();
     await mkdir(join(root, "state"));
     await writeFile(join(root, "state/removing.json"), "{}");
-    await expect(assertWorktreeAvailable(root)).rejects.toThrow("being removed");
     await expect(ensureWorktreeContext(root)).rejects.toThrow("being removed");
   });
 

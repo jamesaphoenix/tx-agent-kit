@@ -40,7 +40,6 @@ const worktree = async () => {
   const { shared, primary, project } = await repositoryIdentity(root);
   const container = sharedPostgresContainerName(project);
   const own = {
-    version: 2,
     container,
     root: context.root,
     schema: context.schema,
@@ -93,37 +92,12 @@ describe("this worktree's descriptor", () => {
     }
   });
 
-  it("from an older version is kept, with a way to go on", async () => {
+  it("gives the addresses of its databases, or says how to create them", async () => {
     const { root, own, ownFile } = await worktree();
-    await writeJson(ownFile, { ...own, version: 1 });
-    await expect(
-      run((database) => database.ensureWorktreeDatabase(root)),
-    ).rejects.toThrow("Legacy Postgres data retained");
-  });
-
-  it("gives the scripts their connection URLs", async () => {
-    const { root, own, ownFile } = await worktree();
-    const expected = {
-      CONTROL_DATABASE_URL: own.urls.CONTROL_DB,
-      POSTGRES_CONTROL_DB_URL: own.urls.CONTROL_DB,
-      SHARD_0_DATABASE_URL: own.urls.SHARD_0,
-      POSTGRES_SHARD_0_URL: own.urls.SHARD_0,
-      SHARD_1_DATABASE_URL: own.urls.SHARD_1,
-      POSTGRES_SHARD_1_URL: own.urls.SHARD_1,
-    };
-    const names = Object.keys(expected);
-    for (const name of names) vi.stubEnv(name, "postgres://inherited");
-    expect(
-      await run((database) => database.configureLocalDatabaseEnv(root)),
-    ).toEqual(own.urls);
-    expect(names.map((name) => process.env[name])).toEqual(
-      Object.values(expected),
-    );
-
+    const urls = () => run((database) => database.databaseUrls(root));
+    expect(await urls()).toEqual(own.urls);
     await rm(ownFile);
-    await expect(
-      run((database) => database.configureLocalDatabaseEnv(root)),
-    ).rejects.toThrow("Run pnpm infra:ensure");
+    await expect(urls()).rejects.toThrow("Run pnpm infra:ensure");
   });
 
   it("shows up in dev doctor, without its password", async () => {

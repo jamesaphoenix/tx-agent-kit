@@ -1,10 +1,5 @@
-import {
-  LocalDoctor,
-  LocalRuntimeLive,
-  ProcessSupervisor,
-  WorktreeState,
-} from "@tx-agent-kit/local-runtime";
-import { Effect, Layer, Stdio } from "effect";
+import { LocalRuntimeLive } from "@tx-agent-kit/local-runtime";
+import { Array as Arr, Effect, Layer, Stdio } from "effect";
 import { CliConfig, Command } from "effect/cli";
 import { authCommand } from "./commands/auth";
 import { contextCommand } from "./commands/context";
@@ -50,16 +45,7 @@ export const CliLiveLayer = Layer.mergeAll(
 
 export const runCliWithArgs = (
   args: readonly string[],
-): Effect.Effect<
-  void,
-  never,
-  | Command.Environment
-  | CliExecution
-  | CliOutputWriter
-  | WorktreeState
-  | LocalDoctor
-  | ProcessSupervisor
-> =>
+): Effect.Effect<void, never, Layer.Success<typeof CliLiveLayer>> =>
   Command.runWith(rootCommand, {
     version: CLI_VERSION,
     renderErrors: false,
@@ -69,7 +55,9 @@ export const runCliWithArgs = (
         const details = formatErrorDetails(error);
         if (!details.silent) {
           const writer = yield* CliOutputWriter;
-          const commandLabel = args.filter((arg) => !arg.startsWith("-")).slice(0, 2).join(" ");
+          const commandLabel = Arr.takeWhile(args, (arg) => !arg.startsWith("-"))
+            .slice(0, 2)
+            .join(" ");
           const humanMode = args.includes("--human") && !args.includes("--json");
           if (humanMode) {
             yield* writer.writeStderr(`Error [${details.code}]: ${details.message}\n`);

@@ -1,8 +1,17 @@
-import { Context, Duration, Effect, FileSystem, Layer, Path, Stream } from "effect";
+import {
+  Context,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  Schedule,
+  Stream,
+} from "effect";
 import type * as PlatformError from "effect/PlatformError";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { Scope } from "effect/Scope";
-import { lock, unlockSync } from "proper-lockfile";
+import { lock } from "proper-lockfile";
 import {
   LocalRuntimeError,
   LockError,
@@ -11,17 +20,8 @@ import {
   causeMessage,
 } from "./errors.ts";
 
-export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
-
-export const resolveShutdownTimeoutMs = (): number => {
-  const configured = Number(
-    process.env.TX_LOCAL_SHUTDOWN_TIMEOUT_MS ??
-      process.env.TX_CLI_SHUTDOWN_TIMEOUT_MS,
-  );
-  return Number.isFinite(configured) && configured > 0
-    ? configured
-    : DEFAULT_SHUTDOWN_TIMEOUT_MS;
-};
+/** How long a process gets to stop by itself. */
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 export interface CommandOutput {
   readonly exitCode: number;
@@ -81,10 +81,10 @@ export interface SupervisedProcess {
 }
 
 export interface FileLockOptions {
+  /** A lock that has not been renewed for this long belongs to a process that died. */
   readonly staleMs?: number | undefined;
+  /** How long to wait for whoever holds it. */
   readonly timeoutMs?: number | undefined;
-  readonly retryDelayMs?: number | undefined;
-  readonly unlockOnProcessExit?: boolean | undefined;
 }
 
 const buildPnpmEnv = (
@@ -120,80 +120,27 @@ const signalProcessGroup = (pid: number, signal: NodeJS.Signals): void => {
   }
 };
 
+/** Held until the scope closes. The library also releases it when the process exits. */
 export const withFileLock = (
-  targetPath: string,
-  options: FileLockOptions = {},
-): Effect.Effect<void, LockError, Scope> => {
-  const staleMs = options.staleMs ?? 10_000;
-  const timeoutMs = options.timeoutMs ?? 60_000;
-  const retryDelayMs = options.retryDelayMs ?? 200;
-  const unlockOnProcessExit = options.unlockOnProcessExit ?? false;
-
-  return Effect.acquireRelease(
-    Effect.gen(function* () {
-      const deadline = Date.now() + timeoutMs;
-      while (true) {
-        const attempt = yield* Effect.tryPromise({
-          try: () =>
-            lock(targetPath, {
-              realpath: false,
-              retries: 0,
-              stale: staleMs,
-            }),
-          catch: (cause) =>
-            new LockError({
-              target: targetPath,
-              code: causeCode(cause),
-              message: causeMessage(cause),
-            }),
-        }).pipe(Effect.result);
-
-        if (attempt._tag === "Success") {
-          const release = attempt.success;
-          let released = false;
-          const onExit = () => {
-            if (released) return;
-            released = true;
-            try {
-              unlockSync(targetPath, { realpath: false });
-            } catch {
-              // Ignore ENOTACQUIRED / ENOENT on abrupt exit.
-            }
-          };
-          if (unlockOnProcessExit) {
-            process.on("exit", onExit);
-          }
-          return {
-            release: () => {
-              if (released) return Promise.resolve();
-              released = true;
-              if (unlockOnProcessExit) {
-                process.removeListener("exit", onExit);
-              }
-              return release();
-            },
-          };
-        }
-
-        const error = attempt.failure;
-        if (error.code !== "ELOCKED" || Date.now() >= deadline) {
-          return yield* error;
-        }
-        yield* Effect.sleep(Duration.millis(retryDelayMs));
-      }
-    }),
-    (acquired) =>
-      Effect.tryPromise({
-        try: () => acquired.release(),
-        catch: (cause) =>
-          new LockError({
-            target: targetPath,
-            code: causeCode(cause),
-            message: causeMessage(cause),
-          }),
-      }).pipe(Effect.ignore),
+  target: string,
+  { staleMs = 10_000, timeoutMs = 60_000 }: FileLockOptions = {},
+): Effect.Effect<void, LockError, Scope> =>
+  Effect.acquireRelease(
+    Effect.tryPromise({
+      try: () => lock(target, { realpath: false, retries: 0, stale: staleMs }),
+      catch: (cause) =>
+        new LockError({ target, code: causeCode(cause), message: causeMessage(cause) }),
+    }).pipe(
+      Effect.retry({
+        while: ({ code }) => code === "ELOCKED",
+        schedule: Schedule.spaced("200 millis").pipe(
+          Schedule.upTo({ duration: timeoutMs }),
+        ),
+      }),
+    ),
+    (release) => Effect.ignore(Effect.tryPromise(() => release())),
+    { interruptible: true },
   ).pipe(Effect.asVoid);
-};
 
 export interface ProcessSupervisorService {
   readonly runCommand: (
@@ -302,8 +249,7 @@ export class ProcessSupervisor extends Context.Service<
         args: readonly string[],
         options: SpawnSupervisedOptions = {},
       ): Effect.Effect<SupervisedProcess, ProcessFailedError, Scope> => {
-        const timeoutMs =
-          options.shutdownTimeoutMs ?? resolveShutdownTimeoutMs();
+        const timeoutMs = options.shutdownTimeoutMs ?? SHUTDOWN_TIMEOUT_MS;
         const stdio = options.stdio ?? "inherit";
         const env = buildPnpmEnv(program, options.env);
         const cmd = ChildProcess.make(program, [...args], {

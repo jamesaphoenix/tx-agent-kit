@@ -1,26 +1,33 @@
 import {
+  operationsById,
   requestTarget,
   type Capability,
   type Operation,
   type RequestFields,
 } from "@tx-agent-kit/application";
 import {
-  LocalDatabase,
-  LocalInfra,
   LocalSeed,
-  ProcessSupervisor,
   WorktreeState,
+  type LocalDatabase,
+  type LocalInfra,
   type LocalPersona,
+  type ProcessSupervisor,
   type ResetLocalOutcome,
-  type SeedPersonaOutcome,
 } from "@tx-agent-kit/local-runtime";
 import type { JsonValue } from "@tx-agent-kit/runtime";
-import { Context, Effect, FileSystem, Layer, Path, Schema } from "effect";
-import { HttpClient } from "effect/http";
-import { findCliOperationById } from "./catalog";
+import {
+  Context,
+  Effect,
+  Layer,
+  Schema,
+  type FileSystem,
+  type Path,
+} from "effect";
+import type { HttpClient } from "effect/http";
 import { CliCommandError, type CliFailure } from "./errors";
 import { drainLocalJobs } from "./jobs";
-import { resetLocal, seedLocalPersonas, withLocal } from "./local";
+import { seedLocalPersonas } from "./local/personas";
+import { withLocal } from "./local/session";
 import {
   loginProfileWithDeviceFlow,
   loginProfileWithTokenEnv,
@@ -28,10 +35,17 @@ import {
 import { deleteCliProfile, readCliProfile } from "./profiles";
 import { executeRemoteOperation, fetchRemoteCapabilities } from "./transport";
 
+export interface SeededPersona {
+  readonly persona: LocalPersona;
+  readonly email: string;
+  readonly organization: string;
+  readonly workspace: string;
+}
+
 export interface CliExecutionService {
   readonly discoverCapabilities: (options: {
     readonly profile?: string | undefined;
-    readonly persona: string;
+    readonly persona: LocalPersona;
     readonly tenantId?: string | undefined;
     readonly workspaceId?: string | undefined;
   }) => Effect.Effect<readonly Capability[], CliFailure>;
@@ -40,7 +54,7 @@ export interface CliExecutionService {
     rawInput: RequestFields,
     options: {
       readonly profile?: string | undefined;
-      readonly persona: string;
+      readonly persona: LocalPersona;
       readonly yes: boolean;
       readonly dryRun: boolean;
     },
@@ -48,7 +62,7 @@ export interface CliExecutionService {
   readonly seedPersonas: (
     root: string,
     personas: readonly LocalPersona[],
-  ) => Effect.Effect<readonly SeedPersonaOutcome[], CliFailure>;
+  ) => Effect.Effect<readonly SeededPersona[], CliFailure>;
   readonly resetLocal: (
     root: string,
     confirmed: boolean,
@@ -56,22 +70,19 @@ export interface CliExecutionService {
   readonly setContext: (
     root: string,
     options: {
-      readonly persona: string;
+      readonly persona: LocalPersona;
       readonly tenantId?: string | undefined;
       readonly workspaceId?: string | undefined;
     },
   ) => Effect.Effect<
-    {
-      readonly organization: string | null;
-      readonly workspace: string | null;
-    },
+    { readonly organization: string; readonly workspace: string },
     CliFailure
   >;
   readonly drainJobs: (
     root: string,
     options: {
       readonly profile?: string | undefined;
-      readonly persona: string;
+      readonly persona: LocalPersona;
       readonly tenantId?: string | undefined;
       readonly yes: boolean;
       readonly dryRun: boolean;
@@ -122,66 +133,43 @@ export class CliExecution extends Context.Service<
     this,
     Effect.gen(function* () {
       const state = yield* WorktreeState;
-      const infra = yield* LocalInfra;
-      const database = yield* LocalDatabase;
       const seed = yield* LocalSeed;
-      const processes = yield* ProcessSupervisor;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const http = yield* HttpClient.HttpClient;
-
-      const runtimeServices = Context.empty().pipe(
-        Context.add(WorktreeState, state),
-        Context.add(LocalInfra, infra),
-        Context.add(LocalDatabase, database),
-        Context.add(LocalSeed, seed),
-        Context.add(ProcessSupervisor, processes),
-        Context.add(FileSystem.FileSystem, fs),
-        Context.add(Path.Path, path),
-        Context.add(HttpClient.HttpClient, http),
-      );
-
-      const ensureOwnerBeforePersona = (
-        root: string,
-        persona: string,
-      ): Effect.Effect<void, CliFailure> =>
-        persona !== "owner"
-          ? withLocal(root, "owner", () => Effect.void).pipe(
-              Effect.provide(runtimeServices),
-            )
-          : Effect.void;
+      const services = yield* Effect.context<
+        | WorktreeState
+        | LocalInfra
+        | LocalDatabase
+        | LocalSeed
+        | ProcessSupervisor
+        | FileSystem.FileSystem
+        | Path.Path
+        | HttpClient.HttpClient
+      >();
 
       const discoverCapabilities: CliExecutionService["discoverCapabilities"] =
         (options) =>
           Effect.gen(function* () {
             if (options.profile !== undefined) {
               const profile = yield* readCliProfile(options.profile).pipe(
-                Effect.provide(runtimeServices),
+                Effect.provide(services),
               );
               return yield* fetchRemoteCapabilities(profile, {
                 tenantId: options.tenantId,
                 workspaceId: options.workspaceId,
-              }).pipe(Effect.provide(runtimeServices));
+              }).pipe(Effect.provide(services));
             }
             const root = yield* state.repositoryRoot();
-            yield* ensureOwnerBeforePersona(root, options.persona);
             return yield* withLocal(root, options.persona, (local) =>
-              local.app
-                .execute(
-                  "getCapabilities",
-                  {
-                    tenantId: options.tenantId ?? local.context.tenantId,
-                    workspaceId:
-                      options.workspaceId ?? local.context.workspaceId,
-                  },
-                  local.actor,
-                )
+              local
+                .execute("getCapabilities", {
+                  tenantId: options.tenantId ?? local.login.tenantId,
+                  workspaceId: options.workspaceId ?? local.login.workspaceId,
+                })
                 .pipe(
                   Effect.map((items) =>
                     items.filter((item) => item.surfaces.includes("cli")),
                   ),
                 ),
-            ).pipe(Effect.provide(runtimeServices));
+            ).pipe(Effect.provide(services));
           });
 
       const executeOperation: CliExecutionService["executeOperation"] = (
@@ -203,7 +191,7 @@ export class CliExecution extends Context.Service<
           }
           if (options.profile !== undefined) {
             const profile = yield* readCliProfile(options.profile).pipe(
-              Effect.provide(runtimeServices),
+              Effect.provide(services),
             );
             if (options.dryRun) {
               const target = yield* Effect.fromResult(
@@ -225,11 +213,10 @@ export class CliExecution extends Context.Service<
               profile.token,
               operation,
               rawInput,
-            ).pipe(Effect.provide(runtimeServices));
+            ).pipe(Effect.provide(services));
           }
 
           const root = yield* state.repositoryRoot();
-          yield* ensureOwnerBeforePersona(root, options.persona);
           return yield* withLocal(root, options.persona, (local) =>
             Effect.gen(function* () {
               const payload: Record<string, JsonValue | undefined> = {
@@ -237,13 +224,13 @@ export class CliExecution extends Context.Service<
               };
               const fields = operation.input.fields;
               if ("tenantId" in fields && payload.tenantId === undefined) {
-                payload.tenantId = local.context.tenantId;
+                payload.tenantId = local.login.tenantId;
               }
               if (
                 "workspaceId" in fields &&
                 payload.workspaceId === undefined
               ) {
-                payload.workspaceId = local.context.workspaceId;
+                payload.workspaceId = local.login.workspaceId;
               }
               if (options.dryRun) {
                 const preview: JsonValue = {
@@ -253,94 +240,51 @@ export class CliExecution extends Context.Service<
                 };
                 return preview;
               }
-              const result = yield* local.app.execute(
-                operation.id,
-                payload,
-                local.actor,
-              );
+              const result = yield* local.execute(operation.id, payload);
               return yield* toJsonOutput(operation.id, result);
             }),
-          ).pipe(Effect.provide(runtimeServices));
+          ).pipe(Effect.provide(services));
         });
 
       const seedPersonas: CliExecutionService["seedPersonas"] = (
         root,
         personas,
-      ) => seedLocalPersonas(root, personas).pipe(Effect.provide(runtimeServices));
-
-      const resetLocalState: CliExecutionService["resetLocal"] = (
-        root,
-        confirmed,
-      ) => resetLocal(root, confirmed).pipe(Effect.provide(runtimeServices));
+      ) => seedLocalPersonas(root, personas).pipe(Effect.provide(services));
 
       const setContext: CliExecutionService["setContext"] = (root, options) =>
-        Effect.gen(function* () {
-          yield* ensureOwnerBeforePersona(root, options.persona);
-          return yield* withLocal(root, options.persona, (local) =>
-            Effect.gen(function* () {
-              if (options.tenantId !== undefined) {
-                yield* local.app.execute(
-                  "listWorkspaces",
-                  { tenantId: options.tenantId },
-                  local.actor,
-                );
-                local.context.tenantId = options.tenantId;
-              }
-              if (options.workspaceId !== undefined) {
-                yield* local.app.execute(
-                  "getWorkspace",
-                  {
-                    tenantId: local.context.tenantId,
-                    id: options.workspaceId,
-                  },
-                  local.actor,
-                );
-                local.context.workspaceId = options.workspaceId;
-              }
-              yield* local.save();
-              return {
-                organization: local.context.tenantId ?? null,
-                workspace: local.context.workspaceId ?? null,
-              };
-            }),
-          ).pipe(Effect.provide(runtimeServices));
-        });
+        withLocal(root, options.persona, ({ execute, login }) =>
+          Effect.gen(function* () {
+            const { tenantId = login.tenantId } = options;
+            // A new organization starts at its first workspace.
+            const workspaceId =
+              options.workspaceId ??
+              (tenantId === login.tenantId
+                ? login.workspaceId
+                : (yield* execute("listWorkspaces", { tenantId }))[0]?.id);
+            // Fails unless this persona may use the workspace.
+            const { id } = yield* execute("getWorkspace", { tenantId, id: workspaceId });
+            yield* seed.writePersonaContext(root, options.persona, {
+              ...login,
+              tenantId,
+              workspaceId: id,
+            });
+            return { organization: tenantId, workspace: id };
+          }),
+        ).pipe(Effect.provide(services));
 
       const drainJobs: CliExecutionService["drainJobs"] = (root, options) =>
-        Effect.gen(function* () {
-          const drainOp = findCliOperationById("drainJobs");
-          if (options.profile !== undefined) {
-            if (!drainOp) {
-              return yield* new CliCommandError({
-                  code: "UNKNOWN_OPERATION",
-                  message: "Operation drainJobs is not available.",
-                });
-            }
-            return yield* executeOperation(
-              drainOp,
-              options.tenantId !== undefined
-                ? { tenantId: options.tenantId }
-                : {},
-              {
-                profile: options.profile,
-                persona: options.persona,
-                yes: options.yes,
-                dryRun: options.dryRun,
-              },
-            );
-          }
-
-          yield* ensureOwnerBeforePersona(root, options.persona);
-          return yield* withLocal(root, options.persona, (local) =>
-            Effect.gen(function* () {
-              const tenantId = options.tenantId ?? local.context.tenantId ?? "";
-              const { app, env, actor } = local;
-              return yield* env
-                ? drainLocalJobs({ app, env, actor, tenantId })
-                : app.execute("drainJobs", { tenantId }, actor);
-            }),
-          ).pipe(Effect.provide(runtimeServices));
-        });
+        options.profile !== undefined || options.dryRun
+          ? executeOperation(
+              operationsById.drainJobs,
+              { tenantId: options.tenantId },
+              options,
+            )
+          : withLocal(root, options.persona, ({ execute, login, env }) => {
+              const { tenantId = login.tenantId } = options;
+              return env
+                ? drainLocalJobs({ execute, env, tenantId })
+                : execute("drainJobs", { tenantId });
+            }).pipe(Effect.provide(services));
 
       const loginProfile: CliExecutionService["loginProfile"] = (options) =>
         options.tokenEnv !== undefined
@@ -348,14 +292,14 @@ export class CliExecution extends Context.Service<
               options.profile,
               options.url,
               options.tokenEnv,
-            ).pipe(Effect.provide(runtimeServices))
+            ).pipe(Effect.provide(services))
           : loginProfileWithDeviceFlow(options.profile, options.url).pipe(
-              Effect.provide(runtimeServices),
+              Effect.provide(services),
             );
 
       const logoutProfile: CliExecutionService["logoutProfile"] = (profile) =>
         deleteCliProfile(profile).pipe(
-          Effect.provide(runtimeServices),
+          Effect.provide(services),
           Effect.as({ profile, loggedOut: true as const }),
         );
 
@@ -363,7 +307,7 @@ export class CliExecution extends Context.Service<
         discoverCapabilities,
         executeOperation,
         seedPersonas,
-        resetLocal: resetLocalState,
+        resetLocal: seed.resetLocalState,
         setContext,
         drainJobs,
         loginProfile,

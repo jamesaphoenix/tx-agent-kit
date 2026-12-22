@@ -1,5 +1,14 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { localSettings, readDatabaseUrls, readSettings } from "./settings";
+import {
+  DatabaseVariables,
+  SettingsSchema,
+  TemporalVariables,
+  localSettings,
+  readDatabaseUrls,
+  readSettings,
+} from "./settings";
 
 const deployed = {
   NODE_ENV: "production",
@@ -80,4 +89,38 @@ describe("readDatabaseUrls", () => {
     expect(read).toThrow("POSTGRES_SHARD_1_URL");
     expect(read).not.toThrow("POSTGRES_SHARD_0_URL");
   });
+});
+
+// `op inject` and `op run` only pass on what a template lists, so a setting that is missing there
+// can never be set.
+it.each([
+  ".env.example",
+  "deploy/env/staging.env.template",
+  "deploy/env/prod.env.template",
+])("%s lists every setting", async (path) => {
+  const template = await readFile(
+    resolve(import.meta.dirname, "../../..", path),
+    "utf8",
+  );
+  const listed = Array.from(template.matchAll(/^(?:# )?([A-Z][A-Z0-9_]*)=/gm), ([, name]) => name);
+  const setElsewhere = [
+    // The Dockerfile and the compose files.
+    "ASSETS_DIR",
+    "RELEASE_COMMIT",
+    "OTEL_SERVICE_NAME",
+    "OTEL_SERVICE_VERSION",
+    // pnpm dev.
+    "WORKTREE_ID",
+    ...(path === ".env.example" ? [] : ["LOCAL_EXTERNAL_EFFECTS", "SENTRY_SPOTLIGHT"]),
+  ];
+  const settings = [
+    SettingsSchema,
+    DatabaseVariables,
+    ...TemporalVariables.members,
+  ].flatMap(({ fields }) => Object.keys(fields));
+  expect(
+    [...new Set(settings)].filter(
+      (name) => !listed.includes(name) && !setElsewhere.includes(name),
+    ),
+  ).toEqual([]);
 });

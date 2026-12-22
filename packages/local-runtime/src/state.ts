@@ -26,80 +26,56 @@ import { commandOutput } from "./process.ts";
 
 export const DEFAULT_API_PORT = 4000;
 export const DEFAULT_WEB_PORT = 3310;
-export const DEFAULT_DISPATCHER_PORT = 14311;
 export const DEFAULT_DEVTOOLS_MCP_PORT = 4774;
 
-export const devtoolsMcpUrlForPort = (port: number): string =>
-  `http://127.0.0.1:${port}/mcp`;
-
+const Port = Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65535 }));
 export const WorktreePortsSchema = Schema.Struct({
-  api: Schema.Int,
-  web: Schema.Int,
-  dispatcher: Schema.Int,
-  devtoolsMcp: Schema.optional(Schema.Int),
+  api: Port,
+  web: Port,
+  devtoolsMcp: Port,
 });
 export type WorktreePorts = typeof WorktreePortsSchema.Type;
 
+/** Where the processes of a worktree with these ports listen. */
+export const worktreeUrls = ({ api, web, devtoolsMcp }: WorktreePorts) => ({
+  apiUrl: `http://127.0.0.1:${api}`,
+  webUrl: `http://localhost:${web}`,
+  devtoolsMcpUrl: `http://127.0.0.1:${devtoolsMcp}/mcp`,
+});
+
+/** state/worktree.json: what belongs to this checkout and to no other. */
 export const WorktreeContextSchema = Schema.Struct({
   version: Schema.Literal(1),
   id: Schema.String,
   project: Schema.String,
   root: Schema.String,
   primary: Schema.String,
-  prefix: Schema.String,
+  /** The Postgres schema in each of the three databases. */
   schema: Schema.String,
   token: Schema.String,
   ports: WorktreePortsSchema,
 });
 export type WorktreeContext = typeof WorktreeContextSchema.Type;
 
+/** The settings that the API, the worker and the CLI of a worktree run with. */
+export const worktreeSettings = (context: WorktreeContext, authSecret: string) => ({
+  ENVIRONMENT: "local" as const,
+  APP_URL: worktreeUrls(context.ports).webUrl,
+  AUTH_SECRET: authSecret,
+  DEFAULT_SHARD: "shard-0",
+  WORKTREE_ID: context.id,
+  ENABLED_MODULES: process.env.ENABLED_MODULES ?? "",
+  SYSTEM_ADMIN_EMAILS: process.env.SYSTEM_ADMIN_EMAILS ?? "",
+});
+
+/** state/runtime.json: exists while `pnpm dev` runs in this checkout. */
 export const DevelopmentRuntimeSchema = Schema.Struct({
-  version: Schema.optional(Schema.Literal(1)),
   root: Schema.String,
   pid: Schema.Int,
-  worktreeId: Schema.optional(Schema.String),
-  api: Schema.String,
-  web: Schema.String,
-  apiUrl: Schema.optional(Schema.String),
-  webUrl: Schema.optional(Schema.String),
-  startedAt: Schema.optional(Schema.String),
-  devtoolsMcpPort: Schema.optional(Schema.Int),
-  devtoolsMcpUrl: Schema.optional(Schema.String),
-  dbSchema: Schema.optional(Schema.String),
-  postgresUrls: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  workers: Schema.optional(Schema.Array(Schema.String)),
+  startedAt: Schema.String,
+  services: Schema.Array(Schema.String),
 });
 export type DevelopmentRuntime = typeof DevelopmentRuntimeSchema.Type;
-
-export const ExecutionEnvironmentSchema = Schema.Struct({
-  address: Schema.String,
-  namespace: Schema.String,
-  tls: Schema.Boolean,
-  auth: Schema.Literals(["none", "api-key", "mtls"]),
-  dispatcherUrl: Schema.String,
-  apiUrl: Schema.String,
-  queuePrefix: Schema.String,
-  recoverySeconds: Schema.Number,
-});
-
-export const ExecutionConfigurationSchema = Schema.Struct({
-  version: Schema.Literal(1),
-  temporal: Schema.NullOr(Schema.Boolean),
-  environments: Schema.Record(Schema.String, ExecutionEnvironmentSchema),
-});
-export type ExecutionConfiguration = typeof ExecutionConfigurationSchema.Type;
-
-export const ObservabilityEnvironmentSchema = Schema.Struct({
-  mode: Schema.Literals(["console", "local", "gcp", "off"]),
-  endpoint: Schema.optional(Schema.String),
-});
-
-export const ObservabilityConfigurationSchema = Schema.Struct({
-  version: Schema.Literal(1),
-  environments: Schema.Record(Schema.String, ObservabilityEnvironmentSchema),
-});
-export type ObservabilityConfiguration =
-  typeof ObservabilityConfigurationSchema.Type;
 
 export interface RepositoryIdentity {
   readonly root: string;
@@ -110,7 +86,6 @@ export interface RepositoryIdentity {
 
 export interface PublicWorktreeContext {
   readonly id: string;
-  readonly prefix: string;
   readonly schema: string;
   readonly ports: WorktreePorts;
 }
@@ -154,14 +129,6 @@ export const redactDatabaseUrlsInText = (text: string): string =>
     .replace(/\bpostgres(?:ql)?:\/\/[^\s"'`)>,;]+/gi, redactPostgresUrlToken)
     .replace(LIBPQ_PASSWORD_RE, "$1***");
 
-const redactRuntime = (runtime: DevelopmentRuntime): DevelopmentRuntime =>
-  runtime.postgresUrls
-    ? {
-        ...runtime,
-        postgresUrls: redactDatabaseUrls(runtime.postgresUrls),
-      }
-    : runtime;
-
 export const worktreeSuffix = (root: string): string =>
   createHash("sha256").update(root).digest("hex").slice(0, 10);
 
@@ -169,7 +136,6 @@ export const publicWorktreeContext = (
   context: WorktreeContext,
 ): PublicWorktreeContext => ({
   id: context.id,
-  prefix: context.prefix,
   schema: context.schema,
   ports: context.ports,
 });
@@ -217,41 +183,26 @@ export const availablePort = (
     });
   });
 
-const isValidLoopbackApi = (urlText: string): boolean => {
-  try {
-    return new URL(urlText).hostname === "127.0.0.1";
-  } catch {
-    return false;
-  }
-};
+const NOT_THIS_CHECKOUT =
+  "Invalid worktree resource ownership; do not copy state between checkouts. Delete state/worktree.json to set this one up again";
 
 const validateWorktreeContext = (
   value: WorktreeContext,
   identity: RepositoryIdentity,
 ): Effect.Effect<WorktreeContext, WorktreeOwnershipError> => {
   const valid =
-    value.version === 1 &&
     value.root === identity.root &&
     value.primary === identity.primary &&
     value.project === identity.project &&
     /^[a-f0-9]{24}$/.test(value.id) &&
     value.schema === `wt_${value.id}` &&
-    value.prefix === `tx-${identity.project}-${value.id}` &&
-    /^[a-f0-9]{64}$/.test(value.token) &&
-    [value.ports.api, value.ports.web, value.ports.dispatcher].every(
-      (port) => Number.isInteger(port) && port >= 1024 && port <= 65535,
-    ) &&
-    (value.ports.devtoolsMcp === undefined ||
-      (Number.isInteger(value.ports.devtoolsMcp) &&
-        value.ports.devtoolsMcp >= 1024 &&
-        value.ports.devtoolsMcp <= 65535));
+    /^[a-f0-9]{64}$/.test(value.token);
   return valid
     ? Effect.succeed(value)
     : Effect.fail(
         new WorktreeOwnershipError({
           root: identity.root,
-          message:
-            "Invalid worktree resource ownership; do not copy state between checkouts",
+          message: NOT_THIS_CHECKOUT,
         }),
       );
 };
@@ -263,12 +214,6 @@ export interface WorktreeStateService {
   readonly repositoryIdentity: (
     root: string,
   ) => Effect.Effect<RepositoryIdentity, LocalRuntimeError>;
-  readonly readExecutionConfiguration: (
-    root: string,
-  ) => Effect.Effect<ExecutionConfiguration, LocalRuntimeError>;
-  readonly readObservabilityConfiguration: (
-    root: string,
-  ) => Effect.Effect<ObservabilityConfiguration, LocalRuntimeError>;
   readonly readActiveRuntime: (
     root: string,
   ) => Effect.Effect<Option.Option<DevelopmentRuntime>, never>;
@@ -375,38 +320,6 @@ export class WorktreeState extends Context.Service<
           };
         });
 
-      const readExecutionConfiguration = (
-        root: string,
-      ): Effect.Effect<ExecutionConfiguration, LocalRuntimeError> =>
-        Effect.gen(function* () {
-          const filePath = path.join(root, "execution.config.json");
-          const raw = yield* readFileIfExists(fs, filePath);
-          if (Option.isNone(raw)) {
-            return { version: 1 as const, temporal: null, environments: {} };
-          }
-          return yield* decodeJsonText(
-            ExecutionConfigurationSchema,
-            raw.value,
-            "execution.config.json",
-          );
-        });
-
-      const readObservabilityConfiguration = (
-        root: string,
-      ): Effect.Effect<ObservabilityConfiguration, LocalRuntimeError> =>
-        Effect.gen(function* () {
-          const filePath = path.join(root, "observability.config.json");
-          const raw = yield* readFileIfExists(fs, filePath);
-          if (Option.isNone(raw)) {
-            return { version: 1 as const, environments: {} };
-          }
-          return yield* decodeJsonText(
-            ObservabilityConfigurationSchema,
-            raw.value,
-            "observability.config.json",
-          );
-        });
-
       const readActiveRuntime = (
         root: string,
       ): Effect.Effect<Option.Option<DevelopmentRuntime>, never> =>
@@ -419,15 +332,9 @@ export class WorktreeState extends Context.Service<
             raw.value,
             "state/runtime.json",
           );
-          const apiTarget = runtime.apiUrl ?? runtime.api;
-          if (
-            runtime.root !== root ||
-            !isProcessAlive(runtime.pid) ||
-            !isValidLoopbackApi(apiTarget)
-          ) {
-            return Option.none<DevelopmentRuntime>();
-          }
-          return Option.some(redactRuntime(runtime));
+          return runtime.root === root && isProcessAlive(runtime.pid)
+            ? Option.some(runtime)
+            : Option.none<DevelopmentRuntime>();
         }).pipe(
           Effect.catch(() => Effect.succeed(Option.none<DevelopmentRuntime>())),
         );
@@ -441,7 +348,7 @@ export class WorktreeState extends Context.Service<
           path.join(root, "state"),
           "runtime.json",
           DevelopmentRuntimeSchema,
-          redactRuntime(runtime),
+          runtime,
         );
 
       const removeActiveRuntime = (
@@ -502,8 +409,7 @@ export class WorktreeState extends Context.Service<
               () =>
                 new WorktreeOwnershipError({
                   root: identity.root,
-                  message:
-                    "Invalid worktree resource ownership; do not copy state between checkouts",
+                  message: NOT_THIS_CHECKOUT,
                 }),
             ),
           );
@@ -526,8 +432,6 @@ export class WorktreeState extends Context.Service<
       return {
         repositoryRoot,
         repositoryIdentity,
-        readExecutionConfiguration,
-        readObservabilityConfiguration,
         readActiveRuntime,
         writeActiveRuntime,
         removeActiveRuntime,
@@ -559,6 +463,3 @@ export const readWorktreeContext = (root: string) =>
   runState((state) =>
     state.readWorktreeContext(root).pipe(Effect.map(Option.getOrUndefined)),
   );
-
-export const assertWorktreeAvailable = (root: string) =>
-  runState((state) => state.assertWorktreeAvailable(root));

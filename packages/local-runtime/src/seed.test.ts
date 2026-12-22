@@ -85,8 +85,8 @@ describe("LocalSeed.resetLocalState", () => {
       JSON.stringify({
         root,
         pid: process.pid,
-        api: "http://127.0.0.1:4000",
-        web: "http://localhost:3310",
+        startedAt: "2026-12-22T09:00:00.000Z",
+        services: ["api"],
       }),
     );
     await expect(

@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
 import {
   Context,
-  Duration,
   Effect,
   FileSystem,
   Layer,
   Option,
   Path,
+  Schedule,
   Schema,
 } from "effect";
 import { assertLocalEndpoint } from "@tx-agent-kit/runtime";
@@ -16,7 +16,6 @@ import {
   ProcessFailedError,
   ReadinessTimeoutError,
   WorktreeOwnershipError,
-  causeMessage,
   isPlatformNotFound,
 } from "./errors.ts";
 import {
@@ -28,7 +27,6 @@ import {
 import {
   DEFAULT_API_PORT,
   DEFAULT_DEVTOOLS_MCP_PORT,
-  DEFAULT_DISPATCHER_PORT,
   DEFAULT_WEB_PORT,
   WorktreeContextSchema,
   WorktreeState,
@@ -55,11 +53,10 @@ export interface LocalInfraService {
     WorktreeContext,
     WorktreeOwnershipError | LockError | LocalRuntimeError
   >;
+  /** Waits until this worktree's API answers at the address. */
   readonly waitForLocalEndpoint: (
     url: string,
     worktreeId: string,
-    timeoutMs?: number,
-    path?: string,
   ) => Effect.Effect<void, ReadinessTimeoutError>;
   /** Registers this worktree and brings its database up to date. */
   readonly ensureLocalInfra: (
@@ -109,11 +106,7 @@ export class LocalInfra extends Context.Service<
             yield* makePrivateDirectory(fs, identity.shared);
             const guard = path.join(identity.shared, `${name}.guard`);
             yield* touchGuardFile(guard);
-            yield* withFileLock(guard, {
-              staleMs: 30_000,
-              timeoutMs: 60_000,
-              retryDelayMs: 150,
-            });
+            yield* withFileLock(guard, { staleMs: 30_000 });
             return yield* action(identity);
           }),
         );
@@ -186,21 +179,17 @@ export class LocalInfra extends Context.Service<
                   WorktreeContextSchema,
                   context,
                 );
-              const existing = Option.getOrUndefined(
-                yield* state.readWorktreeContext(root),
+              const existing = yield* state.readWorktreeContext(root);
+              if (Option.isSome(existing)) {
+                yield* register(existing.value);
+                return existing.value;
+              }
+
+              const used = new Set(
+                (yield* registeredContexts(root)).flatMap(({ ports }) =>
+                  Object.values(ports),
+                ),
               );
-              if (existing?.ports.devtoolsMcp !== undefined) {
-                yield* register(existing);
-                return existing;
-              }
-              const contexts = yield* registeredContexts(root);
-              const used = new Set<number>();
-              for (const { ports } of existing ? [...contexts, existing] : contexts) {
-                used.add(ports.api);
-                used.add(ports.web);
-                used.add(ports.dispatcher);
-                if (ports.devtoolsMcp !== undefined) used.add(ports.devtoolsMcp);
-              }
               const allocate = (preferred: number) =>
                 Effect.gen(function* () {
                   let candidate = preferred;
@@ -212,34 +201,20 @@ export class LocalInfra extends Context.Service<
                   used.add(port);
                   return port;
                 });
-
-              if (existing) {
-                // Older worktrees have no DevTools port yet.
-                const devtoolsMcp = yield* allocate(DEFAULT_DEVTOOLS_MCP_PORT);
-                const upgraded: WorktreeContext = {
-                  ...existing,
-                  ports: { ...existing.ports, devtoolsMcp },
-                };
-                yield* state.writeWorktreeContext(identity.root, upgraded);
-                yield* register(upgraded);
-                return upgraded;
-              }
-
               const id = randomBytes(12).toString("hex");
-              const api = yield* allocate(DEFAULT_API_PORT);
-              const web = yield* allocate(DEFAULT_WEB_PORT);
-              const dispatcher = yield* allocate(DEFAULT_DISPATCHER_PORT);
-              const devtoolsMcp = yield* allocate(DEFAULT_DEVTOOLS_MCP_PORT);
               const value: WorktreeContext = {
                 version: 1,
                 id,
                 project: identity.project,
                 root: identity.root,
                 primary: identity.primary,
-                prefix: `tx-${identity.project}-${id}`,
                 schema: `wt_${id}`,
                 token: randomBytes(32).toString("hex"),
-                ports: { api, web, dispatcher, devtoolsMcp },
+                ports: {
+                  api: yield* allocate(DEFAULT_API_PORT),
+                  web: yield* allocate(DEFAULT_WEB_PORT),
+                  devtoolsMcp: yield* allocate(DEFAULT_DEVTOOLS_MCP_PORT),
+                },
               };
               yield* state.writeWorktreeContext(identity.root, value);
               yield* register(value);
@@ -248,33 +223,19 @@ export class LocalInfra extends Context.Service<
           );
         });
 
-      const waitForLocalEndpoint = (
-        url: string,
-        worktreeId: string,
-        timeoutMs = 45_000,
-        endpointPath = "/api/health",
-      ): Effect.Effect<void, ReadinessTimeoutError> =>
-        Effect.gen(function* () {
-          const deadline = Date.now() + timeoutMs;
-          while (Date.now() < deadline) {
-            const check = yield* Effect.tryPromise({
-              try: () => assertLocalEndpoint(url, worktreeId, endpointPath),
-              catch: (cause) =>
-                new ReadinessTimeoutError({
-                  label: "local-endpoint",
-                  url,
-                  message: causeMessage(cause),
-                }),
-            }).pipe(Effect.result);
-            if (check._tag === "Success") return;
-            yield* Effect.sleep(Duration.millis(200));
-          }
-          return yield* new ReadinessTimeoutError({
-            label: "local-endpoint",
-            url,
-            message: `Development API at ${url} did not become ready within ${timeoutMs}ms.`,
-          });
-        });
+      const waitForLocalEndpoint = (url: string, worktreeId: string) =>
+        Effect.tryPromise(() => assertLocalEndpoint(url, worktreeId)).pipe(
+          Effect.retry(Schedule.spaced("200 millis")),
+          Effect.timeout("45 seconds"),
+          Effect.mapError(
+            () =>
+              new ReadinessTimeoutError({
+                label: "local-endpoint",
+                url,
+                message: `Development API at ${url} did not become ready within 45 seconds.`,
+              }),
+          ),
+        );
 
       const ensureLocalInfra = (
         root: string,

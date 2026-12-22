@@ -1,3 +1,4 @@
+import type { LocalPersona } from "@tx-agent-kit/local-runtime";
 import { Context, Effect, Layer, Option } from "effect";
 
 export const CLI_VERSION = "0.1.0";
@@ -29,7 +30,7 @@ export interface SharedCliOptions {
   readonly org: Option.Option<string>;
   readonly workspace: Option.Option<string>;
   readonly profile: Option.Option<string>;
-  readonly persona: string;
+  readonly persona: LocalPersona;
   readonly yes: boolean;
   readonly dryRun: boolean;
 }

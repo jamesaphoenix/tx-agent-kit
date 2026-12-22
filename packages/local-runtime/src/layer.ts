@@ -1,6 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { ProjectChoices } from "./choices.ts";
 import { LocalDatabase } from "./database.ts";
 import { DevRuntime } from "./dev.ts";
 import { LocalDoctor } from "./doctor.ts";
@@ -13,7 +14,9 @@ import { WorktreeState } from "./state.ts";
 export const LocalServicesLive = LocalSeed.Live.pipe(
   Layer.provideMerge(LocalDatabase.Live),
   Layer.provideMerge(LocalInfra.Live),
-  Layer.provideMerge(Layer.mergeAll(WorktreeState.Live, ProcessSupervisor.Live)),
+  Layer.provideMerge(
+    Layer.mergeAll(WorktreeState.Live, ProjectChoices.Live, ProcessSupervisor.Live),
+  ),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)),
 );
 

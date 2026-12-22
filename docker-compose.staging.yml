@@ -64,7 +64,6 @@ services:
       OTEL_SERVICE_VERSION: ${RELEASE_COMMIT:-dev}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
       OTEL_ALLOW_INSECURE_INTERNAL: 'true'
-      OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-otlp}
     ports:
       - '${API_PORT:-4000}:4000'
     depends_on:
@@ -93,7 +92,6 @@ services:
       OTEL_SERVICE_VERSION: ${RELEASE_COMMIT:-dev}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
       OTEL_ALLOW_INSECURE_INTERNAL: 'true'
-      OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-otlp}
     depends_on:
       api:
         condition: service_healthy

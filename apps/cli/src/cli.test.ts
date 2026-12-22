@@ -1,45 +1,41 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readdir, realpath, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { Effect, Layer, Option, Schema, Stdio, Stream, Terminal } from "effect";
+import {
+  Effect,
+  Layer,
+  Option,
+  Queue,
+  Schema,
+  Stdio,
+  Stream,
+  Terminal,
+  type Cause,
+} from "effect";
+import { TerminalCapabilities } from "effect/cli";
 import {
   LocalRuntimeLive,
-  LocalServicesLive,
-  LockError,
-  ProcessSupervisor,
   WorktreeState,
-  repositoryIdentity,
-  sharedPostgresContainerName,
+  ensureWorktreeContext,
   type LocalPersona,
-  type ProcessSupervisorService,
-  type WorktreeStateService,
 } from "@tx-agent-kit/local-runtime";
 import type {
   Capability,
   Operation,
 } from "@tx-agent-kit/application";
 import type { JsonValue } from "@tx-agent-kit/runtime";
-import { env as testEnv } from "@tx-agent-kit/runtime/testing";
 import { CliConfigLayer, runCliWithArgs } from "./cli";
 import { CliCommandError } from "./errors";
 import { CliExecution, type CliExecutionService } from "./execution";
 import { CliOutputWriter } from "./output";
-import {
-  consumeDisposeTimedOut,
-  disposeWithTimeout,
-  orderSeedPersonas,
-  seedLocalPersonas,
-  type SeedApplication,
-} from "./local";
 
 interface RecordedCalls {
   seedCalls: Array<{ root: string; personas: readonly LocalPersona[] }>;
   discoverCalls: Array<{
     profile?: string | undefined;
-    persona: string;
+    persona: LocalPersona;
     tenantId?: string | undefined;
     workspaceId?: string | undefined;
   }>;
@@ -47,7 +43,7 @@ interface RecordedCalls {
     operationId: string;
     input: Record<string, JsonValue | undefined>;
     profile?: string | undefined;
-    persona: string;
+    persona: LocalPersona;
     yes: boolean;
     dryRun: boolean;
   }>;
@@ -60,7 +56,7 @@ interface RecordedCalls {
   drainCalls: Array<{
     root: string;
     profile?: string | undefined;
-    persona: string;
+    persona: LocalPersona;
     tenantId?: string | undefined;
   }>;
 }
@@ -78,6 +74,8 @@ const makeTestHarness = (
     readonly capabilities?: readonly Capability[] | undefined;
     readonly executeResult?: JsonValue | undefined;
     readonly executeError?: CliCommandError | undefined;
+    /** What a person at a terminal presses. Without it nobody is there to ask. */
+    readonly keys?: readonly string[] | undefined;
   } = {},
 ) => {
   const stdoutChunks: string[] = [];
@@ -209,18 +207,35 @@ const makeTestHarness = (
         })
       : Layer.empty;
 
-  const terminalOverride = Layer.succeed(
-    Terminal.Terminal,
-    Terminal.make({
-      columns: Effect.succeed(100),
-      rows: Effect.succeed(30),
-      size: Effect.die("unused"),
-      readInput: Effect.die("unused"),
-      readLine: Effect.die("unused"),
-      display: (text) =>
-        Effect.sync(() => {
-          stdoutChunks.push(text);
-        }),
+  const terminalOverride = Layer.mergeAll(
+    Layer.effect(
+      Terminal.Terminal,
+      Effect.gen(function* () {
+        const input = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
+        yield* Queue.offerAll(
+          input,
+          (options.keys ?? []).map((name) => ({
+            input: Option.some(name),
+            key: { name, ctrl: false, meta: false, shift: false },
+          })),
+        );
+        return Terminal.make({
+          columns: Effect.succeed(100),
+          rows: Effect.succeed(30),
+          size: Effect.die("unused"),
+          readInput: Effect.succeed(input),
+          readLine: Effect.die("unused"),
+          display: (text) =>
+            Effect.sync(() => {
+              stdoutChunks.push(text);
+            }),
+        });
+      }),
+    ),
+    Layer.succeed(TerminalCapabilities.TerminalCapabilities, {
+      canColor: false,
+      canAnimate: false,
+      canPrompt: options.keys !== undefined,
     }),
   );
 
@@ -255,18 +270,6 @@ const makeTestHarness = (
 
 const decodeOutput = <A>(schema: Schema.Decoder<A>, text: string): A =>
   Schema.decodeUnknownSync(Schema.fromJsonString(schema))(text);
-
-/** Nothing exists yet, and each create returns its id. */
-const seedOrganizations = (
-  organizationId: string,
-  workspaceId: string,
-): SeedApplication["organizations"] => ({
-  list: () => Effect.succeed([]),
-  create: () => Effect.succeed({ id: organizationId }),
-  listWorkspaces: () => Effect.succeed([]),
-  createWorkspace: () => Effect.succeed({ id: workspaceId }),
-  listMembers: () => Effect.succeed([]),
-});
 
 describe("tx-kit Effect 4 CLI", () => {
   const tempDirs: string[] = [];
@@ -305,152 +308,53 @@ describe("tx-kit Effect 4 CLI", () => {
 
     expect(parsed.ok).toBe(true);
     expect(parsed.meta).toEqual({ command: "dev status", version: "0.1.0" });
-    expect(parsed.data).toMatchObject({
-      mode: "local",
-      running: false,
+    expect(parsed.data).toEqual({
+      root: repo,
+      worktreeId: null,
       postgresSchema: null,
-      dbSchema: null,
+      postgresUrls: null,
       apiUrl: null,
       webUrl: null,
-      devtoolsMcpPort: null,
       devtoolsMcpUrl: null,
-      workers: [],
-      services: [],
-      ports: null,
+      runtime: null,
+      persona: "owner",
+      organization: null,
+      workspace: null,
       seeded: false,
+      temporal: null,
     });
   });
 
-  it("reports running services, ports, Postgres schema, URLs, and DevTools MCP endpoint in dev status", async () => {
+  it("shows a running stack to people", async () => {
     const repo = await makeTempGitRepo();
     tempDirs.push(repo);
-    const id = "a".repeat(24);
-    const token = "b".repeat(64);
-    const pgPassword = "c".repeat(64);
-    const schema = `wt_${id}`;
-    const identity = await repositoryIdentity(repo);
-    const container = sharedPostgresContainerName(identity.project);
-
-    await mkdir(join(repo, "state/postgres"), { recursive: true });
-    await writeFile(
-      join(repo, "state/worktree.json"),
-      JSON.stringify({
-        version: 1,
-        id,
-        project: identity.project,
-        root: identity.root,
-        primary: identity.primary,
-        prefix: `tx-${identity.project}-${id}`,
-        schema,
-        token,
-        ports: { api: 4000, web: 3310, dispatcher: 14311, devtoolsMcp: 4774 },
-      }) + "\n",
-    );
-    await writeFile(
-      join(repo, "state/worktree-postgres.json"),
-      JSON.stringify({
-        version: 2,
-        container,
-        root: identity.root,
-        schema,
-        role: schema,
-        urls: {
-          CONTROL_DB: `postgres://${schema}:${pgPassword}@127.0.0.1:55432/control_db`,
-          SHARD_0: `postgres://${schema}:${pgPassword}@127.0.0.1:55432/shard_0`,
-          SHARD_1: `postgres://${schema}:${pgPassword}@127.0.0.1:55432/shard_1`,
-        },
-      }) + "\n",
-    );
+    const { schema, ports } = await ensureWorktreeContext(repo);
     await writeFile(
       join(repo, "state/runtime.json"),
       JSON.stringify({
-        version: 1,
-        root: identity.root,
+        root: repo,
         pid: process.pid,
-        worktreeId: id,
-        api: "http://127.0.0.1:4000",
-        web: "http://localhost:3310",
-        apiUrl: "http://127.0.0.1:4000",
-        webUrl: "http://localhost:3310",
         startedAt: "2026-12-19T13:00:00.000Z",
-        devtoolsMcpPort: 4774,
-        devtoolsMcpUrl: "http://127.0.0.1:4774/mcp",
-        dbSchema: schema,
-        postgresUrls: {
-          CONTROL_DB: `postgres://${schema}:${pgPassword}@127.0.0.1:55432/control_db`,
-          SHARD_0: `postgres://${schema}:${pgPassword}@127.0.0.1:55432/shard_0`,
-          SHARD_1: `postgres://${schema}:${pgPassword}@127.0.0.1:55432/shard_1`,
-        },
-        workers: ["api", "worker"],
-      }) + "\n",
-    );
-
-    const jsonHarness = makeTestHarness(repo);
-    await jsonHarness.run(["dev", "status", "--json"]);
-    const rawJsonOut = jsonHarness.stdout();
-    expect(rawJsonOut).not.toContain(pgPassword);
-
-    const parsed = decodeOutput(
-      Schema.Struct({
-        ok: Schema.Boolean,
-        data: Schema.Struct({
-          running: Schema.Boolean,
-          postgresSchema: Schema.String,
-          dbSchema: Schema.String,
-          postgresUrls: Schema.Json,
-          apiUrl: Schema.String,
-          webUrl: Schema.String,
-          devtoolsMcpPort: Schema.Number,
-          devtoolsMcpUrl: Schema.String,
-          ports: Schema.Json,
-          services: Schema.Json,
-        }),
+        services: ["api", "worker", "web"],
       }),
-      rawJsonOut,
     );
-
-    expect(parsed.ok).toBe(true);
-    expect(parsed.data.running).toBe(true);
-    expect(parsed.data.postgresSchema).toBe(schema);
-    expect(parsed.data.dbSchema).toBe(schema);
-    expect(parsed.data.postgresUrls).toEqual({
-      CONTROL_DB: `postgres://${schema}:***@127.0.0.1:55432/control_db`,
-      SHARD_0: `postgres://${schema}:***@127.0.0.1:55432/shard_0`,
-      SHARD_1: `postgres://${schema}:***@127.0.0.1:55432/shard_1`,
-    });
-    expect(parsed.data.apiUrl).toBe("http://127.0.0.1:4000");
-    expect(parsed.data.webUrl).toBe("http://localhost:3310");
-    expect(parsed.data.devtoolsMcpPort).toBe(4774);
-    expect(parsed.data.devtoolsMcpUrl).toBe("http://127.0.0.1:4774/mcp");
-    expect(parsed.data.ports).toEqual({
-      api: 4000,
-      web: 3310,
-      dispatcher: 14311,
-      devtoolsMcp: 4774,
-    });
-    expect(parsed.data.services).toEqual([
-      { name: "api", kind: "api", running: true, url: "http://127.0.0.1:4000" },
-      { name: "worker", kind: "worker", running: true, url: null },
-      { name: "web", kind: "web", running: true, url: "http://localhost:3310" },
-      {
-        name: "devtools-mcp",
-        kind: "mcp",
-        running: true,
-        url: "http://127.0.0.1:4774/mcp",
-      },
-    ]);
-
-    const doctorHarness = makeTestHarness(repo);
-    await doctorHarness.run(["dev", "doctor", "--json"]);
-    expect(doctorHarness.stdout()).not.toContain(pgPassword);
-
-    const humanHarness = makeTestHarness(repo);
-    await humanHarness.run(["dev", "status", "--human"]);
-    expect(humanHarness.stdout()).toContain("Status:          running");
-    expect(humanHarness.stdout()).toContain(
-      "DevTools MCP:    http://127.0.0.1:4774/mcp",
+    const harness = makeTestHarness(repo);
+    await harness.run(["dev", "status", "--human"]);
+    expect(harness.stdout()).toBe(
+      [
+        "Status:          running",
+        "Services:        api, worker, web",
+        `Root:            ${repo}`,
+        `Postgres Schema: ${schema}`,
+        `API URL:         http://127.0.0.1:${ports.api}`,
+        `Web URL:         http://localhost:${ports.web}`,
+        `DevTools MCP:    http://127.0.0.1:${ports.devtoolsMcp}/mcp`,
+        "Persona:         owner (seeded: no)",
+        "Organization:    none",
+        "Workspace:       none",
+        "",
+      ].join("\n"),
     );
-    expect(humanHarness.stdout()).toContain(`Postgres Schema: ${schema}`);
   });
 
   it("seeds explicitly only via dev seed and supports --all", async () => {
@@ -461,11 +365,23 @@ describe("tx-kit Effect 4 CLI", () => {
     await single.run(["dev", "seed", "--json"]);
     expect(single.calls.seedCalls).toEqual([{ root: repo, personas: ["owner"] }]);
     const singleOut = decodeOutput(
-      Schema.Struct({ ok: Schema.Boolean, data: Schema.Struct({ organization: Schema.String }) }),
+      Schema.Struct({ ok: Schema.Boolean, data: Schema.Json }),
       single.stdout(),
     );
-    expect(singleOut.ok).toBe(true);
-    expect(singleOut.data.organization).toBe("org_seeded");
+    expect(singleOut).toEqual({
+      ok: true,
+      data: {
+        root: repo,
+        seeded: [
+          {
+            persona: "owner",
+            email: "owner@local.example.test",
+            organization: "org_seeded",
+            workspace: "ws_seeded",
+          },
+        ],
+      },
+    });
 
     const all = makeTestHarness(repo);
     await all.run(["dev", "seed", "--all", "--json"]);
@@ -620,7 +536,7 @@ describe("tx-kit Effect 4 CLI", () => {
     });
   });
 
-  it("handles auth login/logout, jobs drain, setup status, dev doctor, and structured errors", async () => {
+  it("handles auth login/logout, jobs drain, dev doctor, and structured errors", async () => {
     const repo = await makeTempGitRepo();
     tempDirs.push(repo);
 
@@ -658,22 +574,6 @@ describe("tx-kit Effect 4 CLI", () => {
       },
     ]);
 
-    const setupHarness = makeTestHarness(repo);
-    await setupHarness.run(["setup", "status", "--json"]);
-    const setupOut = decodeOutput(
-      Schema.Struct({
-        ok: Schema.Boolean,
-        data: Schema.Struct({
-          missing: Schema.Array(Schema.String),
-          database: Schema.String,
-        }),
-      }),
-      setupHarness.stdout(),
-    );
-    expect(setupOut.ok).toBe(true);
-    expect(setupOut.data.database).toBe("postgres");
-    expect(setupOut.data.missing).toEqual(["temporal"]);
-
     const doctorHarness = makeTestHarness(repo);
     await doctorHarness.run(["dev", "doctor", "--json"]);
     const doctorOut = decodeOutput(
@@ -707,191 +607,58 @@ describe("tx-kit Effect 4 CLI", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("bounds hung local runtime dispose() via TX_CLI_SHUTDOWN_TIMEOUT_MS", async () => {
-    const prevCli = process.env.TX_CLI_SHUTDOWN_TIMEOUT_MS;
-    const prevLocal = process.env.TX_LOCAL_SHUTDOWN_TIMEOUT_MS;
-    delete process.env.TX_LOCAL_SHUTDOWN_TIMEOUT_MS;
-    process.env.TX_CLI_SHUTDOWN_TIMEOUT_MS = "40";
-    try {
-      const start = Date.now();
-      let called = false;
-      await Effect.runPromise(
-        Effect.scoped(
-          Effect.acquireRelease(
-            Effect.succeed("runtime"),
-            () =>
-              disposeWithTimeout(() => {
-                called = true;
-                return new Promise<void>(() => {});
-              }),
-          ),
-        ),
-      );
-      const elapsed = Date.now() - start;
-      expect(called).toBe(true);
-      expect(elapsed).toBeGreaterThanOrEqual(30);
-      expect(elapsed).toBeLessThan(1500);
-      expect(consumeDisposeTimedOut()).toBe(true);
-      expect(consumeDisposeTimedOut()).toBe(false);
-    } finally {
-      if (prevCli === undefined) delete process.env.TX_CLI_SHUTDOWN_TIMEOUT_MS;
-      else process.env.TX_CLI_SHUTDOWN_TIMEOUT_MS = prevCli;
-      if (prevLocal === undefined)
-        delete process.env.TX_LOCAL_SHUTDOWN_TIMEOUT_MS;
-      else process.env.TX_LOCAL_SHUTDOWN_TIMEOUT_MS = prevLocal;
-    }
-  });
-
-  it("always sorts owner first in orderSeedPersonas and seeds cleanly while pnpm dev is running", async () => {
-    expect(orderSeedPersonas(["member", "owner", "admin"])).toEqual([
-      "owner",
-      "member",
-      "admin",
-    ]);
-    expect(orderSeedPersonas(["admin"])).toEqual(["owner", "admin"]);
-
+  it("saves the choices of a project, and asks an agent for the ones that nobody made", async () => {
     const repo = await makeTempGitRepo();
     tempDirs.push(repo);
-
-    const identity = await repositoryIdentity(repo);
-    const id = "b".repeat(24);
-    const schema = `wt_${id}`;
-    const token = "c".repeat(64);
-    const pgPassword = "d".repeat(64);
-    const container = sharedPostgresContainerName(identity.project);
-
-    const healthServer = createServer((req, res) => {
-      if (req.url === "/api/health") {
-        res.writeHead(200, {
-          "content-type": "application/json",
-          "x-tx-worktree": id,
-        });
-        res.end(JSON.stringify({ ok: true }));
-        return;
-      }
-      res.writeHead(404);
-      res.end();
+    const Output = Schema.Struct({
+      data: Schema.Struct({
+        temporal: Schema.NullOr(Schema.Boolean),
+        telemetry: Schema.Record(Schema.String, Schema.Struct({ mode: Schema.String })),
+        steps: Schema.optionalKey(Schema.Array(Schema.String)),
+      }),
     });
-    await new Promise<void>((resolveListen) => {
-      healthServer.listen(0, "127.0.0.1", () => resolveListen());
+    const setup = async (...args: readonly string[]) => {
+      const harness = makeTestHarness(repo);
+      await harness.run(["setup", ...args, "--json"]);
+      return harness.stdout()
+        ? decodeOutput(Output, harness.stdout()).data
+        : decodeOutput(
+            Schema.Struct({ error: Schema.Struct({ message: Schema.String }) }),
+            harness.stderr(),
+          ).error.message;
+    };
+
+    expect(await setup("status")).toEqual({ temporal: null, telemetry: {} });
+    expect(await setup()).toContain("--temporal yes|no");
+    expect(await setup("--temporal", "no")).toContain(
+      "--observability console|local|off",
+    );
+    // A choice that is refused saves nothing, the valid one beside it neither.
+    expect(
+      await setup("--environment", "prod", "--temporal", "yes", "--observability", "console"),
+    ).toContain("--observability gcp|off for prod");
+    expect(await setup("status")).toEqual({ temporal: null, telemetry: {} });
+
+    await setup("--temporal", "yes", "--observability", "console");
+    // Temporal has been decided by now, so this asks for nothing.
+    expect(await setup("--environment", "staging", "--observability", "gcp")).toEqual({
+      temporal: true,
+      telemetry: { local: { mode: "console" }, staging: { mode: "gcp" } },
+      steps: expect.arrayContaining([
+        expect.stringContaining("TEMPORAL_ENABLED=true"),
+        expect.stringContaining("pnpm db:migrate staging"),
+      ]),
     });
-    const addr = healthServer.address();
-    const apiPort = typeof addr === "object" && addr ? addr.port : 4000;
+  });
 
-    try {
-      await mkdir(join(repo, "state/postgres"), { recursive: true });
-      await writeFile(
-        join(repo, "state/worktree.json"),
-        JSON.stringify({
-          version: 1,
-          id,
-          project: identity.project,
-          root: identity.root,
-          primary: identity.primary,
-          prefix: `tx-${identity.project}-${id}`,
-          schema,
-          token,
-          ports: { api: apiPort, web: 3310, dispatcher: 14311, devtoolsMcp: 4774 },
-        }) + "\n",
-      );
-      await writeFile(
-        join(repo, "state/worktree-postgres.json"),
-        JSON.stringify({
-          version: 2,
-          container,
-          root: identity.root,
-          schema,
-          role: schema,
-          urls: {
-            CONTROL_DB: `postgres://${schema}:${pgPassword}@127.0.0.1:55432/control_db`,
-            SHARD_0: `postgres://${schema}:${pgPassword}@127.0.0.1:55432/shard_0`,
-            SHARD_1: `postgres://${schema}:${pgPassword}@127.0.0.1:55432/shard_1`,
-          },
-        }) + "\n",
-      );
-      await writeFile(
-        join(repo, "state/runtime.json"),
-        JSON.stringify({
-          version: 1,
-          root: identity.root,
-          pid: process.pid,
-          worktreeId: id,
-          api: `http://127.0.0.1:${apiPort}`,
-          web: "http://localhost:3310",
-          apiUrl: `http://127.0.0.1:${apiPort}`,
-          webUrl: "http://localhost:3310",
-          workers: ["api", "worker"],
-        }) + "\n",
-      );
-
-      const signedUpEmails: string[] = [];
-      let disposed = false;
-      const usersByEmail = new Map<string, { id: string; token: string }>();
-
-      const fakeApp: SeedApplication = {
-        auth: {
-          api: {
-            signInEmail: async ({ body }) => {
-              const found = usersByEmail.get(body.email);
-              if (!found) {
-                return Promise.reject(new Error("User not found"));
-              }
-              return { token: found.token, user: { id: found.id } };
-            },
-            signUpEmail: async ({ body }) => {
-              signedUpEmails.push(body.email);
-              const created = {
-                id: `user_${signedUpEmails.length}`,
-                token: `tok_${signedUpEmails.length}`,
-              };
-              usersByEmail.set(body.email, created);
-              return { token: created.token, user: { id: created.id } };
-            },
-            addMember: async () => ({ ok: true }),
-            addTeamMember: async () => ({ ok: true }),
-          },
-        },
-        organizations: seedOrganizations("org_live", "ws_live"),
-        seedLocalCredits: (tenantId: string) =>
-          Effect.succeed({
-            account: {
-              tenantId,
-              balance: 1000,
-              frozen: false,
-              spendCap: null,
-              createdAt: 0,
-            },
-            eventId: "evt_seed",
-          }),
-      };
-
-      // Even with an active pnpm dev runtime and unseeded personas passed out of order,
-      // seedLocalPersonas must seed owner BEFORE admin without throwing PERSONA_NOT_SEEDED.
-      const outcomes = await Effect.runPromise(
-        seedLocalPersonas(repo, ["admin", "owner"], {
-          openEnv: () => ({
-            env: testEnv,
-            dispose: async () => {
-              disposed = true;
-            },
-          }),
-          createApp: () => fakeApp,
-        }).pipe(Effect.provide(LocalServicesLive)),
-      );
-
-      expect(disposed).toBe(true);
-      expect(signedUpEmails).toEqual([
-        "owner@local.example.test",
-        "admin@local.example.test",
-      ]);
-      expect(outcomes.map((o) => o.persona)).toEqual(["owner", "admin"]);
-      expect(outcomes[0]?.organization).toBe("org_live");
-      expect(outcomes[1]?.organization).toBe("org_live");
-    } finally {
-      await new Promise<void>((resolveClose) => {
-        healthServer.close(() => resolveClose());
-      });
-    }
+  it("asks a person at a terminal", async () => {
+    const repo = await makeTempGitRepo();
+    tempDirs.push(repo);
+    const harness = makeTestHarness(repo, { keys: ["y", "down", "return"] });
+    await harness.run(["setup"]);
+    expect(harness.stderr()).toBe("");
+    expect(harness.stdout()).toContain("Saved. What is left to do:\n1. Start Temporal");
+    expect(harness.stdout()).toContain("docker compose up -d");
   });
 
   it("redacts Postgres URLs and libpq passwords in top-level CLI JSON and human error output", async () => {
@@ -938,174 +705,6 @@ describe("tx-kit Effect 4 CLI", () => {
     expect(humanHarness.stderr()).toContain(
       "postgresql://app:***@db.internal:5432/prod",
     );
-  });
-
-  it("switches cleanly to the state/seed lock when state lock fails with ELOCKED because pnpm dev became active", async () => {
-    const repo = await makeTempGitRepo();
-    tempDirs.push(repo);
-
-    const identity = await repositoryIdentity(repo);
-    const id = "e".repeat(24);
-    const schema = `wt_${id}`;
-    const token = "f".repeat(64);
-    const pgPassword = "a".repeat(64);
-    const container = sharedPostgresContainerName(identity.project);
-
-    const healthServer = createServer((req, res) => {
-      if (req.url === "/api/health") {
-        res.writeHead(200, {
-          "content-type": "application/json",
-          "x-tx-worktree": id,
-        });
-        res.end(JSON.stringify({ ok: true }));
-        return;
-      }
-      res.writeHead(404);
-      res.end();
-    });
-    await new Promise<void>((resolveListen) => {
-      healthServer.listen(0, "127.0.0.1", () => resolveListen());
-    });
-    const addr = healthServer.address();
-    const apiPort = typeof addr === "object" && addr ? addr.port : 4000;
-
-    try {
-      await mkdir(join(repo, "state/postgres"), { recursive: true });
-      await writeFile(
-        join(repo, "state/worktree.json"),
-        JSON.stringify({
-          version: 1,
-          id,
-          project: identity.project,
-          root: identity.root,
-          primary: identity.primary,
-          prefix: `tx-${identity.project}-${id}`,
-          schema,
-          token,
-          ports: { api: apiPort, web: 3310, dispatcher: 14311, devtoolsMcp: 4774 },
-        }) + "\n",
-      );
-      await writeFile(
-        join(repo, "state/worktree-postgres.json"),
-        JSON.stringify({
-          version: 2,
-          container,
-          root: identity.root,
-          schema,
-          role: schema,
-          urls: {
-            CONTROL_DB: `postgres://${schema}:${pgPassword}@127.0.0.1:55432/control_db`,
-            SHARD_0: `postgres://${schema}:${pgPassword}@127.0.0.1:55432/shard_0`,
-            SHARD_1: `postgres://${schema}:${pgPassword}@127.0.0.1:55432/shard_1`,
-          },
-        }) + "\n",
-      );
-
-      const lockAttempts: string[] = [];
-      let runtimeReads = 0;
-
-      const stateWithRace = Layer.effect(
-        WorktreeState,
-        Effect.gen(function* () {
-          const real = yield* WorktreeState;
-          const wrapped: WorktreeStateService = {
-            ...real,
-            readActiveRuntime: () =>
-              Effect.sync(() => {
-                runtimeReads += 1;
-                if (runtimeReads === 1) {
-                  return Option.none();
-                }
-                return Option.some({
-                  version: 1 as const,
-                  root: identity.root,
-                  pid: process.pid,
-                  worktreeId: id,
-                  api: `http://127.0.0.1:${apiPort}`,
-                  web: "http://localhost:3310",
-                  apiUrl: `http://127.0.0.1:${apiPort}`,
-                  webUrl: "http://localhost:3310",
-                });
-              }),
-          };
-          return wrapped;
-        }),
-      );
-
-      const processWithContention = Layer.effect(
-        ProcessSupervisor,
-        Effect.gen(function* () {
-          const real = yield* ProcessSupervisor;
-          const wrapped: ProcessSupervisorService = {
-            ...real,
-            acquireDirectoryLock: (dir, opts) => {
-              const rel = dir.slice(repo.length + 1);
-              lockAttempts.push(rel);
-              if (rel === "state") {
-                return Effect.fail(
-                  new LockError({
-                    target: dir,
-                    code: "ELOCKED",
-                    message: "Lock held by pnpm dev",
-                  }),
-                );
-              }
-              return real.acquireDirectoryLock(dir, opts);
-            },
-          };
-          return wrapped;
-        }),
-      );
-
-      const racingServices = Layer.mergeAll(
-        stateWithRace,
-        processWithContention,
-      ).pipe(Layer.provideMerge(LocalServicesLive));
-
-      const fakeApp: SeedApplication = {
-        auth: {
-          api: {
-            signInEmail: async () => Promise.reject(new Error("Not found")),
-            signUpEmail: async () => ({
-              token: "tok_race",
-              user: { id: "user_race" },
-            }),
-            addMember: async () => ({ ok: true }),
-            addTeamMember: async () => ({ ok: true }),
-          },
-        },
-        organizations: seedOrganizations("org_race", "ws_race"),
-        seedLocalCredits: (tenantId: string) =>
-          Effect.succeed({
-            account: {
-              tenantId,
-              balance: 1000,
-              frozen: false,
-              spendCap: null,
-              createdAt: 0,
-            },
-            eventId: "evt_race",
-          }),
-      };
-
-      const outcomes = await Effect.runPromise(
-        seedLocalPersonas(repo, ["owner"], {
-          openEnv: () => ({
-            env: testEnv,
-            dispose: async () => {},
-          }),
-          createApp: () => fakeApp,
-        }).pipe(Effect.provide(racingServices)),
-      );
-
-      expect(lockAttempts).toEqual(["state", "state/seed"]);
-      expect(runtimeReads).toBe(2);
-      expect(outcomes[0]?.organization).toBe("org_race");
-    } finally {
-      await new Promise<void>((resolveClose) => {
-        healthServer.close(() => resolveClose());
-      });
-    }
   });
 
   // A failing doctor exited 1 but printed {"ok": true, "data": {"ok": false}}, so a script or

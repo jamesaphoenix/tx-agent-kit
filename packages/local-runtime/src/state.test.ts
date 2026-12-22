@@ -15,20 +15,6 @@ import {
 const runLocal = <A, E>(effect: Effect.Effect<A, E, WorktreeState>) =>
   Effect.runPromise(effect.pipe(Effect.provide(LocalRuntimeLive)));
 
-const initTempRepo = async (prefix: string): Promise<string> => {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  const { execFile } = await import("node:child_process");
-  const { promisify } = await import("node:util");
-  const exec = promisify(execFile);
-  await exec("git", ["init", "-b", "main", dir]);
-  await exec("git", ["-C", dir, "config", "user.email", "test@example.test"]);
-  await exec("git", ["-C", dir, "config", "user.name", "Test"]);
-  await writeFile(join(dir, ".gitignore"), "state/\n.worktrees/\n");
-  await exec("git", ["-C", dir, "add", "."]);
-  await exec("git", ["-C", dir, "commit", "-m", "init"]);
-  return dir;
-};
-
 describe("WorktreeState", () => {
   it("computes deterministic worktree suffixes and allocates available ports", async () => {
     expect(worktreeSuffix("/tmp/a")).toBe(worktreeSuffix("/tmp/a"));
@@ -61,44 +47,27 @@ describe("WorktreeState", () => {
     );
   });
 
-  it("supports legacy runtime.json manifests without optional devtools fields and ignores stale PIDs", async () => {
-    const root = await initTempRepo("local-runtime-legacy-");
+  it("knows a running dev stack by the process and the checkout it was started in", async () => {
+    const root = await mkdtemp(join(tmpdir(), "local-runtime-active-"));
+    const runtime = {
+      root,
+      pid: process.pid,
+      startedAt: "2026-12-22T09:00:00.000Z",
+      services: ["api"],
+    };
+    const active = async (content: string) => {
+      await writeFile(join(root, "state/runtime.json"), content);
+      return runLocal(WorktreeState.use((state) => state.readActiveRuntime(root)));
+    };
     try {
-      await mkdir(join(root, "state"), { recursive: true });
-      await writeFile(
-        join(root, "state/runtime.json"),
-        JSON.stringify({
-          root,
-          pid: process.pid,
-          api: "http://127.0.0.1:4000",
-          web: "http://localhost:3310",
-        }),
-      );
-      const live = await runLocal(
-        Effect.gen(function* () {
-          const state = yield* WorktreeState;
-          return yield* state.readActiveRuntime(root);
-        }),
-      );
-      expect(Option.isSome(live)).toBe(true);
-
-      // Write an unreachable PID (999999) and verify readActiveRuntime returns None
-      await writeFile(
-        join(root, "state/runtime.json"),
-        JSON.stringify({
-          root,
-          pid: 999999,
-          api: "http://127.0.0.1:4000",
-          web: "http://localhost:3310",
-        }),
-      );
-      const stale = await runLocal(
-        Effect.gen(function* () {
-          const state = yield* WorktreeState;
-          return yield* state.readActiveRuntime(root);
-        }),
-      );
-      expect(Option.isNone(stale)).toBe(true);
+      await mkdir(join(root, "state"));
+      expect(await active(JSON.stringify(runtime))).toEqual(Option.some(runtime));
+      for (const stale of [
+        JSON.stringify({ ...runtime, pid: 999_999 }),
+        JSON.stringify({ ...runtime, root: "/another/checkout" }),
+        "{",
+      ])
+        expect(await active(stale)).toEqual(Option.none());
     } finally {
       await rm(root, { recursive: true, force: true });
     }

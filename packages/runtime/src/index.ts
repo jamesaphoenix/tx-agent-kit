@@ -129,6 +129,7 @@ export {
   localSettings,
   readDatabaseUrls,
   readSettings,
+  readTemporalSettings,
 } from "./settings";
 export type { Settings, Variables } from "./settings";
 

@@ -8,12 +8,13 @@ import {
   Layer,
   Option,
   Path,
+  Result,
   Schedule,
   Schema,
 } from "effect";
 import { Pool } from "pg";
 import type { DatabaseUrls } from "@tx-agent-kit/runtime";
-import type { DoctorCheck } from "./doctor.ts";
+import { fail, pass, warn, type DoctorCheck } from "./checks.ts";
 import {
   LocalRuntimeError,
   WorktreeOwnershipError,
@@ -49,7 +50,6 @@ const decodeSharedServer = Schema.decodeOption(
 
 /** state/worktree-postgres.json: this worktree's schema and the role of the same name. */
 const WorktreeDatabaseSchema = Schema.Struct({
-  version: Schema.Literal(2),
   container: Schema.String,
   root: Schema.String,
   schema: Schema.String,
@@ -61,9 +61,9 @@ const WorktreeDatabaseSchema = Schema.Struct({
   }),
 });
 export type WorktreeDatabase = typeof WorktreeDatabaseSchema.Type;
-const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
-const decodeWorktreeDatabase = Schema.decodeUnknownOption(WorktreeDatabaseSchema);
-const isCurrentVersion = Schema.is(Schema.Struct({ version: Schema.Literal(2) }));
+const decodeWorktreeDatabase = Schema.decodeOption(
+  Schema.fromJsonString(WorktreeDatabaseSchema),
+);
 
 const LABEL = "tx-agent-kit.shared";
 const ownerLabel = ({ project, primary }: RepositoryIdentity) => `${project}:${primary}`;
@@ -116,7 +116,7 @@ const isOwnDatabase = (value: WorktreeDatabase, context: WorktreeContext) =>
   });
 
 /** Runs statements in turn on one connection. Errors leave out the SQL: it can hold a password. */
-const runSql = (connectionString: string, statements: readonly string[]) =>
+export const runSql = (connectionString: string, statements: readonly string[]) =>
   Effect.scoped(
     Effect.gen(function* () {
       const pool = yield* Effect.acquireRelease(
@@ -140,7 +140,7 @@ const runSql = (connectionString: string, statements: readonly string[]) =>
           catch: (cause) =>
             new LocalRuntimeError({
               code: "POSTGRES_FAILED",
-              message: `Local Postgres failed: ${causeMessage(cause)}`,
+              message: `Postgres failed: ${causeMessage(cause)}`,
               details: causeCode(cause),
             }),
         });
@@ -184,8 +184,8 @@ export interface LocalDatabaseService {
   readonly stopSharedDatabase: (
     root: string,
   ) => Effect.Effect<void, LocalRuntimeFailure>;
-  /** Puts the connection URLs in process.env, where the scripts look for them. */
-  readonly configureLocalDatabaseEnv: (
+  /** Fails when `pnpm infra:ensure` has not created this worktree's part of the database yet. */
+  readonly databaseUrls: (
     root: string,
   ) => Effect.Effect<DatabaseUrls, LocalRuntimeFailure>;
   readonly checkWorktreeDatabase: (
@@ -340,13 +340,7 @@ export class LocalDatabase extends Context.Service<
             path.join(root, "state/worktree-postgres.json"),
           );
           if (Option.isNone(text)) return Option.none<WorktreeDatabase>();
-          const json = decodeJson(text.value);
-          if (Option.isSome(json) && !isCurrentVersion(json.value))
-            return yield* notOurs(
-              root,
-              "Legacy Postgres data retained. Explicitly reset this worktree's local database before shared-schema setup; see docs/WORKTREES.md",
-            );
-          const value = Option.flatMap(json, decodeWorktreeDatabase);
+          const value = decodeWorktreeDatabase(text.value);
           const context = yield* state.readWorktreeContext(root);
           return Option.isSome(value) &&
             Option.isSome(context) &&
@@ -383,7 +377,6 @@ export class LocalDatabase extends Context.Service<
                 return url.toString();
               };
               const value: WorktreeDatabase = {
-                version: 2,
                 container: server.container,
                 root: context.root,
                 role: schema,
@@ -475,60 +468,47 @@ export class LocalDatabase extends Context.Service<
             yield* withOwnServer(root, ({ container }) => docker("stop", container));
         });
 
-      const configureLocalDatabaseEnv = (root: string) =>
-        Effect.gen(function* () {
-          const owned = yield* readWorktreeDatabase(root);
-          if (Option.isNone(owned))
-            return yield* new LocalRuntimeError({
-              code: "POSTGRES_NOT_PROVISIONED",
-              message:
-                "Run pnpm infra:ensure to create this worktree's local Postgres schemas",
-            });
-          const { urls } = owned.value;
-          for (const binding of BINDINGS)
-            process.env[`POSTGRES_${binding}_URL`] = urls[binding];
-          process.env.CONTROL_DATABASE_URL = urls.CONTROL_DB;
-          process.env.SHARD_0_DATABASE_URL = urls.SHARD_0;
-          process.env.SHARD_1_DATABASE_URL = urls.SHARD_1;
-          return urls;
-        });
+      const databaseUrls = (root: string) =>
+        readWorktreeDatabase(root).pipe(
+          Effect.flatMap(
+            Option.match({
+              onSome: ({ urls }) => Effect.succeed(urls),
+              onNone: () =>
+                Effect.fail(
+                  new LocalRuntimeError({
+                    code: "POSTGRES_NOT_PROVISIONED",
+                    message:
+                      "Run pnpm infra:ensure to create this worktree's local Postgres schemas",
+                  }),
+                ),
+            }),
+          ),
+        );
 
       const checkWorktreeDatabase = (root: string) =>
         Effect.gen(function* () {
           const id = "postgres-manifest";
-          const owned = yield* readWorktreeDatabase(root).pipe(Effect.result);
-          if (owned._tag === "Failure")
-            return [{ id, status: "fail" as const, message: owned.failure.message }];
+          const owned = yield* Effect.result(readWorktreeDatabase(root));
+          if (Result.isFailure(owned)) return [fail(id, owned.failure.message)];
           if (Option.isNone(owned.success))
             return [
-              {
+              warn(
                 id,
-                status: "warn" as const,
-                message: "Worktree Postgres schemas are not provisioned yet.",
-                detail: "Run pnpm infra:ensure to provision schemas and apply migrations.",
-              },
+                "This worktree has no Postgres schemas yet.",
+                "Run pnpm infra:ensure to create and migrate them.",
+              ),
             ];
           const { schema, container, urls } = owned.success.value;
-          const reached = yield* runSql(urls.CONTROL_DB, ["SELECT 1"]).pipe(Effect.result);
+          const reached = yield* Effect.result(runSql(urls.CONTROL_DB, ["SELECT 1"]));
           return [
-            {
-              id,
-              status: "pass" as const,
-              message: `Worktree Postgres schema ${schema} configured on ${container}.`,
-            },
-            reached._tag === "Success"
-              ? {
-                  id: "postgres-connectivity",
-                  status: "pass" as const,
-                  message: `Postgres control schema ${schema} is reachable (SELECT 1).`,
-                }
-              : {
-                  id: "postgres-connectivity",
-                  status: "warn" as const,
-                  message: `Postgres control schema ${schema} is not currently reachable: ${redactDatabaseUrlsInText(reached.failure.message)}`,
-                  detail:
-                    "Run pnpm infra:ensure to start the shared Docker Postgres container.",
-                },
+            pass(id, `This worktree uses the Postgres schema ${schema} on ${container}.`),
+            Result.isSuccess(reached)
+              ? pass("postgres-connectivity", `Postgres answers for schema ${schema}.`)
+              : warn(
+                  "postgres-connectivity",
+                  `Postgres does not answer: ${redactDatabaseUrlsInText(reached.failure.message)}`,
+                  "Run pnpm infra:ensure to start its container.",
+                ),
           ];
         });
 
@@ -538,7 +518,7 @@ export class LocalDatabase extends Context.Service<
         resetWorktreeDatabase,
         removeWorktreeDatabase,
         stopSharedDatabase,
-        configureLocalDatabaseEnv,
+        databaseUrls,
         checkWorktreeDatabase,
       };
     }),

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { causeCode } from "@tx-agent-kit/local-runtime/errors";
 import { Pool } from "pg";
 
 export const planes = ["control", "tenant"] as const;
@@ -15,18 +15,13 @@ export const migrationNames = async (
   plane: Plane,
   root = process.cwd(),
 ): Promise<ReadonlyArray<string>> => {
-  try {
-    const entries = await readdir(join(root, migrationsFolder(plane)), {
-      withFileTypes: true,
-    });
-    return entries
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort();
-  } catch (error) {
-    if (causeCode(error) === "ENOENT") return [];
-    throw error;
-  }
+  const folder = join(root, migrationsFolder(plane));
+  if (!existsSync(folder)) return [];
+  const entries = await readdir(folder, { withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
 };
 
 export async function migratePostgres(

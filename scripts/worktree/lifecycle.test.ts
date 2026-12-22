@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
+import { lock } from "proper-lockfile";
 import { expect, it } from "vitest";
 import { ensureWorktreeContext } from "@tx-agent-kit/local-runtime";
 import {
@@ -50,14 +51,13 @@ it("protects dirty/unmerged/live worktrees, archives evidence and removes only t
       join(path, "state/commands/check.log"),
       "retained-evidence",
     );
-    await writeFile(
-      join(path, `state/native-${process.pid}.json`),
-      JSON.stringify({ pid: process.pid }),
-    );
-    await expect(
-      removeWorktree(root, "feature", { yes: true }),
-    ).rejects.toThrow("native");
-    await rm(join(path, `state/native-${process.pid}.json`));
+    for (const locked of ["state", "state/dev"]) {
+      const release = await lock(join(path, locked), { realpath: false });
+      await expect(
+        removeWorktree(root, "feature", { yes: true }),
+      ).rejects.toThrow("Stop pnpm dev");
+      await release();
+    }
     expect((await verifyWorktree(root, "feature")).dirty).toBe(false);
     const preview = await removeWorktree(root, "feature", { yes: false });
     expect(preview.removed).toBe(false);

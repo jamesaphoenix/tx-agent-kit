@@ -3,7 +3,8 @@ import { createServer, type Server } from "node:http";
 import { nodeRequestToWebRequest, writeWebResponseToNode } from "./node-http";
 import { createApiFetchHandler } from "./router";
 
-const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
+/** Open requests get this long to finish before the server cuts them off. */
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 export interface ApiServerHandle {
   readonly server: Server;
@@ -11,13 +12,6 @@ export interface ApiServerHandle {
   readonly host: string;
   readonly url: string;
   readonly close: () => Promise<void>;
-}
-
-function shutdownTimeoutMs(): number {
-  const raw = Number(
-    process.env.TX_CLI_SHUTDOWN_TIMEOUT_MS ?? DEFAULT_SHUTDOWN_TIMEOUT_MS,
-  );
-  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_SHUTDOWN_TIMEOUT_MS;
 }
 
 export interface ListenAddress {
@@ -121,11 +115,10 @@ export async function startApiServer(
   let closePromise: Promise<void> | undefined;
   const close = (): Promise<void> => {
     if (closePromise) return closePromise;
-    const timeoutMs = shutdownTimeoutMs();
     closePromise = new Promise<void>((resolveClose, rejectClose) => {
       const forceTimer = setTimeout(() => {
         server.closeAllConnections?.();
-      }, timeoutMs);
+      }, SHUTDOWN_TIMEOUT_MS);
       forceTimer.unref?.();
       server.close((error) => {
         clearTimeout(forceTimer);

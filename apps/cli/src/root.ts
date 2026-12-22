@@ -1,3 +1,4 @@
+import { LOCAL_PERSONAS } from "@tx-agent-kit/local-runtime";
 import { Command, Flag } from "effect/cli";
 import { cliCatalog, operationSummary } from "./catalog";
 import { emitCommandOutput } from "./output";
@@ -27,9 +28,9 @@ export const rootBaseCommand = Command.make("tx-kit").pipe(
       Flag.optional,
       Flag.withDescription("Remote CLI profile name"),
     ),
-    persona: Flag.String("persona").pipe(
+    persona: Flag.Literals("persona", LOCAL_PERSONAS).pipe(
       Flag.withDefault("owner"),
-      Flag.withDescription("Local persona (owner, admin, member)"),
+      Flag.withDescription("Who to be in this worktree"),
     ),
     yes: Flag.Boolean("yes").pipe(
       Flag.withDefault(false),
@@ -64,8 +65,9 @@ export const rootBaseCommand = Command.make("tx-kit").pipe(
           "auth login --profile NAME --url URL [--token-env VAR]",
           "auth logout --profile NAME",
           "jobs drain",
+          "setup [--environment local|staging|prod] [--temporal yes|no] [--observability console|local|gcp|off]",
           "setup status",
-          "setup doctor",
+          "setup doctor --environment ENV [--connect]",
         ],
       },
       shared,

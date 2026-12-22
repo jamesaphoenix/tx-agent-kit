@@ -31,17 +31,16 @@ it("stops shared infrastructure only when no worktree uses it", async () => {
     JSON.stringify({
       root: context.root,
       pid: process.pid,
-      api: `http://127.0.0.1:${context.ports.api}`,
-      web: `http://localhost:${context.ports.web}`,
+      startedAt: "2026-12-22T09:00:00.000Z",
+      services: ["api"],
     }),
   );
-  await expect(stopSharedInfrastructure(root)).rejects.toThrow(
-    "active worktree",
-  );
+  const inUse = `in use by ${context.root}`;
+  await expect(stopSharedInfrastructure(root)).rejects.toThrow(inUse);
   await rm(runtime);
 
   const release = await lock(join(other, "state"), { realpath: false });
-  await expect(stopSharedInfrastructure(root)).rejects.toThrow("CLI/setup");
+  await expect(stopSharedInfrastructure(root)).rejects.toThrow(inUse);
   await release();
 
   expect(await stopSharedInfrastructure(root)).toEqual({
