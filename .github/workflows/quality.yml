@@ -259,17 +259,21 @@ jobs:
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Verify production Docker image builds cleanly
+      - name: Build the production Docker image
         uses: docker/build-push-action@v6
         with:
           context: .
           target: runtime
           push: false
-          load: false
+          load: true
+          tags: app:check
           build-args: |
             RELEASE_COMMIT=${{ github.sha }}
           cache-from: type=gha
           cache-to: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'type=gha,mode=max' || '' }}
+
+      - name: Migrate, start and stop the image
+        run: bash scripts/deploy/ci/check-image.sh app:check
 
   integration:
     name: Integration (postgres)

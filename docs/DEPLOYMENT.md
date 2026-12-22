@@ -6,8 +6,12 @@
 
 The root `Dockerfile` produces two targets from one build:
 
-- **`runtime` (default target, API + static SPA):** executes `node --import tsx apps/api/src/index.ts` as PID 1 on `PORT=4000`, `HOST=0.0.0.0`, serves built `apps/web/dist` assets via `ASSETS_DIR`, exposes `GET /health` (`{ "status": "ok", "commit": "<sha>", "provider": "postgres", "runtime": "node" }`), and runs as the non-root `node` user with pruned production dependencies.
-- **`worker` target:** executes `node --import tsx apps/worker/src/index.ts` as PID 1 for Postgres outbox processing, maintenance sweeps, and optional Temporal workflows.
+- **`runtime`**, the default, runs the API on port 4000 (`node --import tsx apps/api/src/index.ts`). The API also serves the built web app, and answers `GET /health` with its status and commit.
+- **`worker`** runs the background work: events, emails, sweeps and, when enabled, Temporal jobs (`node --import tsx apps/worker/src/index.ts`).
+
+Both contain only the packages that the API and the worker need, and run as the user `node`.
+
+On `SIGTERM` both finish what they are doing: the API answers its open requests, and the worker ends the steps and jobs that are running. That takes a minute at most, so the compose files give a container 70 seconds (`stop_grace_period`). Another platform needs the same. A process that was told to stop ends with exit code 0.
 
 Build locally:
 
@@ -16,9 +20,11 @@ docker build --target runtime --build-arg RELEASE_COMMIT="$(git rev-parse HEAD)"
 docker build --target worker --build-arg RELEASE_COMMIT="$(git rev-parse HEAD)" -t tx-agent-kit-worker:local .
 ```
 
+`scripts/deploy/ci/check-image.sh tx-agent-kit-api:local` then runs the image against an empty throwaway Postgres: it migrates, starts the API and the worker, opens the site, signs up and stops both. CI does the same on every pull request.
+
 ## Content-addressed image inputs
 
-`scripts/deploy/compute-image-inputs.mjs` (`image-inputs-v2`) hashes `Dockerfile`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `package.json`, root build configs, `packages/db/migrations/postgres/**`, and the transitive workspace source files (including `@tx-agent-kit/db` and `@tx-agent-kit/local-runtime`) for a target (`api`, `worker`, or `all`) directly from the git tree while excluding docs and tests. This produces deterministic image tags (`img-<12hex>`) so documentation or test-only commits avoid unnecessary rebuilds. `RELEASE_COMMIT` is injected at runtime by Compose rather than mutating immutable `:img-<hash>` image tags.
+`scripts/deploy/compute-image-inputs.mjs` (`image-inputs-v2`) hashes `Dockerfile`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `package.json`, root build configs, `packages/db/migrations/postgres/**`, and the source files of every workspace package that a target needs, for a target (`api`, `worker`, or `all`) directly from the git tree while excluding docs and tests. This produces deterministic image tags (`img-<12hex>`) so documentation or test-only commits avoid unnecessary rebuilds. `RELEASE_COMMIT` is injected at runtime by Compose rather than mutating immutable `:img-<hash>` image tags.
 
 ## CI and release workflows (public-repo safe)
 
@@ -27,7 +33,7 @@ Both workflows run on GitHub-hosted `ubuntu-latest` runners with explicit job ti
 1. **`.github/workflows/quality.yml`:**
    - 3-tier verification (`pr`, `merge`, `full`) via `scripts/deploy/ci/choose-verification-tier.mjs` and `scripts/verify plan --json`.
    - Asymmetric concurrency cancels superseded PR runs without cancelling `merge`/`full` evidence runs.
-   - Runs `static` (`type-check`, `lint`, `agents:check`, factory sync, `db:check`), `unit` (`pnpm test`), `mutation` (`pnpm test:mutation`), `build` (`pnpm build` + Docker build check), and `integration` (Postgres 17 service container running `pnpm test:integration` in Node).
+   - Runs `static` (`type-check`, `lint`, `agents:check`, factory sync, `db:check`), `unit` (`pnpm test`), `mutation` (`pnpm test:mutation`), `build` (`pnpm build`, then the Docker image is built and run by `check-image.sh`), and `integration` (Postgres 17 service container running `pnpm test:integration` in Node).
    - Terminal `quality-gate` requires explicit `success` on every applicable job.
 
 2. **`.github/workflows/release.yml`:**
@@ -40,13 +46,20 @@ Both workflows run on GitHub-hosted `ubuntu-latest` runners with explicit job ti
 ## Secrets and database migrations
 
 - Store secret templates with `op://` references only; never commit plaintext `.env` files.
-- Use `scripts/lib/source-env.sh` (with 8-hour mode-600 cache under `~/.cache/txak-node-env`) or `op run` to inject secrets at deploy time.
-- Apply Postgres migrations before rolling out new images:
+- `deploy/env/staging.env.template` and `prod.env.template` list every variable. Inject the secrets at deploy time with `op run`, or with `scripts/lib/source-env.sh`, which keeps the result for 8 hours in a file only you can read.
+- No workflow migrates a database. Do it before you roll out a new image, from a checkout:
 
 ```sh
-op run --env-file=.env.staging -- pnpm db:migrate staging
-op run --env-file=.env.prod -- pnpm db:migrate prod
+OP_VAULT=<vault> op run --env-file=deploy/env/staging.env.template -- pnpm db:migrate staging
 ```
+
+or with the image itself:
+
+```sh
+docker compose -f docker-compose.staging.yml run --rm --no-deps api ./node_modules/.bin/tsx scripts/migrate.ts staging
+```
+
+`pnpm run setup doctor --environment staging --connect`, run the same way, checks the settings first. See [SETUP](SETUP.md#check-an-environment).
 
 ## Stripe
 
