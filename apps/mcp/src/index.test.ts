@@ -2,12 +2,10 @@ import { createConnection } from "node:net";
 import { PassThrough } from "node:stream";
 import { Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import {
-  createMcpFetchHandler,
-  startMcpHttpServer,
-  startMcpStdioServer,
-  type McpEnv,
-} from "./index";
+import { createMcpFetchHandler } from "./fetch-handler";
+import { startMcpHttpServer } from "./node-http";
+import type { McpEnv } from "./server";
+import { startMcpStdioServer } from "./stdio";
 
 const decodeToolCall = Schema.decodeUnknownSync(
   Schema.fromJsonString(

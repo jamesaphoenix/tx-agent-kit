@@ -4,28 +4,29 @@ import { resolve } from "node:path";
 import rule from "./operation-policy.mjs";
 RuleTester.describe = describe;
 RuleTester.it = it;
-const prefix =
-  "import {op as operation} from '../operation'; operation('id','command','GET','/api',input,output,handler,";
-const valid =
-  "{effects:{readOnly:true,billable:false,destructive:false,idempotent:true}}";
+
+const declare = (helper: string, definition: string) => ({
+  filename: resolve("packages/application/src/features/fixture/contract.ts"),
+  code: `import {${helper} as declare} from '../../platform/contract'; declare('GET',${definition});`,
+});
+const helpers = [
+  "contract",
+  "listContract",
+  "bodyContract",
+  "rootContract",
+  "rootListContract",
+  "rootQueryContract",
+  "rootBodyContract",
+];
+
 new RuleTester({ cwd: process.cwd() }).run("operation-policy", rule, {
-  valid: [
-    prefix + valid + ");",
-    prefix +
-      valid.replace("}}", "},surfaces:{mcp:'Provider protocol only'}}") +
-      ");",
-  ].map((code) => ({
-    filename: resolve("packages/application/src/operations/fixture.ts"),
-    code,
-  })),
-  invalid: [
-    prefix + "{});",
-    prefix + "options);",
-    prefix + valid.replace("}}", "},surfaces:{mcp:''}}") + ");",
-    prefix + valid.replace("billable:false,", "") + ");",
-  ].map((code) => ({
-    filename: resolve("packages/application/src/operations/fixture.ts"),
-    code,
-    errors: 1,
-  })),
+  valid: helpers.flatMap((helper) => [
+    declare(helper, "{effects:READ}"),
+    declare(helper, "{effects:READ,surfaces:{mcp:'Provider protocol only'}}"),
+  ]),
+  invalid: helpers.flatMap((helper) => [
+    { ...declare(helper, "{effects:READ,surfaces:{mcp:''}}"), errors: 1 },
+    { ...declare(helper, "{effects:READ,surfaces:excluded}"), errors: 1 },
+    { ...declare(helper, "definition"), errors: 1 },
+  ]),
 });

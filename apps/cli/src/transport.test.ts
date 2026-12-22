@@ -6,7 +6,8 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
-import { executeRemoteOperation, writeCliProfile } from "./transport";
+import { writeCliProfile } from "./profiles";
+import { executeRemoteOperation } from "./transport";
 
 const createWorkspace = operations.find((op) => op.id === "createWorkspace");
 if (!createWorkspace) throw new Error("No createWorkspace operation");
@@ -183,7 +184,7 @@ describe("CLI remote Effect HttpClient transport", () => {
 // existed with 0644 (an older CLI, a copy, a umask) kept a world-readable bearer token.
 describe("writeCliProfile", () => {
   it("leaves the token file readable only by the owner, even when it already existed", async () => {
-    const home = mkdtempSync(join(tmpdir(), "factorify-cli-home-"));
+    const home = mkdtempSync(join(tmpdir(), "edge-cli-home-"));
     const previousHome = process.env.HOME;
     process.env.HOME = home;
     try {

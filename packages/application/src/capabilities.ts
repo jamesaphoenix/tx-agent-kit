@@ -1,12 +1,12 @@
 import type { Actor, DomainError, EdgeEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
-import { CapabilitySchema } from "./api";
+import { CapabilitySchema } from "./features/auth/contract";
 import {
   evaluateOperationAccess,
   resolveAuthorizationSnapshot,
   type Selection,
 } from "./authorization";
-import type { OperationMetadata } from "./operation";
+import type { OperationContract } from "./platform/contract";
 import { exposed, type Surface } from "./policy";
 
 export const Capability = CapabilitySchema;
@@ -22,7 +22,7 @@ export const discoverCapabilities = (
   env: EdgeEnv,
   actor: Actor,
   selection: Selection,
-  catalog: readonly OperationMetadata[],
+  catalog: readonly OperationContract[],
 ): Effect.Effect<Capability[], DomainError> =>
   Effect.gen(function* () {
     const visible = catalog.filter(

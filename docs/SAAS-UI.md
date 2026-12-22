@@ -29,7 +29,7 @@ Verification: `pnpm test:frontend` exercises pages, navigation, search, forms, a
 
 ## `shadcn-effect` components
 
-The application consumes `shadcn-effect` primitives under `apps/web/src/components/ui` styled with semantic Tailwind tokens (`apps/web/src/index.css`). Keep component primitives and `@/*` aliases under `apps/web`.
+The application consumes `shadcn-effect` primitives under `apps/web/src/components/ui` styled with semantic Tailwind tokens (`apps/web/src/style.css`). Keep component primitives and `@/*` aliases under `apps/web`.
 
 - `Card`, header/content/footer compositions, `Field` and `Label` standardize dashboard cards and forms.
 - `Command` handles keyboard search and grouped results. `DropdownMenu`, `Avatar`, `Badge` and `Kbd` handle identity, menus, status and shortcuts.

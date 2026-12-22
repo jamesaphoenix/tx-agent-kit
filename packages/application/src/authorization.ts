@@ -7,7 +7,7 @@ import {
 } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { authorize, authorizeWorkspace, inControl } from "./context";
-import type { OperationMetadata } from "./operation";
+import type { OperationContract } from "./platform/contract";
 import { grantAllows } from "./policy";
 
 export interface Selection {
@@ -53,7 +53,7 @@ export const systemAdministrator = (env: EdgeEnv, actor: Actor) =>
  */
 export const evaluateOperationAccess = (
   snapshot: AuthorizationSnapshot,
-  operation: OperationMetadata,
+  operation: OperationContract,
 ): AccessDecision => {
   const { actor, tenantId, workspaceId } = snapshot;
   if (operation.module && !snapshot.enabledModules.has(operation.module)) {
@@ -205,7 +205,7 @@ export const resolveAuthorizationSnapshot = (
 export const authorizeOperation = (
   env: EdgeEnv,
   actor: Actor | undefined,
-  operation: OperationMetadata,
+  operation: OperationContract,
   selection: Selection,
 ): Effect.Effect<"allowed" | "requires_context", DomainError> =>
   Effect.gen(function* () {

@@ -7,6 +7,7 @@
     "./packages/tooling/lint/plugin.mjs"
   ],
   "rules": {
+    "agent-kit/feature-boundaries": "error",
     "agent-kit/import-boundaries": "error",
     "agent-kit/effect-core": "error",
     "agent-kit/domain-schema": "error",
@@ -24,7 +25,7 @@
       "error",
       {
         "legacy": [
-          "apps/api/src/native-bridge.ts",
+          "apps/api/src/routes/native-bridge.ts",
           "apps/worker/src/index.ts",
           "apps/worker/src/listener.ts",
           "packages/application/src/native-jobs.ts",
@@ -92,7 +93,6 @@
       "files": [
         "packages/query/src/drizzle.ts",
         "packages/query/src/core.ts",
-        "apps/web/src/components/app/page-shell.ts",
         "packages/local-runtime/src/state.ts"
       ],
       "rules": {

@@ -9,6 +9,14 @@ RuleTester.it = it;
 const root = process.cwd();
 const domainApi = resolve(root, "packages/domains/credits/src/api.ts");
 const appApi = resolve(root, "packages/application/src/api.ts");
+const featureContract = resolve(
+  root,
+  "packages/application/src/features/billing/contract.ts",
+);
+const platformContract = resolve(
+  root,
+  "packages/application/src/platform/contract.ts",
+);
 const domainService = resolve(root, "packages/domains/credits/src/service.ts");
 
 new RuleTester({ cwd: root }).run("api-surface", rule, {
@@ -42,6 +50,21 @@ new RuleTester({ cwd: root }).run("api-surface", rule, {
     },
   ],
   invalid: [
+    {
+      filename: featureContract,
+      code: "import { webhookEvents } from '@tx-agent-kit/billing/schema.internal';",
+      errors: [{ messageId: "internalSchema" }],
+    },
+    {
+      filename: featureContract,
+      code: "import { Billing } from '@tx-agent-kit/billing';",
+      errors: [{ messageId: "serverModule" }],
+    },
+    {
+      filename: platformContract,
+      code: "import { Database } from '@tx-agent-kit/runtime';",
+      errors: [{ messageId: "serverModule" }],
+    },
     {
       filename: domainApi,
       code: "import { secrets } from './schema.internal';",

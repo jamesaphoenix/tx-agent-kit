@@ -12,6 +12,7 @@ import {
   type PrivateFeedbackSummaryResponseSchema,
 } from "@tx-agent-kit/application/api";
 import { makeEdgeClientLive, type EdgeClient } from "@/lib/edge-client";
+import { errorResponse, jsonResponse, parseBody } from "./responses";
 
 export interface EdgeTestRequest {
   readonly method: string;
@@ -24,30 +25,6 @@ export interface EdgeTestRequest {
 export type EdgeTestResponder = (
   request: EdgeTestRequest,
 ) => Response | Promise<Response>;
-
-export function jsonResponse(
-  body: object | ReadonlyArray<object | string | number | boolean | null>,
-  status = 200,
-): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
-}
-
-export function errorResponse(
-  tag:
-    | "ValidationError"
-    | "AuthenticationError"
-    | "AuthorizationError"
-    | "NotFoundError"
-    | "ConflictError"
-    | "UnavailableError",
-  message: string,
-  status = 400,
-): Response {
-  return jsonResponse({ _tag: tag, message }, status);
-}
 
 export type FeatureStatusValue = "open" | "planned" | "in_progress" | "done";
 
@@ -146,60 +123,6 @@ export interface EdgeTestState {
     reason: string;
     details: string | null;
   }>;
-  creditAccount: {
-    tenantId: string;
-    balance: number;
-    frozen: boolean;
-    spendCap: number | null;
-    createdAt: number;
-  };
-  creditLedger: Array<{
-    id: string;
-    tenantId: string;
-    reference: string;
-    amount: number;
-    kind: "grant" | "reserve" | "settle" | "release" | "refund";
-    createdAt: number;
-  }>;
-  usage: Array<{
-    id: string;
-    tenantId: string;
-    reservationId: string;
-    operation: string;
-    amount: number;
-    createdAt: number;
-  }>;
-  subscription: Array<{
-    tenantId: string;
-    status: string;
-    priceId: string | null;
-    updatedAt: number;
-  }>;
-  billingCapabilities: {
-    checkoutAvailable: boolean;
-    portalAvailable: boolean;
-    topupAvailable: boolean;
-    message: string | null;
-  };
-  recharge: {
-    tenantId: string;
-    enabled: boolean;
-    threshold: number;
-    monthlyLimitCents: number;
-    lastAttemptAt: number;
-    pendingPaymentIntentId: string | null;
-    status: "idle" | "pending" | "requires_action" | "failed";
-    clientSecret: string | null;
-  };
-  invoices: Array<{
-    id: string;
-    status: string | null;
-    amount: number;
-    currency: string;
-    url: string | null;
-    createdAt: number;
-  }>;
-  stripePublicKey: { key: string | null };
   notifications: Array<{
     id: string;
     tenantId: string;
@@ -366,7 +289,6 @@ export interface EdgeTestState {
 export function createDefaultEdgeTestState(
   overrides: Partial<EdgeTestState> = {},
 ): EdgeTestState {
-  const now = 1760000000000;
   const iso = "2026-10-01T10:00:00.000Z";
   return {
     identity: { userId: "user-1" },
@@ -461,41 +383,6 @@ export function createDefaultEdgeTestState(
       ],
     },
     emailFeedbackSubmissions: [],
-    creditAccount: {
-      tenantId: "org-1",
-      balance: 2500,
-      frozen: false,
-      spendCap: 5000,
-      createdAt: now,
-    },
-    creditLedger: [],
-    usage: [],
-    subscription: [
-      {
-        tenantId: "org-1",
-        status: "active",
-        priceId: "price_pro",
-        updatedAt: now,
-      },
-    ],
-    billingCapabilities: {
-      checkoutAvailable: true,
-      portalAvailable: true,
-      topupAvailable: true,
-      message: null,
-    },
-    recharge: {
-      tenantId: "org-1",
-      enabled: false,
-      threshold: 250,
-      monthlyLimitCents: 10000,
-      lastAttemptAt: 0,
-      pendingPaymentIntentId: null,
-      status: "idle",
-      clientSecret: null,
-    },
-    invoices: [],
-    stripePublicKey: { key: "pk_test_effect_ui" },
     notifications: [],
     emailDelivery: {
       mode: "preview",
@@ -520,13 +407,6 @@ export function createDefaultEdgeTestState(
     capabilities: [],
     ...overrides,
   };
-}
-
-function parseBody<S extends Schema.Codec<object>>(
-  schema: S,
-  raw: string | null,
-): S["Type"] {
-  return Schema.decodeSync(Schema.fromJsonString(schema))(raw ?? "{}");
 }
 
 /**
@@ -730,9 +610,6 @@ export function EdgeClientTest(
         state.organizations = state.organizations.filter((o) => o.id !== orgId);
         return jsonResponse({ ok: true });
       }
-    }
-    if (method === "POST" && /^\/api\/organizations\/[^/]+\/bootstrap$/.test(p)) {
-      return jsonResponse(state.creditAccount);
     }
     if (method === "POST" && /^\/api\/organizations\/[^/]+\/transfer$/.test(p)) {
       return jsonResponse({ ok: true });
@@ -1014,51 +891,6 @@ export function EdgeClientTest(
       const found = state.feedback.find((f) => f.id === fbItem[1]);
       if (found) found.status = data.status;
       return jsonResponse({ ok: true });
-    }
-
-    // Credits & Billing
-    if (method === "GET" && /^\/api\/organizations\/[^/]+\/credits$/.test(p)) {
-      return jsonResponse(state.creditAccount);
-    }
-    if (method === "GET" && /^\/api\/organizations\/[^/]+\/credits\/ledger$/.test(p)) {
-      return jsonResponse(state.creditLedger);
-    }
-    if (method === "GET" && /^\/api\/organizations\/[^/]+\/usage$/.test(p)) {
-      return jsonResponse(state.usage);
-    }
-    if (method === "PATCH" && /^\/api\/organizations\/[^/]+\/credits\/cap$/.test(p)) {
-      const data = parseBody(Schema.Struct({ amount: Schema.NullOr(Schema.Number) }), body);
-      state.creditAccount = { ...state.creditAccount, spendCap: data.amount };
-      return jsonResponse(state.creditAccount);
-    }
-    if (method === "GET" && /^\/api\/organizations\/[^/]+\/subscription$/.test(p)) {
-      return jsonResponse(state.subscription);
-    }
-    if (method === "GET" && /^\/api\/organizations\/[^/]+\/billing\/capabilities$/.test(p)) {
-      return jsonResponse(state.billingCapabilities);
-    }
-    if (method === "GET" && /^\/api\/organizations\/[^/]+\/billing\/recharge$/.test(p)) {
-      return jsonResponse(state.recharge);
-    }
-    if (method === "PATCH" && /^\/api\/organizations\/[^/]+\/billing\/recharge$/.test(p)) {
-      const data = parseBody(
-        Schema.Struct({ enabled: Schema.Boolean, threshold: Schema.Number, monthlyLimitCents: Schema.Number }),
-        body,
-      );
-      state.recharge = { ...state.recharge, ...data };
-      return jsonResponse({ ok: true });
-    }
-    if (method === "GET" && /^\/api\/organizations\/[^/]+\/billing\/public-key$/.test(p)) {
-      return jsonResponse(state.stripePublicKey);
-    }
-    if (method === "GET" && /^\/api\/organizations\/[^/]+\/billing\/history$/.test(p)) {
-      return jsonResponse(state.invoices);
-    }
-    if (
-      method === "POST" &&
-      /^\/api\/organizations\/[^/]+\/billing\/(checkout|portal|topup)$/.test(p)
-    ) {
-      return jsonResponse({ url: "https://billing.stripe.test/session" });
     }
 
     // Notifications & Email

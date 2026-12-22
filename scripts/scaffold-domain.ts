@@ -1,9 +1,13 @@
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile, access } from "node:fs/promises";
 import { dirname } from "node:path";
 import { causeCode } from "@tx-agent-kit/local-runtime/errors";
 import {
+  domainApiHandlers,
   domainApiTest,
+  domainContractSource,
   domainExtensions,
+  domainOperationsSource,
   domainPackageJson,
   domainSchemaSource,
   registerDomainTables,
@@ -99,10 +103,13 @@ if (
   throw new Error("Missing resource registry markers; nothing changed");
 const apiFile = "packages/application/src/api.ts";
 const apiSource = await readFile(apiFile, "utf8");
-wireDomainIntoApi(apiSource, name, id, typeName, scope);
-const apiServerFile = "apps/api/src/index.ts";
+wireDomainIntoApi(apiSource, name, id, typeName);
+const apiHandlersFile = `apps/api/src/api/${name}.ts`;
+if (existsSync(apiHandlersFile))
+  throw new Error(`${apiHandlersFile} already exists; choose another domain name`);
+const apiServerFile = "apps/api/src/api/handlers.ts";
 const apiServerSource = await readFile(apiServerFile, "utf8");
-wireDomainIntoApiServer(apiServerSource, name, id, typeName);
+wireDomainIntoApiServer(apiServerSource, name, id);
 
 const put = async (path: string, content: string) => {
   await mkdir(dirname(path), { recursive: true });
@@ -123,183 +130,11 @@ export * from "./service";`,
 );
 await put(`${directory}/src/testing.ts`, generated.factory);
 
-const scopeFields = scope === "workspace" ? ", workspaceId: Schema.String" : "";
-const route = `/api/organizations/:tenantId/${scope === "workspace" ? "workspaces/:workspaceId/" : ""}${name}`;
-const createPayload = `{ ${fields.map((f) => `${f.key}: i.${f.key}`).join(", ")} }`;
-const changedField = (key: string) =>
-  `i.${key} !== undefined ? { ${key}: i.${key} } : {}`;
-// A lone field needs no wrapping object; lint rejects the redundant spread.
-const updatePayload =
-  fields.length === 1
-    ? changedField(fields[0].key)
-    : `{ ${fields.map((f) => `...(${changedField(f.key)})`).join(", ")} }`;
-
+const feature = `packages/application/src/features/${name}`;
+await put(`${feature}/contract.ts`, domainContractSource(name, id, typeName, scope, fields));
 await put(
-  `packages/application/src/operations/${name}.ts`,
-  `import { Schema } from "effect";
-import {
-  ${typeName}ListQuery,
-  ${typeName}PageSchema,
-  ${typeName}Row,
-  ${typeName}Service,
-  Create${typeName},
-  Update${typeName},
-} from "@tx-agent-kit/${name}";
-import { inTenant } from "../context";
-import { op } from "../operation";
-
-const Scope = Schema.Struct({ tenantId: Schema.String${scopeFields} });
-const Resource = Schema.Struct({
-  tenantId: Schema.String,
-  id: Schema.String${scopeFields},
-});
-
-export const ${id}Operations = {
-  ${id}_list: op(
-    "${id}_list",
-    "${name} list",
-    "GET",
-    "${route}",
-    Schema.Struct({
-      ...Scope.fields,
-      ...${typeName}ListQuery.InputSchema.fields,
-    }),
-    ${typeName}PageSchema,
-    (c, i) =>
-      inTenant(
-        c.env,
-        i.tenantId,
-        ${typeName}Service.use((s) => s.list(${scope === "workspace" ? "i.workspaceId, " : ""}i)),
-        ${typeName}Service.Live,
-      ),
-    {
-      effects: {
-        readOnly: true,
-        billable: false,
-        destructive: false,
-        idempotent: true,
-      },
-      admin: false,
-      kind: "crud",
-      resource: "${name}",
-      action: "list",
-      group: "${id}",
-    },
-  ),
-  ${id}_get: op(
-    "${id}_get",
-    "${name} get",
-    "GET",
-    "${route}/:id",
-    Resource,
-    ${typeName}Row,
-    (c, i) =>
-      inTenant(
-        c.env,
-        i.tenantId,
-        ${typeName}Service.use((s) => s.get(${scope === "workspace" ? "i.workspaceId, " : ""}i.id)),
-        ${typeName}Service.Live,
-      ),
-    {
-      effects: {
-        readOnly: true,
-        billable: false,
-        destructive: false,
-        idempotent: true,
-      },
-      admin: false,
-      kind: "crud",
-      resource: "${name}",
-      action: "get",
-      group: "${id}",
-    },
-  ),
-  ${id}_create: op(
-    "${id}_create",
-    "${name} create",
-    "POST",
-    "${route}",
-    Schema.Struct({ ...Scope.fields, ...Create${typeName}.fields }),
-    ${typeName}Row,
-    (c, i) =>
-      inTenant(
-        c.env,
-        i.tenantId,
-        ${typeName}Service.use((s) => s.create(${scope === "workspace" ? "i.workspaceId, " : ""}${createPayload})),
-        ${typeName}Service.Live,
-      ),
-    {
-      effects: {
-        readOnly: false,
-        billable: false,
-        destructive: false,
-        idempotent: false,
-      },
-      admin: true,
-      kind: "crud",
-      resource: "${name}",
-      action: "create",
-      group: "${id}",
-    },
-  ),
-  ${id}_update: op(
-    "${id}_update",
-    "${name} update",
-    "PATCH",
-    "${route}/:id",
-    Schema.Struct({ ...Resource.fields, ...Update${typeName}.fields }),
-    ${typeName}Row,
-    (c, i) =>
-      inTenant(
-        c.env,
-        i.tenantId,
-        ${typeName}Service.use((s) => s.update(${scope === "workspace" ? "i.workspaceId, " : ""}i.id, ${updatePayload})),
-        ${typeName}Service.Live,
-      ),
-    {
-      effects: {
-        readOnly: false,
-        billable: false,
-        destructive: false,
-        idempotent: false,
-      },
-      admin: true,
-      kind: "crud",
-      resource: "${name}",
-      action: "update",
-      group: "${id}",
-    },
-  ),
-  ${id}_remove: op(
-    "${id}_remove",
-    "${name} remove",
-    "DELETE",
-    "${route}/:id",
-    Resource,
-    ${typeName}Row,
-    (c, i) =>
-      inTenant(
-        c.env,
-        i.tenantId,
-        ${typeName}Service.use((s) => s.remove(${scope === "workspace" ? "i.workspaceId, " : ""}i.id)),
-        ${typeName}Service.Live,
-      ),
-    {
-      effects: {
-        readOnly: false,
-        billable: false,
-        destructive: true,
-        idempotent: true,
-      },
-      admin: true,
-      kind: "crud",
-      resource: "${name}",
-      action: "remove",
-      group: "${id}",
-    },
-  ),
-};
-${generated.resource}`,
+  `${feature}/operations.ts`,
+  domainOperationsSource(name, id, typeName, scope, fields),
 );
 
 const resourceRegistry = "packages/application/src/resources.ts";
@@ -308,7 +143,7 @@ await writeFile(
   (await readFile(resourceRegistry, "utf8"))
     .replace(
       "// scaffold:resource-imports",
-      `import { ${id}Resource } from "./operations/${name}";\n// scaffold:resource-imports`,
+      `import { ${id}Resource } from "./features/${name}/contract";\n// scaffold:resource-imports`,
     )
     .replace(
       "// scaffold:resources",
@@ -324,11 +159,11 @@ const fixture = fields
   .join(", ");
 
 await put(
-  `packages/application/src/operations/${name}.integration.test.ts`,
+  `${feature}/operations.integration.test.ts`,
   `import { env } from "@tx-agent-kit/runtime/testing";
 import { expect, it } from "vitest";
 import { run } from "@tx-agent-kit/runtime";
-import { createApplication } from "../application";
+import { createApplication } from "../../application";
 
 it("${name}: authenticated CRUD validates scope and empty updates", async () => {
   const app = createApplication(env);
@@ -389,7 +224,7 @@ await writeFile(
   old
     .replace(
       "// scaffold:imports",
-      `import { ${id}Operations } from "./operations/${name}";\n// scaffold:imports`,
+      `import { ${id}Operations } from "./features/${name}/operations";\n// scaffold:imports`,
     )
     .replace(
       "// scaffold:operations",
@@ -399,7 +234,11 @@ await writeFile(
 
 await writeFile(
   apiFile,
-  wireDomainIntoApi(await readFile(apiFile, "utf8"), name, id, typeName, scope),
+  wireDomainIntoApi(await readFile(apiFile, "utf8"), name, id, typeName),
+);
+await put(
+  apiHandlersFile,
+  domainApiHandlers(id, typeName),
 );
 await writeFile(
   apiServerFile,
@@ -407,7 +246,6 @@ await writeFile(
     await readFile(apiServerFile, "utf8"),
     name,
     id,
-    typeName,
   ),
 );
 

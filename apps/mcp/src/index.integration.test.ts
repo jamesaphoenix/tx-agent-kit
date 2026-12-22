@@ -3,8 +3,8 @@ import { run, type JsonObject } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Schema } from "effect";
 import { afterAll, assert, beforeAll, expect, it } from "vitest";
-import { startApiServer, type ApiServerHandle } from "../../api/src/index";
-import { startMcpHttpServer, type McpHttpServerHandle } from "./index";
+import { startApiServer, type ApiServerHandle } from "../../api/src/server";
+import { startMcpHttpServer, type McpHttpServerHandle } from "./node-http";
 
 const decodeRpc = Schema.decodeUnknownSync(
   Schema.fromJsonString(

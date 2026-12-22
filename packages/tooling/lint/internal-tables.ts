@@ -141,7 +141,7 @@ function collectModuleReferences(path: string, content: string): ModuleRef[] {
 /**
  * Statically verify that NO `schema.internal.ts` export is imported anywhere in
  * `packages/domains/<owner>/src/api.ts`, `packages/application/src/api.ts`,
- * or `apps/web/src/**`.
+ * `packages/application/src/{features/<name>,platform}/contract.ts`, or `apps/web/src/**`.
  */
 export function checkInternalTableLeaks(
   internalRecords: readonly InternalTableRecord[],
@@ -289,6 +289,16 @@ export async function scanInternalTableLeaks(root: string): Promise<string[]> {
   if (existsSync(join(root, appApiRel))) {
     surfacePaths.push(appApiRel);
   }
+
+  const featuresRel = "packages/application/src/features";
+  const features = existsSync(join(root, featuresRel))
+    ? await readdir(join(root, featuresRel))
+    : [];
+  for (const contractRel of [
+    ...features.sort().map((name) => `${featuresRel}/${name}/contract.ts`),
+    "packages/application/src/platform/contract.ts",
+  ])
+    if (existsSync(join(root, contractRel))) surfacePaths.push(contractRel);
 
   await collectWebFiles(root, join(root, "apps/web/src"), surfacePaths);
 

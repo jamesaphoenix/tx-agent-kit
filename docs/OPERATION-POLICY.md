@@ -2,7 +2,7 @@
 
 The application operation catalogue owns access, effects and exposure. Humans, agents, API keys and OAuth use the same current user rights. Credential grants narrow those rights. Transport adapters do not supply authority through a client name or header.
 
-Every operation declares `effects: { readOnly, billable, destructive, idempotent }`. Access is `public`, `user`, `member`, `admin`, `owner` or `systemAdmin`. Existing `public`/`admin` options remain shorthand; tenant paths default to member access. Owner-only organisation deletion/transfer and product administration declare their actual access. Domain checks still enforce resource state, credit budgets, approvals and reconciliation.
+Every contract declares `access` and `effects`; neither has a default. Access is `public`, `user`, `member`, `admin`, `owner` or `systemAdmin`. Use the named effects in `platform/contract.ts` (`READ`, `WRITE`, `WRITE_IDEMPOTENT`, `DELETE`, `BILLABLE`, `BILLABLE_IDEMPOTENT`). Domain checks still enforce resource state, credit budgets, approvals and reconciliation.
 
 Operations are exposed by default. Exclude a surface with a reason, for example `surfaces: { sdk: "Internal CLI transport only" }`. Supported surfaces are `api`, `sdk`, `cli`, `mcp`. Excluding API also excludes dependent remote clients. Excluding SDK leaves CLI available through its full typed transport. The web's typed `EdgeApi` client (`makeEdgeClient` from `@tx-agent-kit/application/api`) remains available for internal transport. These exposure choices do not identify HTTP clients: anyone with an authorised credential can make a manual request to an exposed API route.
 

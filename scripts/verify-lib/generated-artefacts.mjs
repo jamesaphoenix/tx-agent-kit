@@ -30,7 +30,8 @@ const triggersFactoryCheck = (filePath) =>
  * @returns {boolean}
  */
 const triggersAgentsCheck = (filePath) =>
-  filePath.startsWith("packages/application/src/operations/") ||
+  filePath.startsWith("packages/application/src/features/") ||
+  filePath === "packages/application/src/platform/contract.ts" ||
   filePath === "packages/application/src/api.ts" ||
   filePath === "packages/application/src/operations.ts" ||
   filePath === "packages/application/src/resources.ts" ||

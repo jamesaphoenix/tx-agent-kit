@@ -14,18 +14,11 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  createApiFetchHandler,
-  normalizeIp,
-  readProcessDatabaseUrls,
-  readProcessOverrides,
-  resolveApiListenConfig,
-  resolveRequestProtocol,
-  startApiServer,
-  writeWebResponseToNode,
-  type ApiServerHandle,
-  type NodeWritableResponse,
-} from "./index";
+import { readProcessDatabaseUrls, readProcessOverrides, resolveApiListenConfig } from "./configuration";
+import { normalizeIp } from "./middleware/client-ip";
+import { resolveRequestProtocol, writeWebResponseToNode, type NodeWritableResponse } from "./node-http";
+import { createApiFetchHandler } from "./router";
+import { startApiServer, type ApiServerHandle } from "./server";
 
 const emptyQueryChain = {
   from: () => emptyQueryChain,

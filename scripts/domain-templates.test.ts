@@ -3,8 +3,11 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Schema } from "effect";
 import {
+  domainApiHandlers,
   domainApiTest,
+  domainContractSource,
   domainExtensions,
+  domainOperationsSource,
   domainPackageJson,
   domainSchemaSource,
   registerDomainTables,
@@ -111,14 +114,47 @@ describe("domain-templates", () => {
     expect(apiTest).not.toContain("@tx-agent-kit/fixture-notes");
   });
 
-  it("wires new domains cleanly into EdgeApi, operationCatalog, and apps/api/src/index.ts", () => {
+  it("declares each operation once, in the feature's contract", () => {
+    const fields = [
+      { key: "title", type: "text" as const },
+      { key: "priority", type: "integer" as const },
+    ];
+    const contract = domainContractSource(
+      "fixture-notes",
+      "fixture_notes",
+      "FixtureNotes",
+      "workspace",
+      fields,
+    );
+    expect(contract).toContain(
+      'path: "/api/organizations/:tenantId/workspaces/:workspaceId/fixture-notes/:id"',
+    );
+    expect(contract).toContain('id: "fixture_notes_remove"');
+    expect(contract).toContain("export const fixture_notesResource");
+    expect(
+      domainContractSource("notes", "notes", "Notes", "organization", fields),
+    ).not.toContain("workspaceId");
+
+    const operations = domainOperationsSource(
+      "fixture-notes",
+      "fixture_notes",
+      "FixtureNotes",
+      "workspace",
+      fields,
+    );
+    expect(operations).toContain("implement(contract.list,");
+    expect(operations).toContain("s.get(i.workspaceId, i.id)");
+    expect(operations).not.toContain("/api/organizations");
+  });
+
+  it("wires new domains cleanly into EdgeApi, operationCatalog, and the API handlers", () => {
     const repoRoot = resolve(import.meta.dirname, "..");
     const apiSource = readFileSync(
       resolve(repoRoot, "packages/application/src/api.ts"),
       "utf8",
     );
     const apiServerSource = readFileSync(
-      resolve(repoRoot, "apps/api/src/index.ts"),
+      resolve(repoRoot, "apps/api/src/api/handlers.ts"),
       "utf8",
     );
 
@@ -127,45 +163,41 @@ describe("domain-templates", () => {
       "fixture-notes",
       "fixture_notes",
       "FixtureNotes",
-      "workspace",
+    );
+    expect(wiredApi).toContain(
+      'import { fixture_notesContracts, fixture_notesGroup } from "./features/fixture-notes/contract";',
     );
     expect(wiredApi).toContain('from "@tx-agent-kit/fixture-notes/api"');
-    expect(wiredApi).toContain('HttpApiGroup.make("fixture_notes")');
-    expect(wiredApi).toContain(
-      'HttpApiEndpoint.get("fixture_notes_list", "/api/organizations/:tenantId/workspaces/:workspaceId/fixture-notes"',
-    );
-    expect(wiredApi).toContain("fixture_notesGroup,\n  // scaffold:api-add");
-    expect(wiredApi).toContain(
-      'entry("fixture_notes_list", "fixture_notes", "fixture-notes list", "GET", "/api/organizations/:tenantId/workspaces/:workspaceId/fixture-notes", "member", READ)',
-    );
-    expect(wiredApi).toContain(
-      'entry("fixture_notes_remove", "fixture_notes", "fixture-notes remove", "DELETE", "/api/organizations/:tenantId/workspaces/:workspaceId/fixture-notes/:id", "admin", DELETE_OP)',
-    );
+    expect(wiredApi).toContain("fixture_notesGroup,\n  // scaffold:api-groups");
+    expect(wiredApi).toContain("...fixture_notesContracts,\n  // scaffold:api-contracts");
 
     const wiredServer = wireDomainIntoApiServer(
       apiServerSource,
       "fixture-notes",
       "fixture_notes",
-      "FixtureNotes",
     );
+    const handlers = domainApiHandlers("fixture_notes", "FixtureNotes");
     expect(wiredServer).toContain(
-      'import { FixtureNotesListQuery } from "@tx-agent-kit/application/api";',
+      'import { fixture_notesHandlers } from "./fixture-notes";',
     );
-    expect(wiredServer).toContain(
+    expect(handlers).toContain(
+      'import { EdgeApi, FixtureNotesListQuery } from "@tx-agent-kit/application/api";',
+    );
+    expect(handlers).toContain(
       'HttpApiBuilder.group(EdgeApi, "fixture_notes"',
     );
-    expect(wiredServer).toContain(
-      "runAuthedList(operationsById.fixture_notes_list, { ...req.params }, FixtureNotesListQuery)",
+    expect(handlers).toContain(
+      "fromFilteredList(operationsById.fixture_notes_list, FixtureNotesListQuery)",
     );
     expect(wiredServer).toContain(
       "fixture_notesHandlers,\n  // scaffold:all-handlers",
     );
 
     expect(() =>
-      wireDomainIntoApi("export const EdgeApi = null;", "x", "x", "X", "organization"),
+      wireDomainIntoApi("export const EdgeApi = null;", "x", "x", "X"),
     ).toThrow(/scaffold:api-imports/);
     expect(() =>
-      wireDomainIntoApiServer("export default {};", "x", "x", "X"),
+      wireDomainIntoApiServer("export default {};", "x", "x"),
     ).toThrow(/scaffold:api-handler-imports/);
   });
 });

@@ -6,11 +6,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, assert, beforeAll, expect, it } from "vitest";
-import {
-  createApiFetchHandler,
-  startApiServer,
-  type ApiServerHandle,
-} from "./index";
+import { createApiFetchHandler } from "./router";
+import { startApiServer, type ApiServerHandle } from "./server";
 
 let server: ApiServerHandle;
 let assetsDir: string;
@@ -345,4 +342,41 @@ it("accepts a mail client's one-click unsubscribe POST without a session", async
     .bind(token)
     .first<{ unsubscribed_at: number | null }>();
   expect(preference?.unsubscribed_at).not.toBeNull();
+});
+
+it("reads list paging from the query string and rejects values out of range", async () => {
+  const cookie = await signup();
+  for (const name of ["First", "Second"]) {
+    const created = await call(
+      "/api/organizations",
+      { name, slug: `paging-${crypto.randomUUID()}` },
+      cookie,
+    );
+    expect(created.status).toBe(200);
+  }
+  const list = (query: string) => call(`/api/organizations${query}`, undefined, cookie);
+
+  expect(await (await list("")).json()).toHaveLength(2);
+  expect(await (await list("?limit=1")).json()).toHaveLength(1);
+  expect(await (await list("?limit=1&offset=1&sortOrder=asc")).json()).toHaveLength(1);
+
+  for (const [query, reason] of [
+    ["?limit=0", "limit"],
+    ["?limit=101", "limit"],
+    ["?limit=1.5", "limit"],
+    ["?limit=many", "limit"],
+    ["?limit=", "limit"],
+    ["?offset=-1", "offset"],
+    ["?sortOrder=up", "sortOrder"],
+    ["?sortBy=password", "not sortable"],
+  ]) {
+    const response = await list(query);
+    expect(response.status, query).toBe(400);
+    expect(await response.json(), query).toMatchObject({
+      message: expect.stringContaining(reason),
+    });
+  }
+
+  const signedOut = await call("/api/organizations?limit=many");
+  expect(signedOut.status).toBe(401);
 });

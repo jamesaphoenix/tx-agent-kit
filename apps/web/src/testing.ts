@@ -6,22 +6,26 @@ import {
   TestHtmlHost,
 } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
+import type { StripeServiceShape } from "@/features/billing/stripe-mount";
+import {
+  createBillingTestState,
+  respondToBilling,
+  StripeServiceTest,
+  type BillingTestState,
+} from "@/features/billing/testing";
 import type { AuthClientShape } from "@/lib/auth-client";
-import type { StripeServiceShape } from "@/lib/stripe-mount";
-import { AppServicesLayer } from "@/queries";
-import { AppRoute } from "@/routes";
+import { AppServicesLayer } from "@/app/layers";
+import { AppRoute } from "@/lib/routes";
 import { AuthClientTest, defaultTestSession } from "./testing/auth-client";
 import {
   createDefaultEdgeTestState,
   EdgeClientTest,
-  errorResponse,
-  jsonResponse,
   type EdgeTestRequest,
   type EdgeTestResponder,
   type EdgeTestState,
   type FeatureStatusValue,
 } from "./testing/edge-client";
-import { StripeServiceTest } from "./testing/stripe";
+import { errorResponse, jsonResponse } from "./testing/responses";
 
 export {
   AuthClientTest,
@@ -30,7 +34,6 @@ export {
   EdgeClientTest,
   errorResponse,
   jsonResponse,
-  StripeServiceTest,
   type EdgeTestRequest,
   type EdgeTestResponder,
   type EdgeTestState,
@@ -40,6 +43,7 @@ export {
 export interface WebTestEnvOptions {
   readonly url?: string | undefined;
   readonly edge?: Partial<EdgeTestState> | undefined;
+  readonly billing?: Partial<BillingTestState> | undefined;
   readonly customResponder?: EdgeTestResponder | undefined;
   readonly auth?: Partial<AuthClientShape> | undefined;
   readonly stripe?: Partial<StripeServiceShape> | undefined;
@@ -52,7 +56,15 @@ export interface WebTestEnvOptions {
  */
 export function makeWebTestEnv(options: WebTestEnvOptions = {}) {
   const history = Router.memoryHistory(options.url ?? "/dashboard");
-  const edge = EdgeClientTest(options.edge, options.customResponder);
+  const billing = createBillingTestState(options.billing);
+  // 418 means "not mine": the test's own responder first, then each feature, then the shared fake API.
+  const edge = EdgeClientTest(options.edge, async (request) => {
+    const custom = await options.customResponder?.(request);
+    if (custom !== undefined && custom.status !== 418) return custom;
+    return (
+      respondToBilling(billing, request) ?? new Response(null, { status: 418 })
+    );
+  });
   const authLayer = AuthClientTest(options.auth);
   const stripeLayer = StripeServiceTest(options.stripe);
 
@@ -83,6 +95,7 @@ export function makeWebTestEnv(options: WebTestEnvOptions = {}) {
     provide,
     history,
     state: edge.state,
+    billing,
     requests: edge.requests,
   };
 }
