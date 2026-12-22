@@ -907,6 +907,44 @@ describe("Unified background worker", () => {
     expect(result).toEqual({ processed: 4, failed: 1 });
   });
 
+  it("reports a drain that keeps failing once, and again only after it has worked in between", async () => {
+    const fetch = acceptReports();
+    let broken = true;
+    const worker = await startBackgroundWorker({
+      env: makeUnitEnv({ SENTRY_DSN: TEST_SENTRY_DSN }),
+      enableListen: false,
+      enableTemporal: false,
+      pollIntervalMs: 0,
+      maintenanceIntervalMs: 0,
+      log: () => {},
+      drain: async () => {
+        if (broken) throw new Error("No row for person@example.test");
+        return { processed: 1, failed: 0 };
+      },
+      maintenance: async () => emptyMaintenanceResult,
+    });
+    const reportsAfter = async (drains: number) => {
+      for (let drain = 0; drain < drains; drain++) await worker.drainNow();
+      return sentryReports(fetch.mock.calls);
+    };
+    const report = {
+      type: "WorkerStepFailed",
+      value: "drainPendingEvents failed five times in a row",
+      environment: "local",
+      tags: { step: "drainPendingEvents", code: "unavailable" },
+    };
+
+    // The first drain already ran at startup.
+    expect(await reportsAfter(3)).toEqual([]);
+    expect(await reportsAfter(4)).toEqual([report]);
+    broken = false;
+    await worker.drainNow();
+    broken = true;
+    expect(await reportsAfter(5)).toEqual([report, report]);
+    expect(JSON.stringify(fetch.mock.calls)).not.toContain("person@");
+    await worker.close();
+  });
+
   it.each([
     {
       stop: "a Temporal worker that died",

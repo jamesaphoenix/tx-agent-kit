@@ -268,6 +268,18 @@ export const loadEventTrace = (env: DatabaseEnv, message: NativeMessage) =>
     Outbox.Live,
   ).pipe(Effect.map((rows) => rows[0]?.traceContext ?? null));
 
+/** Tells Sentry about an outbox event that failed for good. */
+export const reportDeadEvent = (
+  env: EdgeEnv,
+  event: string,
+  code: DomainError["code"],
+) =>
+  captureServerException(env, {
+    errorType: "EventDeliveryFailed",
+    message: "An outbox event failed for five days and will not be tried again",
+    tags: { event, code },
+  });
+
 const NATIVE_CREATED_INITIAL_BACKOFF_MS = 60_000;
 const NATIVE_CREATED_MAX_BACKOFF_MS = 30 * 60_000;
 const NATIVE_CREATED_DEAD_AFTER_MS = 5 * 24 * 60 * 60 * 1000;
@@ -361,7 +373,7 @@ export function drainNativeCreatedEvents(
             const initialNextAttemptAt = isDead
               ? failNow
               : failNow + NATIVE_CREATED_INITIAL_BACKOFF_MS;
-            yield* attempt(() =>
+            const gaveUp = yield* attempt(() =>
               database
                 .prepare(
                   `INSERT INTO event_deliveries (id, tenant_id, event_id, consumer, status, attempts, next_attempt_at)
@@ -378,7 +390,7 @@ export function drainNativeCreatedEvents(
                          ELSE CAST(? AS bigint)
                        END
                    WHERE event_deliveries.tenant_id = EXCLUDED.tenant_id
-                     AND event_deliveries.status <> 'accepted'`,
+                     AND event_deliveries.status = 'pending'`,
                 )
                 .bind(
                   `${row.tenant_id}:worker:${row.id}`,
@@ -392,7 +404,10 @@ export function drainNativeCreatedEvents(
                   failNow,
                 )
                 .run(),
-            ).pipe(Effect.ignore);
+            ).pipe(
+              Effect.map(({ meta }) => isDead && meta.changes > 0),
+              Effect.orElseSucceed(() => false),
+            );
             yield* Effect.logWarning(
               "Failed to process native.job.created event",
               {
@@ -402,6 +417,10 @@ export function drainNativeCreatedEvents(
                 deliveryStatus: nextStatus,
               },
             );
+            if (gaveUp)
+              yield* Effect.promise(() =>
+                reportDeadEvent(env, "native.job.created", error.code),
+              );
             return "failed" as const;
           }),
         ),

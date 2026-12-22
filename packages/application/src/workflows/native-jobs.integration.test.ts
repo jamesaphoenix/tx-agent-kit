@@ -225,6 +225,37 @@ it("reports a job no worker finished by its deadline once, and not one the user 
   ]);
 });
 
+it("reports a job request that failed for five days once, and not one that will be tried again", async () => {
+  await run(drainNativeCreatedEvents(testEnv, env.SHARD_0, 100));
+  const tenant = `missing-tenant-${crypto.randomUUID()}`;
+  const day = 24 * 60 * 60 * 1000;
+  for (const age of [6 * day, day])
+    await env.SHARD_0.prepare(
+      "INSERT INTO domain_events (id, tenant_id, type, payload, created_at) VALUES (?, ?, 'native.job.created', ?, ?)",
+    )
+      .bind(
+        crypto.randomUUID(),
+        tenant,
+        JSON.stringify({ jobId: "missing" }),
+        Date.now() - age,
+      )
+      .run();
+
+  const reports = await reportsFrom(async (reporting) => {
+    const drain = () => run(drainNativeCreatedEvents(reporting, env.SHARD_0));
+    expect(await drain()).toMatchObject({ failed: 2 });
+    expect(await drain()).toMatchObject({ failed: 0 });
+  });
+  expect(reports).toEqual([
+    {
+      type: "EventDeliveryFailed",
+      value: "An outbox event failed for five days and will not be tried again",
+      environment: "local",
+      tags: { event: "native.job.created", code: "unavailable" },
+    },
+  ]);
+});
+
 it("rejects racing incompatible completions and preserves the winning durable result", async () => {
   const request = input();
   await run(service((s) => s.request(request)));
