@@ -18,6 +18,7 @@ const platformContract = resolve(
   "packages/application/src/platform/contract.ts",
 );
 const domainService = resolve(root, "packages/domains/credits/src/service.ts");
+const domainRecords = resolve(root, "packages/domains/credits/src/records.ts");
 
 new RuleTester({ cwd: root }).run("api-surface", rule, {
   valid: [
@@ -27,8 +28,13 @@ new RuleTester({ cwd: root }).run("api-surface", rule, {
         import { Schema } from "effect";
         import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
         import { createSelectSchema } from "drizzle-orm/effect-schema";
+        import { publicRecord } from "@tx-agent-kit/query";
         import { creditAccounts } from "./schema";
         export const CreditsApi = HttpApiGroup.make("credits");
+        export const CreditAccountSchema = publicRecord(createSelectSchema(creditAccounts), {
+          public: ["tenantId", "balance"],
+          private: ["createdAt"],
+        });
       `,
     },
     {
@@ -46,6 +52,14 @@ new RuleTester({ cwd: root }).run("api-surface", rule, {
         import { creditLedger } from "./schema.internal";
         import { Database } from "@tx-agent-kit/runtime";
         import Stripe from "stripe";
+      `,
+    },
+    {
+      // No API surface can import a service, so its schemas may hold private columns.
+      filename: domainService,
+      code: `
+        import { createSelectSchema } from "drizzle-orm/effect-schema";
+        const StoredAccount = createSelectSchema(creditAccounts);
       `,
     },
   ],
@@ -129,6 +143,48 @@ new RuleTester({ cwd: root }).run("api-surface", rule, {
       filename: domainApi,
       code: "type X = import('./service').CreditService;",
       errors: [{ messageId: "serverModule" }],
+    },
+    {
+      filename: domainApi,
+      code: `
+        import { createSelectSchema } from "drizzle-orm/effect-schema";
+        export const CreditAccountSchema = createSelectSchema(creditAccounts);
+      `,
+      errors: [{ messageId: "undecidedColumns" }],
+    },
+    {
+      filename: featureContract,
+      code: `
+        import { createInsertSchema as insert } from "drizzle-orm/effect-schema";
+        const input = insert(creditAccounts);
+      `,
+      errors: [{ messageId: "undecidedColumns" }],
+    },
+    {
+      // Only the first argument is checked by publicRecord.
+      filename: domainApi,
+      code: `
+        import { createSelectSchema } from "drizzle-orm/effect-schema";
+        publicRecord(Account, createSelectSchema(creditAccounts));
+      `,
+      errors: [{ messageId: "undecidedColumns" }],
+    },
+    {
+      filename: domainApi,
+      code: `
+        import * as derive from "drizzle-orm/effect-schema";
+        export const CreditAccountSchema = derive.createSelectSchema(creditAccounts);
+      `,
+      errors: [{ messageId: "undecidedColumns" }],
+    },
+    {
+      // api.ts may import this file, so the same rule applies.
+      filename: domainRecords,
+      code: `
+        import { createSelectSchema } from "drizzle-orm/effect-schema";
+        export const CreditAccountSchema = createSelectSchema(creditAccounts);
+      `,
+      errors: [{ messageId: "undecidedColumns" }],
     },
   ],
 });
