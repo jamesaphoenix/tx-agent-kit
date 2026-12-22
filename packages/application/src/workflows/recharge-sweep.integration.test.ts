@@ -63,7 +63,13 @@ interface Charge {
 }
 const paid: Charge = { result: { status: "succeeded", amount_received: 100 } };
 const declined: Charge = { result: { status: "requires_payment_method" } };
-const needsCustomer: Charge = { result: { status: "requires_action" } };
+// What Stripe answers when the bank wants to see a customer who is not there.
+const needsCustomer: Charge = {
+  result: {
+    status: "requires_payment_method",
+    last_payment_error: { code: "authentication_required" },
+  },
+};
 const answerLost: Charge = { ...paid, drops: true };
 const requestLost: Charge = { result: {}, drops: true };
 const refused: Charge = { result: {}, refused: true };
@@ -160,6 +166,9 @@ const fakeStripe = (charge: Charge) => {
     /** Every payment ever made, oldest first, and the card each one was made with. */
     payments: () => [...payments.values()],
     cards,
+    /** The customer confirms the last payment in the browser, with this result. */
+    customerConfirms: (result: Partial<BillingPaymentIntent>) =>
+      run(change([...payments.keys()].at(-1) ?? "", result)),
   });
 };
 
@@ -432,4 +441,31 @@ it("keeps the payment so the customer can confirm it", async () => {
   });
   expect(stripe.payments()).toHaveLength(1);
   expect(await notices(id)).toEqual(["billing.recharge_requires_action"]);
+
+  // The customer comes back and confirms it in the browser.
+  await deliver(
+    stripe,
+    "payment_intent.succeeded",
+    await stripe.customerConfirms(paid.result),
+  );
+  expect(await balance(id)).toBe(10);
+  expect(await preference(id)).toEqual(settled("idle"));
+});
+
+it("stops when the bank still refuses after the customer came back", async () => {
+  const id = await fixture();
+  const stripe = fakeStripe(needsCustomer);
+  await sweep(stripe);
+  await deliver(
+    stripe,
+    "payment_intent.payment_failed",
+    await stripe.customerConfirms({
+      last_payment_error: { code: "payment_intent_authentication_failure" },
+    }),
+  );
+  expect(await preference(id)).toEqual(settled("failed"));
+  expect(await notices(id)).toEqual([
+    "billing.recharge_requires_action",
+    "billing.payment_failed",
+  ]);
 });

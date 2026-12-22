@@ -16,7 +16,12 @@ type BillingCustomer =
 export type BillingPaymentIntent = Pick<
   Stripe.PaymentIntent,
   "id" | "status" | "amount_received" | "metadata" | "client_secret"
->;
+> & {
+  readonly last_payment_error?: Pick<
+    Stripe.PaymentIntent.LastPaymentError,
+    "code"
+  > | null;
+};
 type BillingInvoice = Pick<
   Stripe.Invoice,
   "id" | "status" | "amount_paid" | "currency" | "hosted_invoice_url" | "created"

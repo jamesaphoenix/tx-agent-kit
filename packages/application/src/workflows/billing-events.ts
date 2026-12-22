@@ -315,8 +315,13 @@ const settleRecharge = (
 ) =>
   Effect.gen(function* () {
     const billing = yield* Billing;
+    // A bank that wants the customer to confirm shows up as a declined card with this code.
+    const needsCustomer =
+      intent.status === "requires_action" ||
+      (intent.status === "requires_payment_method" &&
+        intent.last_payment_error?.code === "authentication_required");
     if (intent.status === "succeeded") yield* recordTopup(env, intent);
-    else if (intent.status === "requires_action") {
+    else if (needsCustomer) {
       yield* notify(
         env,
         tenantId,

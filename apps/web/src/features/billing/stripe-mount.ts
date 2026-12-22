@@ -101,12 +101,21 @@ export const StripeServiceLive: Layer.Layer<StripeService> = Layer.sync(
             ? mounted.stripe
             : yield* loadStripeInstance(publishableKey);
           const result = yield* Effect.tryPromise({
-            try: () =>
-              mounted
-                ? stripe.confirmCardPayment(clientSecret, {
-                    payment_method: { card: mounted.card },
-                  })
-                : stripe.confirmCardPayment(clientSecret),
+            try: async () => {
+              if (mounted)
+                return stripe.confirmCardPayment(clientSecret, {
+                  payment_method: { card: mounted.card },
+                });
+              // A payment that failed lost its card. Stripe only names that card in the error.
+              const { error, paymentIntent } =
+                await stripe.retrievePaymentIntent(clientSecret);
+              if (error) return { error };
+              const card = paymentIntent.last_payment_error?.payment_method?.id;
+              return stripe.confirmCardPayment(
+                clientSecret,
+                card ? { payment_method: card } : undefined,
+              );
+            },
             catch: (err) =>
               new UiError({
                 code: "StripeConfirmError",
