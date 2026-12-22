@@ -189,6 +189,14 @@ function flipDirection(order: SortDirection): SortDirection {
   return order === "asc" ? "desc" : "asc";
 }
 
+/** The same place in the list, read the other way. */
+function flipCursor(cursor: CursorPayload): string {
+  return encodeCursor({
+    ...cursor,
+    direction: cursor.direction === "forward" ? "backward" : "forward",
+  });
+}
+
 function resolveColumnPropertyKey(column: AnyColumn): string | undefined {
   const tableColumns = getTableColumns(getColumnTable<Table>(column));
   for (const [propKey, col] of Object.entries(tableColumns)) {
@@ -990,6 +998,11 @@ export function compileListQuery<
           prevCursor = hasMore ? encodeRowCursor(firstRow, "backward") : null;
           nextCursor = encodeRowCursor(lastRow, "forward");
         }
+      } else if (decodedCursor !== undefined) {
+        // The rows after this cursor are gone, so lead back to the ones before it (or the reverse).
+        const back = flipCursor(decodedCursor);
+        if (direction === "forward") prevCursor = back;
+        else nextCursor = back;
       }
 
       if (total !== undefined) {

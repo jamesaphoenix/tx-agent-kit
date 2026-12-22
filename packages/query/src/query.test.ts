@@ -671,6 +671,43 @@ describe("@tx-agent-kit/query", () => {
       }),
     );
 
+    it.effect("leads back from a page whose rows are gone", () =>
+      Effect.gen(function* () {
+        const input = { limit: 2, sortBy: "score", sortOrder: "asc" } as const;
+        const rows = [
+          { id: "1", score: 10 },
+          { id: "2", score: 20 },
+          { id: "3", score: 30 },
+        ];
+        const first = (yield* compileListQuery(itemsQuery, input, pgMapping("t1"))).finalize(rows);
+
+        // Row 3 was deleted after page 1 was read.
+        const forward = yield* compileListQuery(
+          itemsQuery,
+          { ...input, cursor: present(first.nextCursor) },
+          pgMapping("t1"),
+        );
+        const emptyEnd = forward.finalize([]);
+        expect(emptyEnd.nextCursor).toBeNull();
+        const back = yield* compileListQuery(
+          itemsQuery,
+          { ...input, cursor: present(emptyEnd.prevCursor) },
+          pgMapping("t1"),
+        );
+        expect(back.direction).toBe("backward");
+
+        // Every row before the cursor is gone too.
+        const emptyStart = back.finalize([]);
+        expect(emptyStart.prevCursor).toBeNull();
+        const again = yield* compileListQuery(
+          itemsQuery,
+          { ...input, cursor: present(emptyStart.nextCursor) },
+          pgMapping("t1"),
+        );
+        expect(again.direction).toBe("forward");
+      }),
+    );
+
     it.effect("compiles afterId and beforeId direct key seek", () =>
       Effect.gen(function* () {
         const afterQ = yield* compileListQuery(
