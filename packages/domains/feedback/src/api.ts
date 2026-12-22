@@ -21,6 +21,9 @@ export const CreateFeedback = Schema.Struct({
   title: Schema.String.pipe(
     Schema.check(Schema.isMinLength(1)),
     Schema.check(Schema.isMaxLength(200)),
+    // The table refuses a title that is only spaces. The API document lists
+    // this rule only when the expression has the `u` flag.
+    Schema.check(Schema.isPattern(/\S/u)),
   ),
   description: Schema.String.pipe(Schema.check(Schema.isMaxLength(10000))),
 });
