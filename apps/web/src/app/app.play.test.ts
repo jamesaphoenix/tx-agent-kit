@@ -61,6 +61,20 @@ describe("App lists", () => {
     }),
   );
 
+  it.effect.each(["1000", "0", "2.5", "many"])(
+    "ignores ?limit=%s, which the API does not take",
+    (limit) =>
+      Effect.gen(function* () {
+        const env = makeWebTestEnv({ url: `/features?limit=${limit}` });
+
+        yield* Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.expect(Locator.text("No features yet")).toExist();
+          expect(env.listRequests("/features")).toMatchObject([{ limit: "5" }]);
+        }).pipe(env.provide);
+      }),
+  );
+
   it.effect("offers every organization in the switcher, not only the first page", () =>
     Effect.gen(function* () {
       const env = makeWebTestEnv({
