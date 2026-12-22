@@ -1,12 +1,9 @@
 import type { Actor, DomainError, EdgeEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { CapabilitySchema } from "../features/auth/contract";
-import {
-  evaluateOperationAccess,
-  resolveAuthorizationSnapshot,
-  type Selection,
-} from "./authorization";
+import { resolveAuthorizationSnapshot, type Selection } from "./authorization";
 import type { OperationContract } from "./contract";
+import { evaluateOperationAccess } from "./operation-access";
 import { exposed, type Surface } from "./policy";
 
 export const Capability = CapabilitySchema;
