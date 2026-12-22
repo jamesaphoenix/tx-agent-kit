@@ -107,6 +107,21 @@ it("resumes numeric Postgres secret fields, keeps full POSTGRES_* 1Password fiel
   ).toThrow("only op://");
 });
 
+// `op inject` only fills in what a template lists, so a setting left out here is silently unset.
+it.each([
+  ".env.example",
+  "deploy/env/staging.env.template",
+  "deploy/env/prod.env.template",
+])("%s lists every Stripe setting the API reads", async (path) => {
+  const read = (file: string) =>
+    readFile(join(import.meta.dirname, "..", file), "utf8");
+  const settings = (await read("apps/api/src/configuration.ts")).match(
+    /\bSTRIPE_[A-Z_]+/g,
+  );
+  const listed = (await read(path)).match(/^STRIPE_[A-Z_]+(?==)/gm);
+  expect(listed).toEqual(expect.arrayContaining([...new Set(settings)]));
+});
+
 describe("deployed setup doctor (staging / prod)", () => {
   it("validates deploy/env/<env>.env.template, required env vars, plane separation, and --connect SELECT 1 probes with password redaction", async () => {
     const root = await mkdtemp(join(tmpdir(), "setup-deployed-doctor-"));
