@@ -1,4 +1,5 @@
 import { Effect, Schema, Struct } from "effect";
+import { isReadonlyArray } from "./narrow";
 import type {} from "effect/http-api";
 
 export const MAX_FILTER_IN_ITEMS = 100;
@@ -260,7 +261,7 @@ function canonicalizeScopeValue(value: ScopeJson): string {
     return Number.isFinite(value) ? JSON.stringify(value) : "null";
   }
   if (typeof value === "string") return JSON.stringify(value);
-  if (Array.isArray(value)) {
+  if (isReadonlyArray(value)) {
     const items: Array<string> = [];
     for (let i = 0; i < value.length; i++) {
       items.push(canonicalizeScopeValue(value[i]));
@@ -268,7 +269,7 @@ function canonicalizeScopeValue(value: ScopeJson): string {
     return `[${items.join(",")}]`;
   }
   const entries = Object.entries(value)
-    .filter((entry): entry is [string, ScopeJson] => entry[1] !== undefined)
+    .filter((entry) => entry[1] !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const pairs: Array<string> = [];
   for (const [k, v] of entries) {
@@ -488,20 +489,20 @@ const optionalFilterSchema = Struct.lambda<OptionalFilterSchema>((spec) =>
   Schema.optional(spec.schema),
 );
 
-/** Narrows `key` to a key of `record`, proven by an own-property check. */
-export function hasOwnKey<K extends PropertyKey, V>(
-  record: Readonly<Record<K, V>>,
-  key: PropertyKey,
-): key is K {
-  return Object.hasOwn(record, key);
+/** The value `record` itself holds under `key`; inherited names such as `toString` are absent. */
+export function ownValue<V>(
+  record: Readonly<Record<string, V>>,
+  key: string,
+): V | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
-/** Narrows `value` to one of `values`, for parsing untyped strings into a literal union. */
-export function isOneOf<const T extends string>(
+/** The member of `values` equal to `value`, for parsing untyped strings into a literal union. */
+export function findOneOf<const T extends string>(
   values: ReadonlyArray<T>,
   value: string,
-): value is T {
-  return values.some((candidate) => candidate === value);
+): T | undefined {
+  return values.find((candidate) => candidate === value);
 }
 
 export function makePageSchema<ItemSchema extends Schema.Top>(
@@ -610,7 +611,7 @@ export function canonicalizeFilters(
     );
     for (const [op, val] of ops) {
       if (val === undefined) continue;
-      setOwnProperty(normalizedOps, op, Array.isArray(val) ? [...val] : val);
+      setOwnProperty(normalizedOps, op, isReadonlyArray(val) ? [...val] : val);
     }
     if (Object.keys(normalizedOps).length > 0) {
       setOwnProperty(result, key, normalizedOps);
@@ -784,13 +785,13 @@ export function defineListQuery<
       let sortBy: SortKey | undefined;
       const rawSortBy = params.get("sortBy");
       if (rawSortBy !== null) {
-        if (!isOneOf(sortableList, rawSortBy)) {
+        sortBy = findOneOf(sortableList, rawSortBy);
+        if (sortBy === undefined) {
           return yield* new QueryError({
             code: "INVALID_SORT",
             message: `Field "${rawSortBy}" is not sortable`,
           });
         }
-        sortBy = rawSortBy;
       }
 
       let sortOrder: SortDirection | undefined;
@@ -824,12 +825,13 @@ export function defineListQuery<
               message: `Invalid sort entry "${part}", expected "field:asc" or "field:desc"`,
             });
           }
-          const field = part.slice(0, colonIdx);
+          const rawField = part.slice(0, colonIdx);
+          const field = findOneOf(sortableList, rawField);
           const order = part.slice(colonIdx + 1);
-          if (!isOneOf(sortableList, field)) {
+          if (field === undefined) {
             return yield* new QueryError({
               code: "INVALID_SORT",
-              message: `Field "${field}" is not sortable`,
+              message: `Field "${rawField}" is not sortable`,
             });
           }
           if (order !== "asc" && order !== "desc") {

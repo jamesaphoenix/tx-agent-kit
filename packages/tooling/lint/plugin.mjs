@@ -12,6 +12,7 @@ import maxFileLines from "./rules/max-file-lines.mjs";
 import noPerRequestRouterBuild from "./rules/no-per-request-router-build.mjs";
 import noRawDbOutsideDomains from "./rules/no-raw-db-outside-domains.mjs";
 import noRawSql from "./rules/no-raw-sql.mjs";
+import noTypeEscapes from "./rules/no-type-escapes.mjs";
 import observedCallback from "./rules/observed-callback.mjs";
 import operationPolicy from "./rules/operation-policy.mjs";
 import schemaDecoders from "./rules/schema-decoders.mjs";
@@ -34,6 +35,7 @@ export default {
     "no-per-request-router-build": noPerRequestRouterBuild,
     "no-raw-db-outside-domains": noRawDbOutsideDomains,
     "no-raw-sql": noRawSql,
+    "no-type-escapes": noTypeEscapes,
     "observed-callback": observedCallback,
     "operation-policy": operationPolicy,
     "schema-decoders": schemaDecoders,

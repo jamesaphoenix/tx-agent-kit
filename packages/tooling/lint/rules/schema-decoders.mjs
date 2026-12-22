@@ -30,6 +30,8 @@ const rule = {
         "JSON.parse returns an unchecked any. Decode the text with Schema.fromJsonString(YourSchema).",
       json:
         "json<T>() asserts a type without checking it. Decode the body with Schema.decodeUnknown*(YourSchema).",
+      promise:
+        "json() is a promise of any, so passing it on lets it become any type. Decode it where it is awaited, or read text() and decode with Schema.fromJsonString(YourSchema).",
       guard:
         "Do not check fields by hand in a type guard. Define the shape as a Schema and use Schema.is(YourSchema).",
     },
@@ -90,6 +92,14 @@ const rule = {
           context.report({ node, messageId: "parse" });
         if (method === "json" && "typeArguments" in node && node.typeArguments)
           context.report({ node, messageId: "json" });
+        // no-unsafe-* checks an awaited any, but not a promise of one.
+        else if (
+          !testFile &&
+          method === "json" &&
+          node.arguments.length === 0 &&
+          node.parent.type !== "AwaitExpression"
+        )
+          context.report({ node, messageId: "promise" });
       },
       UnaryExpression(node) {
         if (node.operator !== "typeof") return;

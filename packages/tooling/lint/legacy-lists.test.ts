@@ -44,11 +44,28 @@ it("keeps the type-assertion rules on for everything else", () => {
   expect(config.rules).toMatchObject(ASSERTION_RULES);
 });
 
+// These need type information; without `typeAware` Oxlint skips them and still passes.
+it("rejects hidden any in every production file", () => {
+  expect(config.options).toEqual({ typeAware: true });
+  const unsafe = ["argument", "assignment", "call", "member-access", "return"].map(
+    (name) => `typescript/no-unsafe-${name}`,
+  );
+  expect(config.rules).toMatchObject(
+    Object.fromEntries(unsafe.map((rule) => [rule, "error"])),
+  );
+  const exempt = config.overrides
+    .filter((override: { rules: Record<string, string> }) =>
+      unsafe.some((rule) => override.rules[rule] === "off"),
+    )
+    .flatMap((override: { files: ReadonlyArray<string> }) => override.files);
+  expect(exempt).toEqual(["**/*.test.ts", "**/*.mjs", "**/*.cjs", "**/*.js", "packages/runtime/src/testing.ts"]);
+});
+
 // A legacy list may only shrink: a file that was fixed or deleted must leave it, so nothing new
 // can hide behind the exemption.
 describe.each([
   { name: "type assertions", rules: ASSERTION_RULES, legacy: assertionLegacy },
-  ...["agent-kit/no-raw-sql", "agent-kit/schema-decoders"].map((rule) => ({
+  ...["agent-kit/no-raw-sql", "agent-kit/no-type-escapes", "agent-kit/schema-decoders"].map((rule) => ({
     name: rule,
     rules: { [rule]: "error" },
     legacy: legacyOption(rule),

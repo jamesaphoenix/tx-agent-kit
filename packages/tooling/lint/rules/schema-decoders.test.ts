@@ -13,6 +13,8 @@ new RuleTester({ cwd: root }).run("schema-decoders", rule, {
   valid: [
     { filename: core, code: "const decode = Schema.decodeSync(Schema.fromJsonString(Note));" },
     { filename: core, code: "const note = Schema.decodeUnknownSync(Note)(await response.json());" },
+    { filename: core, code: "const reply = Response.json({ ok: true });" },
+    { filename: resolve(root, "packages/domains/notes/src/service.test.ts"), code: "expect(response.json()).resolves.toEqual({});" },
     { filename: core, code: "export const isNote = Schema.is(Note);" },
     { filename: core, code: "const isText = (value: string | undefined): value is string => typeof value === 'string';" },
     { filename: core, code: "const isKey = (key: string): key is Key => key in handlers;" },
@@ -25,6 +27,8 @@ new RuleTester({ cwd: root }).run("schema-decoders", rule, {
     { filename: core, code: "const note = JSON.parse(text);", errors: [{ messageId: "parse" }] },
     { filename: core, code: "const note: Note = JSON['parse'](text);", errors: [{ messageId: "parse" }] },
     { filename: core, code: "const note = await response.json<Note>();", errors: [{ messageId: "json" }] },
+    { filename: core, code: "const load = (response: Response): Promise<Note> => response.json();", errors: [{ messageId: "promise" }] },
+    { filename: core, code: "attempt(() => response.json());", errors: [{ messageId: "promise" }] },
     {
       filename: core,
       code: "const isNote = (value: Json): value is Note => typeof value.id === 'string';",

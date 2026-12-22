@@ -3,6 +3,7 @@ import { reportTelemetryExport } from "./telemetry-diagnostics";
 import { isLocalhostUrl } from "./url";
 import { scopeHash } from "@tx-agent-kit/query";
 import {
+  Array as Arr,
   Cause,
   Context,
   Effect,
@@ -299,9 +300,9 @@ export function resolveTelemetry(
         logger.log({
           ...options,
           cause: Cause.empty,
-          message: Array.isArray(options.message)
+          message: Arr.isArray(options.message)
             ? options.message
-                .filter((value): value is string => typeof value === "string")
+                .filter((value) => typeof value === "string")
                 .map(redactTelemetry)
             : typeof options.message === "string"
               ? redactTelemetry(options.message)

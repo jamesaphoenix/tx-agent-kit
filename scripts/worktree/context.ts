@@ -52,7 +52,7 @@ export async function repositoryIdentity(root: string) {
   return { root, primary, project, shared: join(primary, "state/shared") };
 }
 export async function atomicJson(path: string, value: object) {
-  const temporary = `${path}.${Buffer.from(randomBytes(6)).toString("hex")}.tmp`;
+  const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(temporary, JSON.stringify(value) + "\n", {
     mode: 0o600,
     flag: "wx",
@@ -141,7 +141,7 @@ export async function ensureWorktreeContext(
     const used = new Set(
       (await registeredContexts(root)).flatMap((context) =>
         Object.values(context.ports).filter(
-          (port): port is number => typeof port === "number",
+          (port) => typeof port === "number",
         ),
       ),
     );
@@ -154,7 +154,7 @@ export async function ensureWorktreeContext(
       return port;
     };
     if (!value) {
-      const id = Buffer.from(randomBytes(12)).toString("hex");
+      const id = randomBytes(12).toString("hex");
       value = {
         version: 1,
         id,
@@ -163,7 +163,7 @@ export async function ensureWorktreeContext(
         primary: identity.primary,
         prefix: `tx-${identity.project}-${id}`,
         schema: `wt_${id}`,
-        token: Buffer.from(randomBytes(32)).toString("hex"),
+        token: randomBytes(32).toString("hex"),
         ports: {
           api: await allocate(DEFAULT_API_PORT),
           web: await allocate(DEFAULT_WEB_PORT),

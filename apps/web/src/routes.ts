@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Array as Arr, Schema } from "effect";
 import { Route, Router } from "effect/ui";
 
 const optString = Schema.optional(Schema.String);
@@ -10,7 +10,7 @@ function firstSearchParam(
 ): string | undefined {
   const value = search[key];
   if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value[0];
+  if (Arr.isArray(value)) return value[0];
   return undefined;
 }
 

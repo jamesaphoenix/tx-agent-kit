@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, symlink, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, dirname, join } from "node:path";
 import { createRequire } from "node:module";
@@ -37,6 +37,8 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
   const root = resolve(import.meta.dirname, "../../..");
   const fixture = await mkdtemp(join(tmpdir(), "agent-kit-lint-"));
   try {
+    // Type-aware rules resolve the fixture's imports.
+    await symlink(join(root, "node_modules"), join(fixture, "node_modules"));
     await mkdir(join(fixture, "packages/domains/notes/src"), {
       recursive: true,
     });
@@ -50,7 +52,7 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
     await writeFile(join(fixture, ".oxlintrc.json"), await fixtureOxlintConfig(root));
     await writeFile(
       join(fixture, "packages/domains/notes/src/service.ts"),
-      "// Boundary fixture\nthrow new Error('bad');\nexport type Handler = () => Promise<any>;\nexport const list = (db: { select: () => { from: (t: object) => { offset: (n: number) => object } } }, t: object) => db.select().from(t).offset(10);\n",
+      "// Boundary fixture\nthrow new Error('bad');\nexport type Handler = () => Promise<any>;\nexport const list = (db: { select: () => { from: (t: object) => { offset: (n: number) => object } } }, t: object) => db.select().from(t).offset(10);\nexport const read = (row: object): string => Reflect.get(row, 'id');\n",
     );
     await writeFile(
       join(fixture, "packages/domains/notes/src/api.ts"),
@@ -99,7 +101,20 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
     expect(result.error).toBeUndefined();
     expect(result.status, result.stderr || result.stdout).toBe(1);
     const output = decodeOxlintReport(result.stdout);
-    expect(output.diagnostics).toHaveLength(10);
+    // The fixture also names values that do not exist, which type-aware rules report as unsafe.
+    const unsafe = output.diagnostics.filter((diagnostic) =>
+      diagnostic.code.includes("no-unsafe-"),
+    );
+    expect(output.diagnostics).toHaveLength(10 + unsafe.length);
+    // Reflect.get returns a hidden any, which only a type-aware rule can see.
+    expect(
+      unsafe.filter(
+        (diagnostic) =>
+          diagnostic.code.includes("no-unsafe-return") &&
+          diagnostic.filename.endsWith("service.ts") &&
+          diagnostic.labels[0]?.span.line === 5,
+      ),
+    ).toHaveLength(1);
     expect(
       output.diagnostics.filter((diagnostic) =>
         diagnostic.code.includes("no-explicit-any"),

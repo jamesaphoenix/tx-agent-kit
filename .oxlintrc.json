@@ -1,5 +1,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "options": {
+    "typeAware": true
+  },
   "jsPlugins": [
     "./packages/tooling/lint/plugin.mjs"
   ],
@@ -35,6 +38,19 @@
         "legacy": []
       }
     ],
+    "agent-kit/no-type-escapes": [
+      "error",
+      {
+        "legacy": [
+          "apps/cli/src/cli.test.ts",
+          "apps/cli/src/local.ts",
+          "apps/web/src/components/ui/field.ts",
+          "packages/application/src/operations.ts",
+          "packages/query/src/drizzle.ts",
+          "packages/runtime/src/schema.ts"
+        ]
+      }
+    ],
     "agent-kit/effect-ui": "error",
     "agent-kit/effect-platform-io": "error",
     "agent-kit/max-file-lines": "error",
@@ -45,7 +61,18 @@
       }
     ],
     "typescript/no-non-null-assertion": "error",
-    "typescript/no-explicit-any": "error"
+    "typescript/no-explicit-any": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-duplicate-type-constituents": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    "typescript/unbound-method": "off"
   },
   "overrides": [
     {
@@ -81,6 +108,31 @@
             "tier": "legacy framework module"
           }
         ]
+      }
+    },
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.mjs",
+        "**/*.cjs",
+        "**/*.js",
+        "packages/runtime/src/testing.ts"
+      ],
+      "rules": {
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off"
+      }
+    },
+    {
+      "files": [
+        "**/*.test.ts"
+      ],
+      "rules": {
+        "typescript/no-floating-promises": "off",
+        "typescript/await-thenable": "off"
       }
     }
   ]

@@ -46,7 +46,7 @@ export interface LocalSecrets {
   readonly authSecret: string;
 }
 
-export const isLocalPersona = (value: string): value is LocalPersona =>
+export const isLocalPersona = (value: string) =>
   value === "owner" || value === "admin" || value === "member";
 
 const SharedPostgresSchema = Schema.Struct({
@@ -219,7 +219,7 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
               ),
             );
             if (!exists) {
-              const generated = Buffer.from(randomBytes(32)).toString("hex");
+              const generated = randomBytes(32).toString("hex");
               yield* fs
                 .writeFileString(envPath, `AUTH_SECRET=${generated}\n`, {
                   mode: 0o600,

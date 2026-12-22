@@ -1294,7 +1294,7 @@ function parseTemporalTargets(): readonly ("rendering" | "agent-runtime")[] {
     .split(",")
     .map((part) => part.trim())
     .filter(
-      (part): part is "rendering" | "agent-runtime" =>
+      (part) =>
         part === "rendering" || part === "agent-runtime",
     );
   return targets.length > 0 ? targets : ["rendering", "agent-runtime"];

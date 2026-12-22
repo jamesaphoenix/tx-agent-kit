@@ -5,7 +5,8 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { Option, Schema } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
+import { isJsonObject } from "@tx-agent-kit/runtime";
 import {
   CapabilitySchema,
   deriveMcpTools,
@@ -105,23 +106,7 @@ export const isSafePathSegment = (value: string): boolean => {
   return true;
 };
 
-type ToolArgValue =
-  | object
-  | string
-  | number
-  | boolean
-  | null
-  | undefined;
-
-const isPlainObject = (
-  value: ToolArgValue,
-): value is Record<string, ToolArgValue> => {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  const proto: object | null = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-};
+type ToolArgValue = Schema.Json | undefined;
 
 const bodySchemaHasProperty = (
   tool: McpToolDefinition,
@@ -237,10 +222,10 @@ async function executeToolCall(options: {
     ...options.rawArguments,
   };
   const rawBody = args.body;
-  if (rawBody !== undefined && !isPlainObject(rawBody)) {
+  if (rawBody !== undefined && !isJsonObject(rawBody)) {
     return mcpError("Tool argument body must be a plain JSON object.", 400);
   }
-  let bodyEntries: Map<string, ToolArgValue> | undefined =
+  let bodyEntries: Map<string, Schema.Json> | undefined =
     rawBody !== undefined ? new Map(Object.entries(rawBody)) : undefined;
 
   for (const key of ["tenantId", "workspaceId"] as const) {
@@ -751,7 +736,7 @@ async function nodeRequestToWebRequest(
   }
 
   const rawLength = req.headers["content-length"];
-  const lengthHeader = Array.isArray(rawLength) ? rawLength[0] : rawLength;
+  const lengthHeader = Arr.isArray(rawLength) ? rawLength[0] : rawLength;
   if (lengthHeader !== undefined) {
     const trimmed = lengthHeader.trim();
     if (!/^\d+$/.test(trimmed)) {

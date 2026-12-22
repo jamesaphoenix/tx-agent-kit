@@ -25,8 +25,8 @@ import {
 import {
   canonicalizeFilters,
   defineListQuery,
-  hasOwnKey,
-  isOneOf,
+  findOneOf,
+  ownValue,
   MAX_SORTS,
   QueryError,
   QueryExecutionError,
@@ -249,17 +249,31 @@ function flipDirection(order: SortDirection): SortDirection {
 }
 
 function resolveColumnPropertyKey(column: AnyColumn): string | undefined {
-  const tableColumns = getTableColumns(getColumnTable(column));
+  const tableColumns = getTableColumns(getColumnTable<Table>(column));
   for (const [propKey, col] of Object.entries(tableColumns)) {
     if (col === column) return propKey;
   }
   return undefined;
 }
 
+/** What a database driver can return for a column, before it becomes a cursor value. */
+const decodeRowValue = Schema.decodeUnknownSync(
+  Schema.Union([
+    Schema.Null,
+    Schema.Undefined,
+    Schema.String,
+    Schema.Number,
+    Schema.Boolean,
+    Schema.BigInt,
+    Schema.Date,
+    Schema.ObjectKeyword,
+  ]),
+);
+
 function readOwnValue(row: object, candidateKeys: ReadonlyArray<string>) {
   for (const key of candidateKeys) {
     const descProp = Object.getOwnPropertyDescriptor(row, key);
-    if (descProp !== undefined) return descProp.value;
+    if (descProp !== undefined) return decodeRowValue(descProp.value);
   }
   return undefined;
 }
@@ -709,11 +723,11 @@ export function compileListQuery<
       }
       const seenFields = new Set<string>();
       for (const sortItem of rawInput.sorts) {
-        const field = sortItem.field;
-        if (!isOneOf(def.sortable, field)) {
+        const field = findOneOf(def.sortable, sortItem.field);
+        if (field === undefined) {
           return yield* new QueryError({
             code: "INVALID_SORT",
-            message: `Field "${field}" is not sortable`,
+            message: `Field "${sortItem.field}" is not sortable`,
           });
         }
         if (sortItem.order !== "asc" && sortItem.order !== "desc") {
@@ -734,12 +748,13 @@ export function compileListQuery<
         effectiveSorts.push({ field, order: normalizedOrder });
       }
     } else {
-      const sortBy = rawInput.sortBy ?? def.defaultSort.field;
+      const requestedSortBy = rawInput.sortBy ?? def.defaultSort.field;
+      const sortBy = findOneOf(def.sortable, requestedSortBy);
       const sortOrder = rawInput.sortOrder ?? def.defaultSort.order;
-      if (!isOneOf(def.sortable, sortBy)) {
+      if (sortBy === undefined) {
         return yield* new QueryError({
           code: "INVALID_SORT",
-          message: `Field "${sortBy}" is not sortable`,
+          message: `Field "${requestedSortBy}" is not sortable`,
         });
       }
       if (sortOrder !== "asc" && sortOrder !== "desc") {
@@ -777,13 +792,13 @@ export function compileListQuery<
           });
         }
         const fieldSpec: FilterFieldSpec = def.filters[filterKey];
-        if (!hasOwnKey(mapping.filterColumns, filterKey)) {
+        const column = ownValue<AnyColumn>(mapping.filterColumns, filterKey);
+        if (column === undefined) {
           return yield* new QueryError({
             code: "INVALID_FILTER",
             message: `Filter field "${filterKey}" is not mapped to a column`,
           });
         }
-        const column = mapping.filterColumns[filterKey];
         if (fieldSpec.kind === "text") {
           const decoded = yield* Schema.decodeUnknownEffect(fieldSpec.schema)(
             rawFilterValue,

@@ -82,6 +82,7 @@ import {
   AuthenticationError,
 } from "@tx-agent-kit/runtime/errors";
 import { Context, Effect, Layer, Schema } from "effect";
+import { isJsonObject, isReadonlyArray } from "@tx-agent-kit/query";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import {
   HttpApi,
@@ -1630,11 +1631,6 @@ const OpenApiDocumentSpec = Schema.Struct({
   ),
 });
 
-const isJsonObject = (
-  value: Schema.Json | undefined,
-): value is Schema.JsonObject =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 const dereferenceSchema = (
   schema: Schema.JsonObject,
   components: Readonly<Record<string, Schema.JsonObject>>,
@@ -1656,7 +1652,7 @@ const dereferenceSchema = (
   for (const [key, value] of Object.entries(schema)) {
     if (isJsonObject(value)) {
       result[key] = dereferenceSchema(value, components, seen);
-    } else if (Array.isArray(value)) {
+    } else if (isReadonlyArray(value)) {
       result[key] = value.map((item) =>
         isJsonObject(item) ? dereferenceSchema(item, components, seen) : item,
       );

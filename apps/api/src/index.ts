@@ -26,7 +26,7 @@ import {
   ValidationError,
   toHttpError,
 } from "@tx-agent-kit/runtime/errors";
-import { Context, Effect, FileSystem, Layer, Path, Scheduler, Schema } from "effect";
+import { Array as Arr, Context, Effect, FileSystem, Layer, Path, Scheduler, Schema } from "effect";
 import {
   Etag,
   HttpPlatform,
@@ -1449,7 +1449,7 @@ async function nodeRequestToWebRequest(
 
   const maxBodyBytes = maxBodyBytesForPath(url.pathname);
   const rawLength = req.headers["content-length"];
-  const lengthHeader = Array.isArray(rawLength) ? rawLength[0] : rawLength;
+  const lengthHeader = Arr.isArray(rawLength) ? rawLength[0] : rawLength;
   if (lengthHeader !== undefined) {
     const trimmed = lengthHeader.trim();
     if (!/^\d+$/.test(trimmed)) {

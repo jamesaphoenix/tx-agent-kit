@@ -321,7 +321,7 @@ const atomicWriteText = (
   text: string,
 ): Effect.Effect<void, LocalRuntimeError> =>
   Effect.gen(function* () {
-    const suffix = Buffer.from(randomBytes(6)).toString("hex");
+    const suffix = randomBytes(6).toString("hex");
     const temporary = `${filePath}.${suffix}.tmp`;
     yield* fs
       .writeFileString(temporary, text, { mode: 0o600, flag: "wx" })

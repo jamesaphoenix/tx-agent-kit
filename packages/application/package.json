@@ -19,6 +19,7 @@
     "@tx-agent-kit/credits": "workspace:*",
     "@tx-agent-kit/email": "workspace:*",
     "@tx-agent-kit/billing": "workspace:*",
+    "@tx-agent-kit/query": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
     "@tx-agent-kit/config": "workspace:*",
     "effect": "catalog:",

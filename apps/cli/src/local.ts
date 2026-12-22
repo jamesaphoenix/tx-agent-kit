@@ -205,7 +205,7 @@ const ensurePersonaSetup = (
       ? { ...existingOpt.value }
       : {
           email: `${persona}@local.example.test`,
-          password: Buffer.from(randomBytes(24)).toString("hex"),
+          password: randomBytes(24).toString("hex"),
         };
 
     const save = (): Effect.Effect<void, LocalRuntimeError> =>
@@ -623,7 +623,7 @@ export const orderSeedPersonas = (
   const unique = Array.from(new Set(personas));
   return [
     "owner",
-    ...unique.filter((persona): persona is LocalPersona => persona !== "owner"),
+    ...unique.filter((persona) => persona !== "owner"),
   ];
 };
 

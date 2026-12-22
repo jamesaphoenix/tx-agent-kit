@@ -114,7 +114,7 @@ it("provisions isolated roles, schemas, prefixes, and ports on one shared Postgr
 
   const allPorts = fixtures.flatMap((fixture) =>
     Object.values(fixture.context.ports).filter(
-      (port): port is number => typeof port === "number",
+      (port) => typeof port === "number",
     ),
   );
   expect(new Set(allPorts).size).toBe(allPorts.length);
