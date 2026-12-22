@@ -9,7 +9,7 @@ const NESTED_CONFIG = /(?:^|\/)(?:\.?oxlintrc\.jsonc?|oxlint\.config\.[cm]?[jt]s
 
 // A directive counts at the start of a comment, or of a line inside a block comment.
 const DIRECTIVE =
-  /(?:^|\/\/|\*)[ \t/*]*(@ts-(?:ignore|nocheck|expect-error)|(?:oxlint|eslint)-(?:disable|enable)[\w-]*)(.*)$/gm;
+  /(?:^|\/\/|\*)[ \t/*]*(@ts-(?:ignore|nocheck|expect-error)|(?:oxlint|eslint)-(?:disable|enable)[\w-]*|Stryker disable)(.*)$/gm;
 
 /** Whether a test may switch this one check off for the next line. */
 const isReviewedTestDirective = (directive: string, rest: string): boolean => {
@@ -22,9 +22,10 @@ const isReviewedTestDirective = (directive: string, rest: string): boolean => {
 };
 
 /**
- * Find comments that switch the compiler or the linter off. This runs outside Oxlint on purpose:
- * a disable comment would silence an Oxlint rule that looked for one. Tests may use
- * `@ts-expect-error` with a reason, which fails once the error is gone, to prove a type is rejected.
+ * Find comments that switch the compiler, the linter or mutation testing off. This runs outside
+ * Oxlint on purpose: a disable comment would silence an Oxlint rule that looked for one. Tests may
+ * use `@ts-expect-error` with a reason, which fails once the error is gone, to prove a type is
+ * rejected.
  */
 export function checkSuppressions(path: string, content: string): string[] {
   if (NESTED_CONFIG.test(path))
@@ -39,8 +40,9 @@ export function checkSuppressions(path: string, content: string): string[] {
     const line = content
       .slice(0, match.index + match[0].indexOf(directive))
       .split("\n").length;
+    const remedy = directive === "Stryker disable" ? "add the missing test" : "fix the error";
     return [
-      `${path}:${line}: ${directive} is forbidden; fix the error instead${testFile ? " (a test may use @ts-expect-error with a reason)" : ""}`,
+      `${path}:${line}: ${directive} is forbidden; ${remedy} instead${testFile ? " (a test may use @ts-expect-error with a reason)" : ""}`,
     ];
   });
 }

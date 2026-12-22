@@ -1,0 +1,6 @@
+{
+  "packages/application/src/platform/operation-access.ts": 95,
+  "packages/application/src/platform/policy.ts": 95,
+  "packages/domains/billing/src/api.ts": 95,
+  "packages/domains/credits/src/cost.ts": 95
+}

@@ -6,6 +6,7 @@ const test = "packages/domains/notes/src/service.test.ts";
 // Assembled so that this file does not contain the directives it checks for.
 const ts = (name: string) => ["@ts", name].join("-");
 const off = (tool: string, suffix = "") => [tool, `disable${suffix}`].join("-");
+const unmutated = (scope: string) => ["Stryker", "disable", scope].join(" ");
 
 describe("checkSuppressions", () => {
   it.each([
@@ -48,6 +49,16 @@ describe("checkSuppressions", () => {
       checkSuppressions(test, `// ${next} typescript/no-explicit-any -- because\n`),
     ).toHaveLength(1);
     expect(checkSuppressions(test, `/* ${off("eslint")} */\n`)).toHaveLength(1);
+  });
+
+  it.each([
+    `// ${unmutated("next-line all")}`,
+    `/* ${unmutated("all")} */`,
+    `// ${unmutated("next-line EqualityOperator: a reason does not help")}`,
+  ])("rejects %j, which hides a rule that no test checks", (comment) => {
+    expect(checkSuppressions(source, `${comment}\nexport {};\n`)).toEqual([
+      expect.stringContaining("is forbidden; add the missing test instead"),
+    ]);
   });
 
   it("rejects nested lint configuration and allows ordinary comments", () => {

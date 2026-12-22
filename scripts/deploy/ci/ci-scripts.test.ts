@@ -226,6 +226,7 @@ describe("find-tree-evidence", () => {
     expect(required).toEqual([
       "Static Checks",
       "Unit & Web Tests",
+      "Mutation Tests",
       "Build & Docker Check",
       "Integration (postgres)",
     ]);

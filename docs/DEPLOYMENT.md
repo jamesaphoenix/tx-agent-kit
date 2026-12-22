@@ -27,7 +27,7 @@ Both workflows run on GitHub-hosted `ubuntu-latest` runners with explicit job ti
 1. **`.github/workflows/quality.yml`:**
    - 3-tier verification (`pr`, `merge`, `full`) via `scripts/deploy/ci/choose-verification-tier.mjs` and `scripts/verify plan --json`.
    - Asymmetric concurrency cancels superseded PR runs without cancelling `merge`/`full` evidence runs.
-   - Runs `static` (`type-check`, `lint`, `agents:check`, factory sync), `unit` (`pnpm test`), `build` (`pnpm build` + Docker build check), and `integration` (Postgres 17 service container running `pnpm test:integration` in Node).
+   - Runs `static` (`type-check`, `lint`, `agents:check`, factory sync), `unit` (`pnpm test`), `mutation` (`pnpm test:mutation`), `build` (`pnpm build` + Docker build check), and `integration` (Postgres 17 service container running `pnpm test:integration` in Node).
    - Terminal `quality-gate` requires explicit `success` on every applicable job.
 
 2. **`.github/workflows/release.yml`:**
