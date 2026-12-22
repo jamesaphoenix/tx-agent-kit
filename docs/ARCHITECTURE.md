@@ -18,7 +18,7 @@ flowchart LR
 ```text
 packages/domains/<name>   tables, business rules, typed errors, Effect services; imported as @domains/<name>
 packages/application      operations, access checks, cross-domain workflows, API definition
-packages/query            cursor-paginated lists bound to Drizzle columns
+packages/query            API records and cursor-paginated lists made from Drizzle tables
 packages/config           project metadata and canonical URLs
 packages/db               table registries and migrations, no tables or services of its own
 packages/runtime          Node app environment, database clients, common errors, telemetry
@@ -36,7 +36,7 @@ apps/web                  effect/ui web app
 
 An operation is declared once, in `packages/application/src/features/<name>/contract.ts`: its path, command, input, output, access and effects. `operations.ts` beside it attaches the server code with `implement()`, which types the handler from the contract and validates outside input and every result.
 
-The HTTP API (`EdgeApi`), the web client (`makeEdgeClient`), the CLI commands and the MCP tools all derive from the contracts. The contracts derive their schemas from the domain's Drizzle tables, so there are no duplicate row types to maintain. [Operation policy](OPERATION-POLICY.md) covers who may call what, and from where.
+The HTTP API (`EdgeApi`), the web client (`makeEdgeClient`), the CLI commands and the MCP tools all derive from the contracts. The records they return are made from the domain's Drizzle tables, so no table's columns are written out twice. See [records](CRUD.md#records). [Operation policy](OPERATION-POLICY.md) covers who may call what, and from where.
 
 ## Authentication and permissions
 
