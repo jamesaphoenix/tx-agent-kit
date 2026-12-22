@@ -1,0 +1,7 @@
+# Files that decide what passes review. A change here can loosen every other check, so it needs the
+# owner's approval. The ruleset in .github/rulesets/main.json enforces this on main.
+/.github/ @jamesaphoenix
+/.oxlintrc.json @jamesaphoenix
+/packages/tooling/lint/ @jamesaphoenix
+/packages/query/src/narrow.ts @jamesaphoenix
+tsconfig.json @jamesaphoenix
