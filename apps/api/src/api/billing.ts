@@ -17,20 +17,3 @@ export const billingHandlers = HttpApiBuilder.group(EdgeApi, "billing", (handler
     billingHistory: fromPath(operationsById.billingHistory),
   }),
 );
-
-export const creditsHandlers = HttpApiBuilder.group(EdgeApi, "credits", (handlers) =>
-  handlers.handleAll({
-    getCreditAccount: fromPath(operationsById.getCreditAccount),
-    getCreditLedger: (req) =>
-      runAuthed(operationsById.getCreditLedger, { ...req.params, ...req.query }),
-    getUsage: (req) =>
-      runAuthed(operationsById.getUsage, { ...req.params, ...req.query }),
-    reserveCredits: ({ params, payload }) =>
-      runAuthed(operationsById.reserveCredits, { ...params, ...payload }),
-    commitCredits: ({ params, payload }) =>
-      runAuthed(operationsById.commitCredits, { ...params, ...payload }),
-    releaseCredits: fromPath(operationsById.releaseCredits),
-    setSpendCap: ({ params, payload }) =>
-      runAuthed(operationsById.setSpendCap, { ...params, ...payload }),
-  }),
-);

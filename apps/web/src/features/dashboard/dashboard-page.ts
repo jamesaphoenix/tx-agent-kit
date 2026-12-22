@@ -7,11 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast, ToastProvider } from "@/components/ui/sonner";
-import {
-  BillingQuery,
-  CreditsLedgerQuery,
-  CreditsQuery,
-} from "@/features/billing/queries";
+import { BillingQuery } from "@/features/billing/queries";
+import { CreditsLedgerQuery, CreditsQuery } from "@/features/credits/queries";
 import {
   BootstrapOrganizationCommand,
   MembersQuery,

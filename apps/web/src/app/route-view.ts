@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { Html } from "effect/ui/html";
-import { CreditsPage } from "@/features/billing/credits-page";
+import { CreditsPage } from "@/features/credits/credits-page";
 import { DashboardPage } from "@/features/dashboard/dashboard-page";
 import { EmailPage } from "@/features/email/email-page";
 import { FeaturesPage } from "@/features/feature-board/feature-board-page";

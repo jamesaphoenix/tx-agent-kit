@@ -5,14 +5,10 @@ import { adminContracts, adminGroup } from "./features/admin/contract";
 import { keysContracts, keysGroup } from "./features/api-keys/contract";
 import { listAuditLog } from "./features/audit/contract";
 import { authContracts, authGroup } from "./features/auth/contract";
-import { automationsContracts, automationsGroup } from "./features/automations/contract";
-import {
-  billingContracts,
-  billingGroup,
-  creditsContracts,
-  creditsGroup,
-} from "./features/billing/contract";
+import { automationsContracts, automationsGroup } from "./features/automation/contract";
+import { billingContracts, billingGroup } from "./features/billing/contract";
 import { campaignsContracts, campaignsGroup } from "./features/campaigns/contract";
+import { creditsContracts, creditsGroup } from "./features/credits/contract";
 import {
   emailContracts,
   emailGroup,
@@ -27,7 +23,6 @@ import {
   feedbackPublicGroup,
 } from "./features/feedback/contract";
 import { healthContracts, healthGroup } from "./features/health/contract";
-import { jobsContracts, jobsGroup } from "./features/jobs/contract";
 import { modulesPublicContracts, modulesPublicGroup } from "./features/modules/contract";
 import { nativeContracts, nativeGroup } from "./features/native-jobs/contract";
 import {
@@ -46,6 +41,7 @@ import {
   workspaceContracts,
   workspaceGroup,
 } from "./features/organization/contract";
+import { jobsContracts, jobsGroup } from "./features/outbox/contract";
 // scaffold:api-imports
 import {
   RequestValidation,

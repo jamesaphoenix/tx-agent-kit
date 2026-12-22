@@ -178,6 +178,17 @@ describe("domain-templates", () => {
     expect(operations).not.toContain("/api/organizations");
   });
 
+  it("refuses a domain name that is already an API group, before any file is written", () => {
+    const apiSource = readFileSync(
+      resolve(import.meta.dirname, "../packages/application/src/api.ts"),
+      "utf8",
+    );
+    for (const group of ["jobs", "automations", "members"])
+      expect(() => wireDomainIntoApi(apiSource, group, group, "Name")).toThrow(
+        `The API already has a group called ${group}; choose another domain name`,
+      );
+  });
+
   it("wires new domains cleanly into EdgeApi, operationCatalog, and the API handlers", () => {
     const repoRoot = resolve(import.meta.dirname, "..");
     const apiSource = readFileSync(

@@ -5,6 +5,7 @@ import { AdminGate } from "@/components/shared/admin-gate";
 import { PageHeader, StatCard } from "@/components/shared/section-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ToastProvider, toast } from "@/components/ui/sonner";
+import { CreditsQuery } from "@/features/credits/queries";
 import { formatErrorMessage } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
 import { CreditCardIcon, InfoIcon, PieChartIcon } from "@/lib/icons";
@@ -20,7 +21,6 @@ import {
   BillingQuery,
   BillingRechargeQuery,
   BillingTopupCommand,
-  CreditsQuery,
   StripePublicKeyQuery,
   UpdateRechargeCommand,
 } from "./queries";
