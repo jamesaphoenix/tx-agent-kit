@@ -1,19 +1,14 @@
 import { AuthDirectory } from "@domains/auth";
-import {
-  failure,
-  type Actor,
-  type DomainError,
-  type EdgeEnv,
-} from "@tx-agent-kit/runtime";
+import type { Actor, DomainError, EdgeEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { authorize, authorizeWorkspace, inControl } from "./context";
 import type { OperationContract } from "./contract";
 import {
   enabledModules,
+  evaluateCallerAccess,
   evaluateOperationAccess,
   type AuthorizationSnapshot,
 } from "./operation-access";
-import { grantAllows } from "./policy";
 
 export interface Selection {
   readonly tenantId?: string;
@@ -47,12 +42,6 @@ export const resolveAuthorizationSnapshot = (
 ): Effect.Effect<AuthorizationSnapshot, DomainError> =>
   Effect.gen(function* () {
     const tenantId = selection.tenantId ?? actor?.keyTenantId;
-    if (actor?.keyTenantId && tenantId && actor.keyTenantId !== tenantId) {
-      return yield* failure(
-        "forbidden",
-        "This API key belongs to another organization.",
-      );
-    }
     const workspaceId = selection.workspaceId;
 
     let membershipRoles: ReadonlySet<string> | undefined;
@@ -92,41 +81,14 @@ export const authorizeOperation = (
   selection: Selection,
 ): Effect.Effect<"allowed" | "requires_context", DomainError> =>
   Effect.gen(function* () {
-    if (operation.module && !enabledModules(env).has(operation.module)) {
-      return yield* failure("not_found", "This module is not enabled.");
-    }
-    if (
-      actor?.credential &&
-      !operation.protocol &&
-      !grantAllows(actor.permissions ?? [], operation)
-    ) {
-      return yield* failure("forbidden", "This credential does not permit this operation.");
-    }
-    if (operation.access === "public") return "allowed" as const;
-    if (!actor) {
-      return yield* failure("unauthorized", "Please sign in to continue.");
-    }
-    if (
-      actor.keyTenantId &&
-      !operation.protocol &&
-      !operation.path.includes(":tenantId")
-    ) {
-      return yield* failure(
-          "forbidden",
-          "Organization keys require an organization-scoped operation.",
-        );
-    }
-    const tenantId = selection.tenantId ?? actor.keyTenantId;
-    if (actor.keyTenantId && tenantId && actor.keyTenantId !== tenantId) {
-      return yield* failure("forbidden", "This API key belongs to another organization.");
-    }
-    const snapshot = yield* resolveAuthorizationSnapshot(
-      env,
-      actor,
-      selection,
-      { checkSystemAdmin: operation.access === "systemAdmin" },
-    );
-    const decision = evaluateOperationAccess(snapshot, operation);
+    const decision =
+      evaluateCallerAccess({ enabledModules: enabledModules(env), actor }, operation) ??
+      evaluateOperationAccess(
+        yield* resolveAuthorizationSnapshot(env, actor, selection, {
+          checkSystemAdmin: operation.access === "systemAdmin",
+        }),
+        operation,
+      );
     if (!decision.allowed) return yield* decision.error;
     return decision.status;
   });

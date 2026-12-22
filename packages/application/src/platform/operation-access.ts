@@ -1,7 +1,9 @@
-import { failure, type Actor, type DomainError, type EdgeEnv } from "@tx-agent-kit/runtime";
+import type { Actor, EdgeEnv } from "@tx-agent-kit/runtime";
+import { failure, type DomainError, type DomainErrorCode } from "@tx-agent-kit/runtime/errors";
 import type { OperationContract } from "./contract";
 import { grantAllows } from "./policy";
 
+/** What the access rules need to know about a caller. */
 export interface AuthorizationSnapshot {
   readonly enabledModules: ReadonlySet<string>;
   readonly actor: Actor | undefined;
@@ -16,6 +18,11 @@ export type AccessDecision =
   | { readonly allowed: true; readonly status: "allowed" | "requires_context" }
   | { readonly allowed: false; readonly error: DomainError };
 
+const refuse = (code: DomainErrorCode, message: string): AccessDecision => ({
+  allowed: false,
+  error: failure(code, message),
+});
+
 /** The optional modules this deployment has switched on. */
 export const enabledModules = (
   env: Pick<EdgeEnv, "ENABLED_MODULES">,
@@ -27,104 +34,61 @@ export const enabledModules = (
   );
 
 /**
- * Pure in-memory access evaluation using pre-resolved actor/membership/workspace state.
- * Shared by both per-request operation authorization and capability discovery.
+ * The rules that need nothing from the database. Undefined means membership decides. Asked first, so
+ * a refusal costs no query and a public operation works for people outside the organization.
+ */
+export const evaluateCallerAccess = (
+  caller: Pick<AuthorizationSnapshot, "enabledModules" | "actor">,
+  operation: OperationContract,
+): AccessDecision | undefined => {
+  const { actor } = caller;
+  if (operation.module && !caller.enabledModules.has(operation.module))
+    return refuse("not_found", "This module is not enabled.");
+  if (
+    actor?.credential &&
+    !operation.protocol &&
+    !grantAllows(actor.permissions ?? [], operation)
+  )
+    return refuse("forbidden", "This credential does not permit this operation.");
+  if (operation.access === "public") return { allowed: true, status: "allowed" };
+  if (!actor) return refuse("unauthorized", "Please sign in to continue.");
+  if (
+    actor.keyTenantId &&
+    !operation.protocol &&
+    !operation.path.includes(":tenantId")
+  )
+    return refuse(
+      "forbidden",
+      "Organization keys require an organization-scoped operation.",
+    );
+  return undefined;
+};
+
+/**
+ * Every access rule, used both to list what a caller may do and to check each call. `authorize` in
+ * context.ts already refused a key from another organization when it looked up the membership.
  */
 export const evaluateOperationAccess = (
   snapshot: AuthorizationSnapshot,
   operation: OperationContract,
 ): AccessDecision => {
-  const { actor, tenantId, workspaceId } = snapshot;
-  if (operation.module && !snapshot.enabledModules.has(operation.module)) {
-    return {
-      allowed: false,
-      error: failure("not_found", "This module is not enabled."),
-    };
-  }
-  if (
-    actor?.credential &&
-    !operation.protocol &&
-    !grantAllows(actor.permissions ?? [], operation)
-  ) {
-    return {
-      allowed: false,
-      error: failure(
-        "forbidden",
-        "This credential does not permit this operation.",
-      ),
-    };
-  }
-  if (operation.access === "public") {
-    return { allowed: true, status: "allowed" };
-  }
-  if (!actor) {
-    return {
-      allowed: false,
-      error: failure("unauthorized", "Please sign in to continue."),
-    };
-  }
-  if (
-    actor.keyTenantId &&
-    !operation.protocol &&
-    !operation.path.includes(":tenantId")
-  ) {
-    return {
-      allowed: false,
-      error: failure(
-        "forbidden",
-        "Organization keys require an organization-scoped operation.",
-      ),
-    };
-  }
-  if (actor.keyTenantId && tenantId && actor.keyTenantId !== tenantId) {
-    return {
-      allowed: false,
-      error: failure("forbidden", "This API key belongs to another organization."),
-    };
-  }
-  if (operation.access === "systemAdmin" && !snapshot.isSystemAdmin) {
-    return {
-      allowed: false,
-      error: failure("forbidden", "Product administrator access required."),
-    };
-  }
-  if (["member", "admin", "owner"].includes(operation.access) && !tenantId) {
-    return { allowed: true, status: "requires_context" };
-  }
+  const decided = evaluateCallerAccess(snapshot, operation);
+  if (decided) return decided;
+  const { tenantId, workspaceId, membershipRoles: roles } = snapshot;
+  const { access, path } = operation;
+  const needsAdmin = access === "admin" || access === "owner";
+  if (access === "systemAdmin" && !snapshot.isSystemAdmin)
+    return refuse("forbidden", "Product administrator access required.");
   if (tenantId) {
-    const roles = snapshot.membershipRoles;
-    if (!roles) {
-      return {
-        allowed: false,
-        error: failure("forbidden", "Organization membership or role required"),
-      };
-    }
-    if (
-      (operation.access === "admin" || operation.access === "owner") &&
-      !(roles.has("owner") || roles.has("admin"))
-    ) {
-      return {
-        allowed: false,
-        error: failure("forbidden", "Organization membership or role required"),
-      };
-    }
-    if (operation.access === "owner" && !roles.has("owner")) {
-      return {
-        allowed: false,
-        error: failure("forbidden", "Organization owner access required."),
-      };
-    }
-    if (workspaceId && !snapshot.workspaceAuthorized) {
-      return {
-        allowed: false,
-        error: failure("forbidden", "You are not assigned to this workspace."),
-      };
-    }
-  } else if (workspaceId) {
-    return { allowed: true, status: "requires_context" };
+    if (!roles || (needsAdmin && !roles.has("admin") && !roles.has("owner")))
+      return refuse("forbidden", "Organization membership or role required");
+    if (access === "owner" && !roles.has("owner"))
+      return refuse("forbidden", "Organization owner access required.");
+    if (workspaceId && !snapshot.workspaceAuthorized)
+      return refuse("forbidden", "You are not assigned to this workspace.");
   }
-  if (operation.path.includes(":workspaceId") && !workspaceId) {
-    return { allowed: true, status: "requires_context" };
-  }
-  return { allowed: true, status: "allowed" };
+  const needsTenant = needsAdmin || access === "member" || workspaceId;
+  const needsWorkspace = path.includes(":workspaceId");
+  const missing = (needsTenant && !tenantId) || (needsWorkspace && !workspaceId);
+  return { allowed: true, status: missing ? "requires_context" : "allowed" };
 };

@@ -117,8 +117,6 @@ export const createApplication = (
           ? supplied
           : yield* authenticate(supplied.headers)
         : undefined;
-      if (operation.access !== "public" && !actor)
-        return yield* failure("unauthorized", "Please sign in to continue.");
       if (actor && supplied?.userId !== actor.userId)
         return yield* failure("unauthorized", "Identity does not match the session.");
       if (!exposed(operation, "api"))
