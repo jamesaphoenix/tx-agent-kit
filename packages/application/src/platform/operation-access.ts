@@ -1,4 +1,4 @@
-import { failure, type Actor, type DomainError } from "@tx-agent-kit/runtime";
+import { failure, type Actor, type DomainError, type EdgeEnv } from "@tx-agent-kit/runtime";
 import type { OperationContract } from "./contract";
 import { grantAllows } from "./policy";
 
@@ -15,6 +15,16 @@ export interface AuthorizationSnapshot {
 export type AccessDecision =
   | { readonly allowed: true; readonly status: "allowed" | "requires_context" }
   | { readonly allowed: false; readonly error: DomainError };
+
+/** The optional modules this deployment has switched on. */
+export const enabledModules = (
+  env: Pick<EdgeEnv, "ENABLED_MODULES">,
+): ReadonlySet<string> =>
+  new Set(
+    env.ENABLED_MODULES?.split(",")
+      .map((name) => name.trim())
+      .filter(Boolean),
+  );
 
 /**
  * Pure in-memory access evaluation using pre-resolved actor/membership/workspace state.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { OperationContract } from "./contract";
 import {
+  enabledModules,
   evaluateOperationAccess,
   type AuthorizationSnapshot,
 } from "./operation-access";
@@ -82,6 +83,14 @@ describe("modules", () => {
       decide({ ...withRole("owner"), enabledModules: new Set(["automations"]) }, listCampaigns),
     ).toBe(refusal);
     expect(decide(signedOut, { ...listCampaigns, access: "public" })).toBe(refusal);
+  });
+
+  it("reads the ENABLED_MODULES setting with or without spaces", () => {
+    const both = new Set(["campaigns", "automations"]);
+    expect(enabledModules({ ENABLED_MODULES: "campaigns,automations" })).toEqual(both);
+    expect(enabledModules({ ENABLED_MODULES: " campaigns, automations ,, " })).toEqual(both);
+    expect(enabledModules({ ENABLED_MODULES: "" })).toEqual(new Set());
+    expect(enabledModules({})).toEqual(new Set());
   });
 
   it("shows it once the module is on", () => {

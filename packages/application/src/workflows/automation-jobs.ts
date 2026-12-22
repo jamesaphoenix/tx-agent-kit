@@ -8,12 +8,12 @@ import {
   type EdgeEnv,
 } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
+import { enabledModules } from "../platform/operation-access";
 
 /** Run due schedules: notify each member, record the run and set the next one, in one batch. */
 export const sweepAutomations = (database: DatabaseBinding, env: EdgeEnv) =>
   Effect.gen(function* () {
-    if (!env.ENABLED_MODULES?.split(",").includes("automations"))
-      return { ran: 0 };
+    if (!enabledModules(env).has("automations")) return { ran: 0 };
     const now = Date.now();
     const db = connect(database);
     const due = yield* dueAutomations(database, now);

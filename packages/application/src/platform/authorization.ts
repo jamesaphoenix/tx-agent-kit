@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { authorize, authorizeWorkspace, inControl } from "./context";
 import type { OperationContract } from "./contract";
 import {
+  enabledModules,
   evaluateOperationAccess,
   type AuthorizationSnapshot,
 } from "./operation-access";
@@ -45,11 +46,6 @@ export const resolveAuthorizationSnapshot = (
   options: { readonly checkSystemAdmin?: boolean } = {},
 ): Effect.Effect<AuthorizationSnapshot, DomainError> =>
   Effect.gen(function* () {
-    const enabledModules = new Set(
-      env.ENABLED_MODULES?.split(",")
-        .map((m) => m.trim())
-        .filter(Boolean) ?? [],
-    );
     const tenantId = selection.tenantId ?? actor?.keyTenantId;
     if (actor?.keyTenantId && tenantId && actor.keyTenantId !== tenantId) {
       return yield* failure(
@@ -78,7 +74,7 @@ export const resolveAuthorizationSnapshot = (
         : false;
 
     return {
-      enabledModules,
+      enabledModules: enabledModules(env),
       actor,
       isSystemAdmin,
       tenantId,
@@ -96,12 +92,7 @@ export const authorizeOperation = (
   selection: Selection,
 ): Effect.Effect<"allowed" | "requires_context", DomainError> =>
   Effect.gen(function* () {
-    const enabledModules = new Set(
-      env.ENABLED_MODULES?.split(",")
-        .map((m) => m.trim())
-        .filter(Boolean) ?? [],
-    );
-    if (operation.module && !enabledModules.has(operation.module)) {
+    if (operation.module && !enabledModules(env).has(operation.module)) {
       return yield* failure("not_found", "This module is not enabled.");
     }
     if (

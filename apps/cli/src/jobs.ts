@@ -25,14 +25,6 @@ export interface DrainLocalJobsInput {
   };
 }
 
-export const parseEnabledModules = (
-  raw: string | undefined,
-): readonly string[] =>
-  raw
-    ?.split(",")
-    .map((m) => m.trim())
-    .filter((m) => m.length > 0) ?? [];
-
 /**
  * Drain pending Postgres domain_events directly in Node via @tx-agent-kit/application
  * without spawning an HTTP server or external worker simulator.
@@ -72,11 +64,8 @@ export const drainLocalJobs = (
     }
 
     const { database: db } = yield* resolveTenant(local.env, tenantId);
-    const modules = parseEnabledModules(local.env.ENABLED_MODULES);
     yield* sweepCampaigns(db, local.env);
-    if (modules.includes("automations")) {
-      yield* sweepAutomations(db, local.env);
-    }
+    yield* sweepAutomations(db, local.env);
     const email = yield* sendPendingEmails(db, local.env);
     return { completed, nativePending, sent: email.sent };
   });
