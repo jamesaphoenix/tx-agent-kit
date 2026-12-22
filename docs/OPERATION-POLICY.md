@@ -6,7 +6,7 @@ Every contract declares `access` and `effects`; neither has a default. Access is
 
 Operations are exposed by default. Exclude a surface with a reason, for example `surfaces: { sdk: "Internal CLI transport only" }`. Supported surfaces are `api`, `sdk`, `cli`, `mcp`. Excluding API also excludes dependent remote clients. Excluding SDK leaves CLI available through its full typed transport. The web's typed `EdgeApi` client (`makeEdgeClient` from `@tx-agent-kit/application/api`) remains available for internal transport. These exposure choices do not identify HTTP clients: anyone with an authorised credential can make a manual request to an exposed API route.
 
-Protocol routes are classified in `packages/application/src/platform/protocols.ts` (exported as `protocolRoutes` from `@tx-agent-kit/application`). Authentication exchanges, signed webhooks, native bridge calls, health probes, identity/capability bootstrap and token-only unsubscribe retain their own authentication. They do not become business SDK/MCP commands.
+Protocol routes are classified in `packages/application/src/platform/protocols.ts` (exported as `protocolRoutes` from `@tx-agent-kit/application`). Authentication exchanges, signed webhooks, health probes, identity/capability bootstrap and token-only unsubscribe retain their own authentication. They do not become business SDK/MCP commands.
 
 ## Grants and delegation
 
@@ -26,6 +26,6 @@ Authenticated `GET /api/capabilities?tenantId=...&workspaceId=...` returns permi
 
 `pnpm --silent cli api list` uses current credentials and selected context. `api schema <id>` checks availability before describing contracts; command execution and `api call <id>` share the CLI exclusion gate. Static `--help` is an offline interface reference and does not claim current authorisation. Remote profiles are explicit.
 
-MCP (`apps/mcp`) derives tool metadata directly from `EdgeApi` via `deriveMcpTools` and accepts optional `tenantId` and `workspaceId` URL query selectors. `tools/list` and `tools/call` use live capabilities and declared annotations. Calls reject arguments that conflict with the selected endpoint context. Actual operation input is authorised again by the API, so stale discovery cannot grant access.
+MCP (`apps/mcp`) derives tool metadata directly from `EdgeApi` via `deriveMcpTools` and accepts optional `tenantId` and `workspaceId` URL query selectors. `tools/list` and `tools/call` use live capabilities and declared annotations. Calls reject arguments that conflict with the selected endpoint context. Actual operation input is authorised again by the API, so stale discovery cannot grant access. The API serves MCP at `/mcp`. An agent that starts its MCP server itself runs `pnpm --silent start:mcp` with `API_URL`, an API key in `MCP_AUTH_TOKEN` and, to hold every call to one place, `MCP_TENANT_ID` and `MCP_WORKSPACE_ID`.
 
 Run `pnpm exec tsx scripts/generate-agent-instructions.ts` after changing operations. It regenerates the human/agent references under `docs/generated` and `.agents/skills`. `pnpm agents:check` checks reference drift in CI. Oxlint checks declarations and exclusion reasons, while `pnpm lint:project` verifies unique IDs/commands/routes and effect invariants.

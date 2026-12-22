@@ -5,8 +5,8 @@ Local worktrees share one repository-owned Postgres container while keeping appl
 | Resource | Shared locally | Worktree-owned state |
 | --- | --- | --- |
 | Postgres | One repository-owned Docker container (`tx-agent-kit-shared-<project>`) with `control_db`, `shard_0`, and `shard_1` databases | Dedicated schema (`wt_<id>`) and restricted login role in each database; schema-local migration records |
-| Temporal | Your externally provisioned service and configured namespace | Prefixed rendering and agent-runtime task queues, workflow IDs, and execution ownership records |
-| Node API, Worker, Web & DevTools MCP | Local toolchain | Dedicated API (4000+), Web (3310+), Dispatcher (14311+), and DevTools MCP (4774+) ports, `state/postgres/dev.env` `AUTH_SECRET`, and `state/runtime.json` |
+| Temporal | Your externally provisioned service and configured namespace | Queues and workflow IDs that start with the worktree's ID |
+| API, worker, web and DevTools MCP | Local toolchain | Ports for the API (4000+), the web app (3310+) and DevTools MCP (4774+), an `AUTH_SECRET` in `state/postgres/dev.env`, and `state/runtime.json` while `pnpm dev` runs |
 
 The versioned identity in ignored `state/worktree.json` is reused across restarts. Its registry and shared Postgres descriptor live under the primary checkout's `state/shared/`. Do not copy ignored state between checkouts. Recreating a removed worktree allocates a new identity.
 
@@ -14,14 +14,9 @@ The code that creates, locks, checks and removes all of this is in `packages/loc
 
 ## Setup for humans and agents
 
-After cloning, install dependencies and initialize this checkout:
+After cloning, `pnpm install` and `pnpm dev` are enough. `pnpm infra:ensure` prepares only the database, for example before you run integration tests from an editor.
 
-```sh
-pnpm infra:ensure
-pnpm dev
-```
-
-`infra:ensure` starts or reuses only this repository's shared Docker Postgres container, provisions this checkout's isolated schemas (`wt_<id>`) and role across `control_db`, `shard_0`, and `shard_1`, and applies Postgres migrations. Shared-service startup is locked, readiness-checked, and resumable after interruption. Credentials are generated into ignored mode-600 state and never printed. Remote secrets use 1Password `op://` references.
+Both start or reuse this repository's shared Postgres container, create this checkout's schemas (`wt_<id>`) and role in `control_db`, `shard_0` and `shard_1`, and apply the migrations. You can interrupt them and run them again. The generated passwords stay in ignored files that only you can read, and are never printed.
 
 The Temporal service and namespace (when enabled) must already exist externally. Setup does not start, replace, restart, or stop that service.
 
@@ -47,8 +42,8 @@ pnpm worktree remove feat/example --yes
 pnpm infra:stop --yes
 ```
 
-`worktree stop` verifies process command and cwd ownership before signalling this worktree's `dev` and `worker` processes. Shared Postgres remains running. Removal requires a clean, merged checkout with its runtime stopped; running without `--yes` previews removal. Run removal from the primary checkout or another worktree.
+`worktree stop` stops this worktree's `pnpm dev`, after checking that the process really is one and belongs to this checkout. Shared Postgres remains running. Removal requires a clean, merged checkout with its runtime stopped; running without `--yes` previews removal. Run removal from the primary checkout or another worktree.
 
 Removal archives diagnostic artifacts (`state/commands`, `state/http-vcr`, `state/evidence`) without local credentials, drops the worktree's Postgres schemas and role, unregisters its identity, and removes the worktree and merged branch. Removal writes `state/removing.json` so no new CLI or dev process starts while Git deletes the directory.
 
-Shared Postgres stops only through the explicit `pnpm infra:stop --yes` command. It refuses while any registered worktree has an active dev/worker runtime or CLI/setup lock. Database data is retained. It never stops the externally managed Temporal service or another repository's containers.
+Shared Postgres stops only through the explicit `pnpm infra:stop --yes` command. It refuses while `pnpm dev`, a CLI command or setup is running in any registered worktree. Database data is retained. It never stops the externally managed Temporal service or another repository's containers.

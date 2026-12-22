@@ -1,53 +1,47 @@
-# Optional Temporal execution
+# Temporal (optional)
 
-Temporal is opt-in. Its service, namespace, and persistence are provisioned outside this repository. `apps/worker` runs both the Node.js Postgres outbox/maintenance loop and optional Temporal workers (`rendering` and `agent-runtime`). No Temporal server is started by setup.
+A project can run long jobs, such as rendering and agent runs, on Temporal. You provide the Temporal service and its namespace: nothing in this repository starts one. Without Temporal the API refuses these jobs, and everything else works the same.
 
-| Runtime | Responsibility |
+`apps/worker` is one process. It delivers events, sends emails and runs the sweeps. With `TEMPORAL_ENABLED=true` it also hands job events to Temporal and runs the jobs of both targets, `rendering` and `agent-runtime`.
+
+## Switch it on
+
+Run `pnpm run setup --temporal yes`. `pnpm dev` then enables it for the worker, which looks for Temporal at `127.0.0.1:7233` in the namespace `default`. `temporal server start-dev` starts one there.
+
+For staging and prod, set `TEMPORAL_ENABLED=true` in `deploy/env/<environment>.env.template` and uncomment what your service needs:
+
+| Variable | Meaning |
 | --- | --- |
-| `apps/api` | HTTP API, authentication, permissions, static SPA, and application data |
-| `apps/worker` (outbox loop) | Postgres outbox event draining, credit reservation/reconciliation, maintenance sweeps, and emails |
-| `apps/worker` (`rendering` / `agent-runtime`) | Optional Temporal activities on operator-managed hardware |
-| `apps/worker` (dispatcher) | Durable Postgres LISTEN/NOTIFY delivery into Temporal |
+| `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE` | Where to connect. Required outside local |
+| `TEMPORAL_AUTH` | `none`, `api-key` with `TEMPORAL_API_KEY`, or `mtls` with `TEMPORAL_CLIENT_CERT` and `TEMPORAL_CLIENT_KEY` as PEM |
+| `TEMPORAL_TLS` | `true` by default, and `false` for local |
+| `TEMPORAL_SERVER_CA` | The PEM root certificate of a server that has a private one |
+| `TEMPORAL_QUEUE_PREFIX` | Starts the name of every queue and workflow, so environments can share a namespace. By default the project slug with the environment, or with the worktree for local |
 
-## Configure
+Keep the credentials in 1Password. `pnpm run setup doctor --environment staging` says what is missing. See [SETUP](SETUP.md#check-an-environment).
 
-Run `pnpm run setup` or use the flags in [SETUP.md](SETUP.md). For staging/prod, configure actual endpoints and namespaces. Set TLS and `--auth api-key` or `--auth mtls` when required by your existing service. Keep credentials in 1Password, never setup flags or config JSON.
+## How a job runs
 
-Setup generates `.env.temporal.dev`, `.env.temporal.staging`, or `.env.temporal.prod` with `op://` references only. Populate the referenced fields. The bridge secret (`NATIVE_BRIDGE_SECRET`) must have at least 32 characters.
+1. The API saves the job and an event about it in one transaction.
+2. The worker reserves the credits and marks the job ready. That adds the event `native.requested`.
+3. The worker starts the job's workflow. Its ID contains the organization and the job, and Temporal accepts it only once, so an event that arrives twice starts nothing twice.
+4. The workflow calls your handler as an activity, and saves the result. That adds the event `native.completed`.
+5. The worker settles the credits.
 
-For staging/prod Postgres, worker hosts need direct/session Postgres connections (`POSTGRES_CONTROL_DB_URL`, `POSTGRES_SHARD_0_URL`, `POSTGRES_SHARD_1_URL`) so `LISTEN`/`NOTIFY` works reliably. Local development uses managed worktree schemas and the shared connection resolver; run `pnpm infra:ensure` first. See [WORKTREES.md](WORKTREES.md).
+Cancelling a job is final: a result that arrives later does not bring it back. A job that is still open after its deadline is ended by the sweep, which also gives its credits back.
 
-Temporal client certificate/key fields contain PEM values; optional `TEMPORAL_SERVER_CA` contains the PEM root certificate. Inject all of them through 1Password. Namespace authentication must already be configured on the external service.
+Events wait in the [outbox](ARCHITECTURE.md#jobs-and-email). Postgres tells the worker about a new one with `LISTEN` and `NOTIFY`, and the worker also looks every minute, so a missed notice costs a minute at most. `LISTEN` needs a direct or session address of Postgres, not a transaction pooler.
 
-## Start and verify
+## When Temporal is down
 
-Start the local stack with `op run --env-file=.env.temporal.dev -- pnpm dev` or run the worker directly with `pnpm start:worker`.
+- **At the start,** the worker keeps trying to connect for half an hour. Then it ends with an error, which Sentry hears of, and Docker starts it again. Emails, sweeps and all other events go on in the meantime.
+- **While it runs,** job events wait. A failed one is tried again for five days, at most half an hour apart (`packages/domains/outbox/src/retry.ts`), and is then reported to Sentry.
+- `pnpm cli native deliveries` lists the events, how often each was tried and when the next try is. `pnpm cli native replay --id <event-id>` sends one again.
 
-Run worker processes under a supervisor (Docker Compose / systemd) that restarts on a non-zero exit. During a Temporal outage they behave as follows:
+## Add a job
 
-- Startup: the dispatcher and workers connect and describe the namespace, retrying transient failures with jittered backoff (1s growing to 30s) on a 30-minute budget.
-- Running worker: if the run loop ends without a requested shutdown, the worker logs an error and exits 1 instead of staying alive idle. It exits 0 only after `SIGINT`/`SIGTERM` clean shutdown.
-- Exit backstop: once shutdown starts, the process exits within 60 seconds even if draining or closing the Temporal or telemetry connection hangs.
-- Cleanup: every cleanup step (connection close, telemetry flush, lock release) runs even if an earlier one fails.
+Register a handler for its kind in `apps/worker/src/registry.ts`, under the target it runs on. It receives the `job`, its `input`, a `signal` that says when to stop, `heartbeat`, and helpers for checkpoints and [paid calls](METERED-JOBS.md). Input and result are limited to 16 KiB: keep large files in object storage and pass a reference.
 
-## Dispatch and recovery
+Do the work in the handler. `workflows.ts` runs inside Temporal, which replays it, so it must not read a clock, a file or the network.
 
-A Postgres transaction persists the domain event, and a statement-level `AFTER INSERT` trigger emits an empty `outbox_new_event` notification on commit. The dedicated worker session `LISTEN`s before startup draining. Notifications coalesce into one drain; startup and reconnect drain missed work. A configurable recovery sweep handles missed wakeups, scheduled retries, and expired leases, and a 30-second heartbeat checks connection liveness.
-
-Postgres claims use `FOR UPDATE SKIP LOCKED`, a unique claim token, and a bounded lease. The database transaction commits before the Temporal RPC. Workflow IDs include project/environment, tenant, and job identity, use `REJECT_DUPLICATE`, and verify the existing type and queue before accepting redelivery.
-
-Failed Postgres deliveries retry with exponential backoff for five days measured from event creation, capped at 30 minutes with jitter (`apps/worker/src/outbox-retry.ts`). Inspect `pnpm cli native deliveries` for delivery receipts, and explicitly replay repaired events with `pnpm cli native replay --id <event-id>`.
-
-Completion is durable before wakeup. Postgres worker activities compose the same public application/domain Effect services with direct database clients and a fresh directory-resolved tenant scope.
-
-Cancellation persists terminal state and cancellation/completion events. Late worker success cannot revive a cancelled job.
-
-## Add project workloads
-
-`apps/worker/src/registry.ts` is the typed registration point. Add a job kind to the appropriate target using an async handler receiving the validated `job` identity/deadline, `input`, a cancellation `signal`, and `heartbeat`. Keep Temporal workflow code deterministic and place IO in activities. Keep large inputs/outputs in object storage and return references; job payloads/results are limited to 16 KiB.
-
-## Tests
-
-`pnpm test:worker` runs co-located worker and Temporal unit/native tests (`apps/worker/src/**/*.native.test.ts`). Ordinary integration tests (`pnpm test:integration`) run directly in Node against real Postgres.
-
-References: [Postgres LISTEN](https://www.postgresql.org/docs/current/sql-listen.html), [NOTIFY](https://www.postgresql.org/docs/current/sql-notify.html), [Temporal TypeScript Worker](https://typescript.temporal.io/api/classes/worker.Worker).
+`pnpm test:worker` runs the worker against a Temporal server that the test starts itself.

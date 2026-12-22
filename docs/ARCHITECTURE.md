@@ -25,10 +25,10 @@ packages/runtime          Node app environment, database clients, common errors,
 packages/local-runtime    local dev runtime, worktree state, seeding, doctor
 packages/testing          row factories and isolated Postgres schemas
 packages/tooling          lint rules and recorded HTTP fixtures
-apps/api                  Node HTTP server: API, authentication routes, webhooks, built web files
-apps/worker               outbox, maintenance and optional Temporal workers
+apps/api                  Node HTTP server: API, authentication routes, webhooks, MCP, built web files
+apps/worker               one background process: events, emails, sweeps and optional Temporal jobs
 apps/cli                  local and remote command line
-apps/mcp                  MCP server over stdio and HTTP
+apps/mcp                  MCP tools, served by the API at /mcp and as a command over stdio
 apps/web                  effect/ui web app
 ```
 
@@ -77,7 +77,7 @@ Automated tests use synthetic Stripe events. Check live checkout, refunds, dispu
 
 ## Jobs and email
 
-- Domain events are written to an outbox in the same transaction as the data. `apps/worker` delivers them and picks up anything missed. `pnpm cli jobs drain` runs the same handlers without a background process.
+- Domain events are written to an outbox in the same transaction as the data. `apps/worker` delivers them, and tries a failed one again for five days. A handler can see an event twice, so it must be safe to repeat. `pnpm cli jobs drain` does the same once, without the worker.
 - Maintenance sends email, then advances campaigns, releases expired credit holds and prunes only published events and completed sends. Each step stands alone: one that keeps failing does not stop the others, and is reported to Sentry.
 - Email goes through Resend when it is configured, and becomes a local preview when it is not. Resend's duplicate protection lasts 24 hours, so an email still unsent after 23 hours is marked `expired`, never sent, and reported to Sentry. Unsubscribing stops campaign email.
 - [Lifecycle emails](LIFECYCLE-EMAILS.md) are on by default. Tenant campaigns and automations are off by default.

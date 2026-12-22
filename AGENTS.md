@@ -26,17 +26,18 @@ Worker types when enabled: rendering, agent-runtime. Temporal service is externa
 <!-- execution:decision:end -->
 
 <!-- observability:decision:start -->
-Observability decisions: none. Ask the user for each unset environment. GCP via an own-hardware Collector is recommended for staging/prod; off requires an explicit decision.
+Observability decisions: local: undecided, staging: undecided, prod: undecided.
+Ask the user about an undecided environment. For staging and prod, recommend gcp: a Collector on their own hardware that writes to Google Cloud. Choose off only when they say so.
 <!-- observability:decision:end -->
 
 - Setup writes these blocks. The values the template ships with are presets, not the user's decision.
 - If a choice you need is undecided, ask the user and wait.
-- Record the answer with `pnpm --silent run setup --temporal yes|no --observability console|local|gcp|off --non-interactive --json`.
+- Record the answer with `pnpm --silent run setup --temporal yes|no --json`, or for telemetry `--environment local|staging|prod --observability console|local|gcp|off`. See [SETUP](docs/SETUP.md).
 - Once a choice is saved, state it when you plan related work and do not ask again unless the user wants to switch.
 
 ## App structure
 
-Imports flow one way: `packages/domains/*` -> `packages/application` -> `apps/*`. Apps reach domains only through `@tx-agent-kit/application` (`/api` in the browser). If something is missing there, add a use case or a re-export.
+Imports flow one way: `packages/domains/*` -> `packages/application` -> `apps/*`. Apps reach domains only through `@tx-agent-kit/application` (`/api` in the browser). If something is missing there, add an operation or a workflow. Do not re-export a domain's service.
 
 Split by feature, not by operation. A feature has the same name in every layer.
 
@@ -122,10 +123,8 @@ testing.ts   testing/          shared test setup
 ### `apps/api/src`
 
 ```text
-index.ts                      process entry: start the server, stop it on a signal
-configuration.ts              reads and checks the environment
-server.ts                     starts the Node HTTP server and shuts it down
-node-http.ts                  turns Node requests and responses into web ones
+index.ts                      process entry: runs the server until it is told to stop
+server.ts                     the HTTP server: address, time limits, finishing open requests
 router.ts                     picks the handler for each request
 api/                          normal operations
   handlers.ts                 joins every feature's handlers into one router
@@ -137,9 +136,8 @@ routes/                       only what is not a normal operation
   auth.ts                     Better Auth, and the paths we block
   oauth-metadata.ts           /.well-known/*
   stripe-webhook.ts
-  native-bridge.ts            internal calls from native jobs
   private-feedback.ts         token-protected feedback API
-  site.ts                     web files, redirects, 404s, noindex
+  site.ts                     web files, 404s, noindex
   health.ts
 middleware/
   body-limit.ts   client-ip.ts   rate-limit.ts   telemetry.ts   local-identity.ts
@@ -154,22 +152,33 @@ apps/cli/src/
   cli.ts                      joins the commands
   commands/                   one file per handwritten command: dev, auth, setup, context
     operations.ts             commands generated from the contracts
-  execution.ts                runs an operation locally or against a profile
+  execution.ts                runs an operation in this worktree or on a remote profile
+  local/                      this worktree: opens its database, or calls a running pnpm dev
   transport.ts   login.ts   profiles.ts
 apps/mcp/src/
-  index.ts                    process entry: stdio by default, HTTP with --http
   server.ts                   lists tools and forwards calls to the API
   selection.ts                holds calls to the pinned organization and workspace
-  fetch-handler.ts            MCP over HTTP, also mounted by apps/api
-  node-http.ts   stdio.ts     the two ways to connect
+  fetch-handler.ts            MCP over HTTP, which apps/api serves at /mcp
+  index.ts   stdio.ts         MCP as a command, for an agent that starts its own server
 ```
 
 - Both are thin: they turn a command or tool call into an operation and print the result.
 - Build request URLs with `requestTarget` from `packages/application`. It rejects path values such as `..` that would reach a different endpoint.
 
-### `apps/worker`
+### `apps/worker/src`
 
-- Runs the outbox, maintenance sweeps and the optional Temporal workers. Its business logic lives in `packages/application`.
+```text
+index.ts                      process entry
+background.ts                 what repeats, for each database: events, emails, sweeps
+loops.ts                      how a step repeats, and when Sentry hears that it fails
+temporal.ts                   connects to Temporal when it is enabled, and runs the jobs
+registry.ts                   the handler for each kind of job: add yours here
+dispatch.ts                   starts, resumes or cancels a job's workflow
+workflows.ts                  runs inside Temporal, so it reads no clock, file or network
+activities.ts   metered.ts    load a job, pay for its calls, save its result
+```
+
+- One process does all of it. The work itself lives in `packages/application/src/workflows`.
 
 ## Code rules
 
@@ -186,7 +195,7 @@ Lint enforces most of these. When a check fails, fix the code.
 
 - A service is a `Context.Service` with a key like `<package name>/<module>/<Service>`, such as `@domains/credits/service/Credits`, next to its `Live` Layer in `service.ts`. Capture dependencies when it is built. Pure rules stay ordinary functions.
 - Expected failures are typed errors: `yield* error`, never `throw`. Run Effects only where an app or vendor callback starts, never inside another Effect.
-- `packages/application` assembles Layers. Apps supply configuration and lifecycles through `openNodeAppEnv`. Keep the signed-in user and tenant scoped to one call (`inTenant`, `withTenantLayer`, `inControl`).
+- `packages/application` assembles Layers. The API and the worker start with `runProcess`, which reads the settings, opens the databases and stops cleanly. Keep the signed-in user and tenant scoped to one call (`inTenant`, `withTenantLayer`, `inControl`).
 
 **Data**
 

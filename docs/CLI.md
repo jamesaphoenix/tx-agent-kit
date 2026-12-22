@@ -18,9 +18,9 @@ pnpm cli jobs drain
 pnpm cli email previews
 ```
 
-Local is the default. There is no implicit staging or production target. When `pnpm dev` is not running, the CLI acquires the worktree `state` lock, calls `openNodeAppEnv` directly against this worktree's isolated Postgres schemas (`control_db`, `shard_0`, `shard_1`), runs `createApplication(env)`, and executes operations directly with real Better Auth sessions and zero HTTP hop. Normal completion and `SIGINT`/`SIGTERM` dispose the runtime bounded by `TX_CLI_SHUTDOWN_TIMEOUT_MS` and release the lock.
+Local is the default. There is no implicit staging or production target. When `pnpm dev` is not running, the CLI opens this worktree's own database schemas in its own process and runs the operation there, with a real session and without HTTP. It holds the worktree's `state` lock while it does, so that `dev reset` and removing the worktree wait for it.
 
-`jobs drain` processes pending Postgres `domain_events` directly via `@tx-agent-kit/application` (`loadDomainEvent`, `eventRecipients`, `notifyEventRecipient`, `enrollEventCampaigns`, `publishDomainEvent`), sweeps campaigns/automations when enabled, and drains pending emails without requiring a running background server.
+`jobs drain` does the worker's work once, for one organization: it delivers the waiting events, runs campaigns and automations where they are switched on, and sends the waiting emails. It prints how many events it `delivered`, how many `failed` and how many `emailsSent`.
 
 `pnpm cli dev status [--json|--human]` and `pnpm cli dev doctor` are strictly read-only: they never seed, mutate Postgres, or create `state/` files.
 
@@ -35,7 +35,7 @@ pnpm cli credits balance --persona member
 pnpm cli dev reset --yes
 ```
 
-`dev reset --yes` refuses to run while `pnpm dev` is active. When stopped, it drops and recreates this worktree's isolated Postgres schemas (`wt_<id>`) and deletes persona context files while keeping source, configuration, and remote profiles intact.
+`dev reset --yes` refuses to run while `pnpm dev` is active. It drops and recreates this worktree's Postgres schemas (`wt_<id>`) and forgets the test users and the saved context. Your code, configuration and remote profiles stay.
 
 Pending emails are locally previewed. Auth reset/invitation links appear in CLI stderr or dev logs; `email previews` lists stored organization outbox emails. Server-side local external effects require explicit `LOCAL_EXTERNAL_EFFECTS=true` plus provider credentials.
 
@@ -49,9 +49,11 @@ pnpm worktree:create feature/another HEAD --no-setup
 
 The helper creates a checkout inside `<repository>/.worktrees/<branch>`, installs dependencies, provisions isolated Postgres schemas, and seeds local personas. Each worktree has its own ignored `state/`, Postgres schema/role, random local `AUTH_SECRET` (`state/postgres/dev.env`), ports, and selected context.
 
-`pnpm dev` (powered by `DevRuntime` in `@tx-agent-kit/local-runtime`) acquires the `state/dev` lock, seeds local personas, allocates distinct ports (API default 4000+, Web default 3310+, Effect UI DevTools MCP default 4774+), supervises Node `apps/api`, optional `apps/worker`, and Vite `apps/web`, and writes `state/runtime.json` (`apiUrl`, `webUrl`, `devtoolsMcpUrl`, `devtoolsMcpPort`, `postgresUrls`, `worktreeId`, `dbSchema`) after `/api/health` matches this worktree's `x-tx-worktree` header.
+`pnpm dev` creates the database schemas and test users when they are missing, starts the API, the worker and the web app on this worktree's own ports, and prints their addresses. `pnpm cli dev status` prints them again. When one of the three stops, or you press Ctrl-C, all of them stop.
 
-While `pnpm dev` is active, CLI commands automatically attach over loopback HTTP via `effect/http` (`HttpClient`) after verifying the `x-tx-worktree` header. On `SIGINT`/`SIGTERM`, `DevRuntime` tears down all supervised child process groups cleanly and removes `state/runtime.json`.
+Set a variable in front of the command to change something for one run, for example `ENABLED_MODULES=campaigns,automations pnpm dev`. `.env.example` lists every setting.
+
+While `pnpm dev` runs, the CLI calls its API instead of opening the database, after checking that the API belongs to this worktree.
 
 ## Discoverable, machine-readable commands
 
@@ -78,7 +80,7 @@ pnpm cli credits balance --profile staging --org ID
 pnpm cli auth logout --profile staging
 ```
 
-Device login prints a browser authorization URL/code and polls for a real session. HTTPS is required except on loopback. Named profiles live under `~/.config/<project slug>/` with mode 600. Remote calls use `effect/http` (`HttpClient`) and require explicit organization/workspace flags; local context is never copied to a remote profile.
+Device login prints a browser authorization URL/code and polls for a real session. HTTPS is required except on loopback. Named profiles live under `~/.config/<project slug>/`, readable only by you. A remote command needs the organization and workspace as flags: the local context is never used for a remote profile.
 
 For automation, read a scoped organization key from an environment variable without placing it in command arguments:
 
@@ -98,7 +100,7 @@ Successful commands print one summary; failures also print the full retained log
 
 ## Inspect the running web app
 
-`pnpm dev` starts an Effect UI DevTools MCP server beside the web app. Get its address from `devtoolsMcpUrl` in `pnpm --silent cli dev status --json` (default `http://127.0.0.1:4774/mcp`, port set by `EFFECT_UI_DEVTOOLS_PORT`). Browsers with WebMCP reach the same tools through `navigator.modelContext`.
+`pnpm dev` starts an Effect UI DevTools MCP server beside the web app. Get its address from `devtoolsMcpUrl` in `pnpm --silent cli dev status --json` (in the main checkout `http://127.0.0.1:4774/mcp`; every worktree has its own port). Browsers with WebMCP reach the same tools through `navigator.modelContext`.
 
 An agent can read the message log, component state, commands and subscriptions, and dispatch messages into running components. The tools are left out of production builds.
 

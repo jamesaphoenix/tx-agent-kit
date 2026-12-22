@@ -31,11 +31,11 @@ export class Credits extends Context.Service<Credits>()(
 
 The snippet illustrates the pattern; the real service includes atomic financial operations and `runListQuery` cursor pagination. Pure calculations and row builders stay ordinary functions. Avoid a service or Layer per individual use case. Split a substantial implementation into another domain file when it has its own capability or dependencies (for example `metering.ts`, `campaigns.ts`, or `payments.ts`).
 
-`ControlDatabase` supplies the control Drizzle Postgres client. `Database` supplies typed control/tenant clients and the tenant id. Postgres pools are opened through `openNodeAppEnv` / `openDatabaseBindings` and disposed cleanly at the server, CLI, or test boundary. Ordinary `.select().from(typedTable)` infers selected columns and nullability. Runtime schemas validate transport values; migrations and real Postgres tests verify constraints.
+`ControlDatabase` supplies the control Drizzle Postgres client. `Database` supplies typed control/tenant clients and the tenant id. `openNodeAppEnv` opens the Postgres pools, and its `dispose` closes them when a process, a CLI command or a test ends. Ordinary `.select().from(typedTable)` infers selected columns and nullability. Runtime schemas validate transport values; migrations and real Postgres tests verify constraints.
 
 `ControlDatabase` intentionally requires only the control client. Better Auth's account and organization callbacks can run before a tenant has been selected or placed in a shard. `AuthGuards` therefore depends on `ControlDatabase`; requiring `Database` there would force callbacks to fabricate a tenant ID and shard. Domain services that access tenant data require the tenant-scoped `Database` capability.
 
-Layers have three owners: the domain keeps its open service Layer beside the service; `packages/application` composes reusable service graphs and cross-domain dependencies; app entry points supply concrete bindings, provider configuration and resource lifecycles. Shared database provisioning helpers live in `@tx-agent-kit/runtime` and can be used by every entry point. Keep API/CLI/Worker startup details out of the reusable service graph. MCP calls the API through a service binding and does not build its own database graph. `makeApplicationLayer()` is the shared invocation-scoping helper; its callers supply the bindings and selected tenant.
+Layers have three owners: the domain keeps its open service Layer beside the service; `packages/application` composes reusable service graphs and cross-domain dependencies; app entry points supply concrete bindings, provider configuration and resource lifecycles. Keep how the API, the CLI and the worker start out of the reusable service graph. The MCP tools call the API and have no database of their own.
 
 ## Application composition
 
@@ -72,7 +72,7 @@ const email = Layer.succeed(EmailDelivery, {
 const app = createApplication(env, { email });
 ```
 
-Production composition uses `emailDeliveryLayer()` with configured Resend transport. Recharge uses the `StripePayments` capability: application composition supplies `stripePaymentsLayer()`, while tests supply a recording or failing Layer against the real local database. `rechargeSweep()` keeps its provider requirement open; `sweepRecharge()` is the composition convenience used by Workers.
+Production composition uses `emailDeliveryLayer()` with configured Resend transport. Recharge uses the `StripePayments` capability: application composition supplies `stripePaymentsLayer()`, while tests supply a recording or failing Layer against the real local database. `rechargeSweep()` keeps its provider requirement open; `sweepRecharge()`, which the worker runs, provides it.
 
 ## Test placement
 
@@ -80,7 +80,7 @@ Production composition uses `emailDeliveryLayer()` with configured Resend transp
 | --- | --- | --- |
 | Pure rule or provider serialization | Beside the owning rule/service, `*.test.ts` | Explicit recording/failing Layer or `@tx-agent-kit/http-vcr` |
 | Domain persistence, migrations and concurrency | Beside the domain service, `service.integration.test.ts` | Pure Node.js and isolated Postgres schemas (`test_*`) |
-| Frontend UI flows and component stories | Beside the page/component, `*.play.test.ts` / `*.story.test.ts` | `@effect/vitest`, `HtmlPlay` / `HtmlScene` / `Story`, `makeWebTestEnv` in happy-dom (no Worker/DB) |
+| Frontend UI flows and component stories | Beside the page/component, `*.play.test.ts` / `*.story.test.ts` | `@effect/vitest`, `HtmlPlay` / `HtmlScene` / `Story`, `makeWebTestEnv` in happy-dom (no server or database) |
 | Cross-domain use case | Beside the application workflow, `*.integration.test.ts` | Real local services plus substituted external providers |
 | Production container build | `Dockerfile` and `scripts/deploy/compute-image-inputs.mjs` | Multi-stage Node 24 build and content-addressed image hash |
 | Critical browser journey | Beside the app source, `*.browser.test.ts` | Real local API, Playwright browser and controlled fixtures |

@@ -31,7 +31,7 @@ const checkSecrets = (environment: DeployedEnvironment, variables: Variables) =>
     : fail(
         "secrets",
         `These still hold a 1Password reference: ${unresolved.join(", ")}.`,
-        `Run this through op run --env-file=deploy/env/${environment}.env.template.`,
+        `Run this with OP_VAULT=<vault> op run --env-file=deploy/env/${environment}.env.template -- in front.`,
       );
 };
 

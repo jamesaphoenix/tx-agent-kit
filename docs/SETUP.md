@@ -1,31 +1,41 @@
 # Project setup
 
-After cloning, run `pnpm install --frozen-lockfile`, then `pnpm run setup`. The interactive wizard uses `effect/cli` `Prompt` primitives and asks for undecided Temporal and observability choices, an environment, and external connection details. Cancelling before the final answer changes no configuration.
-
-Agents use the same implementation with explicit flags:
+Install the dependencies, then answer two questions once per project:
 
 ```sh
-pnpm --silent run setup --temporal no --observability console --non-interactive --json
-pnpm --silent run setup --temporal yes \
-  --environment local --address localhost:7233 --namespace default \
-  --tls no --auth none --observability console --non-interactive --json
+pnpm install
+pnpm run setup
 ```
 
-`pnpm run setup help` lists every flag. `--json` disables prompts. Missing choices or invalid connection settings produce `{ "ok": false, "missing": [...] }` and exit 2 before configuration is changed.
+Setup asks whether the project runs jobs on Temporal, and where an environment sends its telemetry. It saves the answers and prints what is left to do. It asks about `local` unless you add `--environment staging` or `--environment prod`. Cancelling changes nothing.
 
-Temporal's enabled/disabled/undecided choice and non-secret environment configuration live in `execution.config.json`. Per-environment telemetry choices live in `observability.config.json`. Both decisions are recorded in `AGENTS.md`, which `CLAUDE.md` symlinks to. Agents must ask the user when a decision is unset, state saved choices when planning platform work, and respect those choices until the user requests a switch.
-
-Setup is resumable: saved choices are reused, existing environment settings become defaults, and other environments are preserved. Stop this worktree's dev runtime before changing setup.
-
-Follow the numbered checklist printed by setup:
-
-1. Initialize local shared Postgres and this worktree's isolated schemas with `pnpm infra:ensure`; see [WORKTREES.md](WORKTREES.md) and [DATABASE.md](DATABASE.md).
-2. If Temporal is enabled, supply the externally provisioned Temporal service and follow [TEMPORAL.md](TEMPORAL.md).
-3. Configure app/provider secrets through 1Password templates and follow [DEPLOYMENT.md](DEPLOYMENT.md).
-4. Set up the selected telemetry mode using [OBSERVABILITY.md](OBSERVABILITY.md). Local environments support console logging or the isolated Collector stack. Staging and production use GCP through your own-hardware Collector, or explicit `off`.
-
-`pnpm run setup doctor --environment local` is strictly read-only and returns worktree status, Postgres schema readiness, and next steps without provisioning missing resources or exposing credentials:
+Agents give the answers as flags:
 
 ```sh
-pnpm run setup doctor --environment local --json
+pnpm --silent run setup --temporal no --observability console --json
+pnpm --silent run setup --environment staging --observability gcp --json
 ```
+
+| Flag | Values |
+| --- | --- |
+| `--environment` | `local` (the default), `staging` or `prod`: which environment the telemetry answer is for |
+| `--temporal` | `yes` or `no`, for the whole project. See [TEMPORAL](TEMPORAL.md) |
+| `--observability` | `console`, `local` or `off` for local, and `gcp` or `off` for staging and prod. See [OBSERVABILITY](OBSERVABILITY.md) |
+
+You can leave out an answer that was given before. With `--json`, or without a terminal, setup never asks. A missing answer then ends it with exit code 1 and an error that names the flag.
+
+## Where the answers are
+
+`execution.config.json` holds the answer about Temporal and `observability.config.json` the telemetry of each environment. Commit both. Setup also writes them into `AGENTS.md`, so every coding agent knows them. An agent asks you about an open question, and does not ask again once the answer is saved. `pnpm run setup status` prints them.
+
+## Check an environment
+
+```sh
+pnpm run setup doctor
+OP_VAULT=<vault> op run --env-file=deploy/env/staging.env.template -- \
+  pnpm run setup doctor --environment staging --connect
+```
+
+The doctor only reads, and never prints a password. For local it checks this checkout, like `pnpm cli dev doctor`. For staging and prod it reads the settings with the same code as the API and the worker, so what passes here is what they accept. `--connect` also runs `SELECT 1` on each database.
+
+[DEPLOYMENT](DEPLOYMENT.md) covers the rest of the way to staging and prod.

@@ -12,7 +12,7 @@ Lifecycle emails ship enabled in every new app. They are plain-text, owner-only 
 ## Where things live
 
 - **Definitions and copy:** `packages/domains/email/src/lifecycle.ts`. This is the only copy: nothing is synced to the database, so edits reach live enrollments and deleting a campaign ends its enrollments.
-- **Enrollment and exits:** `Campaigns.applyLifecycleEvent`, called by `enrollEventCampaigns` for each delivered event. Exits run before enrollments.
+- **Enrollment and exits:** `Campaigns.applyLifecycleEvent`, which `packages/application/src/workflows/event-jobs.ts` calls for each delivered event. Exits run before enrollments.
 - **Rendering and eligibility:** `packages/application/src/workflows/lifecycle-jobs.ts`.
 - **Sweep and sending:** `packages/application/src/workflows/email-jobs.ts`.
 

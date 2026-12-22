@@ -1,5 +1,5 @@
 // Runs a supervised child with stopOnHangup until a signal arrives; see process.test.ts.
-import { NodeRuntime } from "@effect/platform-node";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import { Effect, FileSystem } from "effect";
 import { LocalRuntimeLive, ProcessSupervisor, stopOnHangup } from "../index.ts";
 

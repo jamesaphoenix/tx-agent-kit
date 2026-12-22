@@ -2,7 +2,7 @@
 
 Existing `credits` requests keep their fixed-price behaviour. For a dynamic rendering or agent job, send `billing: { mode: "metered", budgetCredits: 20, pricingPolicyId: "standard-v1" }` instead of `credits`. The server owns policies in `packages/application/src/workflows/pricing.ts`. The example policy uses 1,000 credits per USD and a 20% markup. Choose your product's units and version a new policy when changing prices. Existing balances and fixed job prices are not rescaled.
 
-The job coordinator reserves the initial budget before dispatch. A frozen policy and original deadline are stored with the budget. Every paid provider call needs a stable action ID, operation and conservative maximum credit allocation. Parallel allocations use an atomic database condition so they cannot overspend the funded limit.
+The worker reserves the initial budget before it hands the job to Temporal. A frozen policy and original deadline are stored with the budget. Every paid provider call needs a stable action ID, operation and conservative maximum credit allocation. Parallel allocations use an atomic database condition so they cannot overspend the funded limit.
 
 Worker handlers receive `paid`, `checkpoint`, `saveCheckpoint`, cancellation and heartbeat helpers. Register them in `apps/worker/src/registry.ts`. `metered-smoke` demonstrates three fake calls without contacting a provider. A successful paid call returns a provider reference, exact decimal USD cost and a bounded JSON result. Server-side pricing records the evidence and caches the result for retries. Never use a new action ID just because an activity retried.
 

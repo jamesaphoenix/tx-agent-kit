@@ -49,11 +49,13 @@ POSTGRES_SHARD_1_URL
 Apply migrations explicitly before rolling out new container images:
 
 ```sh
-op run --env-file=.env.staging -- pnpm db:migrate staging
-op run --env-file=.env.prod -- pnpm db:migrate prod
+OP_VAULT=<vault> op run --env-file=deploy/env/staging.env.template -- pnpm db:migrate staging
+OP_VAULT=<vault> op run --env-file=deploy/env/prod.env.template -- pnpm db:migrate prod
 ```
 
-`apps/api`, `apps/worker`, and `scripts/migrate.ts` require separate `POSTGRES_CONTROL_DB_URL`, `POSTGRES_SHARD_0_URL`, and `POSTGRES_SHARD_1_URL` (or `CONTROL_DATABASE_URL`, `SHARD_0_DATABASE_URL`, and `SHARD_1_DATABASE_URL` aliases) pointing to distinct Postgres databases or `options=-c search_path=<schema>` targets; single `DATABASE_URL` fallback and `?schema=` query parameters are rejected.
+The command needs the environment's name, and refuses to run with the settings of another one.
+
+The three addresses have to name different databases, or different schemas through `options=-c search_path=<schema>`. There is no fallback to `DATABASE_URL`, and `?schema=` is rejected.
 
 ## Integration testing
 

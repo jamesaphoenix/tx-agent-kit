@@ -55,7 +55,8 @@ const nextSteps = (
       "Run pnpm dev. It creates this checkout's database and test users, and starts the API, the worker and the web app.",
     ];
   const template = `deploy/env/${environment}.env.template`;
-  const withSecrets = (command: string) => `op run --env-file=${template} -- ${command}`;
+  const withSecrets = (command: string) =>
+    `OP_VAULT=<vault> op run --env-file=${template} -- ${command}`;
   return [
     `Create three Postgres databases and fill in the 1Password fields that ${template} names. Use direct or session addresses, not a transaction pooler: the worker waits for events with LISTEN.`,
     ...(temporal

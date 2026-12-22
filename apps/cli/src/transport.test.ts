@@ -5,7 +5,7 @@ import { operations, operationsById } from "@tx-agent-kit/application";
 import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NodeServices } from "@effect/platform-node";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ProfileFolder, writeCliProfile } from "./profiles";
 import { decodeResult, executeRemoteOperation } from "./transport";
 

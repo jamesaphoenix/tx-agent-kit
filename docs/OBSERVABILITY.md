@@ -4,15 +4,16 @@
 
 ## Choose a backend
 
-Humans run `pnpm run setup`. Agents use the same implementation with explicit flags:
+Each environment has one of these. Choose with `pnpm run setup`, as [SETUP](SETUP.md) describes. Setup only saves the choice: it creates no accounts and starts no services.
 
-```sh
-pnpm --silent run setup --temporal no --environment staging --observability gcp --otel-endpoint https://telemetry.example.com --non-interactive --json
-```
+| Choice | For | Where telemetry goes |
+| --- | --- | --- |
+| `console` | local | The output of `pnpm dev` |
+| `local` | local | Prometheus, Jaeger and Loki on this machine. See [Local verification](#local-verification) |
+| `gcp` | staging, prod | Google Cloud, through a Collector on your own hardware |
+| `off` | any | Nowhere |
 
-Use `--observability console` locally, `local` for the local stack, or explicit `off` for an environment without export. Temporal and observability decisions are independent. `observability.config.json` records environment choices; `AGENTS.md` and its `CLAUDE.md` symlink report them. Unset choices require a user answer. Setup prepares configuration and instructions; it does not provision accounts or services.
-
-The CLI's `.env` templates contain only 1Password references. Populate the project vault and inject `OTEL_ACCESS_CLIENT_ID`, `OTEL_ACCESS_CLIENT_SECRET`, and `OTEL_EXPORTER_OTLP_ENDPOINT` into `apps/api` and `apps/worker` via `op run`. Never put credentials in an endpoint URL, command arguments or source control.
+The process sends telemetry when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. In `deploy/env/*.env.template` it points at the Collector that the compose files start beside the API. For a Collector behind Cloudflare Access, also set `OTEL_ACCESS_CLIENT_ID` and `OTEL_ACCESS_CLIENT_SECRET` from 1Password. Never put credentials in the endpoint's address, a command or git.
 
 ## Deploy the Collector on your hardware
 
@@ -73,12 +74,11 @@ Both PostHog and Sentry are built into the stack as optional, env-gated integrat
 
 | Error type | What happened |
 | --- | --- |
-| `WorkerStepFailed` | A step the worker repeats failed five runs in a row. The `step` tag names it, such as `sendPendingEmails` or `drainPendingEvents`. It is reported again only after it has worked in between |
-| `EventDeliveryFailed` | An outbox event failed for five days and will not be tried again. The `event` tag names its type |
+| `WorkerStepFailed` | A step the worker repeats failed five runs in a row. The `step` tag names it, such as `sendPendingEmails` or `deliverWorkerEvents`. It is reported again only after it has worked in between |
+| `EventDeliveryFailed` | An outbox event failed for five days and will not be tried again. The `event` tag names its type, such as `native.requested` for one that Temporal did not take |
 | `EmailExpired` | Email stayed unsent for 23 hours and was dropped |
 | `NativeJobFailed` | A Temporal job failed its last attempt |
 | `NativeJobUnfinished` | No worker finished a ready Temporal job before its deadline |
-| `NativeDeliveryFailed` | Temporal did not accept a job event for five days |
-| `NativeProcessFailed` | The worker process could not start, or stopped with an error |
+| `ProcessFailed` | The API or the worker stopped with an error. The `process` tag says which |
 
 These reports carry fixed text, a step or target name and an error code. Never add an error message, address or tenant ID: `redactTelemetry` removes credentials, not personal data.
