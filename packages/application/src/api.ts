@@ -82,6 +82,7 @@ export {
   type NativeJobRow,
 } from "@domains/native-jobs/api";
 export { EventDeliveryPublicSchema } from "@domains/outbox/api";
+export { readEveryPage } from "@tx-agent-kit/query";
 export { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 // scaffold:api-exports
 export { CapabilitySchema, type CapabilityRecord } from "./features/auth/contract";

@@ -27,6 +27,7 @@ import {
   Filter,
   QueryError,
   QueryExecutionError,
+  readEveryPage,
   scopeHash,
   type ListPage,
   type ListQueryInput,
@@ -1191,4 +1192,25 @@ describe("@tx-agent-kit/query", () => {
       }),
     );
   });
+});
+
+it("reads every page of a list, from the first to the one without a next cursor", async () => {
+  const pages = [
+    { items: [1, 2], nextCursor: "second" },
+    { items: [3, 4], nextCursor: "third" },
+    { items: [5], nextCursor: null },
+  ];
+  const asked: { limit: number; cursor?: string }[] = [];
+  const rows = await Effect.runPromise(
+    readEveryPage((paging) => {
+      asked.push(paging);
+      return Effect.succeed(pages[asked.length - 1]);
+    }),
+  );
+  expect(rows).toEqual([1, 2, 3, 4, 5]);
+  expect(asked).toEqual([
+    { limit: 100 },
+    { limit: 100, cursor: "second" },
+    { limit: 100, cursor: "third" },
+  ]);
 });

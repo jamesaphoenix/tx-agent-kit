@@ -653,6 +653,28 @@ function fromQueryFields(fields: QueryFields): QueryFields {
   return Object.keys(filters).length > 0 ? { ...input, filters } : input;
 }
 
+/** Reads a list from its first page to its last, for the few places that need every row. */
+export const readEveryPage = <Item, E, R>(
+  readPage: (paging: {
+    readonly limit: number;
+    readonly cursor?: string;
+  }) => Effect.Effect<
+    { readonly items: readonly Item[]; readonly nextCursor: string | null },
+    E,
+    R
+  >,
+): Effect.Effect<readonly Item[], E, R> =>
+  Effect.gen(function* () {
+    const paging = { limit: DEFAULT_MAX_LIMIT };
+    let page = yield* readPage(paging);
+    const items = [...page.items];
+    while (page.nextCursor !== null) {
+      page = yield* readPage({ ...paging, cursor: page.nextCursor });
+      items.push(...page.items);
+    }
+    return items;
+  });
+
 export function defineListQuery<
   const SortKey extends string,
   const TFilters extends FilterSpecRecord = Readonly<Record<string, never>>,

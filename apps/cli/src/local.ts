@@ -140,7 +140,8 @@ interface Identified {
 
 /** The organization operations seeding calls, naming only the fields it reads. */
 interface SeedOrganizations {
-  readonly list: (actor: Actor) => Effect.Effect<readonly Identified[], DomainError>;
+  /** Whether the actor belongs to this organization. */
+  readonly has: (tenantId: string, actor: Actor) => Effect.Effect<boolean, DomainError>;
   readonly create: (actor: Actor) => Effect.Effect<Identified, DomainError>;
   readonly listWorkspaces: (
     tenantId: string,
@@ -150,10 +151,11 @@ interface SeedOrganizations {
     tenantId: string,
     actor: Actor,
   ) => Effect.Effect<Identified, DomainError>;
-  readonly listMembers: (
+  readonly hasMember: (
     tenantId: string,
+    userId: string,
     actor: Actor,
-  ) => Effect.Effect<readonly { readonly userId: string }[], DomainError>;
+  ) => Effect.Effect<boolean, DomainError>;
 }
 
 export interface SeedApplication {
@@ -204,7 +206,10 @@ const seedApplication = (
   auth: app.auth,
   seedLocalCredits: app.seedLocalCredits,
   organizations: {
-    list: (actor) => app.execute("listOrganizations", {}, actor),
+    has: (tenantId, actor) =>
+      app
+        .execute("listOrganizations", { filters: { id: { eq: tenantId } } }, actor)
+        .pipe(Effect.map(({ items }) => items.length > 0)),
     create: (actor) =>
       app.execute(
         "createOrganization",
@@ -219,8 +224,10 @@ const seedApplication = (
         { tenantId, name: "Development workspace" },
         actor,
       ),
-    listMembers: (tenantId, actor) =>
-      app.execute("listMembers", { tenantId }, actor),
+    hasMember: (tenantId, userId, actor) =>
+      app
+        .execute("listMembers", { tenantId, filters: { userId: { eq: userId } } }, actor)
+        .pipe(Effect.map(({ items }) => items.length > 0)),
   },
 });
 
@@ -307,10 +314,9 @@ const ensurePersonaSetup = (
     };
 
     if (persona === "owner") {
-      const orgs = yield* app.organizations.list(actor);
       if (
         !mutableContext.tenantId ||
-        !orgs.some((o) => o.id === mutableContext.tenantId)
+        !(yield* app.organizations.has(mutableContext.tenantId, actor))
       ) {
         const org = yield* app.organizations.create(actor);
         mutableContext.tenantId = org.id;
@@ -353,11 +359,11 @@ const ensurePersonaSetup = (
       });
       mutableContext.tenantId = tenantId;
       mutableContext.workspaceId = owner.workspaceId;
-      const members = yield* app.organizations.listMembers(tenantId, {
+      const isMember = yield* app.organizations.hasMember(tenantId, login.user.id, {
         userId: ownerLogin.user.id,
         headers,
       });
-      if (!members.some((m) => m.userId === login.user.id)) {
+      if (!isMember) {
         yield* tryAuth("addMember", () =>
           app.auth.api.addMember({
             body: {

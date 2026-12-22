@@ -22,6 +22,7 @@ export {
   makeAppClient,
   makeEdgeClient,
   operationCatalog,
+  readEveryPage,
   type AppClient,
   type AppClientOptions,
   type EdgeClient,

@@ -5,6 +5,7 @@ import {
   loadDomainEvent,
   notifyEventRecipient,
   publishDomainEvent,
+  readEveryPage,
   resolveTenant,
   sendPendingEmails,
   supportedEvents,
@@ -41,9 +42,14 @@ export const drainLocalJobs = (
 > =>
   Effect.gen(function* () {
     const tenantId = local.context.tenantId ?? "";
-    const rows = yield* local.app.execute("listJobs", { tenantId }, local.actor);
-
-    const unpublished = rows.filter((row) => row.publishedAt === null);
+    const events = yield* readEveryPage((paging) =>
+      local.app.execute(
+        "listJobs",
+        { tenantId, sortOrder: "asc", ...paging },
+        local.actor,
+      ),
+    );
+    const unpublished = events.filter((event) => event.publishedAt === null);
     const nativePending = unpublished.filter((row) =>
       row.type.startsWith("native."),
     ).length;

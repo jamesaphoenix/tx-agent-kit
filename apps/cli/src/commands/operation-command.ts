@@ -67,7 +67,14 @@ export const buildOperationSubcommand = (
         const fields = Object.entries(config.fields).flatMap(([name, value]) =>
           Option.isSome(value) ? [[name, value.value] as const] : [],
         );
-        yield* runOperation(operation.command, operation, shared, config.input, fields);
+        yield* runOperation(
+          operation.command,
+          operation,
+          shared,
+          config.input,
+          fields,
+          "--cursor ",
+        );
       }),
   ).pipe(
     Command.withDescription(`${operation.method} ${operation.path} (${operation.id})`),

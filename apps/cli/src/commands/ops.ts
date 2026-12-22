@@ -144,7 +144,14 @@ const makeDiscoveryGroupCommand = <const Name extends "ops" | "api">(
         const fields = Object.entries(config.field).map(
           ([name, value]) => [kebabToCamel(name), value] as const,
         );
-        yield* runOperation(`${groupName} call`, op, shared, config.input, fields);
+        yield* runOperation(
+          `${groupName} call`,
+          op,
+          shared,
+          config.input,
+          fields,
+          "--field cursor=",
+        );
       }),
   ).pipe(
     Command.withDescription("Invoke an operation by ID with structured JSON input"),

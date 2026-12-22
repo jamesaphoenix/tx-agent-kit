@@ -280,11 +280,11 @@ const seedOrganizations = (
   organizationId: string,
   workspaceId: string,
 ): SeedApplication["organizations"] => ({
-  list: () => Effect.succeed([]),
+  has: () => Effect.succeed(false),
   create: () => Effect.succeed({ id: organizationId }),
   listWorkspaces: () => Effect.succeed([]),
   createWorkspace: () => Effect.succeed({ id: workspaceId }),
-  listMembers: () => Effect.succeed([]),
+  hasMember: () => Effect.succeed(false),
 });
 
 describe("tx-kit Effect 4 CLI", () => {
@@ -645,6 +645,67 @@ describe("tx-kit Effect 4 CLI", () => {
     expect(resourceHarness.calls.executeCalls[0]).toMatchObject({
       operationId: "createWorkspace",
       input: { name: "Beta", tenantId: "org_2" },
+    });
+  });
+
+  it("prints a page and tells people how to get the next one, but keeps JSON output pure", async () => {
+    const repo = await makeTempGitRepo();
+    tempDirs.push(repo);
+    const page = {
+      items: [{ id: "feature_1" }],
+      nextCursor: "eyJwYWdlIjoyfQ",
+      prevCursor: null,
+      hasMore: true,
+      limit: 1,
+    };
+    const print = async (executeResult: JsonValue, ...args: string[]) => {
+      const harness = makeTestHarness(repo, { executeResult });
+      await harness.run([...args, "--org", "org_1"]);
+      return harness.stdout();
+    };
+
+    expect(await print(page, "features", "list", "--human")).toBe(
+      `${JSON.stringify(page, null, 2)}\nMore rows: run this again with --cursor eyJwYWdlIjoyfQ\n`,
+    );
+    expect(await print(page, "ops", "call", "listFeatures", "--human")).toContain(
+      "\nMore rows: run this again with --field cursor=eyJwYWdlIjoyfQ\n",
+    );
+    expect(
+      await print({ ...page, nextCursor: null }, "features", "list", "--human"),
+    ).not.toContain("More rows");
+    expect(JSON.parse(await print(page, "features", "list"))).toMatchObject({
+      ok: true,
+      data: page,
+    });
+  });
+
+  it("passes the paging, sorting and filter flags of a list to the operation", async () => {
+    const repo = await makeTempGitRepo();
+    tempDirs.push(repo);
+    const harness = makeTestHarness(repo);
+    await harness.run([
+      "features",
+      "list",
+      "--org",
+      "org_1",
+      "--limit",
+      "5",
+      "--sort-by",
+      "title",
+      "--filters",
+      '{"status":{"eq":"open"}}',
+      "--include-total",
+      "true",
+      "--cursor",
+      "eyJwYWdlIjoyfQ",
+    ]);
+    expect(harness.calls.executeCalls[0].input).toEqual({
+      tenantId: "org_1",
+      limit: 5,
+      sortBy: "title",
+      filters: { status: { eq: "open" } },
+      includeTotal: true,
+      cursor: "eyJwYWdlIjoyfQ",
     });
   });
 
