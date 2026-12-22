@@ -469,7 +469,7 @@
     "scope": "api:write",
     "effects": {
       "readOnly": false,
-      "billable": false,
+      "billable": true,
       "destructive": false,
       "idempotent": false
     },
@@ -3503,7 +3503,7 @@
     "scope": "api:write",
     "effects": {
       "readOnly": false,
-      "billable": false,
+      "billable": true,
       "destructive": false,
       "idempotent": false
     },
@@ -4331,7 +4331,7 @@
     "scope": "api:write",
     "effects": {
       "readOnly": false,
-      "billable": false,
+      "billable": true,
       "destructive": false,
       "idempotent": false
     },
@@ -4376,7 +4376,7 @@
     "effects": {
       "readOnly": false,
       "billable": false,
-      "destructive": false,
+      "destructive": true,
       "idempotent": false
     },
     "surfaces": [

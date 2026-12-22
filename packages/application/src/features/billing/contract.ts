@@ -16,6 +16,7 @@ import {
 import { Schema } from "effect";
 import {
   ApiOkSchema,
+  BILLABLE,
   BILLABLE_IDEMPOTENT,
   bodyContract,
   contract,
@@ -58,7 +59,7 @@ export const checkout = contract("POST", {
   command: "billing checkout",
   path: "/api/organizations/:tenantId/billing/checkout",
   access: "admin",
-  effects: WRITE,
+  effects: BILLABLE,
   params: tenantParams,
   output: StripeRedirect,
 });
@@ -69,7 +70,7 @@ export const portal = contract("POST", {
   command: "billing portal",
   path: "/api/organizations/:tenantId/billing/portal",
   access: "admin",
-  effects: WRITE,
+  effects: BILLABLE,
   params: tenantParams,
   output: StripeRedirect,
 });
@@ -80,7 +81,7 @@ export const topup = contract("POST", {
   command: "billing topup",
   path: "/api/organizations/:tenantId/billing/topup",
   access: "admin",
-  effects: WRITE,
+  effects: BILLABLE,
   params: tenantParams,
   output: StripeRedirect,
 });

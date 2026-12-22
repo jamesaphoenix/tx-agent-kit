@@ -30,6 +30,8 @@ export function checkOperationPolicies(catalog: readonly PolicyDeclaration[]) {
       failures.push(
         `Read-only operation cannot be destructive: ${operation.id}`,
       );
+    if (operation.method === "DELETE" && !operation.effects.destructive)
+      failures.push(`Delete must be declared destructive: ${operation.id}`);
     if (operation.access === "public" && operation.effects.billable)
       failures.push(
         `Billable operations require an authenticated actor: ${operation.id}`,
