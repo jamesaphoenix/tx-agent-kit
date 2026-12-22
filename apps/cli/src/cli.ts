@@ -12,6 +12,7 @@ import {
 import { Argument, CliConfig, Command, Flag, type CliError } from "effect/cli";
 import { HttpClient } from "effect/http";
 import {
+  requestTarget,
   type Capability,
   type Operation,
 } from "@tx-agent-kit/application";
@@ -281,24 +282,13 @@ export class CliExecution extends Context.Service<
                 });
             }
             if (options.dryRun) {
-              let missingKey: string | undefined;
-              const resolvedPath = operation.path.replace(
-                /:([a-zA-Z]+)/g,
-                (_match, key: string) => {
-                  const value = rawInput[key];
-                  if (typeof value !== "string" && typeof value !== "number") {
-                    missingKey = key;
-                    return "";
-                  }
-                  return encodeURIComponent(String(value));
-                },
+              const target = yield* Effect.fromResult(
+                requestTarget(profile.url, operation, rawInput),
+              ).pipe(
+                Effect.mapError(
+                  ({ message }) => new CliCommandError({ code: "INVALID_PARAMETER", message }),
+                ),
               );
-              if (missingKey !== undefined) {
-                return yield* new CliCommandError({
-                    code: "MISSING_PARAMETER",
-                    message: `Missing required parameter: ${missingKey}`,
-                  });
-              }
               const previewInput: Record<string, JsonValue> = {};
               for (const [key, value] of Object.entries(rawInput)) {
                 if (value !== undefined) previewInput[key] = value;
@@ -307,7 +297,7 @@ export class CliExecution extends Context.Service<
                 mode: "remote",
                 operation: operation.id,
                 input: previewInput,
-                url: `${profile.url}${resolvedPath}`,
+                url: target.url.href,
               };
             }
             return yield* executeRemoteOperation(

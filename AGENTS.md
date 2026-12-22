@@ -130,7 +130,7 @@ middleware/
 
 ### `apps/cli` and `apps/mcp`
 
-- Both are thin: they turn a command or tool call into an operation and print the result. Build request paths with one shared function in `packages/application`, not one per app.
+- Both are thin: they turn a command or tool call into an operation and print the result. Build request URLs with `requestTarget` from `packages/application`. It rejects path values such as `..` that would reach a different endpoint.
 - Operation commands are generated from the contracts. Handwritten commands (`dev`, `auth`, `setup`, `context`) get a file each.
 
 ### `apps/worker`

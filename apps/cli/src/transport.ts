@@ -3,6 +3,7 @@ import { Console, Duration, Effect, FileSystem, Path, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import {
   Capability,
+  requestTarget,
   type Access,
   type Effects,
   type Surface,
@@ -227,53 +228,6 @@ export const deleteCliProfile = (
     );
   });
 
-const buildOperationUrl = (
-  baseUrl: string,
-  operation: CliOperation,
-  validatedInput: Readonly<Record<string, JsonValue | undefined>>,
-): Effect.Effect<{ readonly url: string; readonly pathKeys: ReadonlySet<string> }, RemoteTransportError> =>
-  Effect.gen(function* () {
-    const pathKeys = new Set<string>();
-    const missing: string[] = [];
-    const resolvedPath = operation.path.replace(
-      /:([a-zA-Z]+)/g,
-      (_match, key: string) => {
-        pathKeys.add(key);
-        const value = validatedInput[key];
-        if (typeof value !== "string" && typeof value !== "number") {
-          missing.push(key);
-          return "";
-        }
-        return encodeURIComponent(String(value));
-      },
-    );
-    if (missing.length > 0) {
-      return yield* new RemoteTransportError({
-          code: "invalid",
-          status: 400,
-          message: `Missing required path parameter(s): ${missing.join(", ")}`,
-        });
-    }
-    const target = yield* Effect.try({
-      try: () => new URL(resolvedPath, baseUrl),
-      catch: () =>
-        new RemoteTransportError({
-          code: "INVALID_URL",
-          message: `Invalid request URL for ${operation.id}`,
-        }),
-    });
-    if (operation.method === "GET") {
-      for (const [key, value] of Object.entries(validatedInput)) {
-        if (pathKeys.has(key) || value === undefined || value === null) continue;
-        target.searchParams.set(
-          key,
-          typeof value === "object" ? JSON.stringify(value) : String(value),
-        );
-      }
-    }
-    return { url: target.toString(), pathKeys };
-  });
-
 export const executeInternalRemoteOperation = (
   baseUrl: string,
   token: string,
@@ -294,26 +248,22 @@ export const executeInternalRemoteOperation = (
           }),
       ),
     );
-    const { url, pathKeys } = yield* buildOperationUrl(
-      baseUrl,
-      operation,
-      validatedRecord,
+    const target = yield* Effect.fromResult(
+      requestTarget(baseUrl, operation, validatedRecord),
+    ).pipe(
+      Effect.mapError(
+        ({ message }) =>
+          new RemoteTransportError({ code: "invalid", status: 400, message }),
+      ),
     );
 
-    let request = HttpClientRequest.make(operation.method)(url).pipe(
+    let request = HttpClientRequest.make(operation.method)(target.url).pipe(
       HttpClientRequest.bearerToken(token),
       HttpClientRequest.setHeader("accept", "application/json"),
     );
 
     if (operation.method !== "GET" && operation.method !== "DELETE") {
-      const payloadEntries = Object.entries(validatedRecord).filter(
-        ([key, value]) => !pathKeys.has(key) && value !== undefined,
-      );
-      const bodyObject: Record<string, JsonValue> = {};
-      for (const [key, value] of payloadEntries) {
-        if (value !== undefined) bodyObject[key] = value;
-      }
-      request = HttpClientRequest.bodyJsonUnsafe(request, bodyObject);
+      request = HttpClientRequest.bodyJsonUnsafe(request, target.rest);
     }
 
     const client = yield* HttpClient.HttpClient;

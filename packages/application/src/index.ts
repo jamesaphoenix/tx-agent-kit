@@ -98,6 +98,7 @@ export {
   type OperationId,
   type OperationResult,
 } from "./operations";
+export { RequestTargetError, requestTarget, type RequestFields } from "./platform/request";
 export {
   canDelegate,
   exposed,
