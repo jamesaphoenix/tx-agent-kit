@@ -114,10 +114,7 @@ describe("Billing service port and schema projections", () => {
     const invoices = await Effect.runPromise(
       Billing.use((s) => s.history("org-1")).pipe(Effect.provide(layer)),
     );
-    expect(listInvoices).toHaveBeenCalledWith({
-      customer: "cus_123",
-      limit: 100,
-    });
+    expect(listInvoices).toHaveBeenCalledWith("cus_123");
     expect(invoices).toEqual([
       {
         id: "in_123",

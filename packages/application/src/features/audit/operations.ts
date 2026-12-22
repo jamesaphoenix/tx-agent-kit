@@ -1,7 +1,6 @@
-import { Audit, AuditLogListQuery } from "@domains/audit";
+import { Audit } from "@domains/audit";
 import { inTenant } from "../../platform/context";
 import { implement } from "../../platform/operation";
-import { listItems } from "../../platform/list";
 import * as contract from "./contract";
 
 export const auditOperations = {
@@ -9,7 +8,7 @@ export const auditOperations = {
     inTenant(
       c.env,
       i.tenantId,
-      Audit.use((s) => listItems(i, AuditLogListQuery, s.auditLogPage)),
+      Audit.use((s) => s.auditLogPage(i)),
       Audit.Live,
     ),
   ),

@@ -48,6 +48,30 @@ export const seedOrganizationOwner = (
   ], { discard: true });
 };
 
+/** Adds this many new people to an organization with one role, and returns their user IDs. */
+export const addMembers = (
+  controlDb: EdgeEnv["CONTROL_DB"],
+  tenantId: string,
+  role: string,
+  count: number,
+) => {
+  const people = Array.from({ length: count }, () => crypto.randomUUID());
+  return attempt(() =>
+    controlDb.batch(
+      people.flatMap((id) => [
+        controlDb
+          .prepare(`INSERT INTO "user" (id, name, email) VALUES (?, 'Member', ?)`)
+          .bind(id, `${id}@example.test`),
+        controlDb
+          .prepare(
+            "INSERT INTO member (id, organization_id, user_id, role, created_at) SELECT ?, id, ?, ?, created_at FROM organization WHERE id = ?",
+          )
+          .bind(id, id, role, tenantId),
+      ]),
+    ),
+  ).pipe(Effect.as(people));
+};
+
 const WEBHOOK_SECRET = "whsec_test_fixture";
 
 /** Builds a webhook event the way production receives one: signed, then verified and parsed by the Stripe SDK. */

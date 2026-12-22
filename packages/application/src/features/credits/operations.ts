@@ -1,9 +1,8 @@
-import { CreditLedgerListQuery, Credits, UsageRecordListQuery } from "@domains/credits";
+import { Credits } from "@domains/credits";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inTenant, type ApplicationContext } from "../../platform/context";
 import { implement } from "../../platform/operation";
-import { listItems } from "../../platform/list";
 import { settleReservation } from "../../workflows/settle-credits";
 import * as contract from "./contract";
 
@@ -14,12 +13,18 @@ const credit = <A>(
 ) => inTenant(c.env, i.tenantId, Credits.use(fn), Credits.Live);
 
 export const creditsOperations = {
-  getCreditAccount: implement(contract.getCreditAccount, (c, i) => credit(c, i, (s) => s.account())),
+  getCreditAccount: implement(contract.getCreditAccount, (c, i) =>
+    credit(c, i, (s) =>
+      Effect.gen(function* () {
+        return { ...(yield* s.account()), usedCredits: yield* s.usedCredits() };
+      }),
+    ),
+  ),
   getCreditLedger: implement(contract.getCreditLedger, (c, i) =>
-    credit(c, i, (s) => listItems(i, CreditLedgerListQuery, s.ledgerPage)),
+    credit(c, i, (s) => s.ledgerPage(i)),
   ),
   getUsage: implement(contract.getUsage, (c, i) =>
-    credit(c, i, (s) => listItems(i, UsageRecordListQuery, s.usagePage)),
+    credit(c, i, (s) => s.usagePage(i)),
   ),
   reserveCredits: implement(contract.reserveCredits, (c, i) =>
     credit(c, i, (s) => s.reserve(i.id, i.amount, i.operation)),

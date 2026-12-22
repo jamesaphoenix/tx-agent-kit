@@ -1,8 +1,6 @@
 import { Metering } from "@domains/credits";
 import { NativeJobs } from "@domains/native-jobs";
-import { NativeJobListQuery } from "@domains/native-jobs/api";
 import { Outbox } from "@domains/outbox";
-import { EventDeliveryListQuery } from "@domains/outbox/api";
 import { failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inTenant, withTenantLayer, type ApplicationContext } from "../../platform/context";
@@ -14,7 +12,6 @@ import {
 } from "../../workflows/native-jobs";
 import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
-import { listItems } from "../../platform/list";
 import { pricingPolicy } from "../../workflows/pricing";
 import * as contract from "./contract";
 
@@ -69,7 +66,7 @@ export const nativeOperations = {
     inTenant(
       c.env,
       i.tenantId,
-      Outbox.use((s) => listItems(i, EventDeliveryListQuery, s.deliveriesPage)),
+      Outbox.use((s) => s.deliveriesPage(i)),
       Outbox.Live,
     ),
   ),
@@ -101,7 +98,7 @@ export const nativeOperations = {
   ),
   getNativeJob: implement(contract.getNativeJob, (c, i) => nativeJobs(c, i, (s) => s.get(i.id))),
   listNativeJobs: implement(contract.listNativeJobs, (c, i) =>
-    nativeJobs(c, i, (s) => listItems(i, NativeJobListQuery, s.listPage)),
+    nativeJobs(c, i, (s) => s.listPage(i)),
   ),
   cancelNativeJob: implement(contract.cancelNativeJob, (c, i) => nativeJobs(c, i, (s) => s.cancel(i.id))),
 };

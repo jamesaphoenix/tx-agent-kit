@@ -2,6 +2,7 @@ import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { expect, it, vi } from "vitest";
 import { createApplication } from "./application";
+import { addMembers } from "./testing";
 import { sweepAutomations } from "./workflows/automation-jobs";
 import { sendPendingEmails, sweepCampaigns } from "./workflows/email-jobs";
 import { enrollEventCampaigns } from "./workflows/event-jobs";
@@ -138,6 +139,7 @@ it("enrolls matching event campaigns once, suppresses unsubscribed email and kee
 });
 it("runs due automations idempotently and honors pause and module defaults", async () => {
   const { app, actor, org, enabled } = await fixture();
+  await run(addMembers(env.CONTROL_DB, org.id, "member", 120));
   const automation = await run(
     app.execute(
       "createAutomation",
@@ -158,14 +160,22 @@ it("runs due automations idempotently and honors pause and module defaults", asy
   expect(await run(sweepAutomations(env.SHARD_0, env))).toEqual({ ran: 0 });
   await run(sweepAutomations(env.SHARD_0, enabled));
   await run(sweepAutomations(env.SHARD_0, enabled));
+  const notices = await env.SHARD_0.prepare(
+    "SELECT DISTINCT user_id FROM notifications WHERE tenant_id = ? AND title = 'Weekly reminder'",
+  )
+    .bind(org.id)
+    .all();
+  expect(notices.results).toHaveLength(121);
   expect(
-    await run(
-      app.execute(
-        "automationHistory",
-        { tenantId: org.id, id: automation.id },
-        actor,
-      ),
-    ),
+    (
+      await run(
+        app.execute(
+          "automationHistory",
+          { tenantId: org.id, id: automation.id },
+          actor,
+        ),
+      )
+    ).items,
   ).toHaveLength(1);
   await run(
     app.execute(
@@ -181,13 +191,15 @@ it("runs due automations idempotently and honors pause and module defaults", asy
     .run();
   await run(sweepAutomations(env.SHARD_0, enabled));
   expect(
-    await run(
-      app.execute(
-        "automationHistory",
-        { tenantId: org.id, id: automation.id },
-        actor,
-      ),
-    ),
+    (
+      await run(
+        app.execute(
+          "automationHistory",
+          { tenantId: org.id, id: automation.id },
+          actor,
+        ),
+      )
+    ).items,
   ).toHaveLength(1);
 });
 
@@ -291,7 +303,7 @@ it("expires >23h pending emails, marks 4xx Resend failures failed, and continues
         org.id,
       ),
     );
-    expect(result).toEqual({ sent: 1, skipped: 0 });
+    expect(result).toEqual({ sent: 1, dropped: 2, skipped: 0 });
     expect(seenIdempotencyKeys).not.toContain(expiredId);
     expect(seenIdempotencyKeys).toEqual([
       invalidId,

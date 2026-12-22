@@ -1,12 +1,104 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { makeWebTestEnv } from "@/testing";
 import { AdminFeedbackPage } from "./admin-feedback-page";
 
+const reports = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `rep-${index}`,
+    app: "tx-agent-kit",
+    source: "support_report" as const,
+    createdAt: "2026-10-10T10:00:00.000Z",
+    updatedAt: "2026-10-10T10:00:00.000Z",
+    status: "new" as const,
+    triageNote: null,
+    linearIssueUrl: null,
+    actorRole: "user" as const,
+    actorEmail: null,
+    actorName: null,
+    rating: null,
+    sentiment: "neutral" as const,
+    category: null,
+    summary: `Report ${index}`,
+    details: null,
+    context: {},
+  }));
+
 describe("Admin", () => {
+  it.effect("AdminFeedbackPage pages through the inbox and searches once typing stops", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/admin/feedback",
+        edge: { adminFeedbackItems: reports(120) },
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AdminFeedbackPage, { systemAdmin: true });
+        const turnPage = (name: "Next" | "Previous") =>
+          play
+            .click(HtmlLocator.role("button", { name }))
+            .pipe(Effect.andThen(TestClock.adjust("1 second")));
+
+        yield* play.expect(Locator.text("Report 0")).toExist();
+        yield* turnPage("Next");
+        yield* play.expect(Locator.text("Report 50")).toExist();
+        yield* turnPage("Next");
+        yield* play.expect(Locator.text("Report 119")).toExist();
+        yield* turnPage("Previous");
+        yield* play.expect(Locator.text("Report 50")).toExist();
+        yield* play.expect(Locator.text("Report 119")).toBeAbsent();
+
+        for (const typed of ["report 11", "report 119"]) {
+          yield* play.type(
+            HtmlLocator.role("textbox", { name: "Search feedback items" }),
+            typed,
+          );
+        }
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(Locator.text("Report 119")).toExist();
+        const filters = { since: "30d", redactPii: "false" };
+        expect(env.listRequests("/feedback/items")).toEqual([
+          filters,
+          { ...filters, cursor: "50" },
+          { ...filters, cursor: "100" },
+          { ...filters, q: "report 119" },
+        ]);
+      }).pipe(env.provide);
+    }),
+  );
+
+  it.effect("AdminFeedbackPage leads back from a page that triage emptied", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/admin/feedback",
+        edge: { adminFeedbackItems: reports(51) },
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AdminFeedbackPage, {
+          systemAdmin: true,
+          initialStatus: "new",
+        });
+        yield* play.click(HtmlLocator.role("button", { name: "Next" }));
+        yield* TestClock.adjust("1 second");
+        yield* play.change(
+          HtmlLocator.role("combobox", { name: "Triage status for rep-50" }),
+          "resolved",
+        );
+        yield* play.click(HtmlLocator.role("button", { name: "Save triage for rep-50" }));
+        yield* play.expect(Locator.text("No matching feedback items")).toExist();
+
+        yield* play.click(HtmlLocator.role("button", { name: "Previous" }));
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(Locator.text("Report 0")).toExist();
+      }).pipe(env.provide);
+    }),
+  );
+
   it.effect(
     "AdminFeedbackPage renders KPIs, response rates, rankings, filters, PII redaction, and inline triage",
     () =>
@@ -124,6 +216,7 @@ describe("Admin", () => {
             HtmlLocator.role("combobox", { name: "Filter by source" }),
             "support_report",
           );
+          yield* TestClock.adjust("1 second");
           yield* play
             .expect(Locator.text("[bug] Billing modal clipped on mobile"))
             .toExist();
@@ -156,6 +249,7 @@ describe("Admin", () => {
 
           // Toggling Redact PII requests redactPii=true and masks actor email.
           yield* play.click(HtmlLocator.role("switch", { name: "Redact PII" }));
+          yield* TestClock.adjust("1 second");
           yield* play.expect(Locator.text("a***@example.com")).toExist();
         }).pipe(env.provide);
       }),

@@ -55,7 +55,7 @@ export function eventRecipients(
         // Billing news is for the people who can act on it, and none of them may miss it.
         event.type.startsWith("billing.")
           ? s.listAdministratorsWithUsers(tenantId)
-          : s.listMembersWithUsers(tenantId, 100),
+          : s.listMembersWithUsers(tenantId),
       ),
       Organizations.Live,
     );
@@ -71,7 +71,7 @@ export function eventRecipients(
     const voters = yield* inTenant(
       env,
       tenantId,
-      FeatureBoard.use((s) => s.voters(featureId, 100)),
+      FeatureBoard.use((s) => s.voters(featureId)),
       FeatureBoard.Live,
     );
     const ids = new Set(voters.map((v) => v.userId));

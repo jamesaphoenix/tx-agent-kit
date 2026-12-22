@@ -3,7 +3,10 @@ import { Route, Router } from "effect/ui";
 
 const optString = Schema.optional(Schema.String);
 
-const optNumber = Schema.optional(Schema.NumberFromString);
+/** Rows per page. The API takes 1 to 100; the address bar can ask for no other number. */
+const optPageSize = Schema.optional(
+  Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 })),
+);
 
 function firstSearchParam(
   search: Readonly<Record<string, string | ReadonlyArray<string>>>,
@@ -108,30 +111,11 @@ export const AppRoute = Route.union(
     Dashboard: Route.make("/dashboard", {
       search: { org: optString, workspace: optString },
     }),
-    Features: Route.make("/features", {
-      search: {
-        q: optString,
-        status: optString,
-        sortBy: optString,
-        sortOrder: optString,
-        cursor: optString,
-        offset: optNumber,
-        limit: optNumber,
-      },
-    }),
+    Features: Route.make("/features", { search: { limit: optPageSize } }),
     FeedbackAdmin: Route.make("/feedback-admin", {
       search: { q: optString, status: optString },
     }),
-    Credits: Route.make("/credits", {
-      search: {
-        kind: optString,
-        sortBy: optString,
-        sortOrder: optString,
-        cursor: optString,
-        offset: optNumber,
-        limit: optNumber,
-      },
-    }),
+    Credits: Route.make("/credits", { search: { limit: optPageSize } }),
     Billing: Route.make("/billing", {
       search: { tab: optString, org: optString, checkout: optString },
     }),
@@ -142,14 +126,7 @@ export const AppRoute = Route.union(
     NativeJobs: Route.make("/native-jobs", {
       search: { status: optString, target: optString, jobId: optString },
     }),
-    Audit: Route.make("/audit", {
-      search: {
-        q: optString,
-        cursor: optString,
-        offset: optNumber,
-        limit: optNumber,
-      },
-    }),
+    Audit: Route.make("/audit", { search: { limit: optPageSize } }),
     Data: Route.make("/data", {
       search: { group: optString, operation: optString, q: optString },
     }),

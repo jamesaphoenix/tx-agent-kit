@@ -44,14 +44,6 @@ export class Email extends Context.Service<Email>()("@domains/email/service/Emai
   make: Effect.gen(function* () {
     const { tenantId, tenantClient: db } = yield* Database;
     return {
-      previews: () =>
-        attempt(() =>
-          db
-            .select()
-            .from(emailSends)
-            .where(eq(emailSends.tenantId, tenantId))
-            .limit(100),
-        ),
       previewsPage: (
         input: ListQueryInput<typeof EmailSendListQuery> = {},
       ) =>

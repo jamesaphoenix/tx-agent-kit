@@ -13,10 +13,10 @@ import * as contract from "./contract";
 export const adminOperations = {
   adminOrganizations: implement(
     contract.adminOrganizations,
-    systemAdminOnly((c) =>
+    systemAdminOnly((c, i) =>
       inControl(
         c.env,
-        Organizations.use((s) => s.listAllOrganizations(100)),
+        Organizations.use((s) => s.allOrganizationsPage(i)),
         Organizations.Live,
       ),
     ),

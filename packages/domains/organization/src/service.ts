@@ -6,10 +6,14 @@ import {
   failure,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQueryFrom } from "@tx-agent-kit/query/drizzle";
+import { runListQuery, runListQueryFrom } from "@tx-agent-kit/query/drizzle";
 import { and, eq, getTableColumns, or, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { MemberListQuery, OrganizationListQuery } from "./api";
+import {
+  AllOrganizationsListQuery,
+  MemberListQuery,
+  OrganizationListQuery,
+} from "./api";
 import { invitation, member, organization, team, teamMember } from "./schema";
 
 const memberWithUser = {
@@ -112,21 +116,6 @@ export class Organizations extends Context.Service<Organizations>()(
               );
             return { ok: true };
           }),
-        list: (userId: string) =>
-          attempt(() =>
-            db
-              .select({
-                id: organization.id,
-                name: organization.name,
-                role: member.role,
-              })
-              .from(member)
-              .innerJoin(
-                organization,
-                eq(member.organizationId, organization.id),
-              )
-              .where(eq(member.userId, userId)),
-          ),
         listPage: (
           userId: string,
           input: ListQueryInput<typeof OrganizationListQuery> = {},
@@ -184,19 +173,29 @@ export class Organizations extends Context.Service<Organizations>()(
                 : failure("unavailable", err.message),
             ),
           ),
-        listAllOrganizations: (limit = 100) =>
-          attempt(() => db.select().from(organization).limit(limit)),
+        allOrganizationsPage: (
+          input: ListQueryInput<typeof AllOrganizationsListQuery> = {},
+        ) =>
+          runListQuery(db, organization, AllOrganizationsListQuery, input, {
+            scopeKey: "all",
+            where: [],
+            dialect: authDatabaseProvider,
+          }).pipe(
+            Effect.mapError((err) =>
+              err._tag === "QueryError"
+                ? failure("invalid", err.message)
+                : failure("unavailable", err.message),
+            ),
+          ),
         listMembers: (tenantId: string) =>
           attempt(() =>
             db.select().from(member).where(eq(member.organizationId, tenantId)),
           ),
-        listMembersWithUsers: (tenantId: string, limit?: number) =>
-          attempt(() => {
-            const query = membersWithUsers().where(
-              eq(member.organizationId, tenantId),
-            );
-            return limit !== undefined ? query.limit(limit) : query;
-          }),
+        /** Every member, without a limit, so nobody misses a notice. */
+        listMembersWithUsers: (tenantId: string) =>
+          attempt(() =>
+            membersWithUsers().where(eq(member.organizationId, tenantId)),
+          ),
         /** Every owner and administrator, without a limit, so nobody who must know is left out. */
         listAdministratorsWithUsers: (tenantId: string) =>
           attempt(() =>

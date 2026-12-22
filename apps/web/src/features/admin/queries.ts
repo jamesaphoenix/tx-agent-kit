@@ -58,9 +58,10 @@ export class AdminFeedbackItemsQuery extends UiHttpApi.QueryService<AdminFeedbac
       status: Schema.String,
       sentiment: Schema.String,
       q: Schema.String,
+      cursor: Schema.optional(Schema.String),
       redactPii: Schema.Boolean,
     },
-    request: ({ since, source, status, sentiment, q, redactPii }) => {
+    request: ({ since, source, status, sentiment, q, cursor, redactPii }) => {
       const sourceOpt = source ? decodeSource(source) : Option.none();
       const statusOpt = status ? decodeStatus(status) : Option.none();
       const sentimentOpt = sentiment ? decodeSentiment(sentiment) : Option.none();
@@ -68,6 +69,7 @@ export class AdminFeedbackItemsQuery extends UiHttpApi.QueryService<AdminFeedbac
       return {
         query: {
           since,
+          cursor,
           redactPii,
           ...(Option.isSome(sourceOpt) ? { source: sourceOpt.value } : {}),
           ...(Option.isSome(statusOpt) ? { status: statusOpt.value } : {}),

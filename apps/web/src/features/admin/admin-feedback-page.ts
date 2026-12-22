@@ -7,7 +7,7 @@ import { Schema } from "effect";
 import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AdminGate } from "@/components/shared/admin-gate";
-import { QueryView } from "@/components/shared/query-view";
+import { PaginationBar, QueryView, SEARCH_PAUSE } from "@/components/shared/query-view";
 import { PageHeader, SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,8 @@ const AdminFeedbackMessage = UiSchema.TaggedEnum({
   ChangedStatusFilter: { value: Schema.String },
   ChangedSentiment: { value: Schema.String },
   UpdatedSearch: { value: Schema.String },
+  OpenedNextPage: { cursor: Schema.String },
+  OpenedPreviousPage: {},
   EditedTriageStatus: {
     key: Schema.String,
     status: FeedbackTriageStatusSchema,
@@ -134,6 +136,8 @@ export const AdminFeedbackPage = Html.component({
     statusFilter: Schema.String,
     sentiment: Schema.String,
     search: Schema.String,
+    /** The cursor of every page opened after the first. This API gives no cursor back. */
+    cursors: Schema.Array(Schema.String),
     drafts: Schema.Record(Schema.String, TriageDraftSchema),
     savingKey: Schema.NullOr(Schema.String),
   }),
@@ -151,6 +155,7 @@ export const AdminFeedbackPage = Html.component({
     },
     items: {
       query: AdminFeedbackItemsQuery,
+      debounce: SEARCH_PAUSE,
       args: ({ props, model }) =>
         props.systemAdmin
           ? {
@@ -159,6 +164,7 @@ export const AdminFeedbackPage = Html.component({
               status: model.statusFilter,
               sentiment: model.sentiment,
               q: model.search,
+              cursor: model.cursors.at(-1),
               redactPii: model.redactPii,
             }
           : undefined,
@@ -177,18 +183,22 @@ export const AdminFeedbackPage = Html.component({
     statusFilter: $.props.initialStatus ?? "",
     sentiment: $.props.initialSentiment ?? "",
     search: $.props.initialQuery ?? "",
+    cursors: [],
     drafts: {},
     savingKey: null,
   }),
   head: () => [Head.title("Feedback Hub")],
   update: ($, message) =>
     AdminFeedbackMessage.match(message, {
-      ChangedSince: ({ since }) => $.evolve({ since }),
       ToggledRedactPii: ({ checked }) => $.evolve({ redactPii: checked }),
-      ChangedSource: ({ value }) => $.evolve({ source: value }),
-      ChangedStatusFilter: ({ value }) => $.evolve({ statusFilter: value }),
-      ChangedSentiment: ({ value }) => $.evolve({ sentiment: value }),
-      UpdatedSearch: ({ value }) => $.evolve({ search: value }),
+      // A cursor belongs to one search and set of filters, so each change starts at the first page.
+      ChangedSince: ({ since }) => $.evolve({ since, cursors: [] }),
+      ChangedSource: ({ value }) => $.evolve({ source: value, cursors: [] }),
+      ChangedStatusFilter: ({ value }) => $.evolve({ statusFilter: value, cursors: [] }),
+      ChangedSentiment: ({ value }) => $.evolve({ sentiment: value, cursors: [] }),
+      UpdatedSearch: ({ value }) => $.evolve({ search: value, cursors: [] }),
+      OpenedNextPage: ({ cursor }) => $.evolve({ cursors: [...$.model.cursors, cursor] }),
+      OpenedPreviousPage: () => $.evolve({ cursors: $.model.cursors.slice(0, -1) }),
       EditedTriageStatus: ({ key, status, fallbackNote, fallbackLinear }) => {
         const current = $.model.drafts[key];
         const nextDraft: TriageDraft = {
@@ -716,6 +726,20 @@ export const AdminFeedbackPage = Html.component({
                           );
                       }),
                     ),
+                })
+              : undefined,
+            h.queries.items?._tag === "Success"
+              ? PaginationBar(h, {
+                  onPrevious:
+                    model.cursors.length === 0
+                      ? undefined
+                      : AdminFeedbackMessage.OpenedPreviousPage(),
+                  onNext:
+                    h.queries.items.value.nextCursor === null
+                      ? undefined
+                      : AdminFeedbackMessage.OpenedNextPage({
+                          cursor: h.queries.items.value.nextCursor,
+                        }),
                 })
               : undefined,
           ),

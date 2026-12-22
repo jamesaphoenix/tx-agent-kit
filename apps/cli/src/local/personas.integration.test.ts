@@ -29,7 +29,7 @@ it("gives the owner an organization, a workspace and credits, once", async () =>
   const { tenantId } = login;
   const read = Effect.gen(function* () {
     return {
-      organizations: (yield* app.execute("listOrganizations", {}, actor)).map(({ id }) => id),
+      organizations: (yield* app.execute("listOrganizations", {}, actor)).items.map(({ id }) => id),
       workspaces: (yield* app.execute("listWorkspaces", { tenantId }, actor)).map(({ id }) => id),
       balance: (yield* app.execute("getCreditAccount", { tenantId }, actor)).balance,
     };
@@ -57,7 +57,7 @@ it("adds an admin and a member to the owner's organization, once", async () => {
     { tenantId, workspaceId },
   ]);
 
-  const members = await Effect.runPromise(
+  const { items: members } = await Effect.runPromise(
     app.execute("listMembers", { tenantId }, owner.actor),
   );
   expect(

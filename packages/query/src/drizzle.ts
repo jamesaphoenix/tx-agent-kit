@@ -24,6 +24,8 @@ import {
 } from "drizzle-orm";
 import {
   canonicalizeFilters,
+  decodeCursor,
+  encodeCursor,
   findOneOf,
   ownValue,
   MAX_SORTS,
@@ -185,6 +187,14 @@ function compileLike(
 
 function flipDirection(order: SortDirection): SortDirection {
   return order === "asc" ? "desc" : "asc";
+}
+
+/** The same place in the list, read the other way. */
+function flipCursor(cursor: CursorPayload): string {
+  return encodeCursor({
+    ...cursor,
+    direction: cursor.direction === "forward" ? "backward" : "forward",
+  });
 }
 
 function resolveColumnPropertyKey(column: AnyColumn): string | undefined {
@@ -736,84 +746,51 @@ export function compileListQuery<
             message: `Filter field "${filterKey}" is not mapped to a column`,
           });
         }
+        const decodeFilter = <S extends FilterFieldSpec["schema"]>(schema: S) =>
+          Schema.decodeUnknownEffect(schema)(rawFilterValue).pipe(
+            Effect.mapError(
+              () =>
+                new QueryError({
+                  code: "INVALID_FILTER",
+                  message: `Invalid ${fieldSpec.kind} filter value for "${filterKey}"`,
+                }),
+            ),
+          );
         if (fieldSpec.kind === "text") {
-          const decoded = yield* Schema.decodeUnknownEffect(fieldSpec.schema)(
-            rawFilterValue,
-          ).pipe(
-            Effect.mapError(
-              () =>
-                new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Invalid text filter value for "${filterKey}"`,
-                }),
-            ),
-          );
-          filterPredicates.push(...compileTextFilter(column, decoded, dialect));
+          const value = yield* decodeFilter(fieldSpec.schema);
+          filterPredicates.push(...compileTextFilter(column, value, dialect));
         } else if (fieldSpec.kind === "number") {
-          const decoded = yield* Schema.decodeUnknownEffect(fieldSpec.schema)(
-            rawFilterValue,
-          ).pipe(
-            Effect.mapError(
-              () =>
-                new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Invalid number filter value for "${filterKey}"`,
-                }),
-            ),
-          );
+          const value = yield* decodeFilter(fieldSpec.schema);
           filterPredicates.push(
-            ...(yield* compileNumberFilter(column, decoded, filterKey)),
+            ...(yield* compileNumberFilter(column, value, filterKey)),
           );
         } else if (fieldSpec.kind === "boolean") {
-          const decoded = yield* Schema.decodeUnknownEffect(fieldSpec.schema)(
-            rawFilterValue,
-          ).pipe(
-            Effect.mapError(
-              () =>
-                new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Invalid boolean filter value for "${filterKey}"`,
-                }),
-            ),
-          );
-          if (decoded.eq !== undefined) {
-            filterPredicates.push(eq(column, decoded.eq));
+          const value = yield* decodeFilter(fieldSpec.schema);
+          if (value.eq !== undefined) {
+            filterPredicates.push(eq(column, value.eq));
+          }
+        } else if (fieldSpec.kind === "nullable") {
+          const value = yield* decodeFilter(fieldSpec.schema);
+          if (value.isNull !== undefined) {
+            filterPredicates.push(
+              value.isNull ? isNull(column) : isNotNull(column),
+            );
           }
         } else if (fieldSpec.kind === "enum") {
-          const decoded = yield* Schema.decodeUnknownEffect(fieldSpec.schema)(
-            rawFilterValue,
-          ).pipe(
-            Effect.mapError(
-              () =>
-                new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Invalid enum filter value for "${filterKey}"`,
-                }),
-            ),
-          );
-          if (decoded.eq !== undefined) {
-            filterPredicates.push(eq(column, decoded.eq));
+          const value = yield* decodeFilter(fieldSpec.schema);
+          if (value.eq !== undefined) {
+            filterPredicates.push(eq(column, value.eq));
           }
-          if (decoded.in !== undefined) {
+          if (value.in !== undefined) {
             filterPredicates.push(
-              decoded.in.length === 0
+              value.in.length === 0
                 ? sql`1 = 0`
-                : inArray(column, [...decoded.in]),
+                : inArray(column, [...value.in]),
             );
           }
         } else if (fieldSpec.kind === "date") {
-          const decoded = yield* Schema.decodeUnknownEffect(fieldSpec.schema)(
-            rawFilterValue,
-          ).pipe(
-            Effect.mapError(
-              () =>
-                new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Invalid date filter value for "${filterKey}"`,
-                }),
-            ),
-          );
-          filterPredicates.push(...compileDateFilter(column, decoded));
+          const value = yield* decodeFilter(fieldSpec.schema);
+          filterPredicates.push(...compileDateFilter(column, value));
         } else {
           return yield* new QueryError({
             code: "INVALID_FILTER",
@@ -836,7 +813,7 @@ export function compileListQuery<
     let decodedCursor: CursorPayload | undefined;
     let direction: CursorDirection = "forward";
     if (rawInput.cursor !== undefined) {
-      decodedCursor = yield* def.decodeCursor(
+      decodedCursor = yield* decodeCursor(
         rawInput.cursor,
         expectedScopeHash,
       );
@@ -1000,7 +977,7 @@ export function compileListQuery<
       const items = direction === "backward" ? sliced.reverse() : sliced;
 
       const encodeRowCursor = (row: Row, cursorDir: CursorDirection): string =>
-        def.encodeCursor({
+        encodeCursor({
           scopeHash: expectedScopeHash,
           direction: cursorDir,
           values: sortCandidateKeysList.map((keys) => readRowScalar(row, keys)),
@@ -1021,6 +998,11 @@ export function compileListQuery<
           prevCursor = hasMore ? encodeRowCursor(firstRow, "backward") : null;
           nextCursor = encodeRowCursor(lastRow, "forward");
         }
+      } else if (decodedCursor !== undefined) {
+        // The rows after this cursor are gone, so lead back to the ones before it (or the reverse).
+        const back = flipCursor(decodedCursor);
+        if (direction === "forward") prevCursor = back;
+        else nextCursor = back;
       }
 
       if (total !== undefined) {

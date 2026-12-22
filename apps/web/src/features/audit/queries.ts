@@ -1,5 +1,5 @@
 import { EdgeApi } from "@tx-agent-kit/application/api";
-import { Layer, Schema } from "effect";
+import { Layer } from "effect";
 import { UiHttpApi } from "effect/ui";
 import { EdgeClient } from "@/lib/edge-client";
 import { AuditTag } from "@/lib/query-tags";
@@ -11,8 +11,6 @@ export class AuditQuery extends UiHttpApi.QueryService<AuditQuery>()(
     client: EdgeClient,
     group: "jobs",
     endpoint: "listJobs",
-    args: { tenantId: Schema.String },
-    request: ({ tenantId }) => ({ params: { tenantId } }),
     staleTime: "15 seconds",
     tags: [AuditTag],
   },

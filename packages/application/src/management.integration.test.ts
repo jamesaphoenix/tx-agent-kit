@@ -52,15 +52,11 @@ it("transfers ownership atomically, protects owners, and deletes only as the new
   await run(
     app.execute("acceptInvitation", { id: invitation.id }, other.actor),
   );
-  const members = await run(
+  const { items: members } = await run(
     app.execute("listMembers", { tenantId: org.id }, actor),
   );
-  const self = members.find(
-      (m: { userId: string }) => m.userId === actor.userId,
-    ),
-    target = members.find(
-      (m: { userId: string }) => m.userId === other.actor.userId,
-    );
+  const self = members.find((m) => m.userId === actor.userId),
+    target = members.find((m) => m.userId === other.actor.userId);
   assert.exists(self);
   assert.exists(target);
   await expect(
@@ -74,7 +70,7 @@ it("transfers ownership atomically, protects owners, and deletes only as the new
     ),
   );
   expect(
-    await run(app.execute("listOrganizations", {}, other.actor)),
+    (await run(app.execute("listOrganizations", {}, other.actor))).items,
   ).toContainEqual({ id: org.id, name: "Management", role: "owner" });
   await expect(
     run(app.execute("deleteOrganization", { tenantId: org.id }, actor)),
@@ -85,7 +81,7 @@ it("transfers ownership atomically, protects owners, and deletes only as the new
     ),
   ).toEqual({ ok: true });
   expect(
-    await run(app.execute("listOrganizations", {}, other.actor)),
+    (await run(app.execute("listOrganizations", {}, other.actor))).items,
   ).not.toContainEqual(expect.objectContaining({ id: org.id }));
 });
 it("uses scoped API keys for permitted vendor writes without permitting tenant or operation escalation", async () => {
@@ -222,7 +218,7 @@ it("handles multi-role owners consistently and isolates team member listings by 
   const membersA = await run(
     app.execute("listMembers", { tenantId: orgA.id, limit: 10 }, actor),
   );
-  const targetA = membersA.find((m) => m.userId === other.actor.userId);
+  const targetA = membersA.items.find((m) => m.userId === other.actor.userId);
   assert.exists(targetA);
   await expect(
     run(
@@ -245,5 +241,5 @@ it("handles multi-role owners consistently and isolates team member listings by 
   const auditLogs = await run(
     app.execute("listAuditLog", { tenantId: orgA.id, limit: 5 }, other.actor),
   );
-  expect(auditLogs.length).toBeGreaterThanOrEqual(1);
+  expect(auditLogs.items.length).toBeGreaterThanOrEqual(1);
 });

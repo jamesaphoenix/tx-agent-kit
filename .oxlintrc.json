@@ -76,8 +76,7 @@
     },
     {
       "files": [
-        "packages/query/src/drizzle.ts",
-        "packages/query/src/core.ts"
+        "packages/query/src/drizzle.ts"
       ],
       "rules": {
         "agent-kit/max-file-lines": [

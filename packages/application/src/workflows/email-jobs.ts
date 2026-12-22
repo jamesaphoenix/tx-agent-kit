@@ -165,11 +165,13 @@ export const sendPendingEmails = (
 ) =>
   Effect.gen(function* () {
     let sent = 0;
+    let dropped = 0;
     let skipped = 0;
     let reportedExpiry = false;
     for (const email of yield* pendingSends(database, tenantId)) {
       const outcome = yield* sendEmail(database, env, email);
       if (outcome === "sent") sent++;
+      if (["suppressed", "expired", "failed"].includes(outcome)) dropped++;
       if (outcome === "held") skipped++;
       // Reported at the first one, so an error later in this sweep cannot hide the loss.
       if (outcome === "expired" && !reportedExpiry) {
@@ -186,7 +188,7 @@ export const sendPendingEmails = (
       yield* Effect.logWarning(
         "Email delivery is not configured; pending sends are held",
       ).pipe(Effect.annotateLogs({ skipped }));
-    return { sent, skipped };
+    return { sent, dropped, skipped };
   });
 
 /** Lifecycle nudges to one person stay at least this far apart, across campaigns. */

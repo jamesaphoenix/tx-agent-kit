@@ -12,7 +12,7 @@ export const feedbackPublicHandlers = HttpApiBuilder.group(
         runPublic(operationsById.listFeedback, req.query),
       )
       .handle("listFeedbackComments", (req) =>
-        runPublic(operationsById.listFeedbackComments, { ...req.params }),
+        runPublic(operationsById.listFeedbackComments, { ...req.params, ...req.query }),
       )
       .handle("getEmailFeedbackSession", (req) =>
         runPublic(operationsById.getEmailFeedbackSession, { ...req.query }),

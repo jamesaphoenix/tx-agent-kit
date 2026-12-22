@@ -63,11 +63,17 @@ export const DashboardPage = Html.component({
     },
     ledger: {
       query: CreditsLedgerQuery,
-      args: ({ props }) => ({ tenantId: props.tenantId }),
+      args: ({ props }) => ({
+        params: { tenantId: props.tenantId },
+        query: { limit: 6 },
+      }),
     },
     members: {
       query: MembersQuery,
-      args: ({ props }) => ({ tenantId: props.tenantId }),
+      args: ({ props }) => ({
+        params: { tenantId: props.tenantId },
+        query: { limit: 5, includeTotal: true },
+      }),
     },
   },
 }).make({
@@ -136,7 +142,7 @@ export const DashboardPage = Html.component({
           : "Unavailable";
 
     const memberCount =
-      h.queries.members._tag === "Success" ? h.queries.members.value.length : 0;
+      h.queries.members._tag === "Success" ? (h.queries.members.value.total ?? 0) : 0;
 
     return h.div
       .class("grid min-h-full xl:grid-cols-[minmax(0,1fr)_280px]")
@@ -227,13 +233,13 @@ export const DashboardPage = Html.component({
                   ),
               },
               QueryView(h, h.queries.ledger, {
-                isEmpty: (rows) => rows.length === 0,
+                isEmpty: ({ items }) => items.length === 0,
                 emptyTitle: "No credit activity yet",
                 emptyDescription:
                   "Credit purchases and usage will appear here as you start working.",
-                render: (rows) =>
+                render: ({ items }) =>
                   h.ul.class("divide-y divide-border").children(
-                    rows.slice(0, 6).map((entry) =>
+                    items.map((entry) =>
                       h.li
                         .key(entry.id)
                         .class("flex items-center justify-between gap-3 py-3")
@@ -278,13 +284,13 @@ export const DashboardPage = Html.component({
                   ),
               },
               QueryView(h, h.queries.members, {
-                isEmpty: (rows) => rows.length === 0,
+                isEmpty: ({ items }) => items.length === 0,
                 emptyTitle: "No members assigned yet",
                 emptyDescription:
                   "Organization owners and admins already have access. Invite teammates from member settings.",
-                render: (rows) =>
+                render: ({ items }) =>
                   h.ul.class("divide-y divide-border").children(
-                    rows.slice(0, 5).map((member) =>
+                    items.map((member) =>
                       h.li
                         .key(member.id)
                         .class("flex items-center justify-between gap-3 py-3")

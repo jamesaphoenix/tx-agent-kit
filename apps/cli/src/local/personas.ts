@@ -89,9 +89,9 @@ const signIn = <E, R>(
 /** The owner's first organization, with a workspace and test credits. */
 const ownHome = (app: Application) => (owner: Actor) =>
   Effect.gen(function* () {
-    const organizations = yield* app.execute("listOrganizations", {}, owner);
+    const { items } = yield* app.execute("listOrganizations", { limit: 1 }, owner);
     const { id: tenantId } =
-      organizations[0] ??
+      items[0] ??
       (yield* app.execute(
         "createOrganization",
         { name: "Development organization", slug: "development" },
@@ -119,8 +119,12 @@ export const signInPersona = (app: Application, root: string, persona: LocalPers
     const { tenantId, workspaceId } = owner.login;
     return yield* signIn(app, root, persona, ({ userId }) =>
       Effect.gen(function* () {
-        const members = yield* app.execute("listMembers", { tenantId }, owner.actor);
-        if (!members.some((member) => member.userId === userId))
+        const { items } = yield* app.execute(
+          "listMembers",
+          { tenantId, filters: { userId: { eq: userId } } },
+          owner.actor,
+        );
+        if (items.length === 0)
           yield* callAuth(() =>
             app.auth.api.addMember({
               body: { organizationId: tenantId, userId, role: persona },

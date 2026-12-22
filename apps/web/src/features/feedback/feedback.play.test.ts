@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { makeWebTestEnv } from "@/testing";
@@ -78,6 +79,99 @@ describe("Feedback", () => {
           HtmlLocator.role("button", { name: "Submit feedback" }),
         );
         yield* play.expect(Locator.text("CLI JSON output")).toExist();
+      }).pipe(env.provide);
+    }),
+  );
+
+  it.effect("FeedbackPage pages through ideas and comments, and searches titles on the server", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/feedback-admin",
+        edge: {
+          feedback: Array.from({ length: 30 }, (_, index) => ({
+            id: `fb-${index}`,
+            title: `Idea ${index}`,
+            description: "",
+            status: "open" as const,
+            userId: "user-1",
+            createdAt: 1_700_000_000_000 - index,
+            voteCount: 0,
+          })),
+          feedbackComments: {
+            "fb-29": Array.from({ length: 101 }, (_, index) => ({
+              id: `comment-${index}`,
+              requestId: "fb-29",
+              userId: "user-1",
+              body: `Comment ${index}`,
+              createdAt: index,
+            })),
+          },
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(FeedbackPage, { roadmap: false, embedded: true });
+        yield* play.expect(Locator.text("Idea 0")).toExist();
+        yield* play.expect(Locator.text("Idea 29")).toBeAbsent();
+
+        yield* play.click(HtmlLocator.role("button", { name: "Next" }));
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(Locator.text("Idea 29")).toExist();
+        yield* play.expect(Locator.text("Idea 0")).toBeAbsent();
+
+        for (const typed of ["idea 2", "idea 29"]) {
+          yield* play.type(HtmlLocator.role("textbox", { name: "Search feedback" }), typed);
+        }
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(Locator.text("Idea 29")).toExist();
+        yield* play.expect(Locator.text("Idea 28")).toBeAbsent();
+        expect(env.listRequests("/api/feedback")).toEqual([
+          {},
+          { cursor: "25" },
+          { "filter.title.contains": "idea 29" },
+        ]);
+
+        yield* play.click(HtmlLocator.role("button", { name: "Comments" }));
+        yield* play.expect(Locator.text("Comment 99")).toExist();
+        yield* play.expect(Locator.text("Comment 100")).toBeAbsent();
+        yield* play.click(HtmlLocator.role("button", { name: "Next" }));
+        yield* play.expect(Locator.text("Comment 100")).toExist();
+
+        yield* play.type(HtmlLocator.role("textbox", { name: "Search feedback" }), "no such idea");
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(Locator.text("No matching ideas")).toExist();
+      }).pipe(env.provide);
+    }),
+  );
+
+  it.effect("the roadmap asks the server for planned, started and finished ideas", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/roadmap",
+        edge: {
+          feedback: (["open", "declined", "done"] as const).map((status) => ({
+            id: `fb-${status}`,
+            title: `A ${status} idea`,
+            description: "",
+            status,
+            userId: "user-1",
+            createdAt: 1_700_000_000_000,
+            voteCount: 0,
+          })),
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(FeedbackPage, { roadmap: true, embedded: true });
+        yield* play.expect(Locator.text("A done idea")).toExist();
+        yield* play.expect(Locator.text("A open idea")).toBeAbsent();
+        yield* play.expect(Locator.text("A declined idea")).toBeAbsent();
+        const [request] = env.requests.filter((req) => req.pathname === "/api/feedback");
+        expect(request.searchParams.getAll("filter.status.in")).toEqual([
+          "planned",
+          "in_progress",
+          "done",
+        ]);
       }).pipe(env.provide);
     }),
   );

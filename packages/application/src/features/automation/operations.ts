@@ -1,9 +1,8 @@
-import { AutomationListQuery, AutomationRunListQuery, Automations } from "@domains/automation";
+import { Automations } from "@domains/automation";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import type { Effect } from "effect";
 import { inTenant, type ApplicationContext } from "../../platform/context";
 import { implement } from "../../platform/operation";
-import { listItems } from "../../platform/list";
 import * as contract from "./contract";
 
 const automations = <A>(
@@ -14,13 +13,11 @@ const automations = <A>(
 
 export const automationsOperations = {
   listAutomations: implement(contract.listAutomations, (c, i) =>
-    automations(c, i, (s) => listItems(i, AutomationListQuery, s.listPage)),
+    automations(c, i, (s) => s.listPage(i)),
   ),
   createAutomation: implement(contract.createAutomation, (c, i) => automations(c, i, (s) => s.create(i))),
   pauseAutomation: implement(contract.pauseAutomation, (c, i) => automations(c, i, (s) => s.pause(i.id, i.enabled))),
   automationHistory: implement(contract.automationHistory, (c, i) =>
-    automations(c, i, (s) =>
-      listItems(i, AutomationRunListQuery, (query) => s.historyPage(i.id, query)),
-    ),
+    automations(c, i, (s) => s.historyPage(i.id, i)),
   ),
 };

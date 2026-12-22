@@ -1,6 +1,7 @@
 import {
   EmailDeliveryStatusSchema,
   EmailPreferencePublicSchema,
+  EmailSendListQuery,
   EmailSendSchema,
 } from "@domains/email/api";
 import { Schema } from "effect";
@@ -37,7 +38,8 @@ export const emailPreviews = listContract({
   access: "admin",
   effects: READ,
   params: tenantParams,
-  output: Schema.Array(EmailSendSchema),
+  query: EmailSendListQuery,
+  item: EmailSendSchema,
 });
 
 export const emailPreferences = contract("GET", {

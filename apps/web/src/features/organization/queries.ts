@@ -1,6 +1,12 @@
-import { EdgeApi } from "@tx-agent-kit/application/api";
-import { Layer, Schema } from "effect";
-import { UiHttpApi } from "effect/ui";
+import {
+  EdgeApi,
+  MemberWithProfileSchema,
+  OrganizationSummary,
+  readEveryPage,
+} from "@tx-agent-kit/application/api";
+import { Effect, Layer, Schema } from "effect";
+import { HttpApiClientError } from "effect/http-api";
+import { Query, UiHttpApi } from "effect/ui";
 import { EdgeClient } from "@/lib/edge-client";
 import {
   CreditsTag,
@@ -11,19 +17,30 @@ import {
   WorkspacesTag,
 } from "@/lib/query-tags";
 
-export class OrganizationsQuery extends UiHttpApi.QueryService<OrganizationsQuery>()(
+/** Every organization of the signed-in user: the switcher has no pages. */
+export class OrganizationsQuery extends Query.Service<OrganizationsQuery>()(
   "organizations/List",
   {
-    api: EdgeApi,
-    client: EdgeClient,
-    group: "organizations",
-    endpoint: "listOrganizations",
-    args: {},
-    request: () => ({ query: {} }),
+    success: Schema.Array(OrganizationSummary),
+    error: UiHttpApi.schemas({
+      api: EdgeApi,
+      group: "organizations",
+      endpoint: "listOrganizations",
+    }).error,
     staleTime: "1 minute",
     tags: [OrganizationsTag],
   },
-) {}
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* EdgeClient;
+      return () =>
+        HttpApiClientError.wrap(
+          readEveryPage((query) => client.organizations.listOrganizations({ query })),
+        );
+    }),
+  );
+}
 
 export class PermissionsQuery extends UiHttpApi.QueryService<PermissionsQuery>()(
   "permissions/Get",
@@ -76,12 +93,36 @@ export class MembersQuery extends UiHttpApi.QueryService<MembersQuery>()(
     client: EdgeClient,
     group: "members",
     endpoint: "listMembers",
-    args: { tenantId: Schema.String },
-    request: ({ tenantId }) => ({ params: { tenantId }, query: {} }),
     staleTime: "30 seconds",
     tags: [MembersTag],
   },
 ) {}
+
+/** Every member of an organization, for a select that offers them all. */
+export class AllMembersQuery extends Query.Service<AllMembersQuery>()(
+  "members/All",
+  {
+    args: { tenantId: Schema.String },
+    success: Schema.Array(MemberWithProfileSchema),
+    error: UiHttpApi.schemas({
+      api: EdgeApi,
+      group: "members",
+      endpoint: "listMembers",
+    }).error,
+    staleTime: "30 seconds",
+    tags: [MembersTag],
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* EdgeClient;
+      return ({ tenantId }) =>
+        HttpApiClientError.wrap(
+          readEveryPage((query) => client.members.listMembers({ params: { tenantId }, query })),
+        );
+    }),
+  );
+}
 
 export class InvitationsQuery extends UiHttpApi.QueryService<InvitationsQuery>()(
   "invites/List",
@@ -270,6 +311,7 @@ export const OrganizationLayer = Layer.mergeAll(
   WorkspacesQuery.layer,
   WorkspaceMembersQuery.layer,
   MembersQuery.layer,
+  AllMembersQuery.layer,
   InvitationsQuery.layer,
   CreateOrganizationCommand.layer,
   UpdateOrganizationCommand.layer,

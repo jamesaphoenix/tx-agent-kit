@@ -25,8 +25,6 @@ export class EmailPreviewsQuery extends UiHttpApi.QueryService<EmailPreviewsQuer
     client: EdgeClient,
     group: "email",
     endpoint: "emailPreviews",
-    args: { tenantId: Schema.String },
-    request: ({ tenantId }) => ({ params: { tenantId }, query: {} }),
     staleTime: "15 seconds",
     tags: [EmailTag],
   },

@@ -1,5 +1,9 @@
-import { CreateFeature, FeatureSchema, UpdateFeatureStatus } from "@domains/feature-board/api";
-import { Schema } from "effect";
+import {
+  CreateFeature,
+  FeatureListQuery,
+  FeatureSchema,
+  UpdateFeatureStatus,
+} from "@domains/feature-board/api";
 import {
   ApiOkSchema,
   bodyContract,
@@ -20,7 +24,8 @@ export const listFeatures = listContract({
   access: "member",
   effects: READ,
   params: tenantParams,
-  output: Schema.Array(FeatureSchema),
+  query: FeatureListQuery,
+  item: FeatureSchema,
 });
 
 export const createFeature = bodyContract("POST", {

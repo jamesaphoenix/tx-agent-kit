@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { QueryView } from "@/components/shared/query-view";
+import { ListView } from "@/components/shared/query-view";
 import { PageHeader, SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { formatEventLabel } from "@/lib/event-label";
 import { NotificationsQuery, ReadNotificationCommand } from "./queries";
 
 const NotificationsMessage = UiSchema.TaggedEnum({
+  ChangedPage: { cursor: Schema.String },
   ToggledEmailSubscription: { checked: Schema.Boolean },
   ClickedReadToggle: { id: Schema.String, read: Schema.Boolean },
   ActionSucceeded: { text: Schema.String },
@@ -26,7 +27,10 @@ const NotificationsMessage = UiSchema.TaggedEnum({
 export const NotificationsPage = Html.component({
   name: "NotificationsPage",
   props: Schema.Struct({ tenantId: Schema.String }),
-  model: Schema.Struct({ busy: Schema.Boolean }),
+  model: Schema.Struct({
+    cursor: Schema.optional(Schema.String),
+    busy: Schema.Boolean,
+  }),
   message: NotificationsMessage,
   reads: {
     toast: { provider: ToastProvider, optional: true },
@@ -34,7 +38,18 @@ export const NotificationsPage = Html.component({
   queries: {
     list: {
       query: NotificationsQuery,
-      args: ({ props }) => ({ tenantId: props.tenantId }),
+      args: ({ props, model }) => ({
+        params: { tenantId: props.tenantId },
+        query: { cursor: model.cursor },
+      }),
+    },
+    // Only the total matters here: the feed shows one page.
+    unread: {
+      query: NotificationsQuery,
+      args: ({ props }) => ({
+        params: { tenantId: props.tenantId },
+        query: { limit: 1, includeTotal: true, filters: { readAt: { isNull: true } } },
+      }),
     },
     preferences: {
       query: EmailPreferencesQuery,
@@ -46,6 +61,7 @@ export const NotificationsPage = Html.component({
   head: () => [Head.title("Notifications")],
   update: ($, message) =>
     NotificationsMessage.match(message, {
+      ChangedPage: ({ cursor }) => $.evolve({ cursor }),
       ToggledEmailSubscription: ({ checked }) =>
         $.evolve({ busy: true }).run(
           SetEmailPreferencesCommand.make({
@@ -103,9 +119,7 @@ export const NotificationsPage = Html.component({
         ? !h.queries.preferences.value[0]?.unsubscribedAt
         : true;
     const unreadCount =
-      h.queries.list._tag === "Success"
-        ? h.queries.list.value.filter((item) => !item.readAt).length
-        : 0;
+      h.queries.unread._tag === "Success" ? (h.queries.unread.value.total ?? 0) : 0;
 
     return h.section.class("space-y-6 px-5 pb-8 md:px-7").children(
       PageHeader(h, {
@@ -136,10 +150,10 @@ export const NotificationsPage = Html.component({
           title: "Notification feed",
           description: "Recent events for your account in this organization.",
         },
-        QueryView(h, h.queries.list, {
-          isEmpty: (rows) => rows.length === 0,
+        ListView(h, h.queries.list, {
           emptyTitle: "You are all caught up",
           emptyDescription: "New notifications will appear here.",
+          onPage: (cursor) => NotificationsMessage.ChangedPage({ cursor }),
           render: (rows) =>
             h.ul.class("divide-y divide-border").children(
               rows.map((item) =>

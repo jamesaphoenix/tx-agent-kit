@@ -183,23 +183,6 @@ export class Metering extends Context.Service<Metering>()(
         get,
         action,
         request,
-        actions: (jobId: string) =>
-          attempt(() =>
-            db
-              .select()
-              .from(meteredActions)
-              .where(
-                and(
-                  eq(meteredActions.tenantId, tenantId),
-                  eq(meteredActions.jobId, jobId),
-                ),
-              )
-              .orderBy(
-                asc(meteredActions.createdAt),
-                asc(meteredActions.actionId),
-              )
-              .limit(100),
-          ),
         publicActions: (jobId: string) =>
           attempt(() =>
             db
@@ -214,8 +197,7 @@ export class Metering extends Context.Service<Metering>()(
               .orderBy(
                 asc(meteredActions.createdAt),
                 asc(meteredActions.actionId),
-              )
-              .limit(100),
+              ),
           ),
         requests: (jobId: string) =>
           attempt(() =>
@@ -228,8 +210,7 @@ export class Metering extends Context.Service<Metering>()(
                   eq(budgetRequests.jobId, jobId),
                 ),
               )
-              .orderBy(asc(budgetRequests.createdAt))
-              .limit(100),
+              .orderBy(asc(budgetRequests.createdAt)),
           ),
         open: (
           jobId: string,

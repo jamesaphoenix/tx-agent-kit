@@ -1,5 +1,5 @@
 import { EdgeApi } from "@tx-agent-kit/application/api";
-import { Layer, Schema } from "effect";
+import { Layer } from "effect";
 import { UiHttpApi } from "effect/ui";
 import { EdgeClient } from "@/lib/edge-client";
 import { FeaturesTag } from "@/lib/query-tags";
@@ -11,8 +11,6 @@ export class FeaturesQuery extends UiHttpApi.QueryService<FeaturesQuery>()(
     client: EdgeClient,
     group: "features",
     endpoint: "listFeatures",
-    args: { tenantId: Schema.String },
-    request: ({ tenantId }) => ({ params: { tenantId }, query: {} }),
     staleTime: "30 seconds",
     tags: [FeaturesTag],
   },

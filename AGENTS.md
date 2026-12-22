@@ -193,7 +193,7 @@ Lint enforces most of these. When a check fails, fix the code.
 - Drizzle tables are the source of truth. Make an API record in `api.ts` with `publicRecord(createSelectSchema(table), { public, private })`. It does not compile until every column is in one of the two lists.
 - Read and write a table through the owning domain's service. No raw SQL outside `packages/domains`.
 - Every tenant query includes `tenantId`. Look up tenant placement in the directory, and fail closed when it is missing.
-- Use `@tx-agent-kit/query` for paginated, sorted or filtered lists. Define the query once, in `api.ts`, and pass it to `runListQuery` in the service.
+- Every list returns a page. Define its query once, in `api.ts`, and pass it to `runListQuery` in the service and `listContract` in the contract. A client that needs every row calls `readEveryPage`; server code uses a query without a limit.
 - Write atomically with serializable Postgres transactions. Never edit or prune the credit ledger or usage records.
 - Reserve credits before paid work, and hold unclear usage for reconciliation instead of refunding it.
 - After changing a table or trigger, run `pnpm db:generate` and `pnpm factories:sync`, then commit the results.

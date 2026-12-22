@@ -69,19 +69,6 @@ export class Audit extends Context.Service<Audit>()("@domains/audit/service/Audi
             })
             .onConflictDoNothing(),
         ),
-      notifications: (userId: string) =>
-        attempt(() =>
-          db
-            .select()
-            .from(notifications)
-            .where(
-              and(
-                eq(notifications.tenantId, tenantId),
-                eq(notifications.userId, userId),
-              ),
-            )
-            .limit(100),
-        ),
       notificationsPage: (
         userId: string,
         input: ListQueryInput<typeof NotificationListQuery> = {},

@@ -1,7 +1,8 @@
-import { DomainEventSchema } from "@domains/outbox/api";
+import { DomainEventListQuery, DomainEventSchema } from "@domains/outbox/api";
 import { Schema } from "effect";
 import {
   contract,
+  listContract,
   READ,
   signedInGroup,
   tenantParams,
@@ -23,7 +24,7 @@ export const drainJobs = contract("POST", {
   }),
 });
 
-export const listJobs = contract("GET", {
+export const listJobs = listContract({
   id: "listJobs",
   group: "jobs",
   command: "jobs list",
@@ -31,7 +32,8 @@ export const listJobs = contract("GET", {
   access: "admin",
   effects: READ,
   params: tenantParams,
-  output: Schema.Array(DomainEventSchema),
+  query: DomainEventListQuery,
+  item: DomainEventSchema,
 });
 
 export const jobsContracts = [drainJobs, listJobs] as const;

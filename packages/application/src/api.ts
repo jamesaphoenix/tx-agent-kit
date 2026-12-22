@@ -57,11 +57,17 @@ export {
   type BillingInvoice,
   type BillingPreferenceAdmin,
 } from "@domains/billing/api";
-export { MeteredActionPublicSchema, type LedgerEntryRecord } from "@domains/credits/api";
+export {
+  CreditLedgerListQuery,
+  MeteredActionPublicSchema,
+  type LedgerEntryRecord,
+} from "@domains/credits/api";
 export { EmailPreferencePublicSchema } from "@domains/email/api";
+export { FeatureListQuery } from "@domains/feature-board/api";
 export {
   EmailFeedbackSessionResponseSchema,
   FeedbackHubSourceSchema,
+  FeedbackListQuery,
   FeedbackRatingSchema,
   FeedbackReportSchema,
   FeedbackSentimentSchema,
@@ -81,10 +87,13 @@ export {
   NativeJobTargetSchema,
   type NativeJobRow,
 } from "@domains/native-jobs/api";
+export { OrganizationSummary } from "@domains/organization/api";
 export { EventDeliveryPublicSchema } from "@domains/outbox/api";
+export { readEveryPage } from "@tx-agent-kit/query";
 export { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 // scaffold:api-exports
 export { CapabilitySchema, type CapabilityRecord } from "./features/auth/contract";
+export { MemberWithProfileSchema } from "./features/organization/contract";
 export {
   ApiId,
   ApiOkSchema,

@@ -15,7 +15,6 @@
     "@stripe/stripe-js": "^9.17.0",
     "@tx-agent-kit/application": "workspace:*",
     "@tx-agent-kit/config": "workspace:*",
-    "@tx-agent-kit/query": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
     "better-auth": "1.7.30",
     "class-variance-authority": "^0.7.1",

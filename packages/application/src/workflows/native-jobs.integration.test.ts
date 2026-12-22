@@ -106,7 +106,7 @@ it("reserves before dispatch and settles completion once", async () => {
   await run(settleNativeJob(testEnv, tenantId, request.id));
   await run(settleNativeJob(testEnv, tenantId, request.id));
   expect(
-    (await run(credit((s) => s.usage()))).filter(
+    (await run(credit((s) => s.usagePage()))).items.filter(
       (row) => row.reservationId === request.id,
     ),
   ).toHaveLength(1);
@@ -229,7 +229,7 @@ it("rejects racing incompatible completions and preserves the winning durable re
   );
   await run(settleNativeJob(testEnv, tenantId, request.id));
   expect(
-    (await run(credit((s) => s.usage()))).filter(
+    (await run(credit((s) => s.usagePage()))).items.filter(
       (row) => row.reservationId === request.id,
     ),
   ).toHaveLength(1);
@@ -704,7 +704,7 @@ it("sweeps overdue active native jobs and unsettled terminal native jobs via swe
   );
   expect((await run(credit((s) => s.account()))).balance).toBe(47);
   expect(
-    (await run(credit((s) => s.usage()))).filter(
+    (await run(credit((s) => s.usagePage()))).items.filter(
       (row) => row.reservationId === completedReq.id,
     ),
   ).toHaveLength(1);

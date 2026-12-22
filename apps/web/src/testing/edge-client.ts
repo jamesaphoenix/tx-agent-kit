@@ -12,7 +12,7 @@ import {
   type PrivateFeedbackSummaryResponseSchema,
 } from "@tx-agent-kit/application/api";
 import { makeEdgeClientLive, type EdgeClient } from "@/lib/edge-client";
-import { errorResponse, jsonResponse, parseBody } from "./responses";
+import { errorResponse, jsonResponse, pageResponse, parseBody } from "./responses";
 
 export interface EdgeTestRequest {
   readonly method: string;
@@ -142,7 +142,9 @@ export interface EdgeTestState {
     subject: string;
     body: string;
     status: "pending" | "sent" | "suppressed";
+    providerId: string | null;
     createdAt: number;
+    sentAt: number | null;
   }>;
   emailPreferences: Array<{
     id: string;
@@ -480,7 +482,9 @@ export function EdgeClientTest(
     if (method === "GET" && p === "/api/identity") return jsonResponse(state.identity);
     if (method === "GET" && p === "/api/capabilities") return jsonResponse(state.capabilities);
     if (method === "GET" && p === "/api/modules") return jsonResponse(state.modules);
-    if (method === "GET" && p === "/api/admin/organizations") return jsonResponse(state.adminOrganizations);
+    if (method === "GET" && p === "/api/admin/organizations") {
+      return pageResponse(state.adminOrganizations, url.searchParams);
+    }
     if (method === "GET" && p === "/api/admin/feedback/summary") {
       const redact = url.searchParams.get("redactPii") === "true";
       const summary = state.adminFeedbackSummary;
@@ -529,10 +533,12 @@ export function EdgeClientTest(
               }
             : item,
         );
+      const start = Number(url.searchParams.get("cursor") ?? 0);
+      const end = start + Number(url.searchParams.get("limit") ?? 50);
       return jsonResponse({
         app: state.adminFeedbackSummary.app,
-        items: filtered,
-        nextCursor: null,
+        items: filtered.slice(start, end),
+        nextCursor: end < filtered.length ? String(end) : null,
         totalMatching: filtered.length,
       });
     }
@@ -582,7 +588,9 @@ export function EdgeClientTest(
     }
 
     // Organizations
-    if (method === "GET" && p === "/api/organizations") return jsonResponse(state.organizations);
+    if (method === "GET" && p === "/api/organizations") {
+      return pageResponse(state.organizations, url.searchParams);
+    }
     if (method === "POST" && p === "/api/organizations") {
       const data = parseBody(Schema.Struct({ name: Schema.String, slug: Schema.String }), body);
       const id = nextId("org");
@@ -666,7 +674,7 @@ export function EdgeClientTest(
 
     // Members & Invitations
     if (method === "GET" && /^\/api\/organizations\/[^/]+\/members$/.test(p)) {
-      return jsonResponse(state.members);
+      return pageResponse(state.members, url.searchParams);
     }
     const memItem = /^\/api\/organizations\/[^/]+\/members\/([^/]+)$/.exec(p);
     if (memItem) {
@@ -745,7 +753,7 @@ export function EdgeClientTest(
     // Features
     const featRoot = /^\/api\/organizations\/([^/]+)\/features$/.exec(p);
     if (featRoot) {
-      if (method === "GET") return jsonResponse(state.features);
+      if (method === "GET") return pageResponse(state.features, url.searchParams);
       if (method === "POST") {
         const data = parseBody(Schema.Struct({ title: Schema.String, description: Schema.String }), body);
         const created = {
@@ -840,7 +848,7 @@ export function EdgeClientTest(
       return jsonResponse(created);
     }
     // Feedback
-    if (method === "GET" && p === "/api/feedback") return jsonResponse(state.feedback);
+    if (method === "GET" && p === "/api/feedback") return pageResponse(state.feedback, url.searchParams);
     if (method === "GET" && p === "/api/feedback/access") return jsonResponse(state.feedbackAccess);
     if (method === "POST" && p === "/api/feedback") {
       const data = parseBody(Schema.Struct({ title: Schema.String, description: Schema.String }), body);
@@ -870,7 +878,9 @@ export function EdgeClientTest(
     const fbComments = /^\/api\/feedback\/([^/]+)\/comments$/.exec(p);
     if (fbComments) {
       const fbId = fbComments[1];
-      if (method === "GET") return jsonResponse(state.feedbackComments[fbId] ?? []);
+      if (method === "GET") {
+        return pageResponse(state.feedbackComments[fbId] ?? [], url.searchParams);
+      }
       if (method === "POST") {
         const data = parseBody(Schema.Struct({ body: Schema.String }), body);
         const created = {
@@ -895,7 +905,7 @@ export function EdgeClientTest(
 
     // Notifications & Email
     if (method === "GET" && /^\/api\/organizations\/[^/]+\/notifications$/.test(p)) {
-      return jsonResponse(state.notifications);
+      return pageResponse(state.notifications, url.searchParams);
     }
     const notifItem = /^\/api\/organizations\/[^/]+\/notifications\/([^/]+)$/.exec(p);
     if (notifItem && method === "PATCH") {
@@ -908,7 +918,7 @@ export function EdgeClientTest(
       return jsonResponse(state.emailDelivery);
     }
     if (method === "GET" && /^\/api\/organizations\/[^/]+\/email\/previews$/.test(p)) {
-      return jsonResponse(state.emailPreviews);
+      return pageResponse(state.emailPreviews, url.searchParams);
     }
     if (/^\/api\/organizations\/[^/]+\/email\/preferences$/.test(p)) {
       if (method === "GET") return jsonResponse(state.emailPreferences);
@@ -928,7 +938,7 @@ export function EdgeClientTest(
     // Campaigns
     const campRoot = /^\/api\/organizations\/([^/]+)\/campaigns$/.exec(p);
     if (campRoot) {
-      if (method === "GET") return jsonResponse(state.campaigns);
+      if (method === "GET") return pageResponse(state.campaigns, url.searchParams);
       if (method === "POST") {
         const data = parseBody(
           Schema.Struct({
@@ -960,7 +970,7 @@ export function EdgeClientTest(
     // Automations
     const autoRoot = /^\/api\/organizations\/([^/]+)\/automations$/.exec(p);
     if (autoRoot) {
-      if (method === "GET") return jsonResponse(state.automations);
+      if (method === "GET") return pageResponse(state.automations, url.searchParams);
       if (method === "POST") {
         const data = parseBody(
           Schema.Struct({ name: Schema.String, action: Schema.String, intervalMs: Schema.Number }),
@@ -982,7 +992,7 @@ export function EdgeClientTest(
     }
     const autoRuns = /^\/api\/organizations\/[^/]+\/automations\/([^/]+)\/runs$/.exec(p);
     if (autoRuns && method === "GET") {
-      return jsonResponse(state.automationRuns[autoRuns[1]] ?? []);
+      return pageResponse(state.automationRuns[autoRuns[1]] ?? [], url.searchParams);
     }
     const autoItem = /^\/api\/organizations\/[^/]+\/automations\/([^/]+)$/.exec(p);
     if (autoItem && method === "PATCH") {
@@ -994,7 +1004,7 @@ export function EdgeClientTest(
 
     // Native Jobs & Deliveries
     if (method === "GET" && /^\/api\/organizations\/[^/]+\/native-jobs$/.test(p)) {
-      return jsonResponse(state.nativeJobs);
+      return pageResponse(state.nativeJobs, url.searchParams);
     }
     const njBudget = /^\/api\/organizations\/[^/]+\/native-jobs\/([^/]+)\/budget$/.exec(p);
     if (njBudget && method === "GET") {
@@ -1066,7 +1076,7 @@ export function EdgeClientTest(
         : errorResponse("NotFoundError", "Native job not found", 404);
     }
     if (method === "GET" && /^\/api\/organizations\/[^/]+\/native-deliveries$/.test(p)) {
-      return jsonResponse(state.nativeDeliveries);
+      return pageResponse(state.nativeDeliveries, url.searchParams);
     }
     if (method === "POST" && /^\/api\/organizations\/[^/]+\/native-deliveries\/[^/]+\/replay$/.test(p)) {
       return jsonResponse({ ok: true });
@@ -1074,10 +1084,10 @@ export function EdgeClientTest(
 
     // Outbox / Audit jobs
     if (method === "GET" && /^\/api\/organizations\/[^/]+\/jobs$/.test(p)) {
-      return jsonResponse(state.jobs);
+      return pageResponse(state.jobs, url.searchParams);
     }
     if (method === "POST" && /^\/api\/organizations\/[^/]+\/jobs\/drain$/.test(p)) {
-      return jsonResponse({ ok: true });
+      return jsonResponse({ delivered: 0, failed: 0, emailsSent: 0 });
     }
 
     return errorResponse("NotFoundError", `Unhandled mock endpoint: ${method} ${p}`, 404);

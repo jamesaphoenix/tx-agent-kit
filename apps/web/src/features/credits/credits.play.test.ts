@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { makeWebTestEnv } from "@/testing";
@@ -8,7 +9,7 @@ import { CreditsPage } from "./credits-page";
 
 describe("CreditsPage", () => {
   it.effect(
-    "CreditsPage displays balance, paginates/filters ledger with @tx-agent-kit/query, and saves monthly spend cap",
+    "shows the balance and usage, pages and filters the ledger on the server, and saves the spend cap",
     () =>
       Effect.gen(function* () {
         const env = makeWebTestEnv({
@@ -20,6 +21,7 @@ describe("CreditsPage", () => {
               frozen: false,
               spendCap: 10_000,
               createdAt: 1_700_000_000_000,
+              usedCredits: 12_345,
             },
             creditLedger: [
               {
@@ -58,13 +60,34 @@ describe("CreditsPage", () => {
           });
 
           yield* play.expect(Locator.text("4,500")).toExist();
+          // The server's sum of all usage, not of the rows on a page.
+          yield* play.expect(Locator.text("12,345")).toExist();
           yield* play.expect(Locator.text("agent-run-2")).toExist();
           yield* play.expect(Locator.text("render-job-1")).toExist();
-          yield* play.expect(Locator.text("Showing 1-2 of 3")).toExist();
+          yield* play.expect(Locator.text("starter-grant")).toBeAbsent();
 
           yield* play.click(HtmlLocator.role("button", { name: "Next" }));
+          yield* TestClock.adjust("1 second");
           yield* play.expect(Locator.text("starter-grant")).toExist();
-          yield* play.expect(Locator.text("Showing 3-3 of 3")).toExist();
+          yield* play.expect(Locator.text("agent-run-2")).toBeAbsent();
+          expect(env.listRequests("/credits/ledger").at(-1)).toMatchObject({
+            limit: "2",
+            cursor: "2",
+          });
+
+          yield* play.change(
+            HtmlLocator.role("combobox", { name: "Filter ledger kind" }),
+            "settle",
+          );
+          yield* TestClock.adjust("1 second");
+          yield* play.expect(Locator.text("agent-run-2")).toExist();
+          yield* play.expect(Locator.text("starter-grant")).toBeAbsent();
+          expect(env.listRequests("/credits/ledger").at(-1)).toEqual({
+            limit: "2",
+            sortBy: "createdAt",
+            sortOrder: "desc",
+            "filter.kind.eq": "settle",
+          });
 
           // Save a new monthly spend cap.
           yield* play.type(HtmlLocator.label("Monthly credit cap"), "25000");

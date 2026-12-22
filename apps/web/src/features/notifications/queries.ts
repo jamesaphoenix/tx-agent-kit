@@ -1,5 +1,5 @@
 import { EdgeApi } from "@tx-agent-kit/application/api";
-import { Layer, Schema } from "effect";
+import { Layer } from "effect";
 import { UiHttpApi } from "effect/ui";
 import { EdgeClient } from "@/lib/edge-client";
 import { NotificationsTag } from "@/lib/query-tags";
@@ -11,8 +11,6 @@ export class NotificationsQuery extends UiHttpApi.QueryService<NotificationsQuer
     client: EdgeClient,
     group: "organizations",
     endpoint: "listNotifications",
-    args: { tenantId: Schema.String },
-    request: ({ tenantId }) => ({ params: { tenantId }, query: {} }),
     staleTime: "15 seconds",
     tags: [NotificationsTag],
   },

@@ -29,7 +29,7 @@ describe("credits on the selected database", () => {
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(10);
     expect((await run(id, (s) => s.account())).balance).toBe(0);
     expect(
-      (await run(id, (s) => s.ledger())).reduce(
+      (await run(id, (s) => s.ledgerPage())).items.reduce(
         (sum, row) => sum + row.amount,
         0,
       ),
@@ -44,7 +44,7 @@ describe("credits on the selected database", () => {
       run(id, (s) => s.commit(id, 25)),
     ]);
     expect((await run(id, (s) => s.account())).balance).toBe(75);
-    expect(await run(id, (s) => s.usage())).toHaveLength(1);
+    expect((await run(id, (s) => s.usagePage())).items).toHaveLength(1);
     await expect(run(id, (s) => s.commit(id, 30))).rejects.toThrow();
     await expect(run(id, (s) => s.release(id))).rejects.toThrow();
     await expect(
@@ -66,7 +66,7 @@ describe("credits on the selected database", () => {
     await run(id, (s) => s.setSpendCap(15));
     await expect(run(id, (s) => s.reserve(id, 20, "test"))).rejects.toThrow();
     expect((await run(id, (s) => s.account())).balance).toBe(100);
-    expect(await run(id, (s) => s.ledger())).toHaveLength(1);
+    expect((await run(id, (s) => s.ledgerPage())).items).toHaveLength(1);
   });
   it("rejects reused idempotency keys with different amounts and freezes debits", async () => {
     const id = tenant();
@@ -77,6 +77,17 @@ describe("credits on the selected database", () => {
     await run(id, (s) => s.freeze(true));
     await expect(run(id, (s) => s.reserve(id, 10, "test"))).rejects.toThrow();
   });
+  it("adds up all usage, not only the rows that fit on one page", async () => {
+    const id = tenant();
+    await run(id, (s) => s.grant("seed", 100));
+    expect(await run(id, (s) => s.usedCredits())).toBe(0);
+    for (const action of Array.from({ length: 30 }, () => crypto.randomUUID())) {
+      await run(id, (s) => s.reserve(action, 3, "test"));
+      await run(id, (s) => s.commit(action, 2));
+    }
+    expect((await run(id, (s) => s.usagePage())).hasMore).toBe(true);
+    expect(await run(id, (s) => s.usedCredits())).toBe(60);
+  });
   it("never reads or settles another tenant reservation on the same shard", async () => {
     const a = tenant(),
       b = tenant();
@@ -84,7 +95,7 @@ describe("credits on the selected database", () => {
     await run(a, (s) => s.reserve(a, 30, "test"));
     await expect(run(b, (s) => s.release(a))).rejects.toThrow();
     expect((await run(b, (s) => s.account())).balance).toBe(0);
-    expect(await run(b, (s) => s.ledger())).toEqual([]);
+    expect((await run(b, (s) => s.ledgerPage())).items).toEqual([]);
     expect((await run(a, (s) => s.account())).balance).toBe(70);
   });
 
@@ -110,7 +121,7 @@ describe("credits on the selected database", () => {
 
     await run(id, (s) => s.commitInternal(resId, 40));
     expect((await run(id, (s) => s.account())).balance).toBe(60);
-    expect(await run(id, (s) => s.usage())).toHaveLength(1);
+    expect((await run(id, (s) => s.usagePage())).items).toHaveLength(1);
   });
 
   it("prevents short-TTL hijack on existing holds and guards releaseExpiredInternal atomically", async () => {
@@ -171,7 +182,7 @@ describe("credits on the selected database", () => {
     // Lowered spendCap must not block committing already-held credits.
     const settled = await run(id, (s) => s.commitInternal(heldId, 500));
     expect(settled.balance).toBe(500);
-    expect(await run(id, (s) => s.usage())).toMatchObject([{ amount: 500 }]);
+    expect((await run(id, (s) => s.usagePage())).items).toMatchObject([{ amount: 500 }]);
 
     // New holds exceeding the lowered spendCap must still be rejected.
     await expect(run(id, (s) => s.reserve(newId, 10, "test"))).rejects.toThrow();

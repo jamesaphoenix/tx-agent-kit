@@ -145,10 +145,6 @@ ${filterDefs}
   },
 });
 
-export const ${typeName}PageSchema = ${typeName}ListQuery.PageSchema(
-  ${typeName}Schema,
-);
-
 export const ${typeName}Errors = AppHttpErrors;`;
 }
 
@@ -392,6 +388,7 @@ export function domainContractSource(
     "bodyContract",
     "contract",
     "DELETE",
+    "listContract",
     "READ",
     ...(workspace ? [] : ["resourceParams"]),
     "signedInGroup",
@@ -420,24 +417,16 @@ export function domainContractSource(
   return `import {
   Create${typeName},
   ${typeName}ListQuery,
-  ${typeName}PageSchema,
   ${typeName}Schema,
   Update${typeName},
 } from "@domains/${name}/api";
-import { Schema } from "effect";
 import {
 ${platform.map((line) => `  ${line},`).join("\n")}
 } from "../../platform/contract";
 
-const listContract = contract("GET", {
-${definition("list", route, "member", "READ", [`params: ${collection}`, `output: ${typeName}PageSchema`])}
+export const list = listContract({
+${definition("list", route, "member", "READ", [`params: ${collection}`, `query: ${typeName}ListQuery`, `item: ${typeName}Schema`])}
 });
-
-/** The API reads limit, cursor, sorting and filters from the query string with ${typeName}ListQuery. */
-export const list = {
-  ...listContract,
-  input: Schema.Struct({ ...listContract.params, ...${typeName}ListQuery.InputSchema.fields }),
-};
 
 export const get = contract("GET", {
 ${definition("get", `${route}/:id`, "member", "READ", [`params: ${item}`, `output: ${typeName}Schema`])}
@@ -542,22 +531,24 @@ export function wireDomainIntoApi(
     )
     .replace(
       "// scaffold:api-exports",
-      `export { ${typeName}ListQuery, ${typeName}PageSchema, ${typeName}Schema } from "@domains/${name}/api";\n// scaffold:api-exports`,
+      `export { ${typeName}ListQuery, ${typeName}Schema } from "@domains/${name}/api";\n// scaffold:api-exports`,
     )
     .replace("// scaffold:api-groups", `${id}Group,\n  // scaffold:api-groups`)
     .replace("// scaffold:api-contracts", `...${id}Contracts,\n  // scaffold:api-contracts`);
 }
 
 /** The API file that connects a new domain's endpoints to its operations. */
-export function domainApiHandlers(id: string, typeName: string): string {
+export function domainApiHandlers(id: string): string {
   return `import { operationsById } from "@tx-agent-kit/application";
-import { EdgeApi, ${typeName}ListQuery } from "@tx-agent-kit/application/api";
+import { EdgeApi } from "@tx-agent-kit/application/api";
 import { HttpApiBuilder } from "effect/http-api";
-import { fromFilteredList, runAuthed } from "./run-operation";
+import { runAuthed } from "./run-operation";
 
 export const ${id}Handlers = HttpApiBuilder.group(EdgeApi, "${id}", (handlers) =>
   handlers
-    .handle("${id}_list", fromFilteredList(operationsById.${id}_list, ${typeName}ListQuery))
+    .handle("${id}_list", (req) =>
+      runAuthed(operationsById.${id}_list, { ...req.params, ...req.query }),
+    )
     .handle("${id}_get", (req) =>
       runAuthed(operationsById.${id}_get, { ...req.params }),
     )
@@ -604,103 +595,61 @@ export function wireDomainIntoApiServer(
 
 export function domainApiTest(
   name: string,
-  typeName: string,
+  id: string,
   scope: DomainScope,
   fields: readonly DomainField[],
 ) {
-  const fixture = Object.fromEntries(
-    fields.map((field) => [
-      field.key,
-      field.type === "text" ? "example" : field.type === "boolean" ? true : 1,
-    ]),
-  );
-  const filterEntries = Object.fromEntries(
-    fields.map((field) => [
-      field.key,
-      {
-        eq:
-          field.type === "text"
-            ? "example"
-            : field.type === "boolean"
-              ? true
-              : 1,
-      },
-    ]),
-  );
-  return `import { assert, expect, it } from "vitest";
-import { Schema } from "effect";
+  const example = { text: "example", integer: 1, boolean: true };
+  const other = { text: "other", integer: 2, boolean: false };
+  const each = <Value>(value: (type: DomainField["type"]) => Value) =>
+    JSON.stringify(Object.fromEntries(fields.map(({ key, type }) => [key, value(type)])));
+  const workspace = scope === "workspace" ? ", workspaceId" : "";
+
+  return `import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { run, type JsonObject } from "@tx-agent-kit/runtime";
-import { createTenantScenario } from "@tx-agent-kit/application/testing";
-import {
-  ${typeName}ListQuery,
-  ${typeName}PageSchema,
-  ${typeName}Schema,
-} from "@tx-agent-kit/application/api";
-import { createApiFetchHandler } from "./router";
+import { Effect } from "effect";
+import { assert, expect, it } from "vitest";
+import { signIn } from "./testing";
 
-it(${JSON.stringify(`${name}: HTTP CRUD forwards typed filters and scope-bound cursor pages`)}, async () => {
-  const fixture = await run(
-    createTenantScenario(env, { email: crypto.randomUUID() + "@example.test" }),
-  );
-  const fetchApi = createApiFetchHandler(env);
-  const path =
-    "/api/organizations/" +
-    fixture.organization.id +
-    ${scope === "workspace" ? '"/workspaces/" + fixture.workspaces[0].id +' : ""}
-    ${JSON.stringify(`/${name}`)};
-  const call = async (method: string, suffix = "", body?: JsonObject) =>
-    fetchApi(
-      new Request("http://127.0.0.1:4000" + path + suffix, {
-        method,
-        headers: {
-          ...Object.fromEntries(fixture.actor.headers),
-          "content-type": "application/json",
-        },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      }),
-    );
+it(${JSON.stringify(`${name}: the typed client creates rows and reads them by filter, page by page`)}, async () => {
+  await run(
+    Effect.gen(function* () {
+      const { client, tenantId${workspace} } = yield* signIn(env);
+      const params = { tenantId${workspace} };
+      const ids: string[] = [];
+      for (let index = 0; index < 3; index++) {
+        const row = yield* client.${id}.${id}_create({
+          params,
+          payload: ${each((type) => example[type])},
+        });
+        ids.push(row.id);
+      }
+      ids.sort();
 
-  for (let index = 0; index < 3; index++) {
-    expect((await call("POST", "", ${JSON.stringify(fixture)})).status).toBe(200);
-  }
+      const query = {
+        limit: 2,
+        sortBy: "id",
+        sortOrder: "asc",
+        filters: ${each((type) => ({ eq: example[type] }))},
+      } as const;
+      const first = yield* client.${id}.${id}_list({ params, query });
+      assert(first.nextCursor !== null, "a full page with more behind it has a next cursor");
+      const second = yield* client.${id}.${id}_list({
+        params,
+        query: { ...query, cursor: first.nextCursor },
+      });
+      expect([...first.items, ...second.items].map((row) => row.id)).toEqual(ids);
+      expect(second.nextCursor).toBeNull();
 
-  const query =
-    "?" +
-    ${typeName}ListQuery.toSearchParams({
-      limit: 1,
-      sortBy: "id",
-      sortOrder: "asc",
-      filters: ${JSON.stringify(filterEntries)},
-    }).toString();
+      const others = yield* client.${id}.${id}_list({
+        params,
+        query: { filters: ${each((type) => ({ eq: other[type] }))} },
+      });
+      expect(others.items).toEqual([]);
 
-  const response = await call("GET", query);
-  expect(response.status).toBe(200);
-  const page = Schema.decodeUnknownSync(${typeName}PageSchema)(
-    await response.json(),
-  );
-  expect(page.items).toHaveLength(1);
-  expect(page.hasMore).toBe(true);
-  const cursor = page.nextCursor;
-  assert(cursor !== null, "a full first page carries a next cursor");
-
-  const nextResponse = await call(
-    "GET",
-    query + "&cursor=" + encodeURIComponent(cursor),
-  );
-  expect(nextResponse.status).toBe(200);
-  const next = Schema.decodeUnknownSync(${typeName}PageSchema)(
-    await nextResponse.json(),
-  );
-  expect(next.items[0].id).not.toBe(page.items[0].id);
-
-  expect((await call("GET", "?limit=101")).status).toBe(400);
-  expect((await call("GET", query + "&cursor=invalid")).status).toBe(400);
-
-  const one = await call("GET", "/" + page.items[0].id);
-  expect(one.status).toBe(200);
-  expect(Schema.decodeUnknownSync(${typeName}Schema)(await one.json()).id).toBe(
-    page.items[0].id,
+      const one = yield* client.${id}.${id}_get({ params: { ...params, id: ids[0] } });
+      expect(one).toEqual(first.items[0]);
+    }),
   );
 });`;
 }

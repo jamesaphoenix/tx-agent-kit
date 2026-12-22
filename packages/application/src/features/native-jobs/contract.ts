@@ -1,6 +1,6 @@
 import { BudgetRequestSchema, JobBudgetSchema, MeteredActionPublicSchema } from "@domains/credits/api";
-import { NativeJobSchema, RequestNativeJob } from "@domains/native-jobs/api";
-import { EventDeliveryPublicSchema } from "@domains/outbox/api";
+import { NativeJobListQuery, NativeJobSchema, RequestNativeJob } from "@domains/native-jobs/api";
+import { EventDeliveryListQuery, EventDeliveryPublicSchema } from "@domains/outbox/api";
 import { Schema } from "effect";
 import {
   ApiOkSchema,
@@ -88,7 +88,8 @@ export const nativeDeliveries = listContract({
   access: "admin",
   effects: READ,
   params: tenantParams,
-  output: Schema.Array(EventDeliveryPublicSchema),
+  query: EventDeliveryListQuery,
+  item: EventDeliveryPublicSchema,
 });
 
 export const replayNativeDelivery = contract("POST", {
@@ -133,7 +134,8 @@ export const listNativeJobs = listContract({
   access: "member",
   effects: READ,
   params: tenantParams,
-  output: Schema.Array(NativeJobSchema),
+  query: NativeJobListQuery,
+  item: NativeJobSchema,
 });
 
 export const cancelNativeJob = contract("POST", {

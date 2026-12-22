@@ -1,3 +1,4 @@
+import { isReadonlyArray, toQueryFields } from "@tx-agent-kit/query";
 import { Result, Schema } from "effect";
 
 export class RequestTargetError extends Schema.TaggedError<RequestTargetError>()(
@@ -54,12 +55,15 @@ export const requestTarget = (
   }
   const url = new URL(path, origin);
   if (operation.method === "GET") {
-    for (const [name, value] of Object.entries(rest)) {
-      if (value === undefined || value === null) continue;
-      url.searchParams.set(
-        name,
-        typeof value === "object" ? JSON.stringify(value) : String(value),
-      );
+    for (const [name, value] of Object.entries(toQueryFields(rest))) {
+      // A list of values is sent as the same parameter several times.
+      for (const item of isReadonlyArray(value) ? value : [value]) {
+        if (item === undefined || item === null) continue;
+        url.searchParams.append(
+          name,
+          typeof item === "object" ? JSON.stringify(item) : String(item),
+        );
+      }
     }
   }
   return Result.succeed({ url, rest });

@@ -27,6 +27,7 @@ import {
   Filter,
   QueryError,
   QueryExecutionError,
+  readEveryPage,
   scopeHash,
   type ListPage,
   type ListQueryInput,
@@ -83,6 +84,7 @@ const itemsQuery = defineListQuery({
     title: Filter.text(),
     score: Filter.number(),
     featured: Filter.boolean(),
+    priority: Filter.nullable(),
     status: Filter.enum(["open", "in_progress", "done"] as const),
     createdAt: Filter.date(),
     updatedMs: Filter.date(),
@@ -404,7 +406,7 @@ describe("@tx-agent-kit/query", () => {
       );
     });
 
-    it.effect("compiles all 5 filter kinds for Postgres with mandatory tenant scope first", () =>
+    it.effect("compiles every filter kind for Postgres with mandatory tenant scope first", () =>
       Effect.gen(function* () {
         const compiled = yield* compileListQuery(
           itemsQuery,
@@ -416,6 +418,7 @@ describe("@tx-agent-kit/query", () => {
               },
               score: { gte: 10, lt: 100, in: [10, 20, 30] },
               featured: { eq: true },
+              priority: { isNull: true },
               status: { eq: "open", in: ["open", "in_progress"] },
               createdAt: { gte: "2026-01-01T00:00:00.000Z" },
               updatedMs: { lt: "2026-06-01T00:00:00.000Z" },
@@ -433,6 +436,7 @@ describe("@tx-agent-kit/query", () => {
         expect(query.sql).toContain('"items"."title" ilike');
         expect(query.params).toContain("%50\\%\\_off\\\\deal%");
         expect(query.params).toContain("sale\\_100\\%%");
+        expect(query.sql).toContain('"items"."priority" is null');
         // Date column receives a Date (mapped to ISO string by PgTimestamp.mapToDriverValue), bigint epoch ms column gets epoch ms number
         expect(query.params).toContain("2026-01-01T00:00:00.000Z");
         expect(query.params).toContain(Date.parse("2026-06-01T00:00:00.000Z"));
@@ -446,6 +450,7 @@ describe("@tx-agent-kit/query", () => {
           {
             filters: {
               title: { contains: "Alpha_100%\\X", startsWith: "Pre_" },
+              priority: { isNull: false },
               status: { in: [] },
             },
           },
@@ -460,6 +465,7 @@ describe("@tx-agent-kit/query", () => {
         expect(query.params).toContain("\\");
         // Empty `in` compiles safely to `1 = 0` instead of invalid SQL `IN ()`
         expect(query.sql).toContain("1 = 0");
+        expect(query.sql).toContain('"items"."priority" is not null');
       }),
     );
 
@@ -665,6 +671,43 @@ describe("@tx-agent-kit/query", () => {
       }),
     );
 
+    it.effect("leads back from a page whose rows are gone", () =>
+      Effect.gen(function* () {
+        const input = { limit: 2, sortBy: "score", sortOrder: "asc" } as const;
+        const rows = [
+          { id: "1", score: 10 },
+          { id: "2", score: 20 },
+          { id: "3", score: 30 },
+        ];
+        const first = (yield* compileListQuery(itemsQuery, input, pgMapping("t1"))).finalize(rows);
+
+        // Row 3 was deleted after page 1 was read.
+        const forward = yield* compileListQuery(
+          itemsQuery,
+          { ...input, cursor: present(first.nextCursor) },
+          pgMapping("t1"),
+        );
+        const emptyEnd = forward.finalize([]);
+        expect(emptyEnd.nextCursor).toBeNull();
+        const back = yield* compileListQuery(
+          itemsQuery,
+          { ...input, cursor: present(emptyEnd.prevCursor) },
+          pgMapping("t1"),
+        );
+        expect(back.direction).toBe("backward");
+
+        // Every row before the cursor is gone too.
+        const emptyStart = back.finalize([]);
+        expect(emptyStart.prevCursor).toBeNull();
+        const again = yield* compileListQuery(
+          itemsQuery,
+          { ...input, cursor: present(emptyStart.nextCursor) },
+          pgMapping("t1"),
+        );
+        expect(again.direction).toBe("forward");
+      }),
+    );
+
     it.effect("compiles afterId and beforeId direct key seek", () =>
       Effect.gen(function* () {
         const afterQ = yield* compileListQuery(
@@ -738,8 +781,15 @@ describe("@tx-agent-kit/query", () => {
     );
   });
 
-  describe("URL search params round-trip and Effect schemas", () => {
-    it.effect("round-trips complex query input through toSearchParams and fromSearchParams", () =>
+  describe("query strings", () => {
+    // An HTTP endpoint reads its query string through the same kind of codec, from text to values.
+    const query = Schema.toCodecStringTree(itemsQuery.QuerySchema);
+    const strict = { onExcessProperty: "error" } as const;
+    const decode = Schema.decodeUnknownEffect(query, strict);
+    const reasonFor = (fields: Record<string, string | string[]>) =>
+      Effect.flip(decode(fields)).pipe(Effect.map((error) => error.message));
+
+    it.effect("sends and reads every input a list takes", () =>
       Effect.gen(function* () {
         const input: ListQueryInput<typeof itemsQuery> = {
           limit: 15,
@@ -754,103 +804,99 @@ describe("@tx-agent-kit/query", () => {
             title: { contains: "hello", in: ["a,b", "c"] },
             score: { gte: 5, lte: 99, in: [10, 20] },
             featured: { eq: false },
+            priority: { isNull: true },
             status: { eq: "open", in: ["open", "done"] },
             createdAt: { gt: "2026-01-01T00:00:00.000Z" },
           },
         };
 
-        const params = itemsQuery.toSearchParams(input);
-        const parsedFromParams = yield* itemsQuery.fromSearchParams(params);
-        expect(parsedFromParams).toEqual(input);
-
-        const parsedFromString = yield* itemsQuery.fromSearchParams(
-          `?${params.toString()}`,
-        );
-        expect(parsedFromString).toEqual(input);
+        const fields = yield* Schema.encodeEffect(query, strict)(input);
+        expect(fields).toEqual({
+          limit: "15",
+          sortBy: "score",
+          sortOrder: "asc",
+          sorts: "priority:desc,createdAt:asc",
+          includeTotal: "true",
+          "filter.title.contains": "hello",
+          "filter.title.in": ["a,b", "c"],
+          "filter.score.gte": "5",
+          "filter.score.lte": "99",
+          "filter.score.in": ["10", "20"],
+          "filter.featured.eq": "false",
+          "filter.priority.isNull": "true",
+          "filter.status.eq": "open",
+          "filter.status.in": ["open", "done"],
+          "filter.createdAt.gt": "2026-01-01T00:00:00.000Z",
+        });
+        expect(yield* decode(fields)).toEqual(input);
+        expect(yield* decode({})).toEqual({});
       }),
     );
 
-    it.effect("rejects malformed URL search params with typed QueryError", () =>
+    it.effect("leaves out what the caller left undefined", () =>
       Effect.gen(function* () {
-        const badSort = yield* Effect.flip(
-          itemsQuery.fromSearchParams("sortBy=unknown"),
-        );
-        expect(badSort.code).toBe("INVALID_SORT");
-
-        const badEnum = yield* Effect.flip(
-          itemsQuery.fromSearchParams("filter.status.eq=archived"),
-        );
-        expect(badEnum.code).toBe("INVALID_FILTER");
-
-        const badNumber = yield* Effect.flip(
-          itemsQuery.fromSearchParams("filter.score.gte=NaN"),
-        );
-        expect(badNumber.code).toBe("INVALID_FILTER");
-
-        const badOffset = yield* Effect.flip(
-          itemsQuery.fromSearchParams("offset=99999"),
-        );
-        expect(badOffset.code).toBe("OFFSET_TOO_LARGE");
-
-        const conflict = yield* Effect.flip(
-          itemsQuery.fromSearchParams("cursor=abc&offset=10"),
-        );
-        expect(conflict.code).toBe("CONFLICTING_PAGINATION");
-
-        // Prototype-chain filter names must be rejected cleanly with INVALID_FILTER
-        for (const protoField of ["__proto__", "toString", "constructor", "valueOf"]) {
-          const protoErr = yield* Effect.flip(
-            itemsQuery.fromSearchParams(`filter.${protoField}.eq=1`),
-          );
-          expect(protoErr.code).toBe("INVALID_FILTER");
-        }
-
-        const compiledProtoErr = yield* Effect.flip(
-          compileListQuery(
-            itemsQuery,
-            {
-              filters: Object.fromEntries([["toString", { eq: "x" }]]),
-            },
-            pgMapping("t1"),
-          ),
-        );
-        expect(compiledProtoErr.code).toBe("INVALID_FILTER");
+        const input: ListQueryInput<typeof itemsQuery> = {
+          cursor: undefined,
+          filters: { status: undefined, title: { eq: "a", contains: undefined } },
+        };
+        expect(yield* Schema.encodeEffect(query, strict)(input)).toEqual({
+          "filter.title.eq": "a",
+        });
       }),
     );
 
-    it("provides defaultInput(), InputSchema, and PageSchema", () => {
-      expect(itemsQuery.defaultInput()).toEqual({
-        limit: 20,
-        sortBy: "createdAt",
-        sortOrder: "desc",
-      });
+    it.effect.each([
+      ["limit", "0"],
+      ["limit", "51"],
+      ["limit", "1.5"],
+      ["limit", ""],
+      ["offset", "501"],
+      ["sortBy", "unknown"],
+      ["sortOrder", "up"],
+      ["sorts", "title"],
+      ["sorts", "title:asc:desc"],
+      ["sorts", "password:asc"],
+      ["sorts", "id:asc,title:asc,score:asc,priority:asc,createdAt:asc"],
+      ["includeTotal", "maybe"],
+      ["filter.status.eq", "archived"],
+      ["filter.status.contains", "open"],
+      ["filter.score.gte", "NaN"],
+      ["filter.score.gte", ""],
+      ["filter.featured.eq", "maybe"],
+      ["filter.priority.isNull", "maybe"],
+      ["filter.createdAt.gt", "yesterday"],
+      ["filter.password.eq", "x"],
+      ["filter.__proto__.eq", "x"],
+      ["filter.toString.eq", "x"],
+      ["filter.constructor.eq", "x"],
+      ["filter.status", "open"],
+      ["status", "open"],
+    ])("names the parameter when %s=%s is wrong", ([name, value]) =>
+      Effect.gen(function* () {
+        expect(yield* reasonFor({ [name]: value })).toContain(name);
+      }),
+    );
 
-      const decodedInput = Schema.decodeUnknownSync(itemsQuery.InputSchema)({
-        limit: 10,
-        sortBy: "title",
-        sortOrder: "asc",
-        filters: {
-          status: { eq: "done" },
-          score: { gte: 1 },
-        },
-      });
-      expect(decodedInput.limit).toBe(10);
-      expect(decodedInput.filters?.status?.eq).toBe("done");
-
-      const itemSchema = Schema.Struct({ id: Schema.String, title: Schema.String });
-      const pageSchema = itemsQuery.PageSchema(itemSchema);
-      const decodedPage = Schema.decodeUnknownSync(pageSchema)({
-        items: [{ id: "1", title: "First" }],
-        nextCursor: "tok",
-        prevCursor: null,
-        hasMore: true,
-        total: 42,
-        limit: 10,
-      });
-      expect(decodedPage.items).toHaveLength(1);
-      expect(decodedPage.total).toBe(42);
-    });
+    it.effect("rejects a value list longer than the database query allows", () =>
+      Effect.gen(function* () {
+        const tooMany = Array.from({ length: 101 }, (_, index) => String(index));
+        expect(yield* reasonFor({ "filter.score.in": tooMany })).toContain("filter.score.in");
+      }),
+    );
   });
+
+  it.effect("rejects a filter named after an inherited object property", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        compileListQuery(
+          itemsQuery,
+          { filters: Object.fromEntries([["toString", { eq: "x" }]]) },
+          pgMapping("t1"),
+        ),
+      );
+      expect(error.code).toBe("INVALID_FILTER");
+    }),
+  );
 
   it("selects only the columns a record shows", () => {
     const Item = Schema.Struct({ title: Schema.String, id: Schema.String });
@@ -1203,4 +1249,25 @@ describe("@tx-agent-kit/query", () => {
       }),
     );
   });
+});
+
+it("reads every page of a list, from the first to the one without a next cursor", async () => {
+  const pages = [
+    { items: [1, 2], nextCursor: "second" },
+    { items: [3, 4], nextCursor: "third" },
+    { items: [5], nextCursor: null },
+  ];
+  const asked: { limit: number; cursor?: string }[] = [];
+  const rows = await Effect.runPromise(
+    readEveryPage((paging) => {
+      asked.push(paging);
+      return Effect.succeed(pages[asked.length - 1]);
+    }),
+  );
+  expect(rows).toEqual([1, 2, 3, 4, 5]);
+  expect(asked).toEqual([
+    { limit: 100 },
+    { limit: 100, cursor: "second" },
+    { limit: 100, cursor: "third" },
+  ]);
 });

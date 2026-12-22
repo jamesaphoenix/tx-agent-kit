@@ -1,9 +1,12 @@
 import {
   CommitCredits,
   CreditAccountSchema,
+  CreditBalanceSchema,
+  CreditLedgerListQuery,
   LedgerEntrySchema,
   ReservationSchema,
   ReserveCredits,
+  UsageRecordListQuery,
   UsageRecordSchema,
 } from "@domains/credits/api";
 import { Schema } from "effect";
@@ -28,7 +31,7 @@ export const getCreditAccount = contract("GET", {
   access: "member",
   effects: READ,
   params: tenantParams,
-  output: CreditAccountSchema,
+  output: CreditBalanceSchema,
 });
 
 export const getCreditLedger = listContract({
@@ -39,7 +42,8 @@ export const getCreditLedger = listContract({
   access: "member",
   effects: READ,
   params: tenantParams,
-  output: Schema.Array(LedgerEntrySchema),
+  query: CreditLedgerListQuery,
+  item: LedgerEntrySchema,
 });
 
 export const getUsage = listContract({
@@ -50,7 +54,8 @@ export const getUsage = listContract({
   access: "member",
   effects: READ,
   params: tenantParams,
-  output: Schema.Array(UsageRecordSchema),
+  query: UsageRecordListQuery,
+  item: UsageRecordSchema,
 });
 
 export const reserveCredits = bodyContract("POST", {

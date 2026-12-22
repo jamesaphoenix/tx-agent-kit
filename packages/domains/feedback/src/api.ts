@@ -47,6 +47,13 @@ export const FeedbackListQuery = defineListQuery({
   },
 });
 
+export const FeedbackCommentListQuery = defineListQuery({
+  name: "feedback.comments",
+  defaultSort: { field: "createdAt", order: "asc" },
+  sortable: ["createdAt", "id"],
+  filters: { userId: Filter.text() },
+});
+
 export const FeedbackErrors = AppHttpErrors;
 
 // ---------------------------------------------------------------------------

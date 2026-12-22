@@ -1,11 +1,10 @@
-import { FeedbackHubService, FeedbackListQuery, FeedbackService } from "@domains/feedback";
+import { FeedbackHubService, FeedbackService } from "@domains/feedback";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inControl, type ApplicationContext } from "../../platform/context";
 import { getEmailFeedbackSessionByToken, submitEmailFeedbackByToken } from "../../workflows/feedback-hub";
 import { implement } from "../../platform/operation";
 import { isSystemAdmin, signedIn, systemAdminOnly } from "../../platform/access";
-import { listItems } from "../../platform/list";
 import * as contract from "./contract";
 
 const feedback = <A>(
@@ -20,9 +19,11 @@ const feedbackHub = <A>(
 
 export const feedbackPublicOperations = {
   listFeedback: implement(contract.listFeedback, (c, i) =>
-    feedback(c, (s) => listItems(i, FeedbackListQuery, s.listPage)),
+    feedback(c, (s) => s.listPage(i)),
   ),
-  listFeedbackComments: implement(contract.listFeedbackComments, (c, i) => feedback(c, (s) => s.comments(i.id))),
+  listFeedbackComments: implement(contract.listFeedbackComments, (c, i) =>
+    feedback(c, (s) => s.commentsPage(i.id, i)),
+  ),
   getEmailFeedbackSession: implement(contract.getEmailFeedbackSession, (c, i) =>
     getEmailFeedbackSessionByToken(c.env, i.token),
   ),

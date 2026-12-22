@@ -125,8 +125,8 @@ it("takes a job from its request to its bill, through the worker and Temporal", 
       Effect.gen(function* () {
         const job = yield* NativeJobs.use((jobs) => jobs.get(jobId));
         const { balance } = yield* Credits.use((credits) => credits.account());
-        const usage = yield* Credits.use((credits) => credits.usage());
-        return { status: job.status, balance, charges: usage.length };
+        const usage = yield* Credits.use((credits) => credits.usagePage());
+        return { status: job.status, balance, charges: usage.items.length };
       }),
     );
   const { dispatched, deliver } = temporal(tenantId);

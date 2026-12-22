@@ -152,9 +152,17 @@ function makeFakeControlDb(store: FakeFeedbackStore) {
     }
   };
 
+  // The feedback hub joins each row with the user who sent it.
+  const withProfile = (row: object) => ({
+    ...row,
+    row,
+    profile: store.users.find(({ id }) => "userId" in row && id === row.userId) ?? null,
+  });
+
   const makeSelectChain = (tableName: string) => {
-    const promise = Promise.resolve(getTableRows(tableName));
+    const promise = Promise.resolve(getTableRows(tableName).map(withProfile));
     const chain = Object.assign(promise, {
+      leftJoin: () => chain,
       where: () => chain,
       orderBy: () => chain,
       limit: () => chain,

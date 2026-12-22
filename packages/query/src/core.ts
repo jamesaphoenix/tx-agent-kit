@@ -1,5 +1,5 @@
-import { Effect, Schema, Struct } from "effect";
-import { isReadonlyArray } from "./narrow";
+import { Effect, Schema, SchemaTransformation, Struct } from "effect";
+import { isJsonObject, isReadonlyArray } from "./narrow";
 import type {} from "effect/http-api";
 
 export const MAX_FILTER_IN_ITEMS = 100;
@@ -149,6 +149,11 @@ export const BooleanFilterSchema = Schema.Struct({
   eq: Schema.optional(Schema.Boolean),
 });
 
+/** For a column that can be empty: `isNull: true` finds the rows without a value. */
+export const NullableFilterSchema = Schema.Struct({
+  isNull: Schema.optional(Schema.Boolean),
+});
+
 export const DateFilterSchema = Schema.Struct({
   eq: Schema.optional(IsoDateStringSchema),
   gt: Schema.optional(IsoDateStringSchema),
@@ -188,6 +193,11 @@ export interface BooleanFilterSpec {
   readonly schema: typeof BooleanFilterSchema;
 }
 
+export interface NullableFilterSpec {
+  readonly kind: "nullable";
+  readonly schema: typeof NullableFilterSchema;
+}
+
 export interface EnumFilterSpec<
   Values extends readonly [string, ...string[]] = readonly [string, ...string[]],
 > {
@@ -205,6 +215,7 @@ export type FilterFieldSpec =
   | TextFilterSpec
   | NumberFilterSpec
   | BooleanFilterSpec
+  | NullableFilterSpec
   | EnumFilterSpec<readonly [string, ...string[]]>
   | DateFilterSpec;
 
@@ -230,6 +241,10 @@ export const Filter = {
   boolean: (): BooleanFilterSpec => ({
     kind: "boolean",
     schema: BooleanFilterSchema,
+  }),
+  nullable: (): NullableFilterSpec => ({
+    kind: "nullable",
+    schema: NullableFilterSchema,
   }),
   enum: <const Values extends readonly [string, ...string[]]>(
     values: Values,
@@ -550,23 +565,8 @@ export interface ListQueryDefinition<
     >;
     readonly includeTotal: Schema.optional<Schema.Boolean>;
   }>;
-  readonly PageSchema: typeof makePageSchema;
-  readonly encodeCursor: (payload: CursorPayloadInput) => string;
-  readonly decodeCursor: (
-    token: string,
-    expectedScopeHash: string,
-  ) => Effect.Effect<CursorPayload, QueryError>;
-  readonly toSearchParams: (
-    input: ListQueryInputShape<SortKey, TFilters>,
-  ) => URLSearchParams;
-  readonly fromSearchParams: (
-    params: URLSearchParams | string,
-  ) => Effect.Effect<ListQueryInputShape<SortKey, TFilters>, QueryError>;
-  readonly defaultInput: () => {
-    readonly limit: number;
-    readonly sortBy: SortKey;
-    readonly sortOrder: SortDirection;
-  };
+  /** The same input as query string fields, such as `limit=5&filter.status.eq=open`. */
+  readonly QuerySchema: Schema.Codec<ListQueryInputShape<SortKey, TFilters>, QueryFields>;
 }
 
 export type ListQueryInput<Def> =
@@ -620,23 +620,83 @@ export function canonicalizeFilters(
   return result;
 }
 
-function parseStrictInt(raw: string): number | undefined {
-  if (!/^-?\d+$/.test(raw)) return undefined;
-  const parsed = Number(raw);
-  return Number.isSafeInteger(parsed) ? parsed : undefined;
+/** Fields by name, either as JSON or as a query string holds them. One left out may be undefined. */
+export interface QueryFields {
+  readonly [name: string]: Schema.Json | QueryFields | undefined;
+}
+const QueryFields: Schema.Codec<QueryFields> = Schema.Record(
+  Schema.String,
+  Schema.UndefinedOr(Schema.Union([Schema.Json, Schema.suspend(() => QueryFields)])),
+);
+
+const entriesOf = (value: QueryFields[string]) =>
+  typeof value === "object" && value !== null && !isReadonlyArray(value)
+    ? Object.entries(value)
+    : [];
+
+/**
+ * A list input as query string fields: `filters` becomes `filter.<field>.<op>` and `sorts` becomes
+ * `<field>:<order>,...`. Everything else keeps its name and value.
+ */
+export function toQueryFields({ filters, sorts, ...input }: QueryFields): QueryFields {
+  const fields: Record<string, QueryFields[string]> = { ...input };
+  for (const [field, operations] of entriesOf(filters)) {
+    for (const [op, value] of entriesOf(operations)) {
+      fields[`filter.${field}.${op}`] = value;
+    }
+  }
+  if (sorts !== undefined) {
+    fields.sorts = isReadonlyArray(sorts)
+      ? sorts.map((sort) => (isJsonObject(sort) ? [sort.field, sort.order].join(":") : sort)).join(",")
+      : sorts;
+  }
+  return fields;
 }
 
-function parseStrictFinite(raw: string): number | undefined {
-  if (raw.trim() === "") return undefined;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) ? parsed : undefined;
+const FILTER_PARAMETER = /^filter\.([^.]+)\.([^.]+)$/;
+
+/** Undoes `toQueryFields`. The caller checks the result, such as whether a sort field exists. */
+function fromQueryFields(fields: QueryFields): QueryFields {
+  const input: Record<string, QueryFields[string]> = {};
+  const filters: Record<string, QueryFields> = {};
+  for (const [name, value] of Object.entries(fields)) {
+    if (value === undefined) continue;
+    const [, field, op] = FILTER_PARAMETER.exec(name) ?? [];
+    if (field !== undefined && op !== undefined) {
+      filters[field] = { ...ownValue(filters, field), [op]: value };
+    } else if (name === "sorts" && typeof value === "string") {
+      input.sorts = value.split(",").map((sort) => {
+        const [sortField, ...order] = sort.split(":");
+        return { field: sortField, order: order.join(":") };
+      });
+    } else {
+      input[name] = value;
+    }
+  }
+  return Object.keys(filters).length > 0 ? { ...input, filters } : input;
 }
 
-function parseStrictBoolean(raw: string): boolean | undefined {
-  if (raw === "true" || raw === "1") return true;
-  if (raw === "false" || raw === "0") return false;
-  return undefined;
-}
+/** Reads a list from its first page to its last, for the few places that need every row. */
+export const readEveryPage = <Item, E, R>(
+  readPage: (paging: {
+    readonly limit: number;
+    readonly cursor?: string;
+  }) => Effect.Effect<
+    { readonly items: readonly Item[]; readonly nextCursor: string | null },
+    E,
+    R
+  >,
+): Effect.Effect<readonly Item[], E, R> =>
+  Effect.gen(function* () {
+    const paging = { limit: DEFAULT_MAX_LIMIT };
+    let page = yield* readPage(paging);
+    const items = [...page.items];
+    while (page.nextCursor !== null) {
+      page = yield* readPage({ ...paging, cursor: page.nextCursor });
+      items.push(...page.items);
+    }
+    return items;
+  });
 
 export function defineListQuery<
   const SortKey extends string,
@@ -677,409 +737,24 @@ export function defineListQuery<
     includeTotal: Schema.optional(Schema.Boolean),
   });
 
-  const toSearchParams = (
-    input: ListQueryInputShape<SortKey, TFilters>,
-  ): URLSearchParams => {
-    const params = new URLSearchParams();
-    if (input.limit !== undefined) params.set("limit", String(input.limit));
-    if (input.cursor !== undefined) params.set("cursor", input.cursor);
-    if (input.afterId !== undefined) params.set("afterId", input.afterId);
-    if (input.beforeId !== undefined) params.set("beforeId", input.beforeId);
-    if (input.offset !== undefined) params.set("offset", String(input.offset));
-    if (input.sortBy !== undefined) params.set("sortBy", input.sortBy);
-    if (input.sortOrder !== undefined) params.set("sortOrder", input.sortOrder);
-    if (input.sorts !== undefined && input.sorts.length > 0) {
-      params.set(
-        "sorts",
-        input.sorts.map((s) => `${s.field}:${s.order}`).join(","),
-      );
-    }
-    if (input.includeTotal !== undefined) {
-      params.set("includeTotal", input.includeTotal ? "true" : "false");
-    }
-    if (input.filters !== undefined) {
-      const filters: FilterInput = input.filters;
-      const filterKeys = Object.keys(spec.filters).sort();
-      for (const field of filterKeys) {
-        if (!Object.hasOwn(filters, field)) continue;
-        const value = filters[field];
-        if (!value) continue;
-        const opEntries = Object.entries(value).sort(([a], [b]) =>
-          a < b ? -1 : a > b ? 1 : 0,
-        );
-        for (const [op, opVal] of opEntries) {
-          if (opVal === undefined) continue;
-          const paramKey = `filter.${field}.${op}`;
-          if (Array.isArray(opVal)) {
-            for (const item of opVal) {
-              params.append(paramKey, String(item));
-            }
-          } else {
-            params.set(paramKey, String(opVal));
-          }
-        }
-      }
-    }
-    return params;
-  };
-
-  const fromSearchParams = (
-    rawParams: URLSearchParams | string,
-  ): Effect.Effect<ListQueryInputShape<SortKey, TFilters>, QueryError> =>
-    Effect.gen(function* () {
-      const params =
-        typeof rawParams === "string"
-          ? new URLSearchParams(rawParams)
-          : rawParams;
-
-      let limit: number | undefined;
-      const rawLimit = params.get("limit");
-      if (rawLimit !== null) {
-        const parsed = parseStrictInt(rawLimit);
-        if (parsed === undefined || parsed < 1 || parsed > maxLimit) {
-          return yield* new QueryError({
-            code: "INVALID_LIMIT",
-            message: `Limit must be an integer between 1 and ${maxLimit}`,
-          });
-        }
-        limit = parsed;
-      }
-
-      const rawCursor = params.get("cursor");
-      const cursor = rawCursor !== null ? rawCursor : undefined;
-      const rawAfterId = params.get("afterId");
-      const afterId = rawAfterId !== null ? rawAfterId : undefined;
-      const rawBeforeId = params.get("beforeId");
-      const beforeId = rawBeforeId !== null ? rawBeforeId : undefined;
-
-      let offset: number | undefined;
-      const rawOffset = params.get("offset");
-      if (rawOffset !== null) {
-        const parsed = parseStrictInt(rawOffset);
-        if (parsed === undefined || parsed < 0 || parsed > maxOffset) {
-          return yield* new QueryError({
-            code: "OFFSET_TOO_LARGE",
-            message: `Offset must be an integer between 0 and ${maxOffset}`,
-          });
-        }
-        offset = parsed;
-      }
-
-      const hasCursor = cursor !== undefined;
-      const hasOffset = offset !== undefined;
-      const hasAfterId = afterId !== undefined;
-      const hasBeforeId = beforeId !== undefined;
-      if (
-        (hasCursor && hasOffset) ||
-        (hasCursor && (hasAfterId || hasBeforeId)) ||
-        (hasAfterId && hasBeforeId) ||
-        (hasOffset && (hasAfterId || hasBeforeId))
-      ) {
-        return yield* new QueryError({
-          code: "CONFLICTING_PAGINATION",
-          message:
-            "Cannot combine cursor, offset, afterId, and beforeId pagination parameters",
-        });
-      }
-
-      let sortBy: SortKey | undefined;
-      const rawSortBy = params.get("sortBy");
-      if (rawSortBy !== null) {
-        sortBy = findOneOf(sortableList, rawSortBy);
-        if (sortBy === undefined) {
-          return yield* new QueryError({
-            code: "INVALID_SORT",
-            message: `Field "${rawSortBy}" is not sortable`,
-          });
-        }
-      }
-
-      let sortOrder: SortDirection | undefined;
-      const rawSortOrder = params.get("sortOrder");
-      if (rawSortOrder !== null) {
-        if (rawSortOrder !== "asc" && rawSortOrder !== "desc") {
-          return yield* new QueryError({
-            code: "INVALID_SORT",
-            message: `Sort order "${rawSortOrder}" must be "asc" or "desc"`,
-          });
-        }
-        sortOrder = rawSortOrder;
-      }
-
-      let sorts: Array<SortSpec<SortKey>> | undefined;
-      const rawSorts = params.get("sorts");
-      if (rawSorts !== null && rawSorts.length > 0) {
-        const parts = rawSorts.split(",");
-        if (parts.length > MAX_SORTS) {
-          return yield* new QueryError({
-            code: "INVALID_SORT",
-            message: `At most ${MAX_SORTS} sort fields are allowed`,
-          });
-        }
-        const parsedSorts: Array<SortSpec<SortKey>> = [];
-        for (const part of parts) {
-          const colonIdx = part.indexOf(":");
-          if (colonIdx <= 0 || colonIdx !== part.lastIndexOf(":")) {
-            return yield* new QueryError({
-              code: "INVALID_SORT",
-              message: `Invalid sort entry "${part}", expected "field:asc" or "field:desc"`,
-            });
-          }
-          const rawField = part.slice(0, colonIdx);
-          const field = findOneOf(sortableList, rawField);
-          const order = part.slice(colonIdx + 1);
-          if (field === undefined) {
-            return yield* new QueryError({
-              code: "INVALID_SORT",
-              message: `Field "${rawField}" is not sortable`,
-            });
-          }
-          if (order !== "asc" && order !== "desc") {
-            return yield* new QueryError({
-              code: "INVALID_SORT",
-              message: `Sort order "${order}" must be "asc" or "desc"`,
-            });
-          }
-          parsedSorts.push({ field, order });
-        }
-        sorts = parsedSorts;
-      }
-
-      let includeTotal: boolean | undefined;
-      const rawIncludeTotal = params.get("includeTotal");
-      if (rawIncludeTotal !== null) {
-        const parsed = parseStrictBoolean(rawIncludeTotal);
-        if (parsed === undefined) {
-          return yield* new QueryError({
-            code: "INVALID_FILTER",
-            message: `includeTotal "${rawIncludeTotal}" must be a boolean`,
-          });
-        }
-        includeTotal = parsed;
-      }
-
-      const rawFilterGroups = new Map<string, Map<string, Array<string>>>();
-      for (const [paramKey, paramValue] of params.entries()) {
-        if (!paramKey.startsWith("filter.")) continue;
-        const rest = paramKey.slice("filter.".length);
-        const dotIdx = rest.indexOf(".");
-        if (dotIdx <= 0 || dotIdx === rest.length - 1) {
-          return yield* new QueryError({
-            code: "INVALID_FILTER",
-            message: `Invalid filter parameter "${paramKey}"`,
-          });
-        }
-        const field = rest.slice(0, dotIdx);
-        const op = rest.slice(dotIdx + 1);
-        if (!Object.hasOwn(spec.filters, field)) {
-          return yield* new QueryError({
-            code: "INVALID_FILTER",
-            message: `Filter field "${field}" is not supported`,
-          });
-        }
-        let opMap = rawFilterGroups.get(field);
-        if (!opMap) {
-          opMap = new Map<string, Array<string>>();
-          rawFilterGroups.set(field, opMap);
-        }
-        let values = opMap.get(op);
-        if (!values) {
-          values = [];
-          opMap.set(op, values);
-        }
-        values.push(paramValue);
-      }
-
-      let parsedFilters: Record<string, Record<string, ScopeJson>> | undefined;
-      if (rawFilterGroups.size > 0) {
-        parsedFilters = {};
-        for (const [field, opMap] of rawFilterGroups.entries()) {
-          if (!Object.hasOwn(spec.filters, field)) {
-            return yield* new QueryError({
-              code: "INVALID_FILTER",
-              message: `Filter field "${field}" is not supported`,
-            });
-          }
-          const fieldSpec: FilterFieldSpec = spec.filters[field];
-          const fieldObj: Record<string, ScopeJson> = {};
-          for (const [op, rawValues] of opMap.entries()) {
-            const first = rawValues[0];
-            if (fieldSpec.kind === "text") {
-              if (op === "eq" || op === "contains" || op === "startsWith") {
-                setOwnProperty(fieldObj, op, first);
-              } else if (op === "in") {
-                if (rawValues.length > MAX_FILTER_IN_ITEMS) {
-                  return yield* new QueryError({
-                    code: "INVALID_FILTER",
-                    message: `Filter "${field}.in" exceeds maximum of ${MAX_FILTER_IN_ITEMS} items`,
-                  });
-                }
-                setOwnProperty(fieldObj, "in", rawValues);
-              } else {
-                return yield* new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Operator "${op}" is not valid for text filter "${field}"`,
-                });
-              }
-            } else if (fieldSpec.kind === "number") {
-              if (
-                op === "eq" ||
-                op === "gt" ||
-                op === "gte" ||
-                op === "lt" ||
-                op === "lte"
-              ) {
-                const n = parseStrictFinite(first);
-                if (n === undefined) {
-                  return yield* new QueryError({
-                    code: "INVALID_FILTER",
-                    message: `Filter "${field}.${op}" requires a finite number`,
-                  });
-                }
-                setOwnProperty(fieldObj, op, n);
-              } else if (op === "in") {
-                if (rawValues.length > MAX_FILTER_IN_ITEMS) {
-                  return yield* new QueryError({
-                    code: "INVALID_FILTER",
-                    message: `Filter "${field}.in" exceeds maximum of ${MAX_FILTER_IN_ITEMS} items`,
-                  });
-                }
-                const nums: Array<number> = [];
-                for (const item of rawValues) {
-                  const n = parseStrictFinite(item);
-                  if (n === undefined) {
-                    return yield* new QueryError({
-                      code: "INVALID_FILTER",
-                      message: `Filter "${field}.in" contains a non-finite number`,
-                    });
-                  }
-                  nums.push(n);
-                }
-                setOwnProperty(fieldObj, "in", nums);
-              } else {
-                return yield* new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Operator "${op}" is not valid for number filter "${field}"`,
-                });
-              }
-            } else if (fieldSpec.kind === "boolean") {
-              if (op === "eq") {
-                const b = parseStrictBoolean(first);
-                if (b === undefined) {
-                  return yield* new QueryError({
-                    code: "INVALID_FILTER",
-                    message: `Filter "${field}.eq" requires a boolean`,
-                  });
-                }
-                setOwnProperty(fieldObj, "eq", b);
-              } else {
-                return yield* new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Operator "${op}" is not valid for boolean filter "${field}"`,
-                });
-              }
-            } else if (fieldSpec.kind === "enum") {
-              const allowed = new Set<string>(fieldSpec.values);
-              if (op === "eq") {
-                if (!allowed.has(first)) {
-                  return yield* new QueryError({
-                    code: "INVALID_FILTER",
-                    message: `Filter "${field}.eq" value "${first}" is not allowed`,
-                  });
-                }
-                setOwnProperty(fieldObj, "eq", first);
-              } else if (op === "in") {
-                if (rawValues.length > MAX_FILTER_IN_ITEMS) {
-                  return yield* new QueryError({
-                    code: "INVALID_FILTER",
-                    message: `Filter "${field}.in" exceeds maximum of ${MAX_FILTER_IN_ITEMS} items`,
-                  });
-                }
-                for (const item of rawValues) {
-                  if (!allowed.has(item)) {
-                    return yield* new QueryError({
-                      code: "INVALID_FILTER",
-                      message: `Filter "${field}.in" value "${item}" is not allowed`,
-                    });
-                  }
-                }
-                setOwnProperty(fieldObj, "in", rawValues);
-              } else {
-                return yield* new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Operator "${op}" is not valid for enum filter "${field}"`,
-                });
-              }
-            } else if (fieldSpec.kind === "date") {
-              if (
-                op === "eq" ||
-                op === "gt" ||
-                op === "gte" ||
-                op === "lt" ||
-                op === "lte"
-              ) {
-                if (!isValidIsoDateString(first)) {
-                  return yield* new QueryError({
-                    code: "INVALID_FILTER",
-                    message: `Filter "${field}.${op}" requires a valid ISO 8601 date string`,
-                  });
-                }
-                setOwnProperty(fieldObj, op, first);
-              } else {
-                return yield* new QueryError({
-                  code: "INVALID_FILTER",
-                  message: `Operator "${op}" is not valid for date filter "${field}"`,
-                });
-              }
-            } else {
-              return yield* new QueryError({
-                code: "INVALID_FILTER",
-                message: `Filter field "${field}" is not supported`,
-              });
-            }
-          }
-          setOwnProperty(parsedFilters, field, fieldObj);
-        }
-      }
-
-      const result: {
-        limit?: number;
-        cursor?: string;
-        afterId?: string;
-        beforeId?: string;
-        offset?: number;
-        sortBy?: SortKey;
-        sortOrder?: SortDirection;
-        sorts?: ReadonlyArray<SortSpec<SortKey>>;
-        filters?: FilterValues<TFilters>;
-        includeTotal?: boolean;
-      } = {};
-      if (limit !== undefined) result.limit = limit;
-      if (cursor !== undefined) result.cursor = cursor;
-      if (afterId !== undefined) result.afterId = afterId;
-      if (beforeId !== undefined) result.beforeId = beforeId;
-      if (offset !== undefined) result.offset = offset;
-      if (sortBy !== undefined) result.sortBy = sortBy;
-      if (sortOrder !== undefined) result.sortOrder = sortOrder;
-      if (sorts !== undefined) result.sorts = sorts;
-      if (parsedFilters !== undefined) {
-        // The checks above already enforce every rule in filtersSchema; decoding
-        // proves the typed shape rather than asserting it.
-        result.filters = yield* Schema.decodeUnknownEffect(filtersSchema)(
-          parsedFilters,
-        ).pipe(
-          Effect.mapError(
-            () =>
-              new QueryError({
-                code: "INVALID_FILTER",
-                message: "Filter parameters are invalid",
-              }),
-          ),
-        );
-      }
-      if (includeTotal !== undefined) result.includeTotal = includeTotal;
-      return result;
-    });
+  const { sorts: _sorts, filters: _filters, ...paging } = InputSchema.fields;
+  const QuerySchema = Schema.Struct({
+    ...paging,
+    sorts: Schema.optional(
+      Schema.String.annotate({ description: "field:asc or field:desc, separated by commas" }),
+    ),
+    ...Object.fromEntries(
+      Object.entries(spec.filters).flatMap(([field, { schema }]) =>
+        Object.entries(schema.fields).map(([op, value]) => [`filter.${field}.${op}`, value]),
+      ),
+    ),
+  }).pipe(
+    Schema.decodeTo(
+      QueryFields,
+      SchemaTransformation.transform({ decode: fromQueryFields, encode: toQueryFields }),
+    ),
+    Schema.decodeTo(InputSchema),
+  );
 
   return {
     name: spec.name,
@@ -1090,15 +765,6 @@ export function defineListQuery<
     sortable: sortableList,
     filters: spec.filters,
     InputSchema,
-    PageSchema: makePageSchema,
-    encodeCursor,
-    decodeCursor,
-    toSearchParams,
-    fromSearchParams,
-    defaultInput: () => ({
-      limit: defaultLimit,
-      sortBy: spec.defaultSort.field,
-      sortOrder: spec.defaultSort.order,
-    }),
+    QuerySchema,
   };
 }

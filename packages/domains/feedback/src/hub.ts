@@ -396,30 +396,18 @@ export class FeedbackHubService extends Context.Service<FeedbackHubService>()(
         getRankings: (input: FeedbackHubRankingsInput) =>
           Effect.gen(function* () {
             const since = input.since ?? "all";
-            const threshold = sinceThresholdMs(since);
+            const from = sinceThresholdMs(since) ?? 0;
             const rows = yield* attempt(() =>
-              threshold !== null
-                ? db
-                    .select({
-                      surface: feedbackRatings.surface,
-                      targetKey: feedbackRatings.targetKey,
-                      rating: feedbackRatings.rating,
-                      reasonTag: feedbackRatings.reasonTag,
-                      updatedAt: feedbackRatings.updatedAt,
-                    })
-                    .from(feedbackRatings)
-                    .where(gte(feedbackRatings.updatedAt, threshold))
-                    .limit(5000)
-                : db
-                    .select({
-                      surface: feedbackRatings.surface,
-                      targetKey: feedbackRatings.targetKey,
-                      rating: feedbackRatings.rating,
-                      reasonTag: feedbackRatings.reasonTag,
-                      updatedAt: feedbackRatings.updatedAt,
-                    })
-                    .from(feedbackRatings)
-                    .limit(5000),
+              db
+                .select({
+                  surface: feedbackRatings.surface,
+                  targetKey: feedbackRatings.targetKey,
+                  rating: feedbackRatings.rating,
+                  reasonTag: feedbackRatings.reasonTag,
+                  updatedAt: feedbackRatings.updatedAt,
+                })
+                .from(feedbackRatings)
+                .where(gte(feedbackRatings.updatedAt, from)),
             );
             return computeFeedbackRankings(rows, {
               app: input.app,

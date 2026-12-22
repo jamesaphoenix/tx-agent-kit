@@ -4,6 +4,7 @@ import { env } from "@tx-agent-kit/runtime/testing";
 import { Schema } from "effect";
 import { afterAll, assert, beforeAll, expect, it } from "vitest";
 import { startApiServer, type ApiServerHandle } from "../../api/src/server";
+import { signIn } from "../../api/src/testing";
 import { startMcpHttpServer, type McpHttpServerHandle } from "./node-http";
 
 const decodeRpc = Schema.decodeUnknownSync(
@@ -21,6 +22,15 @@ const decodeRpc = Schema.decodeUnknownSync(
   ),
 );
 const readRpc = async (response: Response) => decodeRpc(await response.text());
+const decodePage = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      items: Schema.Array(Schema.Struct({ title: Schema.String })),
+      nextCursor: Schema.NullOr(Schema.String),
+      limit: Schema.Int,
+    }),
+  ),
+);
 
 let apiServer: ApiServerHandle;
 let mcpServer: McpHttpServerHandle;
@@ -145,4 +155,50 @@ it("uses the live Node API and MCP servers for scope, authentication and tenant 
     app.execute("revokeApiKey", { tenantId: org.id, id: key.id }, actor),
   );
   expect((await call("tools/list", {}, key.key)).status).toBe(401);
+});
+
+it("returns a page from a list tool, and the next page for its cursor", async () => {
+  const { client, headers, tenantId } = await run(signIn(env));
+  for (const title of ["Tag 3", "Other", "Tag 1", "Tag 2"])
+    await run(
+      client.features.createFeature({ params: { tenantId }, payload: { title, description: "" } }),
+    );
+  const readPage = async (paging: JsonObject) => {
+    const response = await fetch(`${mcpServer.url}/mcp`, {
+      method: "POST",
+      headers: {
+        ...headers,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "features_listFeatures",
+          arguments: {
+            tenantId,
+            limit: 2,
+            sorts: "title:asc,id:asc",
+            "filter.title.contains": "Tag",
+            ...paging,
+          },
+        },
+      }),
+    });
+    return decodePage((await readRpc(response)).result?.content?.[0]?.text);
+  };
+
+  const first = await readPage({});
+  expect(first).toEqual({
+    items: [{ title: "Tag 1" }, { title: "Tag 2" }],
+    nextCursor: expect.any(String),
+    limit: 2,
+  });
+  expect(await readPage({ cursor: first.nextCursor })).toEqual({
+    items: [{ title: "Tag 3" }],
+    nextCursor: null,
+    limit: 2,
+  });
 });

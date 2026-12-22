@@ -3,7 +3,7 @@ import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { CommandFormView } from "@/components/shared/command-form";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { QueryView } from "@/components/shared/query-view";
+import { ListView, QueryView } from "@/components/shared/query-view";
 import { PageHeader, SectionCard } from "@/components/shared/section-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +26,7 @@ import {
   CancelNativeJobCommand,
   NativeBudgetQuery,
   NativeDeliveriesQuery,
+  NativeJobDetailQuery,
   NativeJobsQuery,
   ReconcileNativeUsageCommand,
   RejectNativeBudgetCommand,
@@ -33,6 +34,8 @@ import {
 } from "./queries";
 
 const NativeJobsMessage = UiSchema.TaggedEnum({
+  ChangedJobsPage: { cursor: Schema.String },
+  ChangedDeliveriesPage: { cursor: Schema.String },
   SelectedJob: { jobId: Schema.String },
   UpdatedBudgetAmount: { value: Schema.String },
   UpdatedActionId: { value: Schema.String },
@@ -64,6 +67,8 @@ export const NativeJobsPage = Html.component({
     initialJobId: Schema.optional(Schema.String),
   }),
   model: Schema.Struct({
+    jobsCursor: Schema.optional(Schema.String),
+    deliveriesCursor: Schema.optional(Schema.String),
     selectedJobId: Schema.NullOr(Schema.String),
     budgetAmount: Schema.String,
     actionId: Schema.String,
@@ -79,27 +84,42 @@ export const NativeJobsPage = Html.component({
   queries: {
     jobs: {
       query: NativeJobsQuery,
-      args: ({ props }) => ({ tenantId: props.tenantId }),
+      args: ({ props, model }) => ({
+        params: { tenantId: props.tenantId },
+        query: { cursor: model.jobsCursor },
+      }),
     },
-    budget: {
-      query: NativeBudgetQuery,
+    // Has its own query, because a selected or linked job can be on another page.
+    activeJob: {
+      query: NativeJobDetailQuery,
       args: ({ props, model, queries }) => {
         const list =
-          queries.jobs._tag === "Success" ? queries.jobs.value : [];
-        const activeId =
+          queries.jobs._tag === "Success" ? queries.jobs.value.items : [];
+        const id =
           model.selectedJobId ??
           props.initialJobId ??
           list.find((j) => j.billingMode === "metered")?.id ??
-          null;
-        const job = list.find((j) => j.id === activeId);
-        return activeId !== null && job?.billingMode === "metered"
-          ? { tenantId: props.tenantId, id: activeId }
-          : undefined;
+          list[0]?.id;
+        return id === undefined ? undefined : { tenantId: props.tenantId, id };
       },
+    },
+    budget: {
+      query: NativeBudgetQuery,
+      args: ({ props, queries }) =>
+        queries.activeJob?._tag === "Success" &&
+        queries.activeJob.value.billingMode === "metered"
+          ? { tenantId: props.tenantId, id: queries.activeJob.value.id }
+          : undefined,
     },
     deliveries: {
       query: NativeDeliveriesQuery,
-      args: ({ props }) => (props.admin ? { tenantId: props.tenantId } : undefined),
+      args: ({ props, model }) =>
+        props.admin
+          ? {
+              params: { tenantId: props.tenantId },
+              query: { cursor: model.deliveriesCursor },
+            }
+          : undefined,
     },
   },
 }).make({
@@ -115,6 +135,8 @@ export const NativeJobsPage = Html.component({
   head: () => [Head.title("Native jobs")],
   update: ($, message) =>
     NativeJobsMessage.match(message, {
+      ChangedJobsPage: ({ cursor }) => $.evolve({ jobsCursor: cursor }),
+      ChangedDeliveriesPage: ({ cursor }) => $.evolve({ deliveriesCursor: cursor }),
       SelectedJob: ({ jobId }) =>
         $.evolve({ selectedJobId: jobId, budgetAmount: "", error: "" }),
       UpdatedBudgetAmount: ({ value }) =>
@@ -256,15 +278,10 @@ export const NativeJobsPage = Html.component({
         ).evolve({ busy: false, error }),
     }),
   view: (h, model) => {
-    const jobsList =
-      h.queries.jobs._tag === "Success" ? h.queries.jobs.value : [];
-    const activeJobId =
-      model.selectedJobId ??
-      h.props.initialJobId ??
-      jobsList.find((j) => j.billingMode === "metered")?.id ??
-      jobsList[0]?.id ??
-      null;
-    const activeJob = jobsList.find((j) => j.id === activeJobId);
+    const activeJob =
+      h.queries.activeJob?._tag === "Success"
+        ? h.queries.activeJob.value
+        : undefined;
 
     return h.section.class("space-y-6 px-5 pb-8 md:px-7").children(
       PageHeader(h, {
@@ -285,17 +302,17 @@ export const NativeJobsPage = Html.component({
           description:
             "Select a job to inspect its metered budget, approval requests, and metered actions.",
         },
-        QueryView(h, h.queries.jobs, {
-          isEmpty: (rows) => rows.length === 0,
+        ListView(h, h.queries.jobs, {
           emptyTitle: "No native jobs yet",
           emptyDescription:
             "Rendering and agent-runtime jobs appear here once requested.",
+          onPage: (cursor) => NativeJobsMessage.ChangedJobsPage({ cursor }),
           render: (rows) =>
             h.div.class("grid gap-3 md:grid-cols-2").children(
               rows.map((job) =>
                 Card(h, {
                   class:
-                    job.id === activeJobId
+                    job.id === activeJob?.id
                       ? "gap-2 p-4 ring-2 ring-primary/40"
                       : "gap-2 p-4",
                 })
@@ -523,11 +540,11 @@ export const NativeJobsPage = Html.component({
               description:
                 "Outbox deliveries routed to rendering and agent-runtime workers.",
             },
-            QueryView(h, h.queries.deliveries, {
-              isEmpty: (rows) => rows.length === 0,
+            ListView(h, h.queries.deliveries, {
               emptyTitle: "No native deliveries",
               emptyDescription:
                 "Outbox deliveries targeting native consumers appear here.",
+              onPage: (cursor) => NativeJobsMessage.ChangedDeliveriesPage({ cursor }),
               render: (rows) =>
                 Table(h).children(
                   TableHeader(h).children(

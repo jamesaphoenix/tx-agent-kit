@@ -1,5 +1,5 @@
 import { Effect, Layer, Schema } from "effect";
-import { jsonResponse, parseBody } from "@/testing/responses";
+import { jsonResponse, pageResponse, parseBody } from "@/testing/responses";
 import { StripeService, type StripeServiceShape } from "./stripe-mount";
 
 export function StripeServiceTest(
@@ -37,6 +37,7 @@ export interface BillingTestState {
     frozen: boolean;
     spendCap: number | null;
     createdAt: number;
+    usedCredits: number;
   };
   creditLedger: Array<{
     id: string;
@@ -44,14 +45,6 @@ export interface BillingTestState {
     reference: string;
     amount: number;
     kind: "grant" | "reserve" | "settle" | "release" | "refund";
-    createdAt: number;
-  }>;
-  usage: Array<{
-    id: string;
-    tenantId: string;
-    reservationId: string;
-    operation: string;
-    amount: number;
     createdAt: number;
   }>;
   subscription: Array<{
@@ -98,9 +91,9 @@ export function createBillingTestState(
       frozen: false,
       spendCap: 5000,
       createdAt: now,
+      usedCredits: 0,
     },
     creditLedger: [],
-    usage: [],
     subscription: [
       {
         tenantId: "org-1",
@@ -137,6 +130,7 @@ export function respondToBilling(
   request: {
     readonly method: string;
     readonly pathname: string;
+    readonly searchParams: URLSearchParams;
     readonly body: string | null;
   },
 ): Response | undefined {
@@ -148,10 +142,7 @@ export function respondToBilling(
     return jsonResponse(state.creditAccount);
   }
   if (method === "GET" && /^\/api\/organizations\/[^/]+\/credits\/ledger$/.test(p)) {
-    return jsonResponse(state.creditLedger);
-  }
-  if (method === "GET" && /^\/api\/organizations\/[^/]+\/usage$/.test(p)) {
-    return jsonResponse(state.usage);
+    return pageResponse(state.creditLedger, request.searchParams);
   }
   if (method === "PATCH" && /^\/api\/organizations\/[^/]+\/credits\/cap$/.test(p)) {
     const data = parseBody(Schema.Struct({ amount: Schema.NullOr(Schema.Number) }), body);

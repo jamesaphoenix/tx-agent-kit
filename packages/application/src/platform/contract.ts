@@ -1,7 +1,12 @@
+import {
+  makePageSchema,
+  type FilterSpecRecord,
+  type ListQueryDefinition,
+} from "@tx-agent-kit/query";
 import { AppHttpErrors, AuthenticationError, ValidationError } from "@tx-agent-kit/runtime/errors";
 import { Array, Context, Schema } from "effect";
 import type { HttpRouter } from "effect/http";
-import { HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware } from "effect/http-api";
+import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware } from "effect/http-api";
 import type { Access, Effects, Exposure } from "./policy";
 
 export const ApiId = Schema.String.pipe(
@@ -25,24 +30,6 @@ export const idParams = { id: ApiId };
 export const tenantParams = { tenantId: ApiId };
 export const workspaceParams = { tenantId: ApiId, workspaceId: ApiId };
 export const resourceParams = { tenantId: ApiId, id: ApiId };
-
-export const listFields = {
-  limit: Schema.optional(
-    Schema.Finite.pipe(
-      Schema.check(Schema.isInt()),
-      Schema.check(Schema.isBetween({ minimum: 1, maximum: 100 })),
-    ),
-  ),
-  cursor: Schema.optional(Schema.String),
-  offset: Schema.optional(
-    Schema.Finite.pipe(
-      Schema.check(Schema.isInt()),
-      Schema.check(Schema.isBetween({ minimum: 0, maximum: 10000 })),
-    ),
-  ),
-  sortBy: Schema.optional(Schema.String),
-  sortOrder: Schema.optional(Schema.Literals(["asc", "desc"])),
-};
 
 export interface ApiPrincipal {
   readonly userId: string;
@@ -110,6 +97,13 @@ interface Definition<Id, Group, Path, Params, Output> extends RootDefinition<
   readonly params: Params;
 }
 
+interface RootListDefinition<Id, Group, Path, SortKey extends string, Filters extends FilterSpecRecord, Item>
+  extends Omit<RootDefinition<Id, Group, Path, Item>, "output"> {
+  /** The domain's list query, which says what a caller may sort and filter by. */
+  readonly query: ListQueryDefinition<SortKey, Filters>;
+  readonly item: Item;
+}
+
 /** An operation whose input is entirely in the path. */
 export const contract = <
   const Id extends string,
@@ -132,26 +126,37 @@ export const contract = <
   }),
 });
 
-/** A GET that also accepts limit, cursor, offset and sorting in the query string. */
+// A misspelt filter must fail; ignoring it would answer with every row.
+const listParseOptions = { onExcessProperty: "error" } as const;
+
+/** A GET that returns one page. Its paging, sorting and filters come from the domain's list query. */
 export const listContract = <
   const Id extends string,
   const Group extends string,
   const Path extends HttpRouter.PathInput,
   Params extends Schema.Struct.Fields,
-  Output extends Schema.Top,
+  SortKey extends string,
+  Filters extends FilterSpecRecord,
+  Item extends Schema.Top,
 >(
-  definition: Definition<Id, Group, Path, Params, Output>,
-) => ({
-  ...definition,
-  method: "GET" as const,
-  input: Schema.Struct({ ...definition.params, ...listFields }),
-  endpoint: HttpApiEndpoint.get(definition.id, definition.path, {
-    params: definition.params,
-    query: listFields,
-    success: definition.output,
-    error: AppHttpErrors,
-  }),
-});
+  definition: RootListDefinition<Id, Group, Path, SortKey, Filters, Item> & {
+    readonly params: Params;
+  },
+) => {
+  const output = makePageSchema(definition.item);
+  return {
+    ...definition,
+    method: "GET" as const,
+    input: Schema.Struct({ ...definition.params, ...definition.query.InputSchema.fields }),
+    output,
+    endpoint: HttpApiEndpoint.get(definition.id, definition.path, {
+      params: definition.params,
+      query: definition.query.QuerySchema,
+      success: output,
+      error: AppHttpErrors,
+    }).annotate(HttpApi.QueryParseOptions, listParseOptions),
+  };
+};
 
 /** An operation with a JSON body. Its input is the path parameters and the body together. */
 export const bodyContract = <
@@ -203,15 +208,31 @@ export const rootContract = <
   }),
 });
 
-/** A GET that accepts limit, cursor, offset and sorting in the query string. */
+/** A `listContract` for a path without parameters. */
 export const rootListContract = <
   const Id extends string,
   const Group extends string,
   const Path extends HttpRouter.PathInput,
-  Output extends Schema.Top,
+  SortKey extends string,
+  Filters extends FilterSpecRecord,
+  Item extends Schema.Top,
 >(
-  definition: RootDefinition<Id, Group, Path, Output>,
-) => rootQueryContract({ ...definition, query: Schema.Struct(listFields) });
+  definition: RootListDefinition<Id, Group, Path, SortKey, Filters, Item>,
+) => {
+  const output = makePageSchema(definition.item);
+  return {
+    ...definition,
+    method: "GET" as const,
+    params: {},
+    input: definition.query.InputSchema,
+    output,
+    endpoint: HttpApiEndpoint.get(definition.id, definition.path, {
+      query: definition.query.QuerySchema,
+      success: output,
+      error: AppHttpErrors,
+    }).annotate(HttpApi.QueryParseOptions, listParseOptions),
+  };
+};
 
 /** A GET whose input is its own query string. */
 export const rootQueryContract = <

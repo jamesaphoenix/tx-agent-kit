@@ -22,6 +22,7 @@ export {
   makeAppClient,
   makeEdgeClient,
   operationCatalog,
+  readEveryPage,
   type AppClient,
   type AppClientOptions,
   type EdgeClient,
@@ -45,6 +46,7 @@ export {
   type Actor,
 } from "./platform/context";
 export { sendPendingEmails, sweepCampaigns } from "./workflows/email-jobs";
+export { sweepUntilDone } from "./workflows/sweep-jobs";
 export {
   getEmailFeedbackSessionByToken,
   getPrivateFeedbackRankings,

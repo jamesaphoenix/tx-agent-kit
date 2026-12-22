@@ -90,6 +90,12 @@ export function makeWebTestEnv(options: WebTestEnvOptions = {}) {
       ),
     );
 
+  /** The query string of every request to the list at the end of this path, oldest first. */
+  const listRequests = (path: string) =>
+    edge.requests
+      .filter((request) => request.method === "GET" && request.pathname.endsWith(path))
+      .map((request) => Object.fromEntries(request.searchParams));
+
   return {
     layer,
     provide,
@@ -97,5 +103,6 @@ export function makeWebTestEnv(options: WebTestEnvOptions = {}) {
     state: edge.state,
     billing,
     requests: edge.requests,
+    listRequests,
   };
 }

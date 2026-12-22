@@ -70,10 +70,6 @@ export class Campaigns extends Context.Service<Campaigns>()(
         );
       };
       return {
-        list: () =>
-          attempt(() =>
-            db.select().from(campaigns).where(eq(campaigns.tenantId, tenantId)),
-          ),
         listPage: (
           input: ListQueryInput<typeof CampaignListQuery> = {},
         ) =>
@@ -144,14 +140,13 @@ export class Campaigns extends Context.Service<Campaigns>()(
                     eq(campaigns.trigger, trigger),
                     isNull(campaigns.cancelledAt),
                   ),
-                )
-                .limit(20),
+                ),
             );
             let enrolled = 0;
             for (const campaign of matching) {
               const firstStep = campaign.steps[0];
               if (!firstStep) continue;
-              for (const recipient of recipients.slice(0, 100)) {
+              for (const recipient of recipients) {
                 enrolled += yield* enrollOnce(
                   campaign.id,
                   recipient.email,

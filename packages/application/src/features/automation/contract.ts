@@ -1,4 +1,6 @@
 import {
+  AutomationListQuery,
+  AutomationRunListQuery,
   AutomationRunSchema,
   AutomationSchema,
   CreateAutomationInput,
@@ -24,7 +26,8 @@ export const listAutomations = listContract({
   effects: READ,
   module: "automations",
   params: tenantParams,
-  output: Schema.Array(AutomationSchema),
+  query: AutomationListQuery,
+  item: AutomationSchema,
 });
 
 export const createAutomation = bodyContract("POST", {
@@ -65,7 +68,8 @@ export const automationHistory = listContract({
   effects: READ,
   module: "automations",
   params: resourceParams,
-  output: Schema.Array(AutomationRunSchema),
+  query: AutomationRunListQuery,
+  item: AutomationRunSchema,
 });
 
 export const automationsContracts = [
