@@ -13,6 +13,7 @@ import {
   type TelemetryConfig,
   type TraceCarrier,
 } from "@tx-agent-kit/runtime";
+import type { RuntimeOptions } from "@temporalio/worker";
 import type { WorkerEnvironment } from "./config";
 import { safeTraceExporter } from "./trace-exporter";
 
@@ -55,10 +56,11 @@ export async function nativeTelemetry(
   process.env.OTEL_SERVICE_NAME ??= `${projectSlug}-${environment}-${component}`;
   const telemetryConfig = readProcessTelemetryConfig(environment);
   const allowedEndpoint = resolveAllowedOtlpUrl(telemetryConfig);
+  const instanceId = crypto.randomUUID();
   const resource = new Resource({
     "service.name": process.env.OTEL_SERVICE_NAME,
     "service.version": process.env.OTEL_SERVICE_VERSION ?? "development",
-    "service.instance.id": crypto.randomUUID(),
+    "service.instance.id": instanceId,
     "deployment.environment.name": process.env.ENVIRONMENT,
   });
   const headers = allowedEndpoint
@@ -85,7 +87,31 @@ export async function nativeTelemetry(
     ? new NodeSDK({ resource, spanProcessors: [processor] })
     : undefined;
   sdk?.start();
+  // Temporal's Rust core records worker, poller and workflow metrics itself and exports them only
+  // when `Runtime.install` is told where. The alerts in monitoring/production/gcp read these series.
+  const runtimeOptions = (
+    allowedEndpoint
+      ? {
+          telemetryOptions: {
+            metrics: {
+              otel: {
+                url: `${allowedEndpoint.toString().replace(/\/$/, "")}/v1/metrics`,
+                http: true,
+                headers: headers ?? {},
+                metricsExportInterval: "15s",
+              },
+              // Core's resource has no instance id, so two workers would write the same series.
+              globalTags: {
+                "service.name": process.env.OTEL_SERVICE_NAME,
+                "service.instance.id": instanceId,
+              },
+            },
+          },
+        }
+      : {}
+  ) satisfies RuntimeOptions;
   return {
+    runtimeOptions,
     plugins: processor
       ? [new OpenTelemetryPlugin({ resource, spanProcessor: processor })]
       : [],

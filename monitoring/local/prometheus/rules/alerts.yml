@@ -1,13 +1,11 @@
 # Prometheus Alert Rules for tx-agent-kit
 # Basic alerting rules for local development
 #
-# Available application metrics (from metrics-registry.ts):
-#   tx_agent_kit_client_http_request_total      - HTTP client request counter
-#   tx_agent_kit_client_http_request_duration    - HTTP client request duration histogram
-#   tx_agent_kit_node_service_startup_total      - service startup counter
-#   tx_agent_kit_api_request_validation_rejected_total
-#     - request-validation (HttpApiDecodeError 4xx) rejection counter,
-#       labelled {operation_id, field, authenticated}
+# Application metrics (all exported over OTLP):
+#   http_server_requests_total, http_server_duration_bucket         - apps/api/src/middleware/telemetry.ts
+#   application_invocations_total, application_failures_total,
+#   application_duration_bucket                                     - packages/runtime/src/telemetry.ts
+#   temporal_*                                                      - the Temporal worker's own metrics
 #
 # Scrape targets (from prometheus.yml):
 #   prometheus, node, otel-collector
@@ -15,17 +13,17 @@
 groups:
   - name: tx-agent-kit-api
     rules:
-      # High client-side HTTP error rate
-      - alert: HighClientErrorRate
+      # High API error rate
+      - alert: HighApiErrorRate
         expr: |
-          sum(rate(tx_agent_kit_client_http_request_total{status_code=~"5.."}[5m]))
-          / sum(rate(tx_agent_kit_client_http_request_total[5m])) > 0.05
+          sum(rate(http_server_requests_total{http_response_status_code=~"5.."}[5m]))
+          / sum(rate(http_server_requests_total[5m])) > 0.05
         for: 2m
         labels:
           severity: warning
         annotations:
-          summary: 'High client-side HTTP error rate'
-          description: 'Outgoing HTTP client error rate is above 5% for the last 2 minutes.'
+          summary: 'High API error rate'
+          description: 'More than 5% of API requests returned a 5xx for the last 2 minutes.'
 
   - name: infrastructure
     rules:
