@@ -78,7 +78,7 @@ pnpm cli credits balance --profile staging --org ID
 pnpm cli auth logout --profile staging
 ```
 
-Device login prints a browser authorization URL/code and polls for a real session. HTTPS is required except on loopback. Named profiles live under `~/.config/tx-agent-kit/` with mode 600. Remote calls use `effect/http` (`HttpClient`) and require explicit organization/workspace flags; local context is never copied to a remote profile.
+Device login prints a browser authorization URL/code and polls for a real session. HTTPS is required except on loopback. Named profiles live under `~/.config/<project slug>/` with mode 600. Remote calls use `effect/http` (`HttpClient`) and require explicit organization/workspace flags; local context is never copied to a remote profile.
 
 For automation, read a scoped organization key from an environment variable without placing it in command arguments:
 

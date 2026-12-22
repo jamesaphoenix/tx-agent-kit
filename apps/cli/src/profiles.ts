@@ -1,6 +1,14 @@
 import { homedir } from "node:os";
-import { Effect, FileSystem, Path, Schema } from "effect";
+import { join } from "node:path";
+import { project } from "@tx-agent-kit/config";
+import { Context, Effect, FileSystem, Path, Schema } from "effect";
 import { RemoteTransportError } from "./errors";
+
+/** Where this product keeps its named logins. Tests provide a temporary folder instead. */
+export const ProfileFolder = Context.Reference<string>(
+  "@tx-agent-kit/cli/profiles/ProfileFolder",
+  { defaultValue: () => join(homedir(), ".config", project.slug) },
+);
 
 const CliProfileSchema = Schema.Struct({
   url: Schema.String,
@@ -20,8 +28,11 @@ export const validateProfileName = (
         }),
       );
 
-const profileFilePath = (path: Path.Path, name: string): string =>
-  path.join(homedir(), ".config/tx-agent-kit", `${name}.json`);
+const profileFile = (name: string) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    return path.join(yield* ProfileFolder, `${name}.json`);
+  });
 
 export const readCliProfile = (
   profileName: string,
@@ -33,9 +44,8 @@ export const readCliProfile = (
   Effect.gen(function* () {
     const safeName = yield* validateProfileName(profileName);
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const filePath = profileFilePath(path, safeName);
-    const raw = yield* fs.readFileString(filePath, "utf8").pipe(
+    const file = yield* profileFile(safeName);
+    const raw = yield* fs.readFileString(file, "utf8").pipe(
       Effect.mapError(
         (error) =>
           new RemoteTransportError({
@@ -68,9 +78,8 @@ export const writeCliProfile = (
   Effect.gen(function* () {
     const safeName = yield* validateProfileName(profileName);
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const dir = path.join(homedir(), ".config/tx-agent-kit");
-    yield* fs.makeDirectory(dir, { recursive: true, mode: 0o700 }).pipe(
+    const folder = yield* ProfileFolder;
+    yield* fs.makeDirectory(folder, { recursive: true, mode: 0o700 }).pipe(
       Effect.mapError(
         (error) =>
           new RemoteTransportError({
@@ -90,7 +99,7 @@ export const writeCliProfile = (
           }),
       ),
     );
-    const file = profileFilePath(path, safeName);
+    const file = yield* profileFile(safeName);
     // The create mode does not apply to a file that already exists: tighten it before the token
     // is written, so a profile left at 0644 never holds a world-readable bearer token.
     const exists = yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false));
@@ -130,8 +139,7 @@ export const deleteCliProfile = (
   Effect.gen(function* () {
     const safeName = yield* validateProfileName(profileName);
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    yield* fs.remove(profileFilePath(path, safeName)).pipe(
+    yield* fs.remove(yield* profileFile(safeName)).pipe(
       Effect.mapError(
         (error) =>
           new RemoteTransportError({
