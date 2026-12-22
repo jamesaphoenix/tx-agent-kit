@@ -1,4 +1,3 @@
-import { Audit } from "@domains/audit";
 import {
   Billing,
   BillingConfiguration,
@@ -6,8 +5,6 @@ import {
   stripePaymentsLayer,
 } from "@domains/billing";
 import { Credits, Metering } from "@domains/credits";
-import { Email } from "@domains/email";
-import { FeatureBoard } from "@domains/feature-board";
 import { NativeJobs } from "@domains/native-jobs";
 import { Outbox } from "@domains/outbox";
 import {
@@ -17,14 +14,6 @@ import {
   type EdgeEnv,
 } from "@tx-agent-kit/runtime";
 import { Layer } from "effect";
-
-export const TenantServices = Layer.mergeAll(
-  Credits.Live,
-  FeatureBoard.Live,
-  Outbox.Live,
-  Audit.Live,
-  Email.Live,
-);
 
 export const meteringLayer = Metering.Live.pipe(
   Layer.provideMerge(Credits.Live),

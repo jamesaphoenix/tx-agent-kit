@@ -1,10 +1,5 @@
-import {
-  applyStripeEvent,
-  createEmailFeedbackToken,
-  deriveMcpTools,
-  operations,
-  protocolRoutes,
-} from "@tx-agent-kit/application";
+import { applyStripeEvent, deriveMcpTools, operations, protocolRoutes } from "@tx-agent-kit/application";
+import { createEmailFeedbackToken } from "@tx-agent-kit/application/testing";
 import {
   createMemoryKv,
   createMemoryObjectStore,

@@ -1,7 +1,6 @@
 import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema } from "effect";
 import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
-import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 import { nativeJobs } from "./schema";
 
 export const NativeJobSchema = publicRecord(
@@ -61,5 +60,3 @@ export const NativeJobListQuery = defineListQuery({
     kind: Filter.text(),
   },
 });
-
-export const NativeJobErrors = AppHttpErrors;

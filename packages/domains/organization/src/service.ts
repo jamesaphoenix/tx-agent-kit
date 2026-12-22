@@ -4,6 +4,7 @@ import {
   attempt,
   authDatabaseProvider,
   failure,
+  listFailure,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
 import { runListQuery, runListQueryFrom } from "@tx-agent-kit/query/drizzle";
@@ -146,11 +147,7 @@ export class Organizations extends Context.Service<Organizations>()(
                   eq(member.organizationId, organization.id),
                 ),
           }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+            Effect.mapError(listFailure),
           ),
         membersPage: (
           tenantId: string,
@@ -167,11 +164,7 @@ export class Organizations extends Context.Service<Organizations>()(
                 .from(member)
                 .innerJoin(user, eq(user.id, member.userId)),
           }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+            Effect.mapError(listFailure),
           ),
         allOrganizationsPage: (
           input: ListQueryInput<typeof AllOrganizationsListQuery> = {},
@@ -181,11 +174,7 @@ export class Organizations extends Context.Service<Organizations>()(
             where: [],
             dialect: authDatabaseProvider,
           }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+            Effect.mapError(listFailure),
           ),
         listMembers: (tenantId: string) =>
           attempt(() =>

@@ -5,6 +5,7 @@ import {
   attempt,
   authDatabaseProvider,
   failure,
+  listFailure,
   required,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
@@ -73,11 +74,7 @@ export class Outbox extends Context.Service<Outbox>()("@domains/outbox/service/O
           where: [eq(domainEvents.tenantId, tenantId)],
           dialect: authDatabaseProvider,
         }).pipe(
-          Effect.mapError((err) =>
-            err._tag === "QueryError"
-              ? failure("invalid", err.message)
-              : failure("unavailable", err.message),
-          ),
+          Effect.mapError(listFailure),
         ),
       recordEvent: (row: typeof domainEvents.$inferInsert) =>
         attempt(() =>
@@ -99,11 +96,7 @@ export class Outbox extends Context.Service<Outbox>()("@domains/outbox/service/O
           from: () =>
             db.select(publicDeliveryColumns).from(eventDeliveries),
         }).pipe(
-          Effect.mapError((err) =>
-            err._tag === "QueryError"
-              ? failure("invalid", err.message)
-              : failure("unavailable", err.message),
-          ),
+          Effect.mapError(listFailure),
         ),
       replay: (eventId: string) =>
         Effect.gen(function* () {

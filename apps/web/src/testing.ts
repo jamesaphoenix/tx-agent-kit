@@ -25,14 +25,13 @@ import {
   type EdgeTestState,
   type FeatureStatusValue,
 } from "./testing/edge-client";
-import { errorResponse, jsonResponse } from "./testing/responses";
+import { jsonResponse } from "./testing/responses";
 
 export {
   AuthClientTest,
   createDefaultEdgeTestState,
   defaultTestSession,
   EdgeClientTest,
-  errorResponse,
   jsonResponse,
   type EdgeTestRequest,
   type EdgeTestResponder,

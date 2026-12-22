@@ -75,7 +75,7 @@ describe("who may call an operation", () => {
 
 describe("modules", () => {
   const listCampaigns = { ...listThings, module: "campaigns" };
-  const refusal = "not_found: This module is not enabled.";
+  const refusal = "module_disabled: This module is not enabled.";
 
   it("hides an operation whose module is off", () => {
     expect(decide(withRole("owner"), listCampaigns)).toBe(refusal);

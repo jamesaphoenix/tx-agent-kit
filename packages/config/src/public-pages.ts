@@ -48,9 +48,7 @@ export const canonicalUrl = (path: string) =>
  * these and answers 404 for anything else; apps/web/src/lib/routes.test.ts fails if a route is missing.
  */
 const appPathSegments = new Set([
-  "account",
   "admin",
-  "app",
   "audit",
   "authorize",
   "automations",
@@ -68,9 +66,7 @@ const appPathSegments = new Set([
   "invite",
   "native-jobs",
   "notifications",
-  "oauth",
   "onboarding",
-  "org",
   "reset-password",
   "roadmap",
   "settings",

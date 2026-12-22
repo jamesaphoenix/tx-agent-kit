@@ -1,7 +1,6 @@
 import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema } from "effect";
 import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
-import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 import { automationRuns, automations } from "./schema";
 
 export const AutomationSchema = publicRecord(createSelectSchema(automations), {
@@ -57,5 +56,3 @@ export const AutomationRunListQuery = defineListQuery({
     status: Filter.text(),
   },
 });
-
-export const AutomationErrors = AppHttpErrors;

@@ -3,16 +3,13 @@ import {
   type DatabaseBinding,
   type DatabaseClient,
 } from "./providers/postgres/driver";
-import { Context, Effect, Layer, Result, type Schema } from "effect";
+import { Context, Effect, Layer, Result } from "effect";
 import { fromCause } from "./errors";
 
 export {
   DatabaseBinding,
   connect,
-  normalizeDatabaseUrlKey,
-  openDatabaseBindings,
   authDatabaseProvider,
-  parseNumeric,
   shardBindings,
   sqlLeastFunction,
   sqlGreatestFunction,
@@ -24,25 +21,13 @@ export type {
 } from "./providers/postgres/driver";
 
 export {
-  AppHttpErrors,
-  AuthenticationError,
-  AuthorizationError,
-  ConflictError,
-  DatabaseError,
   DomainError,
-  DomainErrorCode,
-  ExternalServiceError,
-  InsufficientCreditsError,
-  NotFoundError,
-  RateLimitError,
-  UnavailableError,
-  ValidationError,
   failure,
+  failureResponse,
   fromCause,
+  listFailure,
   required,
-  toHttpError,
 } from "./errors";
-export type { AppError } from "./errors";
 
 /** Wrap an asynchronous vendor API exactly where it enters the Effect program. */
 export const attempt = <A>(operation: () => A | PromiseLike<A>) =>
@@ -70,24 +55,18 @@ export class Database extends Context.Service<
   }
 >()("@tx-agent-kit/runtime/index/Database") {}
 
-export const databaseContext = (
+export const dbLayer = (
   control: DatabaseBinding,
   tenant: DatabaseBinding,
   tenantId: string,
 ) =>
-  Database.of({
+  Layer.succeed(Database, {
     control,
     tenant,
     tenantId,
     controlClient: connect(control),
     tenantClient: connect(tenant),
   });
-
-export const dbLayer = (
-  control: DatabaseBinding,
-  tenant: DatabaseBinding,
-  tenantId: string,
-) => Layer.succeed(Database, databaseContext(control, tenant, tenantId));
 
 /** Run an Effect within an explicit scoped Layer boundary (invocation-local DB/tenant/request layers). */
 export const provideScoped = <A, E, R, LE>(
@@ -113,16 +92,7 @@ export {
   createInMemoryRateLimiter,
   openNodeAppEnv,
 } from "./env";
-export type {
-  AppEnv,
-  EdgeEnv,
-  KeyValueStore,
-  ObjectStore,
-  ObjectStoreItem,
-  OpenNodeAppEnvOptions,
-  OpenedNodeAppEnv,
-  RateLimiter,
-} from "./env";
+export type { AppEnv, EdgeEnv } from "./env";
 
 export {
   filledIn,
@@ -143,17 +113,13 @@ export type Actor = {
 
 export * from "./native";
 
-export type JsonValue = Schema.Json;
-export type JsonObject = Schema.JsonObject;
-
-export { canonicalJson, stripJsonc } from "./json";
+export { canonicalJson } from "./json";
+export type { JsonObject, JsonValue } from "./json";
 export { isJsonObject, isReadonlyArray } from "@tx-agent-kit/query";
 export { isLocalhostUrl } from "./url";
-export type { LocalhostUrlOptions } from "./url";
 
 export {
   observe,
-  continueTrace,
   currentTrace,
   traceCarrier,
   redactTelemetry,
@@ -166,28 +132,9 @@ export type { TelemetryConfig, TraceCarrier } from "./telemetry";
 export { observedCallback } from "./telemetry-boundary";
 export { reportTelemetryExport } from "./telemetry-diagnostics";
 
-export {
-  DEFAULT_POSTHOG_HOST,
-  captureServerEvent,
-  resolvePostHogHost,
-} from "./product-analytics";
-export type {
-  AnalyticsFetch,
-  ProductAnalyticsConfig,
-  ServerAnalyticsEvent,
-  ServerAnalyticsPropertyValue,
-} from "./product-analytics";
+export { captureServerEvent } from "./product-analytics";
 
-export {
-  DEFAULT_SPOTLIGHT_URL,
-  captureServerException,
-  parseSentryDsn,
-} from "./sentry";
-export type {
-  ParsedSentryDsn,
-  SentryConfig,
-  SentryFetch,
-  ServerErrorCaptureInput,
-} from "./sentry";
+export { captureServerException } from "./sentry";
+export type { SentryConfig } from "./sentry";
 
 export { assertLocalEndpoint } from "./local-endpoint";

@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { inControl, type ApplicationContext } from "../../platform/context";
 import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
-import { canDelegate, normalizeGrants } from "../../platform/policy";
+import { canDelegate, isGrant } from "../../platform/policy";
 import * as contract from "./contract";
 
 const directory = <A>(
@@ -21,14 +21,17 @@ export const keysOperations = {
         const eligible = (c.policyCatalog ?? []).filter(
           (operation) => operation.path.includes(":tenantId") && !operation.protocol,
         );
-        const grants = normalizeGrants(i.operations, eligible);
-        const known = grants.length === new Set(i.operations).size;
-        const delegable =
-          !c.actor.credential || canDelegate(c.actor.permissions ?? [], grants, eligible);
-        if (!known || !delegable)
+        const grants = [...new Set(i.operations)];
+        const unknown = grants.find((grant) => !isGrant(grant, eligible));
+        if (unknown !== undefined)
           return yield* failure(
             "invalid",
-            "Unknown permissions or delegation exceeds this credential.",
+            `Unknown permission "${unknown}". Use api:read, api:write, or op: and the name of an operation.`,
+          );
+        if (c.actor.credential && !canDelegate(c.actor.permissions ?? [], grants, eligible))
+          return yield* failure(
+            "forbidden",
+            "A key cannot create a key that may do more than itself.",
           );
         const key = yield* attempt(() =>
           c.auth.api.createApiKey({

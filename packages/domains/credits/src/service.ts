@@ -6,6 +6,7 @@ import {
   attempt,
   authDatabaseProvider,
   failure,
+  listFailure,
   required,
   type DomainError,
 } from "@tx-agent-kit/runtime";
@@ -467,11 +468,7 @@ export class Credits extends Context.Service<Credits>()(
             where: [eq(creditLedger.tenantId, tenantId)],
             dialect: authDatabaseProvider,
           }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+            Effect.mapError(listFailure),
           ),
         usagePage: (
           input: ListQueryInput<typeof UsageRecordListQuery> = {},
@@ -481,11 +478,7 @@ export class Credits extends Context.Service<Credits>()(
             where: [eq(usageRecords.tenantId, tenantId)],
             dialect: authDatabaseProvider,
           }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+            Effect.mapError(listFailure),
           ),
         /** All credits this organization ever used. */
         usedCredits: () =>

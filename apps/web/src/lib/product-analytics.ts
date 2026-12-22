@@ -55,7 +55,6 @@ const REPLAY_FUNNEL_AND_APP_PREFIXES = [
   "/invite",
   "/authorize",
   "/device",
-  "/oauth",
   "/onboarding",
   "/dashboard",
   "/features",
@@ -71,9 +70,6 @@ const REPLAY_FUNNEL_AND_APP_PREFIXES = [
   "/data",
   "/settings",
   "/admin",
-  "/app",
-  "/org",
-  "/account",
 ] as const;
 
 const matchesPathPrefix = (pathname: string, prefix: string): boolean =>

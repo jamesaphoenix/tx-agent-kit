@@ -1,4 +1,5 @@
-import { Cause, Struct } from "effect";
+import { ModuleDisabledError } from "@tx-agent-kit/runtime/errors";
+import { Cause, Option, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -50,14 +51,15 @@ function extractFailureMessage<E extends KnownClientError>(
   return Cause.pretty(cause);
 }
 
+const isModuleDisabled = Schema.is(ModuleDisabledError);
+
 export function isModuleDisabledFailure<A, E extends KnownClientError>(
   result: AsyncResult.AsyncResult<A, E> | undefined,
 ): boolean {
-  if (result === undefined || !AsyncResult.isFailure(result)) return false;
-  const message = extractFailureMessage(result.cause).toLowerCase();
   return (
-    message.includes("module is not enabled") ||
-    message.includes("modulenotenabled")
+    result !== undefined &&
+    AsyncResult.isFailure(result) &&
+    Option.exists(Cause.findErrorOption(result.cause), isModuleDisabled)
   );
 }
 

@@ -24,7 +24,10 @@ export async function withBoundedBody(
 ): Promise<Request | Response> {
   if (request.body === null) return request;
   const tooLarge = () =>
-    Response.json({ error: "Payload Too Large" }, { status: 413 });
+    Response.json(
+      { code: "too_large", message: "This request is too large." },
+      { status: 413 },
+    );
   if (Number(request.headers.get("content-length")) > maxBytes) {
     await request.body.cancel();
     return tooLarge();

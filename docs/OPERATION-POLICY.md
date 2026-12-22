@@ -16,7 +16,7 @@ API keys and OAuth accept the same grants:
 - `api:read` is a live preset for non-mutating, non-billable operations.
 - `api:write` is a live preset for mutations and billable operations, including paid reads.
 
-Presets include future eligible operations. Combine both for read and write. Bare operation IDs on old API keys remain accepted; newly created keys store canonical `op:` grants. Unknown grants fail closed. Existing OAuth read/write scopes retain their names.
+Presets include future eligible operations. Combine both for read and write. A new key with an unknown grant is refused.
 
 Every invocation authenticates the original credential again and checks current membership, role, organisation, workspace and enabled module. Organisation keys remain bound to their organisation and cannot invoke global private operations. A user or agent can manage keys when both their role and credential grant allow it. Child keys use the same user identity and organisation. They cannot exceed the parent's symbolic grants: a finite list of today's operations cannot delegate a live preset with future authority. Revoking a role or credential applies to later invocations even after discovery.
 

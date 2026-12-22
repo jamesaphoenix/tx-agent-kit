@@ -62,15 +62,6 @@ async function readSafeFile(
   }
 }
 
-/** The blog used to live at /journal. */
-export function redirectOldBlog(url: URL): Response | undefined {
-  if (url.pathname !== "/journal" && !url.pathname.startsWith("/journal/")) {
-    return undefined;
-  }
-  const location = url.pathname.replace(/^\/journal/, "/blog") + url.search;
-  return new Response(null, { status: 308, headers: { location } });
-}
-
 /** Everything outside the API, public email links and OAuth metadata belongs to the web app. */
 export const isSiteRequest = (url: URL): boolean =>
   !url.pathname.startsWith("/api/") &&

@@ -1,7 +1,6 @@
 import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema } from "effect";
 import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
-import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 import { domainEvents, eventDeliveries } from "./schema";
 
 export const TraceContextSchema = Schema.Struct({
@@ -63,5 +62,3 @@ export const EventDeliveryListQuery = defineListQuery({
     eventId: Filter.text(),
   },
 });
-
-export const OutboxErrors = AppHttpErrors;

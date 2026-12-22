@@ -1,7 +1,6 @@
 import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema } from "effect";
 import { publicRecord } from "@tx-agent-kit/query";
-import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 import { billingPreferences, subscriptions } from "./schema";
 
 export const BillingCapabilities = Schema.Struct({
@@ -53,7 +52,6 @@ export const UpdateRechargeInput = Schema.Struct({
     Schema.check(Schema.isLessThanOrEqualTo(100000000)),
   ),
 });
-export type UpdateRechargeInputValue = typeof UpdateRechargeInput.Type;
 
 export const BillingInvoiceSchema = Schema.Struct({
   id: Schema.String,
@@ -88,5 +86,3 @@ export const billingCapabilities = (
       ? "Plan checkout is not configured. Contact support to choose a plan."
       : null,
 });
-
-export const BillingErrors = AppHttpErrors;

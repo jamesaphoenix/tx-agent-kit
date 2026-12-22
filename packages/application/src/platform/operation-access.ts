@@ -43,7 +43,7 @@ export const evaluateCallerAccess = (
 ): AccessDecision | undefined => {
   const { actor } = caller;
   if (operation.module && !caller.enabledModules.has(operation.module))
-    return refuse("not_found", "This module is not enabled.");
+    return refuse("module_disabled", "This module is not enabled.");
   if (
     actor?.credential &&
     !operation.protocol &&

@@ -1,7 +1,6 @@
 import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema } from "effect";
 import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
-import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 import { invitation, member, organization, team } from "./schema";
 
 export const OrganizationSchema = publicRecord(
@@ -81,5 +80,3 @@ export const MemberListQuery = defineListQuery({
     userId: Filter.text(),
   },
 });
-
-export const OrganizationErrors = AppHttpErrors;

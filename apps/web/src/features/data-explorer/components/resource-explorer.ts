@@ -48,8 +48,7 @@ function matchesCatalogFilter(
 }
 
 /**
- * Schema-driven ResourceExplorer backed directly by `@tx-agent-kit/application/api`
- * `operationCatalog` and live `CapabilitiesQuery` (replacing 100% of legacy `ra-core`).
+ * Every operation of the API, with its schemas and whether the signed-in person may use it.
  */
 export const ResourceExplorer = Html.component({
   name: "ResourceExplorer",

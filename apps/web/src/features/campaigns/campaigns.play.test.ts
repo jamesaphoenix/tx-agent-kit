@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "@effect/vitest";
+import { failureResponse } from "@tx-agent-kit/runtime/errors";
 import { Effect } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
@@ -7,6 +8,27 @@ import { makeWebTestEnv } from "@/testing";
 import { CampaignsPage } from "./campaigns-page";
 
 describe("Campaigns", () => {
+  it.effect("CampaignsPage says that its module is off, and offers no form", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/campaigns",
+        customResponder: (request) =>
+          request.pathname.endsWith("/campaigns")
+            ? failureResponse("module_disabled", "This module is not enabled.")
+            : new Response(null, { status: 418 }),
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(CampaignsPage, {
+          tenantId: "org-1",
+          admin: true,
+        });
+        yield* play.expect(Locator.text("Optional module not enabled")).toExist();
+        yield* play.expect(HtmlLocator.label("Campaign name")).toBeAbsent();
+      }).pipe(env.provide);
+    }),
+  );
+
   it.effect("CampaignsPage creates a campaign and enrolls a recipient", () =>
     Effect.gen(function* () {
       const env = makeWebTestEnv({ url: "/campaigns" });

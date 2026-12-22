@@ -1,6 +1,5 @@
 import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
-import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 import { auditLog, notifications } from "./schema";
 
 export const AuditLogSchema = publicRecord(createSelectSchema(auditLog), {
@@ -38,5 +37,3 @@ export const NotificationListQuery = defineListQuery({
     createdAt: Filter.number(),
   },
 });
-
-export const AuditErrors = AppHttpErrors;

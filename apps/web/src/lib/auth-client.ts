@@ -13,7 +13,6 @@ export const AuthUserSchema = Schema.Struct({
   name: Schema.String,
   image: Schema.NullOr(Schema.String),
 });
-export type AuthUser = typeof AuthUserSchema.Type;
 
 export const AuthSessionRecordSchema = Schema.Struct({
   id: Schema.String,

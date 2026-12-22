@@ -2,7 +2,7 @@ import {
   ControlDatabase,
   attempt,
   authDatabaseProvider,
-  failure,
+  listFailure,
   required,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
@@ -49,11 +49,7 @@ export class FeedbackService extends Context.Service<FeedbackService>()(
                 })
                 .from(feedbackRequests),
           }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+            Effect.mapError(listFailure),
           ),
         create: (userId: string, input: typeof CreateFeedback.Type) =>
           Effect.gen(function* () {
@@ -150,11 +146,7 @@ export class FeedbackService extends Context.Service<FeedbackService>()(
                 dialect: authDatabaseProvider,
               },
             ).pipe(
-              Effect.mapError((err) =>
-                err._tag === "QueryError"
-                  ? failure("invalid", err.message)
-                  : failure("unavailable", err.message),
-              ),
+              Effect.mapError(listFailure),
             );
           }),
       };

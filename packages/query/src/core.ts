@@ -1,6 +1,5 @@
 import { Effect, Schema, SchemaTransformation, Struct } from "effect";
 import { isJsonObject, isReadonlyArray } from "./narrow";
-import type {} from "effect/http-api";
 
 export const MAX_FILTER_IN_ITEMS = 100;
 export const MAX_SORTS = 4;
@@ -19,28 +18,18 @@ export const QueryErrorCode = Schema.Literals([
   "CONFLICTING_PAGINATION",
 ]);
 
-export type QueryErrorCodeType = typeof QueryErrorCode.Type;
-
 export class QueryError extends Schema.TaggedError<QueryError>()(
   "QueryError",
   {
     code: QueryErrorCode,
     message: Schema.String,
   },
-  { httpApiStatus: 400 },
-) {
-  readonly httpApiStatus = 400 as const;
-}
+) {}
 
 export class QueryExecutionError extends Schema.TaggedError<QueryExecutionError>()(
   "QueryExecutionError",
-  {
-    message: Schema.String,
-  },
-  { httpApiStatus: 503 },
-) {
-  readonly httpApiStatus = 503 as const;
-}
+  { message: Schema.String },
+) {}
 
 export const SortOrder = Schema.Literals(["asc", "desc"]);
 export type SortDirection = typeof SortOrder.Type;
@@ -71,14 +60,6 @@ export interface CursorPayloadInput {
   readonly values: ReadonlyArray<CursorScalar>;
   readonly id: string | number;
 }
-
-export const CursorPayloadSchema = Schema.Struct({
-  version: Schema.Literal(1),
-  scopeHash: Schema.String,
-  direction: CursorDirectionSchema,
-  values: Schema.Array(CursorScalarSchema),
-  id: Schema.Union([Schema.String, Schema.Finite]),
-});
 
 const WireCursorSchema = Schema.Struct({
   version: Schema.Literal(1),

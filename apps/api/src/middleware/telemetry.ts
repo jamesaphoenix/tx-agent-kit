@@ -2,6 +2,7 @@ import { Data, Effect, Metric } from "effect";
 import {
   captureServerException,
   currentTrace,
+  failureResponse,
   fromCause,
   observe,
   traceCarrier,
@@ -115,8 +116,8 @@ export async function observeHttp(
       headers,
       ...(request.body !== null ? { duplex: "half" as const } : {}),
     };
-    let unhandledError: { readonly type: string; readonly message: string; readonly stack?: string } | undefined;
-    let response = yield* Effect.tryPromise({
+    let unhandledError: { readonly type: string; readonly message: string } | undefined;
+    const response = yield* Effect.tryPromise({
       try: () => handler(new Request(request, requestInit)),
       catch: fromCause,
     }).pipe(
@@ -126,15 +127,7 @@ export async function observeHttp(
           type: error._tag,
           message: error.message,
         };
-        return Effect.succeed(
-          Response.json(
-            {
-              code: "unavailable",
-              message: "The service is temporarily unavailable.",
-            },
-            { status: 503 },
-          ),
-        );
+        return Effect.succeed(new Response(null, { status: 503 }));
       }),
     );
     const attributes = {
@@ -182,21 +175,18 @@ export async function observeHttp(
       if (body !== null) {
         yield* Effect.promise(() => body.cancel().catch(() => {}));
       }
-      const errorHeaders = new Headers({
-        "content-type": "application/json",
-      });
-      if (carrier) {
-        errorHeaders.set("traceparent", carrier.traceparent);
-        errorHeaders.set("x-request-id", carrier.traceparent.split("-")[1]);
-      }
-      response = new Response(
-        JSON.stringify({
-          code: "unavailable",
-          message: "The service is temporarily unavailable.",
-        }),
-        { status, headers: errorHeaders },
+      // The real answer may name what failed, or quote someone's data.
+      const { headers, body: safeBody } = failureResponse(
+        "unavailable",
+        "The service is temporarily unavailable. Please try again.",
       );
-      return yield* new HttpResponseError({ response });
+      if (carrier) {
+        headers.set("traceparent", carrier.traceparent);
+        headers.set("x-request-id", carrier.traceparent.split("-")[1]);
+      }
+      return yield* new HttpResponseError({
+        response: new Response(safeBody, { status, headers }),
+      });
     }
     const responseHeaders = new Headers(response.headers);
     if (carrier) {

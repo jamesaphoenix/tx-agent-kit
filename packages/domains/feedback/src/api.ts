@@ -1,7 +1,6 @@
 import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema } from "effect";
 import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
-import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 import {
   feedbackComments,
   feedbackRatings,
@@ -54,8 +53,6 @@ export const FeedbackCommentListQuery = defineListQuery({
   filters: { userId: Filter.text() },
 });
 
-export const FeedbackErrors = AppHttpErrors;
-
 // ---------------------------------------------------------------------------
 // Feedback Growth Hub contracts (browser-safe)
 // ---------------------------------------------------------------------------
@@ -100,12 +97,10 @@ export const FeedbackActorRoleSchema = Schema.Literals([
   "admin",
   "guest",
 ]);
-export type FeedbackActorRole = typeof FeedbackActorRoleSchema.Type;
 
 export const FeedbackReportCategorySchema = Schema.Literals(
   feedbackReports.category.enumValues,
 );
-export type FeedbackReportCategory = typeof FeedbackReportCategorySchema.Type;
 
 export const EmailFeedbackSourceSchema = Schema.Literals(
   EMAIL_FEEDBACK_SOURCES,
@@ -118,7 +113,6 @@ export const FeedbackContextValueSchema = Schema.Union([
   Schema.Boolean,
   Schema.Null,
 ]);
-export type FeedbackContextValue = typeof FeedbackContextValueSchema.Type;
 
 export const PrivateFeedbackItemSchema = Schema.Struct({
   id: Schema.String,
@@ -146,7 +140,6 @@ export const FeedbackSourceCountSchema = Schema.Struct({
   count: Schema.Number,
   untriagedCount: Schema.Number,
 });
-export type FeedbackSourceCount = typeof FeedbackSourceCountSchema.Type;
 
 export const FeedbackResponseRateSchema = Schema.Struct({
   channel: Schema.String,
@@ -162,7 +155,6 @@ export const FeedbackTopReasonSchema = Schema.Struct({
   category: Schema.String,
   count: Schema.Number,
 });
-export type FeedbackTopReason = typeof FeedbackTopReasonSchema.Type;
 
 export const PrivateFeedbackSummaryResponseSchema = Schema.Struct({
   app: Schema.String,
@@ -390,7 +382,6 @@ export const SubmitEmailFeedbackInput = Schema.Struct({
     Schema.NullOr(Schema.String.pipe(Schema.check(Schema.isMaxLength(2000)))),
   ),
 });
-export type SubmitEmailFeedbackPayload = typeof SubmitEmailFeedbackInput.Type;
 
 export const SubmitEmailFeedbackResponseSchema = Schema.Struct({
   recorded: Schema.Boolean,

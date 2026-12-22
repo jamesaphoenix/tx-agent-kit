@@ -1,4 +1,4 @@
-import { Array as Arr, Schema } from "effect";
+import { Schema } from "effect";
 import { Route, Router } from "effect/ui";
 
 const optString = Schema.optional(Schema.String);
@@ -7,56 +7,6 @@ const optString = Schema.optional(Schema.String);
 const optPageSize = Schema.optional(
   Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 })),
 );
-
-function firstSearchParam(
-  search: Readonly<Record<string, string | ReadonlyArray<string>>>,
-  key: string,
-): string | undefined {
-  const value = search[key];
-  if (typeof value === "string") return value;
-  if (Arr.isArray(value)) return value[0];
-  return undefined;
-}
-
-const OAUTH_SEARCH_KEYS = [
-  "response_type",
-  "client_id",
-  "redirect_uri",
-  "scope",
-  "state",
-  "code_challenge",
-  "code_challenge_method",
-  "resource",
-  "consent_code",
-  "sig",
-  "exp",
-] as const;
-
-type OAuthSearchKey = (typeof OAUTH_SEARCH_KEYS)[number];
-
-function pickOAuthSearch(
-  search: Readonly<Record<string, string | ReadonlyArray<string>>>,
-): Partial<Record<OAuthSearchKey, string>> {
-  const out: Partial<Record<OAuthSearchKey, string>> = {};
-  for (const key of OAUTH_SEARCH_KEYS) {
-    const value = firstSearchParam(search, key);
-    if (value !== undefined) {
-      out[key] = value;
-    }
-  }
-  return out;
-}
-
-function pickDashboardSearch(
-  search: Readonly<Record<string, string | ReadonlyArray<string>>>,
-): { readonly org?: string; readonly workspace?: string } {
-  const org = firstSearchParam(search, "org");
-  const workspace = firstSearchParam(search, "workspace");
-  return {
-    ...(org !== undefined ? { org } : {}),
-    ...(workspace !== undefined ? { workspace } : {}),
-  };
-}
 
 export const AppRoute = Route.union(
   {
@@ -158,49 +108,6 @@ export const AppRoute = Route.union(
     // Catch-all
     NotFound: Route.make("/*"),
   },
-  Route.redirect("/journal", () => ({ _tag: "Blog", params: {}, search: {} })),
-  Route.redirect("/journal/a-small-start", () => ({
-    _tag: "BlogArticle",
-    params: {},
-    search: {},
-  })),
-  Route.redirect("/oauth/consent", (_params, search) => ({
-    _tag: "OAuthConsent",
-    params: {},
-    search: pickOAuthSearch(search),
-  })),
-  Route.redirect("/app", (_params, search) => ({
-    _tag: "Dashboard",
-    params: {},
-    search: pickDashboardSearch(search),
-  })),
-  Route.redirect("/org", (_params, search) => ({
-    _tag: "Dashboard",
-    params: {},
-    search: pickDashboardSearch(search),
-  })),
-  Route.redirect("/org/:tenantId/billing", (params, search) => {
-    const org = params.tenantId;
-    const checkout = firstSearchParam(search, "checkout");
-    return {
-      _tag: "Billing",
-      params: {},
-      search: {
-        ...(org !== undefined ? { org } : {}),
-        ...(checkout !== undefined ? { checkout } : {}),
-      },
-    };
-  }),
-  Route.redirect("/org/onboarding", () => ({
-    _tag: "Onboarding",
-    params: {},
-    search: {},
-  })),
-  Route.redirect("/account", () => ({
-    _tag: "SettingsProfile",
-    params: {},
-    search: {},
-  })),
 );
 
 export type AppRouteValue = typeof AppRoute.Type;

@@ -1,3 +1,4 @@
+import { DomainErrorCode } from "./errors";
 import { safeOtlpSerialization } from "./telemetry-serialization";
 import { reportTelemetryExport } from "./telemetry-diagnostics";
 import { isLocalhostUrl } from "./url";
@@ -12,6 +13,8 @@ import {
   ManagedRuntime,
   Metric,
   Option,
+  Predicate,
+  Schema,
   Tracer,
 } from "effect";
 import { OtlpExporter, OtlpLogger, OtlpMetrics, OtlpTracer } from "effect/observability";
@@ -99,29 +102,16 @@ const duration = Metric.histogram("application.duration", {
   boundaries: [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000, 30000, 60000],
 });
 
+const isDomainErrorCode = Schema.is(DomainErrorCode);
+
 /** Export a bounded category, never an exception message or a user-controlled tag. */
 export function failureCategory<E>(cause: Cause.Cause<E>) {
   if (Cause.hasInterruptsOnly(cause)) return "interrupted";
   if (Cause.hasDies(cause)) return "defect";
-  const error = Cause.findErrorOption(cause);
-  const code =
-    Option.isSome(error) &&
-    typeof error.value === "object" &&
-    error.value !== null &&
-    "code" in error.value
-      ? error.value.code
-      : undefined;
-  switch (code) {
-    case "invalid":
-    case "unauthorized":
-    case "forbidden":
-    case "not_found":
-    case "conflict":
-    case "unavailable":
-      return code;
-    default:
-      return "failure";
-  }
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+  return Predicate.hasProperty(error, "code") && isDomainErrorCode(error.code)
+    ? error.code
+    : "failure";
 }
 
 /**

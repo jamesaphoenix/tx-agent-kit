@@ -30,31 +30,33 @@ export const grantAllows = (
   grants: readonly string[],
   operation: GrantOperation,
 ): boolean =>
-  grants.includes(`op:${operation.id}`) ||
-  grants.includes(operation.id) ||
-  grants.includes(scopeFor(operation));
-export const normalizeGrants = (
-  grants: readonly string[],
+  grants.includes(`op:${operation.id}`) || grants.includes(scopeFor(operation));
+
+const isPreset = (grant: string): boolean =>
+  grant === "api:read" || grant === "api:write";
+
+/** A grant is a preset, or `op:` and the id of an operation. */
+export const isGrant = (
+  grant: string,
   catalog: readonly GrantOperation[],
-): string[] => [
-  ...new Set(
-    grants.flatMap((grant) => {
-      if (grant === "api:read" || grant === "api:write") return [grant];
-      const id = grant.startsWith("op:") ? grant.slice(3) : grant;
-      return catalog.some((op) => op.id === id) ? [`op:${id}`] : [];
-    }),
-  ),
-];
-/** Symbolic subset: current explicit grants never imply authority over future operations. */
+): boolean =>
+  isPreset(grant) ||
+  catalog.some((operation) => grant === `op:${operation.id}`);
+
+/**
+ * Whether a credential with the grants in `parent` may give out those in `child`. A list of
+ * operations never includes a preset, which also covers operations that do not exist yet.
+ */
 export const canDelegate = (
   parent: readonly string[],
   child: readonly string[],
   catalog: readonly GrantOperation[],
 ): boolean =>
-  child.every((grant) => {
-    if (grant === "api:read" || grant === "api:write")
-      return parent.includes(grant);
-    const id = grant.startsWith("op:") ? grant.slice(3) : grant;
-    const operation = catalog.find((op) => op.id === id);
-    return operation !== undefined && grantAllows(parent, operation);
-  });
+  child.every((grant) =>
+    isPreset(grant)
+      ? parent.includes(grant)
+      : catalog.some(
+          (operation) =>
+            grant === `op:${operation.id}` && grantAllows(parent, operation),
+        ),
+  );

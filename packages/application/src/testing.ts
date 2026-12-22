@@ -6,6 +6,7 @@ import {member,organization} from "@domains/organization";
 import {attempt,connect,type EdgeEnv} from "@tx-agent-kit/runtime";
 import {createApplication} from "./application";
 import {inTenant} from "./platform/context";
+export { createEmailFeedbackToken } from "@domains/feedback";
 /** An explicit scenario composes public application behaviour on disposable storage. */
 export const createTenantScenario=(env:EdgeEnv,options:{email:string;name?:string;credits?:number})=>Effect.gen(function*(){
  const app=createApplication(env);

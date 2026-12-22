@@ -1,7 +1,6 @@
 import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema } from "effect";
 import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
-import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 import { campaigns, emailPreferences, emailSends } from "./schema";
 
 export const EmailSendSchema = publicRecord(createSelectSchema(emailSends), {
@@ -76,5 +75,3 @@ export const EmailSendListQuery = defineListQuery({
     recipient: Filter.text(),
   },
 });
-
-export const EmailErrors = AppHttpErrors;

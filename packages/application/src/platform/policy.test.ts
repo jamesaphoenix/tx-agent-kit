@@ -3,7 +3,7 @@ import {
   exposed,
   grantAllows,
   canDelegate,
-  normalizeGrants,
+  isGrant,
   scopeFor,
 } from "./policy";
 const read = {
@@ -45,17 +45,19 @@ describe("operation grants", () => {
     expect(canDelegate(["api:read"], ["op:write"], [read, write])).toBe(false);
     expect(canDelegate(["api:write"], ["api:write"], [read, write])).toBe(true);
   });
-  it("normalises only known legacy IDs and denies unknown scopes", () => {
-    expect(
-      normalizeGrants(["read", "op:write", "api:read", "nope"], [read, write]),
-    ).toEqual(["op:read", "op:write", "api:read"]);
-    expect(grantAllows(["read"], read)).toBe(true);
-    expect(grantAllows(["op:other"], read)).toBe(false);
+  it.each([
+    ["api:read", true],
+    ["api:write", true],
+    ["op:read", true],
+    ["read", false],
+    ["op:other", false],
+    ["api:admin", false],
+    ["", false],
+  ])("knows whether %j is a grant", (grant, known) => {
+    expect(isGrant(grant, [read, write])).toBe(known);
   });
-  it("keeps both presets and stores each grant once", () => {
-    expect(
-      normalizeGrants(["api:write", "api:read", "read", "op:read"], [read, write]),
-    ).toEqual(["api:write", "api:read", "op:read"]);
+  it.each(["read", "op:other", "api:admin", ""])("allows nothing for %j", (grant) => {
+    expect(grantAllows([grant], read)).toBe(false);
   });
   it("defaults to exposed, honours per-surface exclusions and HTTP dependency", () => {
     expect(exposed({}, "mcp")).toBe(true);
@@ -86,12 +88,7 @@ describe("creating an API key with another key", () => {
     expect(canDelegate(["api:write"], ["api:read"], catalog)).toBe(false);
   });
 
-  it("understands an old grant without its op: prefix", () => {
-    expect(canDelegate(["api:read"], ["read"], catalog)).toBe(true);
-    expect(canDelegate(["api:read"], ["write"], catalog)).toBe(false);
-  });
-
-  it("refuses a grant for an operation that does not exist", () => {
-    expect(canDelegate(["api:read", "api:write"], ["op:removed"], catalog)).toBe(false);
+  it.each(["read", "op:removed"])("refuses %j, which is no grant of this version", (grant) => {
+    expect(canDelegate(["api:read", "api:write", grant], [grant], catalog)).toBe(false);
   });
 });

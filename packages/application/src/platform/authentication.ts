@@ -68,6 +68,12 @@ export const authenticationLayer = (
             credential: "oauth" as const,
             permissions: String(claims.scope ?? "").split(" "),
           };
-        }).pipe(Effect.catch(() => Effect.succeed(undefined)));
+        }).pipe(
+          // A wrong or expired token fails with "unauthorized". An outage has to stay an outage.
+          Effect.catchIf(
+            (error) => error.code === "unauthorized",
+            () => Effect.succeed(undefined),
+          ),
+        );
       }),
   });

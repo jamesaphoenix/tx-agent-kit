@@ -6,8 +6,8 @@
 
 The root `Dockerfile` produces two targets from one build:
 
-- **`runtime` (default target, API + static SPA):** executes `./node_modules/.bin/tsx apps/api/src/index.ts` directly as PID 1 on `PORT=4000`, `HOST=0.0.0.0`, serves built `apps/web/dist` assets via `ASSETS_DIR`, exposes `GET /health` (`{ "status": "ok", "commit": "<sha>", "provider": "postgres", "runtime": "node" }`), and runs as the non-root `node` user with pruned production dependencies.
-- **`worker` target:** executes `./node_modules/.bin/tsx apps/worker/src/index.ts` directly as PID 1 for Postgres outbox processing, maintenance sweeps, and optional Temporal workflows.
+- **`runtime` (default target, API + static SPA):** executes `node --import tsx apps/api/src/index.ts` as PID 1 on `PORT=4000`, `HOST=0.0.0.0`, serves built `apps/web/dist` assets via `ASSETS_DIR`, exposes `GET /health` (`{ "status": "ok", "commit": "<sha>", "provider": "postgres", "runtime": "node" }`), and runs as the non-root `node` user with pruned production dependencies.
+- **`worker` target:** executes `node --import tsx apps/worker/src/index.ts` as PID 1 for Postgres outbox processing, maintenance sweeps, and optional Temporal workflows.
 
 Build locally:
 

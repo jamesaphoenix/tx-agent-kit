@@ -3,6 +3,7 @@ import {
   attempt,
   authDatabaseProvider,
   failure,
+  listFailure,
   required,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
@@ -78,11 +79,7 @@ export class Campaigns extends Context.Service<Campaigns>()(
             where: [eq(campaigns.tenantId, tenantId)],
             dialect: authDatabaseProvider,
           }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+            Effect.mapError(listFailure),
           ),
         create: (input: {
           name: string;

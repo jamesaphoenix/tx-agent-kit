@@ -32,41 +32,6 @@ describe("Signing in and out", () => {
   );
 
   it.effect(
-    "redirects /app, /org, and /org/:tenantId/billing cleanly while preserving org and checkout params",
-    () =>
-      Effect.gen(function* () {
-        for (const [legacyPath, expectedEntry, expectedHeading] of [
-          ["/app", "/dashboard", "Acme Corp"],
-          ["/org", "/dashboard", "Acme Corp"],
-          ["/org/org-1/billing", "/billing?org=org-1", "Billing"],
-          [
-            "/org/org-2/billing?checkout=success",
-            "/billing?org=org-2&checkout=success",
-            "Billing",
-          ],
-        ] as const) {
-          const env = makeWebTestEnv({
-            url: legacyPath,
-            edge: {
-              organizations: [
-                { id: "org-1", name: "Acme Corp", role: "owner" },
-                { id: "org-2", name: "Beta Labs", role: "owner" },
-              ],
-            },
-          });
-          yield* Effect.gen(function* () {
-            const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-            yield* play.expect(Locator.text(expectedHeading)).toExist();
-            expect(env.history.entries().at(-1)).toBe(expectedEntry);
-            if (legacyPath.includes("org-2")) {
-              yield* play.expect(Locator.text("Beta Labs")).toExist();
-            }
-          }).pipe(env.provide);
-        }
-      }),
-  );
-
-  it.effect(
     "preserves full OAuth signed query parameters (sig, exp, extra) on /authorize and across sign-in returnTo",
     () =>
       Effect.gen(function* () {

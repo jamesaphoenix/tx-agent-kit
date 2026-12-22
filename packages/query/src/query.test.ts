@@ -137,14 +137,13 @@ describe("@tx-agent-kit/query", () => {
       );
     });
 
-    it("defines QueryError with _tag, code, and httpApiStatus 400", () => {
+    it("defines QueryError with _tag and code", () => {
       const err = new QueryError({
         code: "INVALID_CURSOR",
         message: "Bad cursor",
       });
       expect(err._tag).toBe("QueryError");
       expect(err.code).toBe("INVALID_CURSOR");
-      expect(err.httpApiStatus).toBe(400);
       expect(err instanceof Error).toBe(true);
     });
   });
@@ -1163,7 +1162,6 @@ describe("@tx-agent-kit/query", () => {
             ),
           );
           expect(filterErr.code).toBe("INVALID_FILTER");
-          expect(filterErr.httpApiStatus).toBe(400);
 
           const inErr = yield* Effect.flip(
             compileListQuery(
@@ -1196,7 +1194,6 @@ describe("@tx-agent-kit/query", () => {
             ),
           );
           expect(cursorErr.code).toBe("INVALID_CURSOR");
-          expect(cursorErr.httpApiStatus).toBe(400);
         }
 
         // 3. Key seek (afterId/beforeId) on integer/bigint ID columns

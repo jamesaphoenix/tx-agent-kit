@@ -94,7 +94,7 @@ it("uses scoped API keys for permitted vendor writes without permitting tenant o
         tenantId: org.id,
         name: "Workspace creator",
         expiresIn: 86400,
-        operations: ["createWorkspace", "listWorkspaces"],
+        operations: ["op:createWorkspace", "op:listWorkspaces"],
       },
       actor,
     ),

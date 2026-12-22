@@ -6,7 +6,6 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./api": "./src/api.ts",
     "./schema": "./src/schema.ts",
     "./schema.internal": "./src/schema.internal.ts",
     "./testing": "./src/testing.ts"

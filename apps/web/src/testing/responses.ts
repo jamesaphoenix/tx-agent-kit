@@ -57,20 +57,6 @@ export function pageResponse(rows: ReadonlyArray<object>, params: URLSearchParam
   });
 }
 
-export function errorResponse(
-  tag:
-    | "ValidationError"
-    | "AuthenticationError"
-    | "AuthorizationError"
-    | "NotFoundError"
-    | "ConflictError"
-    | "UnavailableError",
-  message: string,
-  status = 400,
-): Response {
-  return jsonResponse({ _tag: tag, message }, status);
-}
-
 /** Decode a request body the way the server would, so a test fails on a malformed request. */
 export function parseBody<S extends Schema.Codec<object>>(
   schema: S,

@@ -77,8 +77,7 @@ describe("domain-templates", () => {
     expect(ext.api).toContain("Filter.text()");
     expect(ext.api).toContain("Filter.number()");
     expect(ext.api).toContain("Filter.boolean()");
-    expect(ext.api).toContain("@tx-agent-kit/runtime/errors");
-    expect(ext.api).not.toContain('"@tx-agent-kit/runtime"');
+    expect(ext.api).not.toContain("@tx-agent-kit/runtime");
     expect(ext.api).not.toContain("schema.internal");
 
     // The service runs the list query from api.ts; it does not define a second one.

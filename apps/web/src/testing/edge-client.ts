@@ -1,3 +1,4 @@
+import { failureResponse } from "@tx-agent-kit/runtime/errors";
 import { Schema, type Layer } from "effect";
 import {
   FeedbackTriageUpdateRequestSchema,
@@ -12,7 +13,7 @@ import {
   type PrivateFeedbackSummaryResponseSchema,
 } from "@tx-agent-kit/application/api";
 import { makeEdgeClientLive, type EdgeClient } from "@/lib/edge-client";
-import { errorResponse, jsonResponse, pageResponse, parseBody } from "./responses";
+import { jsonResponse, pageResponse, parseBody } from "./responses";
 
 export interface EdgeTestRequest {
   readonly method: string;
@@ -653,12 +654,12 @@ export function EdgeClientTest(
         const found = state.workspaces.find((w) => w.id === wsId);
         return found
           ? jsonResponse(found)
-          : errorResponse("NotFoundError", "Workspace not found", 404);
+          : failureResponse("not_found", "Workspace not found");
       }
       if (method === "PATCH") {
         const data = parseBody(Schema.Struct({ name: Schema.String }), body);
         const found = state.workspaces.find((w) => w.id === wsId);
-        if (!found) return errorResponse("NotFoundError", "Workspace not found", 404);
+        if (!found) return failureResponse("not_found", "Workspace not found");
         found.name = data.name;
         return jsonResponse(found);
       }
@@ -775,7 +776,7 @@ export function EdgeClientTest(
     if (featItem && method === "PATCH") {
       const data = parseBody(Schema.Struct({ status: Schema.Literals(["open", "planned", "in_progress", "done"]) }), body);
       const found = state.features.find((f) => f.id === featItem[1]);
-      if (!found) return errorResponse("NotFoundError", "Feature not found", 404);
+      if (!found) return failureResponse("not_found", "Feature not found");
       found.status = data.status;
       return jsonResponse(found);
     }
@@ -783,14 +784,14 @@ export function EdgeClientTest(
     if (method === "GET" && p === "/v1/email/feedback") {
       const token = url.searchParams.get("token");
       if (!token || token === "invalid") {
-        return errorResponse("ValidationError", "Invalid or expired feedback link.", 400);
+        return failureResponse("invalid", "Invalid or expired feedback link.");
       }
       return jsonResponse(state.emailFeedbackSession);
     }
     if (method === "POST" && p === "/v1/email/feedback") {
       const data = parseBody(SubmitEmailFeedbackInput, body);
       if (!data.token || data.token === "invalid") {
-        return errorResponse("ValidationError", "Invalid or expired feedback link.", 400);
+        return failureResponse("invalid", "Invalid or expired feedback link.");
       }
       const details = data.details ?? state.emailFeedbackSession.existingDetails ?? null;
       state.emailFeedbackSubmissions.push({
@@ -1011,12 +1012,12 @@ export function EdgeClientTest(
       const found = state.nativeBudgets[njBudget[1]];
       return found
         ? jsonResponse(found)
-        : errorResponse("NotFoundError", "Budget not found", 404);
+        : failureResponse("not_found", "Budget not found");
     }
     const njApprove = /^\/api\/organizations\/[^/]+\/native-jobs\/([^/]+)\/budget\/approve$/.exec(p);
     if (njApprove && method === "POST") {
       const found = state.nativeBudgets[njApprove[1]];
-      if (!found) return errorResponse("NotFoundError", "Budget not found", 404);
+      if (!found) return failureResponse("not_found", "Budget not found");
       const data = parseBody(
         Schema.Struct({ requestId: Schema.String, newBudgetCredits: Schema.Number }),
         body,
@@ -1037,10 +1038,10 @@ export function EdgeClientTest(
     const njReject = /^\/api\/organizations\/[^/]+\/native-jobs\/([^/]+)\/budget\/reject$/.exec(p);
     if (njReject && method === "POST") {
       const found = state.nativeBudgets[njReject[1]];
-      if (!found) return errorResponse("NotFoundError", "Budget not found", 404);
+      if (!found) return failureResponse("not_found", "Budget not found");
       const data = parseBody(Schema.Struct({ requestId: Schema.String }), body);
       const request = found.requests.find((r) => r.id === data.requestId);
-      if (!request) return errorResponse("NotFoundError", "Budget request not found", 404);
+      if (!request) return failureResponse("not_found", "Budget request not found");
       const rejected = { ...request, status: "rejected" as const };
       found.requests = found.requests.map((r) => (r.id === rejected.id ? rejected : r));
       found.budget = { ...found.budget, status: "closed" };
@@ -1049,7 +1050,7 @@ export function EdgeClientTest(
     const njReconcile = /^\/api\/organizations\/[^/]+\/native-jobs\/([^/]+)\/budget\/reconcile$/.exec(p);
     if (njReconcile && method === "POST") {
       const found = state.nativeBudgets[njReconcile[1]];
-      if (!found) return errorResponse("NotFoundError", "Budget not found", 404);
+      if (!found) return failureResponse("not_found", "Budget not found");
       const data = parseBody(
         Schema.Struct({ actionId: Schema.String, actualCredits: Schema.Number }),
         body,
@@ -1064,7 +1065,7 @@ export function EdgeClientTest(
     const njCancel = /^\/api\/organizations\/[^/]+\/native-jobs\/([^/]+)\/cancel$/.exec(p);
     if (njCancel && method === "POST") {
       const found = state.nativeJobs.find((j) => j.id === njCancel[1]);
-      if (!found) return errorResponse("NotFoundError", "Native job not found", 404);
+      if (!found) return failureResponse("not_found", "Native job not found");
       found.status = "cancelled";
       return jsonResponse(found);
     }
@@ -1073,7 +1074,7 @@ export function EdgeClientTest(
       const found = state.nativeJobs.find((j) => j.id === njItem[1]);
       return found
         ? jsonResponse(found)
-        : errorResponse("NotFoundError", "Native job not found", 404);
+        : failureResponse("not_found", "Native job not found");
     }
     if (method === "GET" && /^\/api\/organizations\/[^/]+\/native-deliveries$/.test(p)) {
       return pageResponse(state.nativeDeliveries, url.searchParams);
@@ -1090,7 +1091,7 @@ export function EdgeClientTest(
       return jsonResponse({ delivered: 0, failed: 0, emailsSent: 0 });
     }
 
-    return errorResponse("NotFoundError", `Unhandled mock endpoint: ${method} ${p}`, 404);
+    return failureResponse("not_found", `Unhandled mock endpoint: ${method} ${p}`);
   };
 
   return {

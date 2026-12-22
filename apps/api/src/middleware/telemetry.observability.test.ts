@@ -1,14 +1,13 @@
 import {
   createApplication,
-  Credits,
   executeNativeMeter,
-  inTenant,
   loadNativeDispatch,
-  NativeJobs,
+  nativeJob,
   prepareNativeJob,
   resolveTenant,
   settleNativeJob,
 } from "@tx-agent-kit/application";
+import { createTenantScenario } from "@tx-agent-kit/application/testing";
 import {
   closeTelemetry,
   currentTrace,
@@ -16,7 +15,7 @@ import {
   run,
   type TraceCarrier,
 } from "@tx-agent-kit/runtime";
-import { env } from "@tx-agent-kit/runtime/testing";
+import { env, offlineDatabase } from "@tx-agent-kit/runtime/testing";
 import { Effect, Schema } from "effect";
 import { assert, expect, it } from "vitest";
 import { createApiFetchHandler } from "../router";
@@ -104,11 +103,11 @@ it("correlates HTTP input, authentication, domain and early infrastructure failu
       status: 404,
       authenticated: true,
     },
-    { path: "/api/modules", status: 503, unavailable: true },
+    { path: "/api/organizations", status: 503, authenticated: true, outage: true },
   ];
   for (const scenario of cases) {
     const handler = createApiFetchHandler(
-      scenario.unavailable ? { ...testEnv, AUTH_SECRET: "" } : testEnv,
+      scenario.outage ? { ...testEnv, CONTROL_DB: offlineDatabase() } : testEnv,
     );
     const response = await handler(
       new Request(`http://localhost:3310${scenario.path}`, {
@@ -205,43 +204,23 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
     OTEL_EXPORTER_OTLP_ENDPOINT: urls.collector,
     OTEL_SERVICE_NAME: "tx-observability-test",
   };
-  const app = createApplication(testEnv);
-  const login = await app.auth.api.signUpEmail({
-    body: {
+  const { app, actor: person, organization } = await run(
+    createTenantScenario(testEnv, {
       email: `${crypto.randomUUID()}@example.test`,
       name: "Telemetry",
-      password: "observability-test-123",
-    },
-  });
+      credits: 100,
+    }),
+  );
+  const tenant = organization.id;
   const traceId = crypto.randomUUID().replaceAll("-", "");
   const carrier: TraceCarrier = {
     traceparent: `00-${traceId}-1234567890abcdef-01`,
     tracestate: "test=collector",
   };
   const actor = {
-    userId: login.user.id,
-    headers: new Headers({
-      authorization: `Bearer ${login.token}`,
-      ...carrier,
-    }),
+    ...person,
+    headers: new Headers({ ...Object.fromEntries(person.headers), ...carrier }),
   };
-  const tenant = (
-    await run(
-      app.execute(
-        "createOrganization",
-        { name: "Telemetry", slug: crypto.randomUUID() },
-        actor,
-      ),
-    )
-  ).id;
-  await run(
-    inTenant(
-      testEnv,
-      tenant,
-      Credits.use((s) => s.grant("telemetry-fixture", 100)),
-      Credits.Live,
-    ),
-  );
   const jobId = crypto.randomUUID();
   const requested = await createApiFetchHandler(testEnv)(
     new Request(
@@ -310,15 +289,10 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
           providerCostUsd: "0.005",
           result: { ok: true },
         });
-        yield* inTenant(
-          testEnv,
-          tenant,
-          NativeJobs.use((s) =>
-            s.complete(jobId, "failed", {
-              error: "Fake failure after paid work",
-            }),
-          ),
-          NativeJobs.Live,
+        yield* nativeJob(testEnv, tenant, (jobs) =>
+          jobs.complete(jobId, "failed", {
+            error: "Fake failure after paid work",
+          }),
         );
       }),
       "native.activity",
@@ -334,18 +308,10 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
       trace,
     ),
   );
-  expect(
-    (
-      await run(
-        inTenant(
-          testEnv,
-          tenant,
-          Credits.use((s) => s.account()),
-          Credits.Live,
-        ),
-      )
-    ).balance,
-  ).toBe(94);
+  const account = await run(
+    app.execute("getCreditAccount", { tenantId: tenant }, actor),
+  );
+  expect(account.balance).toBe(94);
   const unsampled = crypto.randomUUID().replaceAll("-", "");
   await Promise.all(
     [1, 2].map(() =>
@@ -376,8 +342,8 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
         t.spans.map((s) => s.operationName),
       );
       for (const name of [
-        "application.createOrganization",
         "application.requestNativeJob",
+        "application.getCreditAccount",
         "workflow.native.reserve",
         "native.activity",
         "workflow.native.settle",
@@ -407,7 +373,7 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
           await fetch(`${urls.prometheus}/api/v1/query?query=${metricQuery}`)
         ).json(),
       ),
-    (value) => expect(Number(value.data.result[0]?.value[1])).toBe(8),
+    (value) => expect(Number(value.data.result[0]?.value[1])).toBe(10),
   );
   await eventually(
     async () =>

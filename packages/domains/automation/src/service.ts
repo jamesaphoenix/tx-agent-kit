@@ -2,7 +2,7 @@ import {
   Database,
   attempt,
   authDatabaseProvider,
-  failure,
+  listFailure,
   required,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
@@ -26,11 +26,7 @@ export class Automations extends Context.Service<Automations>()(
             where: [eq(automations.tenantId, tenantId)],
             dialect: authDatabaseProvider,
           }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+            Effect.mapError(listFailure),
           ),
         create: (
           input: Pick<
@@ -82,11 +78,7 @@ export class Automations extends Context.Service<Automations>()(
             ],
             dialect: authDatabaseProvider,
           }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+            Effect.mapError(listFailure),
           ),
       };
     }),

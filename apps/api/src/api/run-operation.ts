@@ -7,7 +7,7 @@ export const RequestApp = Context.Reference<
   ReturnType<typeof createApplication> | undefined
 >("@tx-agent-kit/api/api/run-operation/RequestApp", { defaultValue: () => undefined });
 
-const requireRequestApp = Effect.flatMap(RequestApp, (app) =>
+export const requestApp = Effect.flatMap(RequestApp, (app) =>
   app
     ? Effect.succeed(app)
     : Effect.fail(
@@ -19,7 +19,7 @@ export const runPublic = <Op extends Operation>(
   operation: Op,
   input: Op["input"]["Type"],
 ) =>
-  Effect.flatMap(requireRequestApp, (app) =>
+  Effect.flatMap(requestApp, (app) =>
     app.invoke(operation, input).pipe(Effect.mapError(toHttpError)),
   );
 
@@ -27,7 +27,7 @@ export const runAuthed = <Op extends Operation>(
   operation: Op,
   input: Op["input"]["Type"],
 ) =>
-  Effect.flatMap(requireRequestApp, (app) =>
+  Effect.flatMap(requestApp, (app) =>
     Effect.flatMap(Principal, (actor) =>
       app
         .invoke(operation, input, actor, { preAuthenticated: true })

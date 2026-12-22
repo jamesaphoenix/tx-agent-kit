@@ -8,6 +8,7 @@ import {
   attempt,
   authDatabaseProvider,
   failure,
+  listFailure,
   required,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
@@ -143,11 +144,7 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
             where: [eq(nativeJobs.tenantId, tenantId)],
             dialect: authDatabaseProvider,
           }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+            Effect.mapError(listFailure),
           ),
         request: (raw: typeof RequestNativeJob.Type) =>
           Effect.gen(function* () {

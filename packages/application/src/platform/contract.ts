@@ -3,7 +3,7 @@ import {
   type FilterSpecRecord,
   type ListQueryDefinition,
 } from "@tx-agent-kit/query";
-import { AppHttpErrors, AuthenticationError, ValidationError } from "@tx-agent-kit/runtime/errors";
+import { AppHttpErrors, ValidationError } from "@tx-agent-kit/runtime/errors";
 import { Array, Context, Schema } from "effect";
 import type { HttpRouter } from "effect/http";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware } from "effect/http-api";
@@ -46,7 +46,7 @@ export class Principal extends Context.Service<Principal, ApiPrincipal>()(
 export class Authentication extends HttpApiMiddleware.Service<
   Authentication,
   { provides: Principal }
->()("Authentication", { error: AuthenticationError }) {}
+>()("Authentication", { error: AppHttpErrors }) {}
 
 /** Tells the caller which part of a malformed request is wrong, instead of an empty 400. */
 export class RequestValidation extends HttpApiMiddleware.Service<RequestValidation>()(

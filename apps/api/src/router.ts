@@ -14,7 +14,7 @@ import { handleAuth } from "./routes/auth";
 import { handleHealth } from "./routes/health";
 import { handleOAuthMetadata } from "./routes/oauth-metadata";
 import { handlePrivateFeedback } from "./routes/private-feedback";
-import { handleSite, isSiteRequest, redirectOldBlog } from "./routes/site";
+import { handleSite, isSiteRequest } from "./routes/site";
 import { handleStripeWebhook } from "./routes/stripe-webhook";
 
 export interface ApiRequestMeta {
@@ -40,8 +40,6 @@ async function route(
     return handleStripeWebhook(request, env);
   if (url.pathname.startsWith("/v1/private/feedback/"))
     return handlePrivateFeedback(request, env);
-  const redirect = redirectOldBlog(url);
-  if (redirect) return redirect;
 
   const isMcp = url.pathname === "/mcp" || url.pathname.startsWith("/mcp/");
   if (!isMcp && isSiteRequest(url)) return handleSite(request, url, env);
@@ -55,11 +53,6 @@ async function route(
     return mcpCallerContext.run(
       { remoteAddress: meta?.remoteAddress, resolvedClientIp: caller },
       () => mcpHandler(request),
-    );
-  if (!env.AUTH_SECRET)
-    return Response.json(
-      { error: "Authentication unavailable" },
-      { status: 503 },
     );
 
   // One application per request, shared by auth and every operation.

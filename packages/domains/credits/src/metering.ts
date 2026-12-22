@@ -1,6 +1,5 @@
-import { BigDecimal, Context, Effect, Layer, Schema } from "effect";
+import { BigDecimal, Context, Effect, Layer } from "effect";
 import { and, asc, eq } from "drizzle-orm";
-import { createSelectSchema } from "drizzle-orm/effect-schema";
 import {
   Database,
   canonicalJson,
@@ -16,9 +15,6 @@ import { budgetRequests, jobBudgets, meteredActions } from "./schema";
 import { budgetFundings } from "./schema.internal";
 import { priceUsage, type PricingPolicy } from "./cost";
 
-export const MeteredActionSchema = createSelectSchema(meteredActions, {
-  result: Schema.NullOr(Schema.JsonObject),
-});
 export interface UsageReport {
   credits: number;
   providerReference: string;

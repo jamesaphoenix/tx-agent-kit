@@ -2,7 +2,7 @@ import {
   Database,
   attempt,
   authDatabaseProvider,
-  failure,
+  listFailure,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
 import { runListQuery } from "@tx-agent-kit/query/drizzle";
@@ -50,11 +50,7 @@ export class Audit extends Context.Service<Audit>()("@domains/audit/service/Audi
           where: [eq(auditLog.tenantId, tenantId)],
           dialect: authDatabaseProvider,
         }).pipe(
-          Effect.mapError((err) =>
-            err._tag === "QueryError"
-              ? failure("invalid", err.message)
-              : failure("unavailable", err.message),
-          ),
+          Effect.mapError(listFailure),
         ),
       notify: (eventId: string, userId: string, title: string) =>
         attempt(() =>
@@ -81,11 +77,7 @@ export class Audit extends Context.Service<Audit>()("@domains/audit/service/Audi
           ],
           dialect: authDatabaseProvider,
         }).pipe(
-          Effect.mapError((err) =>
-            err._tag === "QueryError"
-              ? failure("invalid", err.message)
-              : failure("unavailable", err.message),
-          ),
+          Effect.mapError(listFailure),
         ),
     };
   }),

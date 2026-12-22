@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "@effect/vitest";
+import { failureResponse } from "@tx-agent-kit/runtime/errors";
 import { Effect, Layer } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
-import { errorResponse, makeWebTestEnv } from "@/testing";
+import { makeWebTestEnv } from "@/testing";
 import { BillingPage } from "./billing-page";
 import { StripeMount, StripeMountEvent, StripeService } from "./stripe-mount";
 import { StripeServiceTest } from "./testing";
@@ -202,11 +203,7 @@ describe("BillingPage and StripeMount lifecycle", () => {
               req.method === "POST" &&
               req.pathname.endsWith("/billing/checkout")
             ) {
-              return errorResponse(
-                "UnavailableError",
-                "Stripe checkout offline.",
-                503,
-              );
+              return failureResponse("unavailable", "Stripe checkout offline.");
             }
             return new Response(null, { status: 418 });
           },

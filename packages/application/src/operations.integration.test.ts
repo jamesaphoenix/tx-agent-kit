@@ -113,7 +113,7 @@ it("enforces workspace assignment, API key scope, revocation and owner protectio
   const key = await run(
     app.execute(
       "createApiKey",
-      { tenantId: org.id, name: "Read only", operations: ["getCreditAccount"] },
+      { tenantId: org.id, name: "Read only", operations: ["op:getCreditAccount"] },
       owner,
     ),
   );

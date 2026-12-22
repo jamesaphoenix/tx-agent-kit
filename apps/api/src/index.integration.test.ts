@@ -182,6 +182,13 @@ it("runs signup, org creation, tenant bootstrap, feature CRUD, credits, capabili
 
 it("rejects anonymous and foreign-tenant reads and writes", async () => {
   expect((await call("/api/organizations")).status).toBe(401);
+  for (const token of ["a".repeat(32), `org_${"a".repeat(64)}`, "a.b.c"]) {
+    const answer = await fetch(`${server.url}/api/organizations`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(answer.status, token).toBe(401);
+    expect(await answer.json()).toMatchObject({ code: "unauthorized" });
+  }
   const cookie = await signup();
   expect(
     (await call("/api/organizations/foreign/features", undefined, cookie))

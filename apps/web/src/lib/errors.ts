@@ -5,52 +5,27 @@ import { HttpApiClientError } from "effect/http-api";
 export class UiError extends Schema.TaggedError<UiError>()("UiError", {
   code: Schema.String,
   message: Schema.String,
-  field: Schema.optional(Schema.String),
 }) {}
 
+/** What a query or a command of this app can fail with. */
 export type KnownClientError =
   | UiError
   | AppError
   | HttpApiClientError.HttpApiClientError
-  | Error
-  | { readonly message: string; readonly code?: string | undefined };
+  | Error;
 
-const isUiError = Schema.is(UiError);
 const isHttpApiClientError = Schema.is(HttpApiClientError.HttpApiClientError);
 
-export function toUiError(error: KnownClientError): UiError {
-  if (isUiError(error)) {
-    return error;
-  }
-  if (isHttpApiClientError(error)) {
-    const statusLabel =
-      error.status !== undefined ? ` (HTTP ${error.status})` : "";
-    return new UiError({
-      code: error.kind,
-      message: `Request failed${statusLabel}: ${error.kind}`,
-    });
-  }
-  if (error instanceof Error) {
-    return new UiError({
-      code: error.name || "Error",
-      message: error.message || "An unexpected error occurred.",
-    });
-  }
-  const code =
-    "_tag" in error && typeof error._tag === "string"
-      ? error._tag
-      : error.code ?? "Error";
-  const field =
-    "field" in error && typeof error.field === "string"
-      ? error.field
-      : undefined;
-  return new UiError({
-    code,
-    message: error.message || "Unable to complete request.",
-    ...(field !== undefined ? { field } : {}),
-  });
-}
-
+/** The sentence to show for a failure. The API's own errors come with one. */
 export function formatErrorMessage(error: KnownClientError): string {
-  return toUiError(error).message;
+  if (!isHttpApiClientError(error))
+    return error.message || "Something went wrong. Please try again.";
+  const { kind, status } = error;
+  if (status !== undefined)
+    return status >= 500
+      ? "The service is temporarily unavailable. Please try again."
+      : `This request was refused (HTTP ${status}).`;
+  return kind === "TransportError"
+    ? "The server did not answer. Check your connection and try again."
+    : "This page and the server do not understand each other. Reload the page and try again.";
 }

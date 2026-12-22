@@ -118,7 +118,6 @@ export function domainApiSource(
   return `import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema } from "effect";
 import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
-import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 import { ${id} } from "./schema";
 
 export const ${typeName}Schema = publicRecord(createSelectSchema(${id}), {
@@ -143,9 +142,7 @@ export const ${typeName}ListQuery = defineListQuery({
   filters: {
 ${filterDefs}
   },
-});
-
-export const ${typeName}Errors = AppHttpErrors;`;
+});`;
 }
 
 export function domainServiceSource(
@@ -171,6 +168,7 @@ import {
   attempt,
   authDatabaseProvider,
   failure,
+  listFailure,
   required,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
@@ -196,11 +194,7 @@ export class ${typeName}Service extends Context.Service<${typeName}Service>()(
             where: [eq(${id}.tenantId, tenantId)${whereClause}],
             dialect: authDatabaseProvider,
           }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+            Effect.mapError(listFailure),
           ),
         get: (${scopeArg}resourceId: string) =>
           attempt(() =>

@@ -4,7 +4,7 @@ import {
   Database,
   attempt,
   authDatabaseProvider,
-  failure,
+  listFailure,
   required,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
@@ -38,11 +38,7 @@ export class FeatureBoard extends Context.Service<FeatureBoard>()(
             where: [eq(features.tenantId, tenantId)],
             dialect: authDatabaseProvider,
           }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+            Effect.mapError(listFailure),
           ),
         /** Every voter, without a limit, so nobody misses news about the feature. */
         voters: (featureId: string) =>

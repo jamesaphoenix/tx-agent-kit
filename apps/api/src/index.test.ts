@@ -1,3 +1,4 @@
+import { makeEdgeClient } from "@tx-agent-kit/application/api";
 import { createMcpFetchHandler } from "@tx-agent-kit/mcp";
 import {
   createInMemoryRateLimiter,
@@ -6,6 +7,7 @@ import {
   type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { offlineDatabase } from "@tx-agent-kit/runtime/testing";
+import { Effect } from "effect";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
@@ -196,14 +198,6 @@ describe("Node HTTP API server", () => {
     expect(unknown.status).toBe(404);
   });
 
-  it("redirects /journal to /blog with a relative 308 Location", async () => {
-    const response = await fetch(`${server.url}/journal/hello?ref=1`, {
-      redirect: "manual",
-    });
-    expect(response.status).toBe(308);
-    expect(response.headers.get("location")).toBe("/blog/hello?ref=1");
-  });
-
   it.each(["evil.example", "evil.example/assets/app.js?", "a b", ""])(
     "takes no part of an address from the Host header %j",
     async (host) => {
@@ -330,14 +324,37 @@ describe("Node HTTP API server", () => {
     // Reaches Stripe signature check (400) rather than rate limit (429).
     expect(webhook.status).toBe(400);
 
-    const rateLimited = await handler(
-      new Request("http://127.0.0.1/api/organizations", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
+    const api = await Effect.runPromise(
+      makeEdgeClient("http://127.0.0.1", {
+        fetch: (input, init) => handler(new Request(input, init)),
       }),
     );
-    expect(rateLimited.status).toBe(429);
+    const refusal = await Effect.runPromise(
+      Effect.flip(
+        api.organizations.createOrganization({
+          payload: { name: "Acme", slug: "acme" },
+        }),
+      ),
+    );
+    expect(refusal).toMatchObject({
+      _tag: "RateLimitError",
+      message: "Too many requests. Wait a minute and try again.",
+    });
+  });
+
+  it.each([
+    ["a session", "a".repeat(32)],
+    ["an API key", `org_${"a".repeat(64)}`],
+    ["an OAuth token", "a.b.c"],
+  ])("does not take %s for a wrong one while the database is down", async (_, token) => {
+    const handler = createApiFetchHandler(makeUnitEnv({ CONTROL_DB: offlineDatabase() }));
+    const response = await handler(
+      new Request("http://127.0.0.1/api/organizations", {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "unavailable" });
   });
 
   it("supports HEAD /health with 200 and empty body", async () => {

@@ -115,8 +115,9 @@ it("cancels replaced 5xx response bodies and strips stale headers like content-e
   );
   expect(response.headers.get("x-request-id")).toMatch(/^[a-f0-9]{32}$/);
   expect(await response.json()).toEqual({
+    _tag: "UnavailableError",
     code: "unavailable",
-    message: "The service is temporarily unavailable.",
+    message: "The service is temporarily unavailable. Please try again.",
   });
 });
 it("sends health probes straight to the handler without trace context or span headers", async () => {

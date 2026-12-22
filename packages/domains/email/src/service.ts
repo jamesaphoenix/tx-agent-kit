@@ -3,6 +3,7 @@ import {
   authDatabaseProvider,
   Database,
   failure,
+  listFailure,
   type DomainError,
   type EdgeEnv,
 } from "@tx-agent-kit/runtime";
@@ -52,11 +53,7 @@ export class Email extends Context.Service<Email>()("@domains/email/service/Emai
           where: [eq(emailSends.tenantId, tenantId)],
           dialect: authDatabaseProvider,
         }).pipe(
-          Effect.mapError((err) =>
-            err._tag === "QueryError"
-              ? failure("invalid", err.message)
-              : failure("unavailable", err.message),
-          ),
+          Effect.mapError(listFailure),
         ),
       preferences: (recipient: string) =>
         attempt(() =>

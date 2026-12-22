@@ -2,12 +2,9 @@ import { pageKind } from "@tx-agent-kit/config";
 import { describe, expect, it } from "vitest";
 import source from "./routes.ts?raw";
 
-const paths = [
-  ...source.matchAll(/Route\.(?:make|redirect)\(\s*"([^"]+)"/g),
-].flatMap((match) => match[1] ?? []);
-
-// The API redirects /journal to /blog before it looks at pages.
-const served = paths.filter((path) => path !== "/*" && !path.startsWith("/journal"));
+const served = [...source.matchAll(/Route\.make\(\s*"([^"]+)"/g)]
+  .flatMap((match) => match[1] ?? [])
+  .filter((path) => path !== "/*");
 
 describe("web routes", () => {
   it("finds the routes to check", () => {

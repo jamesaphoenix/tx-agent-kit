@@ -78,8 +78,7 @@ export const AuthPage = Html.component({
           typeof window !== "undefined" && window.location?.origin
             ? window.location.origin
             : "http://localhost:3310";
-        const safePath = localReturnTo($.props.returnTo ?? null, origin);
-        const targetPath = safePath === "/org" ? "/dashboard" : safePath;
+        const targetPath = localReturnTo($.props.returnTo ?? null, origin);
         return $.evolve({ submitting: true, error: "" }).run(
           SignInSocialCommand.make({
             provider,
@@ -158,8 +157,7 @@ export const AuthPage = Html.component({
           typeof window !== "undefined" && window.location?.origin
             ? window.location.origin
             : "http://localhost:3310";
-        const safePath = localReturnTo($.props.returnTo ?? null, origin);
-        const targetPath = safePath === "/org" ? "/dashboard" : safePath;
+        const targetPath = localReturnTo($.props.returnTo ?? null, origin);
         const parsed = AppRoute.parse(targetPath);
         return $.evolve({ submitting: false }).run(
           parsed._tag === "Some"

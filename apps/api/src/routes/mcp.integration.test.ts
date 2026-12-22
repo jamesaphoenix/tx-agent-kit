@@ -61,7 +61,7 @@ it("offers a key only what it may do, in the organization it belongs to", async 
       {
         tenantId: org.id,
         name: "Read credits",
-        operations: ["getCreditAccount"],
+        operations: ["op:getCreditAccount"],
       },
       actor,
     ),

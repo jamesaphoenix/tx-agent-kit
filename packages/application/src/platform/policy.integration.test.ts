@@ -102,7 +102,7 @@ it("permits scoped key management but prevents finite-to-live and cross-organiza
   const { app, org, key } = await setup();
   const finite = await key(["op:createApiKey", "op:getCreditAccount"]);
   await expect(key(["api:read"], finite.actor)).rejects.toMatchObject({
-    code: "invalid",
+    code: "forbidden",
   });
   const child = await key(["op:getCreditAccount"], finite.actor);
   expect(
@@ -113,7 +113,11 @@ it("permits scoped key management but prevents finite-to-live and cross-organiza
     ).tenantId,
   ).toBe(org.id);
   await expect(key(["op:listWorkspaces"], finite.actor)).rejects.toMatchObject({
+    code: "forbidden",
+  });
+  await expect(key(["listWorkspaces"])).rejects.toMatchObject({
     code: "invalid",
+    message: expect.stringContaining('"listWorkspaces"'),
   });
   const live = await key(["api:write", "api:read"]);
   expect((await key(["api:read"], live.actor)).created.key).toBeTruthy();
@@ -126,27 +130,6 @@ it("permits scoped key management but prevents finite-to-live and cross-organiza
       ),
     ),
   ).rejects.toMatchObject({ code: "forbidden" });
-  const legacy = await app.auth.api.createApiKey({
-    body: {
-      configId: "organization",
-      organizationId: org.id,
-      userId: live.actor.userId,
-      name: "Legacy",
-      permissions: { api: ["getCreditAccount"] },
-      metadata: { createdBy: live.actor.userId },
-    },
-  });
-  const principal = await run(
-    app.authenticate(new Headers({ authorization: `Bearer ${legacy.key}` })),
-  );
-  assert.exists(principal);
-  expect(
-    (
-      await run(
-        app.execute("getCreditAccount", { tenantId: org.id }, principal),
-      )
-    ).tenantId,
-  ).toBe(org.id);
 });
 it("rechecks current role after discovery, including owner and system administrator restrictions", async () => {
   const { app, actor, org } = await setup();
