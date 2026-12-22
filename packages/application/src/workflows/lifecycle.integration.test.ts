@@ -392,12 +392,15 @@ it("reports emails that expired unsent, once for the sweep that dropped them", a
   expect(sent).not.toContain(tenantId);
 });
 
-it("fails the sweep when Resend rejects the API key, and keeps the email for later", async () => {
+it("stops at the first email when Resend rejects the API key, and keeps every email for later", async () => {
   const { tenantId, email } = await fixture();
-  const waiting = await queueEmail(tenantId, email, Date.now());
-  vi.spyOn(globalThis, "fetch").mockImplementation(
-    async () => new Response("{}", { status: 401 }),
-  );
+  const waiting = [
+    await queueEmail(tenantId, email, Date.now()),
+    await queueEmail(tenantId, email, Date.now()),
+  ];
+  const transport = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response("{}", { status: 401 }));
   await expect(
     run(
       sendPendingEmails(
@@ -415,5 +418,7 @@ it("fails the sweep when Resend rejects the API key, and keeps the email for lat
     code: "unavailable",
     message: "Resend rejected the API key",
   });
-  expect(await emailStatus(waiting)).toEqual({ status: "pending" });
+  expect(transport).toHaveBeenCalledTimes(1);
+  for (const id of waiting)
+    expect(await emailStatus(id)).toEqual({ status: "pending" });
 });
