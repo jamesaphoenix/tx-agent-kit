@@ -50,6 +50,7 @@ export const sendPendingEmails = (
   Effect.gen(function* () {
     const pending = yield* pendingSends(database, tenantId);
     let sent = 0;
+    let dropped = 0;
     let skipped = 0;
     let reportedExpiry = false;
     for (const email of pending) {
@@ -60,6 +61,7 @@ export const sendPendingEmails = (
       );
       if (preference && preference.unsubscribedAt !== null) {
         yield* settleSend(database, email, { status: "suppressed" });
+        dropped++;
         continue;
       }
       if (
@@ -82,6 +84,7 @@ export const sendPendingEmails = (
       // Resend only retains idempotency keys for 24h. Transition expired rows out of pending so they cannot starve the shard.
       if (Date.now() - email.createdAt > EMAIL_IDEMPOTENCY_WINDOW_MS) {
         yield* settleSend(database, email, { status: "expired" });
+        dropped++;
         yield* Effect.logError(
           "Email expired after idempotency window; requires reconciliation",
           {
@@ -161,6 +164,7 @@ export const sendPendingEmails = (
           response.status !== 429;
         if (isNonRetryableClientError) {
           yield* settleSend(database, email, { status: "failed" });
+          dropped++;
           yield* Effect.logError("Resend rejected email permanently; marked failed", {
             id: email.id,
             tenantId: email.tenantId,
@@ -207,7 +211,7 @@ export const sendPendingEmails = (
         "Email delivery is not configured; pending sends are held",
         { skipped },
       );
-    return { sent, skipped };
+    return { sent, dropped, skipped };
   });
 /** Lifecycle nudges to one person stay at least this far apart, across campaigns. */
 const LIFECYCLE_GAP_MS = 24 * 60 * 60 * 1000;

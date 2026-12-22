@@ -7,10 +7,8 @@ import {
   publishDomainEvent,
   readEveryPage,
   resolveTenant,
-  sendPendingEmails,
   supportedEvents,
-  sweepAutomations,
-  sweepCampaigns,
+  sweepUntilDone,
   type Actor,
 } from "@tx-agent-kit/application";
 import { type LocalRuntimeFailure } from "@tx-agent-kit/local-runtime";
@@ -74,8 +72,6 @@ export const drainLocalJobs = (
     }
 
     const { database: db } = yield* resolveTenant(local.env, tenantId);
-    yield* sweepCampaigns(db, local.env);
-    yield* sweepAutomations(db, local.env);
-    const email = yield* sendPendingEmails(db, local.env);
-    return { completed, nativePending, sent: email.sent };
+    const { sent } = yield* sweepUntilDone(db, local.env);
+    return { completed, nativePending, sent };
   });

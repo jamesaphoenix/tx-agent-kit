@@ -211,7 +211,8 @@ export interface DrainTenantEventsResult {
 
 /**
  * Drain a tenant's pending supported non-native outbox events directly (notifying recipients,
- * enrolling campaigns, marking events published) and flush queued emails for that tenant.
+ * enrolling campaigns, marking events published) and send that tenant's first queued emails.
+ * The worker's sweep sends the rest.
  */
 export function drainTenantEvents(
   env: EdgeEnv,

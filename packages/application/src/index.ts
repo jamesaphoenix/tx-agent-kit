@@ -47,6 +47,7 @@ export {
 } from "./platform/context";
 export { sendPendingEmails, sweepCampaigns } from "./workflows/email-jobs";
 export { captureDomainEvent } from "./workflows/lifecycle-jobs";
+export { sweepUntilDone } from "./workflows/sweep-jobs";
 export {
   getEmailFeedbackSessionByToken,
   getPrivateFeedbackRankings,
