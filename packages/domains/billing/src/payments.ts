@@ -38,6 +38,10 @@ export class StripePayments extends Context.Service<
   {
     readonly price: (id: string) => Effect.Effect<BillingPrice, DomainError>;
     readonly customer: (id: string) => Effect.Effect<BillingCustomer, DomainError>;
+    /** What Checkout saved last. Checkout never makes it the customer's default. */
+    readonly savedPaymentMethod: (
+      customerId: string,
+    ) => Effect.Effect<string | undefined, DomainError>;
     readonly intent: (
       id: string,
     ) => Effect.Effect<BillingPaymentIntent, DomainError>;
@@ -79,6 +83,11 @@ export const stripePaymentsLayer = (secret?: string) => {
   return Layer.succeed(StripePayments, {
     price: (id) => call((stripe) => stripe.prices.retrieve(id)),
     customer: (id) => call((stripe) => stripe.customers.retrieve(id)),
+    savedPaymentMethod: (customerId) =>
+      call((stripe) =>
+        stripe.customers.listPaymentMethods(customerId, { limit: 1 }),
+        // Stripe lists the newest first.
+      ).pipe(Effect.map((methods) => methods.data[0]?.id)),
     intent: (id) => call((stripe) => stripe.paymentIntents.retrieve(id)),
     createIntent: (input, key) =>
       call((stripe) =>

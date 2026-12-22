@@ -66,7 +66,7 @@ export function RechargeSettings<Msg, E extends KnownClientError>(
           pref.status === "failed"
             ? Alert(h, { variant: "destructive" }).children(
                 AlertDescription(h).children(
-                  "Update your payment method in the billing portal before another automatic charge.",
+                  "Your saved card could not be charged, so automatic recharge has stopped. Add a working card under Manage subscription, then save these settings to start again.",
                 ),
               )
             : undefined,

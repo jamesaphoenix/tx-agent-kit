@@ -1,10 +1,12 @@
-import type { BillingPaymentIntent } from "@domains/billing";
+import { Billing, type BillingPaymentIntent } from "@domains/billing";
 import { stripePaymentsTest } from "@domains/billing/testing";
 import { failure, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect } from "effect";
 import { expect, it, vi } from "vitest";
 import { createApplication } from "../application";
+import { inControl } from "../platform/context";
+import { billingLayer } from "../platform/layers";
 import { stripeEvent } from "../testing";
 import { applyStripeEvent, sweepRecharge } from "./billing-events";
 
@@ -53,21 +55,46 @@ const fixture = async () => {
   return id;
 };
 
-/** What a charge does to the payment at Stripe, and whether the connection drops while it runs. */
+/** What a charge does to the payment at Stripe, and what we hear about it. */
 interface Charge {
   readonly result: Partial<BillingPaymentIntent>;
   readonly drops?: boolean;
+  readonly refused?: boolean;
 }
 const paid: Charge = { result: { status: "succeeded", amount_received: 100 } };
 const declined: Charge = { result: { status: "requires_payment_method" } };
 const needsCustomer: Charge = { result: { status: "requires_action" } };
 const answerLost: Charge = { ...paid, drops: true };
 const requestLost: Charge = { result: {}, drops: true };
+const refused: Charge = { result: {}, refused: true };
+
+interface FakeStripe {
+  charge: Charge;
+  online: boolean;
+  /** The card the customer picked in the billing portal. */
+  defaultCard: string | null;
+  /** The card Checkout saved. Checkout does not make it the default. */
+  savedCard: string | undefined;
+  deletedCustomer: boolean;
+  whileCreating: () => Promise<void>;
+}
 
 /** A Stripe that remembers its payments, so a test can count what the customer really paid. */
 const fakeStripe = (charge: Charge) => {
   const payments = new Map<string, BillingPaymentIntent>();
-  const stripe = { charge, online: true, whileCreating: async () => {} };
+  const cards: Array<string | undefined> = [];
+  const stripe: FakeStripe = {
+    charge,
+    online: true,
+    defaultCard: "pm_default",
+    savedCard: "pm_checkout",
+    deletedCustomer: false,
+    whileCreating: async () => {},
+  };
+  const answer = <A>(value: A) =>
+    stripe.online
+      ? Effect.succeed(value)
+      : Effect.fail(failure("unavailable", "Request timed out"));
   const change = (id: string, next: Partial<BillingPaymentIntent>) =>
     Effect.suspend(() => {
       const payment = payments.get(id);
@@ -75,9 +102,7 @@ const fakeStripe = (charge: Charge) => {
         return Effect.fail(failure("not_found", "No such payment_intent"));
       const changed = { ...payment, ...next };
       payments.set(id, changed);
-      return stripe.online
-        ? Effect.succeed(changed)
-        : Effect.fail(failure("unavailable", "Request timed out"));
+      return answer(changed);
     });
   const layer = stripePaymentsTest({
     price: () =>
@@ -88,13 +113,19 @@ const fakeStripe = (charge: Charge) => {
         currency: "gbp",
       }),
     customer: (id) =>
-      Effect.succeed({
-        id,
-        invoice_settings: { default_payment_method: "pm_default" },
-      }),
+      answer(
+        stripe.deletedCustomer
+          ? { id, deleted: true }
+          : {
+              id,
+              invoice_settings: { default_payment_method: stripe.defaultCard },
+            },
+      ),
+    savedPaymentMethod: () => answer(stripe.savedCard),
     createIntent: (input) =>
       Effect.promise(async () => {
         await stripe.whileCreating();
+        cards.push(input.payment_method);
         const payment: BillingPaymentIntent = {
           id: `pi_${crypto.randomUUID()}`,
           status: "requires_confirmation",
@@ -113,6 +144,8 @@ const fakeStripe = (charge: Charge) => {
     intent: (id) => change(id, {}),
     confirmIntent: (id) =>
       Effect.gen(function* () {
+        if (stripe.charge.refused)
+          return yield* failure("invalid", "This card cannot be charged.");
         if (stripe.charge.drops) stripe.online = false;
         const payment = yield* change(id, stripe.charge.result);
         // Stripe reports a card it could not charge as an error, not as a payment.
@@ -122,8 +155,12 @@ const fakeStripe = (charge: Charge) => {
       }),
     cancelIntent: (id) => change(id, { status: "canceled" }),
   });
-  /** Every payment ever made, oldest first. */
-  return Object.assign(stripe, { layer, payments: () => [...payments.values()] });
+  return Object.assign(stripe, {
+    layer,
+    /** Every payment ever made, oldest first, and the card each one was made with. */
+    payments: () => [...payments.values()],
+    cards,
+  });
 };
 
 /** Sweep as if this many minutes had passed since the first one. */
@@ -266,6 +303,92 @@ it("does not charge when automatic top-up is turned off while the payment is bei
     { status: "requires_confirmation" },
   ]);
   expect(await balance(id)).toBe(0);
+});
+
+it("charges the card Checkout saved when the customer never picked a default", async () => {
+  const id = await fixture();
+  const stripe = fakeStripe(paid);
+  stripe.defaultCard = null;
+  await sweep(stripe);
+  expect(stripe.cards).toEqual(["pm_checkout"]);
+  expect(await balance(id)).toBe(10);
+});
+
+it("charges the default card when the customer picked one", async () => {
+  await fixture();
+  const stripe = fakeStripe(paid);
+  await sweep(stripe);
+  expect(stripe.cards).toEqual(["pm_default"]);
+});
+
+it.each([
+  ["no card was saved", { defaultCard: null, savedCard: undefined }],
+  ["the customer was deleted in Stripe", { deletedCustomer: true }],
+])("stops and tells the organization once when %s", async (_reason, state) => {
+  const id = await fixture();
+  const stripe = Object.assign(fakeStripe(paid), state);
+  for (const minutes of [0, 16, 32]) await sweep(stripe, minutes);
+  expect(await preference(id)).toEqual(settled("failed"));
+  expect(await notices(id)).toEqual(["billing.payment_failed"]);
+  expect(stripe.payments()).toEqual([]);
+});
+
+it("stops and tells the organization once when it has never paid anything", async () => {
+  const id = await fixture();
+  await env.CONTROL_DB.prepare("DELETE FROM subscriptions WHERE tenant_id = ?")
+    .bind(id)
+    .run();
+  const stripe = fakeStripe(paid);
+  for (const minutes of [0, 16, 32]) await sweep(stripe, minutes);
+  expect(await preference(id)).toEqual(settled("failed"));
+  expect(await notices(id)).toEqual(["billing.payment_failed"]);
+});
+
+it("stops and tells the organization once when Stripe refuses to charge the card at all", async () => {
+  const id = await fixture();
+  const stripe = fakeStripe(refused);
+  for (const minutes of [0, 16, 32]) await sweep(stripe, minutes);
+  expect(stripe.payments()).toHaveLength(1);
+  expect(await preference(id)).toEqual(settled("failed"));
+  expect(await notices(id)).toEqual(["billing.payment_failed"]);
+});
+
+it("tries again on its own after a Stripe outage", async () => {
+  const id = await fixture();
+  const stripe = fakeStripe(paid);
+  stripe.online = false;
+  await sweep(stripe);
+  expect(await preference(id)).toEqual(settled("idle"));
+  expect(await notices(id)).toEqual([]);
+
+  stripe.online = true;
+  await sweep(stripe, 16);
+  expect(await balance(id)).toBe(10);
+});
+
+it("starts again when someone saves the settings after a failure", async () => {
+  const id = await fixture();
+  const stripe = fakeStripe(declined);
+  await sweep(stripe);
+  stripe.charge = paid;
+  await sweep(stripe, 16);
+  expect(await balance(id)).toBe(0);
+
+  await run(
+    inControl(
+      configured,
+      Billing.use((service) =>
+        service.updateRecharge(id, {
+          enabled: true,
+          threshold: 10,
+          monthlyLimitCents: 1000,
+        }),
+      ),
+      billingLayer(configured),
+    ),
+  );
+  await sweep(stripe, 32);
+  expect(await balance(id)).toBe(10);
 });
 
 it("stops after a declined card and tells the organization once", async () => {

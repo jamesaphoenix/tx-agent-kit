@@ -347,6 +347,23 @@ const settleRecharge = (
     // Any other status means Stripe is still working on it, so look again next time.
   });
 
+/** The payment method to charge while the customer is away. */
+const savedPaymentMethod = (tenantId: string) =>
+  Effect.gen(function* () {
+    const billing = yield* Billing;
+    const stripe = yield* StripePayments;
+    const [sub] = yield* billing.subscription(tenantId);
+    if (sub) {
+      const customer = yield* stripe.customer(sub.stripeCustomerId);
+      const method = customer.deleted
+        ? undefined
+        : (reference(customer.invoice_settings.default_payment_method) ??
+          (yield* stripe.savedPaymentMethod(customer.id)));
+      if (method) return { customer: customer.id, payment_method: method };
+    }
+    return yield* failure("invalid", "There is no saved payment method");
+  });
+
 export const rechargeSweep = (
   database: DatabaseBinding,
   env: EdgeEnv,
@@ -436,8 +453,6 @@ export const rechargeSweep = (
               month.getTime(),
             );
             if (spent + unitAmount > pref.monthlyLimitCents) return false;
-            const [sub] = yield* billing.subscription(pref.tenantId);
-            if (!sub) return false;
             const claimed = yield* billing.claimRechargeAttempt(
               pref.tenantId,
               now,
@@ -466,40 +481,39 @@ export const rechargeSweep = (
               return false;
             }
 
-            const customer = yield* stripe
-              .customer(sub.stripeCustomerId)
-              .pipe(
-                Effect.tapError(() =>
-                  billing.settleRecharge(pref.tenantId, null, "idle").pipe(Effect.ignore),
-                ),
+            const intent = yield* Effect.gen(function* () {
+              const saved = yield* savedPaymentMethod(pref.tenantId);
+              return yield* stripe.createIntent(
+                {
+                  ...saved,
+                  amount: unitAmount,
+                  currency: price.currency,
+                  metadata: topupMetadata(pref.tenantId, credits),
+                },
+                `recharge:${pref.tenantId}:${now}`,
               );
-            if (customer.deleted) {
-              yield* billing
-                .settleRecharge(pref.tenantId, null, "idle")
-                .pipe(Effect.ignore);
-              return yield* failure("invalid", "Billing customer deleted");
-            }
-            const method = reference(
-              customer.invoice_settings.default_payment_method,
-            );
-            if (!method) {
-              yield* billing
-                .settleRecharge(pref.tenantId, null, "idle")
-                .pipe(Effect.ignore);
-              return yield* failure(
-                "invalid",
-                "Save a default payment method in the billing portal first",
-              );
-            }
-            const intent = yield* stripe.createIntent(
-              {
-                customer: customer.id,
-                payment_method: method,
-                amount: unitAmount,
-                currency: price.currency,
-                metadata: topupMetadata(pref.tenantId, credits),
-              },
-              `recharge:${pref.tenantId}:${now}`,
+            }).pipe(
+              Effect.catch((error) =>
+                Effect.gen(function* () {
+                  // Stripe said no, or there is no card: trying again would change nothing.
+                  // Any other error can pass, so the next sweep tries again.
+                  const stop =
+                    error.code === "invalid" || error.code === "not_found";
+                  if (stop)
+                    yield* notify(
+                      env,
+                      pref.tenantId,
+                      `recharge-failed:${pref.tenantId}:${now}`,
+                      "billing.payment_failed",
+                    );
+                  yield* billing.settleRecharge(
+                    pref.tenantId,
+                    null,
+                    stop ? "failed" : "idle",
+                  );
+                  return yield* Effect.fail(error);
+                }),
+              ),
             );
             // Save the payment before charging it. Whatever happens next, a later sweep asks
             // Stripe about this same payment and never makes a second one.
@@ -511,7 +525,17 @@ export const rechargeSweep = (
             if (!saved) return false;
             const charged = yield* stripe.confirmIntent(intent.id).pipe(
               // A declined card and a lost answer both fail here. Stripe knows which it was.
-              Effect.catch(() => stripe.intent(intent.id)),
+              Effect.catch((error) =>
+                Effect.map(
+                  stripe.intent(intent.id),
+                  (latest): BillingPaymentIntent =>
+                    // Stripe would not even try this card, which is as good as declined.
+                    error.code === "invalid" &&
+                    latest.status === "requires_confirmation"
+                      ? { ...latest, status: "requires_payment_method" }
+                      : latest,
+                ),
+              ),
             );
             yield* settleRecharge(env, pref.tenantId, charged);
             return true;

@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import type { BillingPaymentIntent } from "@domains/billing";
 import { stripePaymentsTest } from "@domains/billing/testing";
 import { run } from "@tx-agent-kit/runtime";
@@ -399,7 +399,6 @@ it("retains resolved dispute states after late creation and keeps lost disputes 
 
 it("persists 3DS recovery when an injected payment provider fails in the typed channel", async () => {
   const { id } = await fixture();
-  const { StripePayments } = await import("@domains/billing");
   const { DomainError } = await import("@tx-agent-kit/runtime");
   const { sweepRecharge } = await import("./billing-events");
   const pending = {
@@ -445,7 +444,7 @@ it("persists 3DS recovery when an injected payment provider fails in the typed c
     statement_descriptor_suffix: null,
     transfer_group: null,
   } satisfies Stripe.PaymentIntent;
-  const payments = Layer.succeed(StripePayments, {
+  const payments = stripePaymentsTest({
     price: () =>
       Effect.succeed({
         active: true,
@@ -468,21 +467,6 @@ it("persists 3DS recovery when an injected payment provider fails in the typed c
           cause: { payment_intent: pending },
         }),
       ),
-    cancelIntent: () => Effect.die("unused"),
-    createCustomer: () =>
-      Effect.succeed({
-        id: "cus_" + id,
-        invoice_settings: { default_payment_method: "pm_fixture" },
-      }),
-    createPortalSession: () =>
-      Effect.succeed({
-        url: "https://billing.stripe.test/portal",
-      }),
-    createCheckoutSession: () =>
-      Effect.succeed({
-        url: "https://checkout.stripe.test/session",
-      }),
-    listInvoices: () => Effect.succeed([]),
   });
   await env.CONTROL_DB.prepare(
     "INSERT INTO subscriptions (tenant_id,stripe_customer_id,updated_at) VALUES (?,?,0)",
@@ -591,7 +575,7 @@ it.each(refundsAndDisputes)(
 
 it("avoids cross-shard polling, prevents processing double-claims, and unwedges canceled pending intents", async () => {
   const { id } = await fixture();
-  const { Billing, StripePayments } = await import("@domains/billing");
+  const { Billing } = await import("@domains/billing");
   const { vi } = await import("vitest");
   const { sweepRecharge } = await import("./billing-events");
   const { inControl } = await import("../platform/context");
@@ -608,7 +592,7 @@ it("avoids cross-shard polling, prevents processing double-claims, and unwedges 
   const intentSpy = vi.fn((intentId: string) =>
     Effect.succeed({ ...canceledIntent, id: intentId }),
   );
-  const payments = Layer.succeed(StripePayments, {
+  const payments = stripePaymentsTest({
     price: () =>
       Effect.succeed({
         active: true,
@@ -616,15 +600,7 @@ it("avoids cross-shard polling, prevents processing double-claims, and unwedges 
         recurring: null,
         currency: "gbp",
       }),
-    customer: () => Effect.die("unused"),
     intent: intentSpy,
-    createIntent: () => Effect.die("unused"),
-    confirmIntent: () => Effect.die("unused"),
-    cancelIntent: () => Effect.die("unused"),
-    createCustomer: () => Effect.die("unused"),
-    createPortalSession: () => Effect.die("unused"),
-    createCheckoutSession: () => Effect.die("unused"),
-    listInvoices: () => Effect.succeed([]),
   });
 
   await env.CONTROL_DB.prepare(
@@ -695,7 +671,7 @@ it("avoids cross-shard polling, prevents processing double-claims, and unwedges 
 });
 
 it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, placement check, and per-tenant isolation", async () => {
-  const { Billing, StripePayments } = await import("@domains/billing");
+  const { Billing } = await import("@domains/billing");
   const { Credits } = await import("@domains/credits");
   const { connect, DomainError } = await import("@tx-agent-kit/runtime");
   const { vi } = await import("vitest");
@@ -785,7 +761,7 @@ it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, p
     amount_received: 0,
     metadata: {},
   };
-  const declinePayments = Layer.succeed(StripePayments, {
+  const declinePayments = stripePaymentsTest({
     price: () =>
       Effect.succeed({
         active: true,
@@ -807,11 +783,6 @@ it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, p
           message: "Your card was declined",
         }),
       ),
-    cancelIntent: () => Effect.die("unused"),
-    createCustomer: () => Effect.die("unused"),
-    createPortalSession: () => Effect.die("unused"),
-    createCheckoutSession: () => Effect.die("unused"),
-    listInvoices: () => Effect.succeed([]),
   });
   // Passing wrong databaseId skips the tenant via Tenancy placement verification.
   await expect(
@@ -905,7 +876,7 @@ it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, p
         },
       });
     });
-  const recheckPayments = Layer.succeed(StripePayments, {
+  const recheckPayments = stripePaymentsTest({
     price: () =>
       Effect.succeed({
         active: true,
@@ -914,14 +885,7 @@ it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, p
         currency: "gbp",
       }),
     customer: () => Effect.die("must not fetch customer after re-check skip"),
-    intent: () => Effect.die("unused"),
     createIntent: recheckChargeSpy,
-    confirmIntent: () => Effect.die("unused"),
-    cancelIntent: () => Effect.die("unused"),
-    createCustomer: () => Effect.die("unused"),
-    createPortalSession: () => Effect.die("unused"),
-    createCheckoutSession: () => Effect.die("unused"),
-    listInvoices: () => Effect.succeed([]),
   });
   try {
     await expect(
@@ -976,7 +940,7 @@ it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, p
     amount_received: 0,
     metadata: { kind: "credits", tenantId: healthyTenant.id, credits: "10" },
   };
-  const isolationPayments = Layer.succeed(StripePayments, {
+  const isolationPayments = stripePaymentsTest({
     price: () =>
       Effect.succeed({
         active: true,
@@ -1003,11 +967,6 @@ it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, p
         status: "succeeded",
         amount_received: 100,
       }),
-    cancelIntent: () => Effect.die("unused"),
-    createCustomer: () => Effect.die("unused"),
-    createPortalSession: () => Effect.die("unused"),
-    createCheckoutSession: () => Effect.die("unused"),
-    listInvoices: () => Effect.succeed([]),
   });
 
   await expect(

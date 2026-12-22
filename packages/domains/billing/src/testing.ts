@@ -50,6 +50,7 @@ export const stripePaymentsTest = (calls: Partial<typeof StripePayments.Service>
   Layer.succeed(StripePayments, {
     price: unplanned("price"),
     customer: unplanned("customer"),
+    savedPaymentMethod: unplanned("savedPaymentMethod"),
     intent: unplanned("intent"),
     createIntent: unplanned("createIntent"),
     confirmIntent: unplanned("confirmIntent"),
