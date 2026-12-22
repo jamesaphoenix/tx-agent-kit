@@ -5,44 +5,12 @@ import {
   authDatabaseProvider,
   failure,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQueryFrom,
-} from "@tx-agent-kit/query/drizzle";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { runListQueryFrom } from "@tx-agent-kit/query/drizzle";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { MemberListQuery, OrganizationListQuery } from "./api";
 import { invitation, member, organization, team, teamMember } from "./schema";
-
-const OrganizationTableQuery = defineTableListQuery(organization, {
-  name: OrganizationListQuery.name,
-  id: organization.id,
-  defaultSort: OrganizationListQuery.defaultSort,
-  sortable: {
-    name: organization.name,
-    id: organization.id,
-  },
-  filters: {
-    name: { column: organization.name, filter: Filter.text() },
-    role: { column: member.role, filter: Filter.text() },
-  },
-});
-
-const MemberTableQuery = defineTableListQuery(member, {
-  name: MemberListQuery.name,
-  id: member.id,
-  defaultSort: MemberListQuery.defaultSort,
-  sortable: {
-    createdAt: member.createdAt,
-    role: member.role,
-    id: member.id,
-  },
-  filters: {
-    role: { column: member.role, filter: Filter.text() },
-    userId: { column: member.userId, filter: Filter.text() },
-  },
-});
 
 const hasRole = (roles: string, target: string) =>
   roles
@@ -148,9 +116,10 @@ export class Organizations extends Context.Service<Organizations>()(
           userId: string,
           input: ListQueryInput<typeof OrganizationListQuery> = {},
         ) =>
-          runListQueryFrom(db, organization, OrganizationTableQuery, input, {
+          runListQueryFrom(db, organization, OrganizationListQuery, input, {
             scopeKey: `user:${userId}`,
             where: [eq(member.userId, userId)],
+            columns: { role: member.role },
             dialect: authDatabaseProvider,
             from: () =>
               db
@@ -183,7 +152,7 @@ export class Organizations extends Context.Service<Organizations>()(
           tenantId: string,
           input: ListQueryInput<typeof MemberListQuery> = {},
         ) =>
-          runListQueryFrom(db, member, MemberTableQuery, input, {
+          runListQueryFrom(db, member, MemberListQuery, input, {
             scopeKey: `tenant:${tenantId}`,
             where: [eq(member.organizationId, tenantId)],
             dialect: authDatabaseProvider,

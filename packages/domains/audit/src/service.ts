@@ -4,46 +4,12 @@ import {
   authDatabaseProvider,
   failure,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQuery,
-} from "@tx-agent-kit/query/drizzle";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { AuditLogListQuery, NotificationListQuery } from "./api";
 import { auditLog, notifications } from "./schema";
-
-const AuditLogTableQuery = defineTableListQuery(auditLog, {
-  name: AuditLogListQuery.name,
-  id: auditLog.id,
-  defaultSort: AuditLogListQuery.defaultSort,
-  sortable: {
-    createdAt: auditLog.createdAt,
-    action: auditLog.action,
-    id: auditLog.id,
-  },
-  filters: {
-    actorId: { column: auditLog.actorId, filter: Filter.text() },
-    action: { column: auditLog.action, filter: Filter.text() },
-    resourceId: { column: auditLog.resourceId, filter: Filter.text() },
-    createdAt: { column: auditLog.createdAt, filter: Filter.number() },
-  },
-});
-
-const NotificationTableQuery = defineTableListQuery(notifications, {
-  name: NotificationListQuery.name,
-  id: notifications.id,
-  defaultSort: NotificationListQuery.defaultSort,
-  sortable: {
-    createdAt: notifications.createdAt,
-    id: notifications.id,
-  },
-  filters: {
-    title: { column: notifications.title, filter: Filter.text() },
-    createdAt: { column: notifications.createdAt, filter: Filter.number() },
-  },
-});
 
 export const auditRow = (
   tenantId: string,
@@ -79,7 +45,7 @@ export class Audit extends Context.Service<Audit>()("@domains/audit/service/Audi
       auditLogPage: (
         input: ListQueryInput<typeof AuditLogListQuery> = {},
       ) =>
-        runListQuery(db, auditLog, AuditLogTableQuery, input, {
+        runListQuery(db, auditLog, AuditLogListQuery, input, {
           scopeKey: `tenant:${tenantId}`,
           where: [eq(auditLog.tenantId, tenantId)],
           dialect: authDatabaseProvider,
@@ -120,7 +86,7 @@ export class Audit extends Context.Service<Audit>()("@domains/audit/service/Audi
         userId: string,
         input: ListQueryInput<typeof NotificationListQuery> = {},
       ) =>
-        runListQuery(db, notifications, NotificationTableQuery, input, {
+        runListQuery(db, notifications, NotificationListQuery, input, {
           scopeKey: `tenant:${tenantId}:user:${userId}`,
           where: [
             eq(notifications.tenantId, tenantId),

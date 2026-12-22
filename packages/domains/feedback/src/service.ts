@@ -5,35 +5,12 @@ import {
   failure,
   required,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQueryFrom,
-} from "@tx-agent-kit/query/drizzle";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { runListQueryFrom } from "@tx-agent-kit/query/drizzle";
 import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { FeedbackListQuery, type CreateFeedback } from "./api";
 import { feedbackComments, feedbackRequests, feedbackVotes } from "./schema";
-
-const FeedbackTableQuery = defineTableListQuery(feedbackRequests, {
-  name: FeedbackListQuery.name,
-  id: feedbackRequests.id,
-  defaultSort: FeedbackListQuery.defaultSort,
-  sortable: {
-    createdAt: feedbackRequests.createdAt,
-    title: feedbackRequests.title,
-    status: feedbackRequests.status,
-    id: feedbackRequests.id,
-  },
-  filters: {
-    status: {
-      column: feedbackRequests.status,
-      filter: Filter.enum(["open", "planned", "in_progress", "done", "declined"]),
-    },
-    title: { column: feedbackRequests.title, filter: Filter.text() },
-    userId: { column: feedbackRequests.userId, filter: Filter.text() },
-  },
-});
 
 export class FeedbackService extends Context.Service<FeedbackService>()(
   "@domains/feedback/service/FeedbackService",
@@ -67,7 +44,7 @@ export class FeedbackService extends Context.Service<FeedbackService>()(
         listPage: (
           input: ListQueryInput<typeof FeedbackListQuery> = {},
         ) =>
-          runListQueryFrom(db, feedbackRequests, FeedbackTableQuery, input, {
+          runListQueryFrom(db, feedbackRequests, FeedbackListQuery, input, {
             scopeKey: "public:feedback",
             where: [],
             dialect: authDatabaseProvider,

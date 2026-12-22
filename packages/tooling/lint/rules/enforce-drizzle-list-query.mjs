@@ -14,7 +14,7 @@ const rule = {
     },
     messages: {
       rawOffset:
-        "Do not call raw .offset() in domain services. Use defineTableListQuery() and runListQuery() from @tx-agent-kit/query.",
+        "Do not call raw .offset() in domain services. Pass the list query from ./api to runListQuery() from @tx-agent-kit/query/drizzle.",
     },
   },
   create(context) {

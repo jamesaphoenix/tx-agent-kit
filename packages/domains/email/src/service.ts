@@ -6,39 +6,12 @@ import {
   type DomainError,
   type EdgeEnv,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQuery,
-} from "@tx-agent-kit/query/drizzle";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, eq } from "drizzle-orm";
 import { Console, Context, Effect, Layer } from "effect";
 import { EmailSendListQuery } from "./api";
 import { emailPreferences, emailSends } from "./schema";
-
-const EmailSendTableQuery = defineTableListQuery(emailSends, {
-  name: EmailSendListQuery.name,
-  id: emailSends.id,
-  defaultSort: EmailSendListQuery.defaultSort,
-  sortable: {
-    createdAt: emailSends.createdAt,
-    status: emailSends.status,
-    id: emailSends.id,
-  },
-  filters: {
-    status: {
-      column: emailSends.status,
-      filter: Filter.enum([
-        "pending",
-        "sent",
-        "suppressed",
-        "failed",
-        "expired",
-      ]),
-    },
-    recipient: { column: emailSends.recipient, filter: Filter.text() },
-  },
-});
 
 export function emailDeliveryStatus(
   env: Pick<
@@ -82,7 +55,7 @@ export class Email extends Context.Service<Email>()("@domains/email/service/Emai
       previewsPage: (
         input: ListQueryInput<typeof EmailSendListQuery> = {},
       ) =>
-        runListQuery(db, emailSends, EmailSendTableQuery, input, {
+        runListQuery(db, emailSends, EmailSendListQuery, input, {
           scopeKey: `tenant:${tenantId}`,
           where: [eq(emailSends.tenantId, tenantId)],
           dialect: authDatabaseProvider,

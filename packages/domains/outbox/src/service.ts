@@ -7,35 +7,12 @@ import {
   failure,
   required,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQueryFrom,
-} from "@tx-agent-kit/query/drizzle";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { runListQueryFrom } from "@tx-agent-kit/query/drizzle";
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { EventDeliveryListQuery } from "./api";
 import { domainEvents, eventDeliveries } from "./schema";
-
-const EventDeliveryTableQuery = defineTableListQuery(eventDeliveries, {
-  name: EventDeliveryListQuery.name,
-  id: eventDeliveries.id,
-  defaultSort: EventDeliveryListQuery.defaultSort,
-  sortable: {
-    nextAttemptAt: eventDeliveries.nextAttemptAt,
-    attempts: eventDeliveries.attempts,
-    status: eventDeliveries.status,
-    id: eventDeliveries.id,
-  },
-  filters: {
-    status: {
-      column: eventDeliveries.status,
-      filter: Filter.enum(["pending", "accepted", "dead"]),
-    },
-    consumer: { column: eventDeliveries.consumer, filter: Filter.text() },
-    eventId: { column: eventDeliveries.eventId, filter: Filter.text() },
-  },
-});
 
 export const insertEventQuery = (
   db: DatabaseClient,
@@ -159,7 +136,7 @@ export class Outbox extends Context.Service<Outbox>()("@domains/outbox/service/O
       deliveriesPage: (
         input: ListQueryInput<typeof EventDeliveryListQuery> = {},
       ) =>
-        runListQueryFrom(db, eventDeliveries, EventDeliveryTableQuery, input, {
+        runListQueryFrom(db, eventDeliveries, EventDeliveryListQuery, input, {
           scopeKey: `tenant:${tenantId}:consumer:temporal`,
           where: [
             eq(eventDeliveries.tenantId, tenantId),
