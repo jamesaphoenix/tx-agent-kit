@@ -25,6 +25,7 @@
     "test:lint": "vitest run --project lint",
     "test:frontend": "vitest run --project web",
     "test:integration": "vitest run --config vitest.integration.config.ts --configLoader runner",
+    "test:hermetic": "vitest run --project hermetic",
     "test:worker": "vitest run --project worker",
     "test:browser": "node --import tsx --test apps/web/src/app.browser.test.ts",
     "cli": "tsx apps/cli/src/index.ts",
@@ -48,7 +49,6 @@
     "agents:check": "tsx scripts/generate-agent-instructions.ts --check",
     "phoenix:up": "docker compose -f docker-compose.phoenix.yml --profile phoenix up -d",
     "phoenix:stop": "docker compose -f docker-compose.phoenix.yml stop",
-    "test:hermetic": "vitest run --project hermetic",
     "observability:canary": "tsx scripts/observability-canary.ts"
   },
   "dependencies": {
@@ -72,17 +72,12 @@
     "@types/node": "^24.0.0",
     "@types/pg": "catalog:",
     "@types/proper-lockfile": "^4.1.4",
-    "auth": "1.7.6",
+    "auth": "1.7.30",
     "drizzle-kit": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "prettier": "^3.6.2",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "pnpm": {
-    "overrides": {
-      "@better-auth/utils": "0.5.0"
-    }
   }
 }

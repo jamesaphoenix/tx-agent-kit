@@ -9,7 +9,7 @@
     "drizzle-orm": "catalog:",
     "stripe": "catalog:",
     "@tx-agent-kit/application": "workspace:*",
-    "@better-auth/oauth-provider": "1.7.6",
+    "@better-auth/oauth-provider": "1.7.30",
     "@tx-agent-kit/config": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@tx-agent-kit/mcp": "workspace:*"

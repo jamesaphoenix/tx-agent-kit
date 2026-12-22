@@ -19,6 +19,20 @@ const signup = async (app: ReturnType<typeof createApplication>) => {
     email: login.user.email,
   };
 };
+it("sets up sign-in for many first requests at once without failing any of them", async () => {
+  // A new address has no OAuth resource rows yet, like a product's first page load.
+  const APP_URL = `https://${crypto.randomUUID()}.example.test`;
+  const setups = await Promise.allSettled(
+    Array.from(
+      { length: 8 },
+      () => createApplication({ ...env, APP_URL }).auth.$context,
+    ),
+  );
+  expect(setups.map((setup) => setup.status)).toEqual(
+    setups.map(() => "fulfilled"),
+  );
+});
+
 it("redeems a device code once into a real session and rejects client substitution", async () => {
   const app = createApplication(env),
     actor = await signup(app);
