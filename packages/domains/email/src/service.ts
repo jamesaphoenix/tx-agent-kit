@@ -92,7 +92,7 @@ export function emailDeliveryStatus(
   };
 }
 
-export class Email extends Context.Service<Email>()("@tx-agent-kit/email/service/Email", {
+export class Email extends Context.Service<Email>()("@domains/email/service/Email", {
   make: Effect.gen(function* () {
     const { tenantId, tenantClient: db } = yield* Database;
     return {
@@ -199,7 +199,7 @@ export class EmailDelivery extends Context.Service<
       key: string,
     ) => Effect.Effect<void, DomainError>;
   }
->()("@tx-agent-kit/email/service/EmailDelivery") {}
+>()("@domains/email/service/EmailDelivery") {}
 
 export const emailDeliveryLayer = (
   config: EmailDeliveryConfig,

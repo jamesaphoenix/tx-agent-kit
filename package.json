@@ -54,7 +54,7 @@
     "@tx-agent-kit/application": "workspace:*",
     "@tx-agent-kit/db": "workspace:*",
     "@tx-agent-kit/local-runtime": "workspace:*",
-    "@tx-agent-kit/organization": "workspace:*",
+    "@domains/organization": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:",

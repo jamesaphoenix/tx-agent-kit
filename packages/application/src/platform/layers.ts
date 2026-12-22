@@ -1,15 +1,15 @@
-import { Audit } from "@tx-agent-kit/audit";
+import { Audit } from "@domains/audit";
 import {
   Billing,
   BillingConfiguration,
   StripePayments,
   stripePaymentsLayer,
-} from "@tx-agent-kit/billing";
-import { Credits, Metering } from "@tx-agent-kit/credits";
-import { Email } from "@tx-agent-kit/email";
-import { FeatureBoard } from "@tx-agent-kit/feature-board";
-import { NativeJobs } from "@tx-agent-kit/native-jobs";
-import { Outbox } from "@tx-agent-kit/outbox";
+} from "@domains/billing";
+import { Credits, Metering } from "@domains/credits";
+import { Email } from "@domains/email";
+import { FeatureBoard } from "@domains/feature-board";
+import { NativeJobs } from "@domains/native-jobs";
+import { Outbox } from "@domains/outbox";
 import {
   Database,
   dbLayer,

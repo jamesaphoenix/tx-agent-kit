@@ -1,4 +1,4 @@
-import { eventRow, insertEventQuery } from "@tx-agent-kit/outbox";
+import { eventRow, insertEventQuery } from "@domains/outbox";
 import {
   sqlLeastFunction,
   sqlGreatestFunction,
@@ -124,7 +124,7 @@ const batchFailure = (conflictMessage: string) => (error: DomainError) =>
     : failure("unavailable", "Credit ledger is unavailable; retry");
 
 export class Credits extends Context.Service<Credits>()(
-  "@tx-agent-kit/credits/service/Credits",
+  "@domains/credits/service/Credits",
   {
     make: Effect.gen(function* () {
       const { tenant, tenantId, tenantClient: db } = yield* Database;

@@ -2,8 +2,8 @@ import type { DatabaseBinding } from "@tx-agent-kit/runtime";
 import { apiKey } from "@better-auth/api-key";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { getOAuthProviderApi, oauthProvider } from "@better-auth/oauth-provider";
-import { authAdapterSchema } from "@tx-agent-kit/auth";
-import { Organizations } from "@tx-agent-kit/organization";
+import { authAdapterSchema } from "@domains/auth";
+import { Organizations } from "@domains/organization";
 import {
   authDatabaseProvider,
   connect,

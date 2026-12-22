@@ -1,4 +1,4 @@
-import { CreateFeature,Feature } from '@tx-agent-kit/feature-board';
+import { CreateFeature,Feature } from '@domains/feature-board';
 import { Schema } from 'effect';
 import { describe,expect,it } from 'vitest';
 describe('Drizzle-derived public contracts', () => {

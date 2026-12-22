@@ -1,4 +1,4 @@
-import { user } from "@tx-agent-kit/auth";
+import { user } from "@domains/auth";
 import {
   ControlDatabase,
   attempt,
@@ -103,7 +103,7 @@ export interface FeedbackHubUpdateTriageInput {
 }
 
 export class FeedbackHubService extends Context.Service<FeedbackHubService>()(
-  "@tx-agent-kit/feedback/hub/FeedbackHubService",
+  "@domains/feedback/hub/FeedbackHubService",
   {
     make: Effect.gen(function* () {
       const { client: db } = yield* ControlDatabase;

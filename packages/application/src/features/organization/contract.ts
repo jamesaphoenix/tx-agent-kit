@@ -1,10 +1,10 @@
-import { CreditAccountSchema } from "@tx-agent-kit/credits/api";
+import { CreditAccountSchema } from "@domains/credits/api";
 import {
   InvitationSchema,
   MemberSchema,
   OrganizationSummary,
   TeamSchema,
-} from "@tx-agent-kit/organization/api";
+} from "@domains/organization/api";
 import { Effect, Schema } from "effect";
 import {
   ApiEmail,

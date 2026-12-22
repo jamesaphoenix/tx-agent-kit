@@ -11,7 +11,7 @@ import {
   recipientPreference,
   settleSend,
   type DueEnrollment,
-} from "@tx-agent-kit/email";
+} from "@domains/email";
 import {
   attempt,
   failure,

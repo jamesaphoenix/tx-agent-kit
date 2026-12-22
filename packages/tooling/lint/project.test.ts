@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { checkDependencyCycles, checkOwnership, schemaTables } from "./project";
+import {
+  checkDependencyCycles,
+  checkDomainNames,
+  checkOwnership,
+  schemaTables,
+} from "./project";
 
 it("discovers multiline renamed and namespaced table factories for ownership comparison", () => {
   const path = "packages/domains/notes/src/schema.ts";
@@ -107,4 +112,20 @@ it("supports table ownership split across schema.ts and schema.internal.ts while
   ).toContain(
     "packages/domains/auth/src/schema.internal.ts: duplicate table declaration user",
   );
+});
+
+it("names each domain package after its folder and keeps the scope for domains", () => {
+  expect(
+    checkDomainNames([
+      { directory: "packages/domains/feedback", name: "@domains/feedback" },
+      { directory: "packages/runtime", name: "@tx-agent-kit/runtime" },
+    ]),
+  ).toEqual([]);
+  expect(
+    checkDomainNames([
+      { directory: "packages/domains/feedback", name: "@tx-agent-kit/feedback" },
+      { directory: "packages/domains/billing", name: "@domains/payments" },
+      { directory: "packages/runtime", name: "@domains/runtime" },
+    ]),
+  ).toHaveLength(3);
 });

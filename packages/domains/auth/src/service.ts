@@ -31,7 +31,7 @@ export const authAdapterSchema = {
 };
 
 export class AuthDirectory extends Context.Service<AuthDirectory>()(
-  "@tx-agent-kit/auth/service/AuthDirectory",
+  "@domains/auth/service/AuthDirectory",
   {
     make: Effect.gen(function* () {
       const { client: db } = yield* ControlDatabase;

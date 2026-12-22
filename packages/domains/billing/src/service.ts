@@ -72,10 +72,10 @@ export class BillingConfiguration extends Context.Service<
     | "STRIPE_PUBLISHABLE_KEY"
     | "APP_URL"
   >
->()("@tx-agent-kit/billing/service/BillingConfiguration") {}
+>()("@domains/billing/service/BillingConfiguration") {}
 
 export class Billing extends Context.Service<Billing>()(
-  "@tx-agent-kit/billing/service/Billing",
+  "@domains/billing/service/Billing",
   {
     make: Effect.gen(function* () {
       const { client: db } = yield* ControlDatabase;

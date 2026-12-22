@@ -1,8 +1,8 @@
-import { Metering } from "@tx-agent-kit/credits";
-import { NativeJobs } from "@tx-agent-kit/native-jobs";
-import { NativeJobListQuery } from "@tx-agent-kit/native-jobs/api";
-import { Outbox } from "@tx-agent-kit/outbox";
-import { EventDeliveryListQuery } from "@tx-agent-kit/outbox/api";
+import { Metering } from "@domains/credits";
+import { NativeJobs } from "@domains/native-jobs";
+import { NativeJobListQuery } from "@domains/native-jobs/api";
+import { Outbox } from "@domains/outbox";
+import { EventDeliveryListQuery } from "@domains/outbox/api";
 import { attempt, failure, nativeEventId, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect, Layer } from "effect";
 import { inTenant, withTenantLayer, type ApplicationContext } from "../../platform/context";

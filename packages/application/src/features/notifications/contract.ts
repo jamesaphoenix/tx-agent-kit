@@ -1,4 +1,4 @@
-import { NotificationSchema } from "@tx-agent-kit/audit/api";
+import { NotificationSchema } from "@domains/audit/api";
 import { Schema } from "effect";
 import {
   ApiOkSchema,

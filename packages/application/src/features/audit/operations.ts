@@ -1,4 +1,4 @@
-import { Audit, AuditLogListQuery } from "@tx-agent-kit/audit";
+import { Audit, AuditLogListQuery } from "@domains/audit";
 import { inTenant } from "../../platform/context";
 import { implement } from "../../platform/operation";
 import { listItems } from "../../platform/list";

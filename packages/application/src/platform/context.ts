@@ -1,4 +1,4 @@
-import { Organizations } from "@tx-agent-kit/organization";
+import { Organizations } from "@domains/organization";
 import {
   controlDbLayer,
   failure,
@@ -12,7 +12,7 @@ import {
   type DomainError,
   type EdgeEnv,
 } from "@tx-agent-kit/runtime";
-import { Tenancy, type TenantPlacement } from "@tx-agent-kit/tenancy";
+import { Tenancy, type TenantPlacement } from "@domains/tenancy";
 import { Effect, Layer } from "effect";
 import type { Auth } from "./auth";
 import { makeApplicationLayer } from "./layers";

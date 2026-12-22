@@ -253,7 +253,7 @@ const registry = "packages/db/src/tenant.ts";
 const source = await readFile(registry, "utf8");
 await writeFile(
   registry,
-  `import { tenantTables as ${id} } from "@tx-agent-kit/${name}/schema";\n` +
+  `import { tenantTables as ${id} } from "@domains/${name}/schema";\n` +
     registerDomainTables(source, id, name),
 );
 
@@ -272,7 +272,7 @@ for (const file of [
   );
   const next = {
     ...manifest,
-    dependencies: { ...dependencies, [`@tx-agent-kit/${name}`]: "workspace:*" },
+    dependencies: { ...dependencies, [`@domains/${name}`]: "workspace:*" },
   };
   await writeFile(file, JSON.stringify(next, null, 2) + "\n");
 }

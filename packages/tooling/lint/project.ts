@@ -111,3 +111,18 @@ export const checkDependencyCycles = (
   for (const name of Object.keys(graph)) visit(name);
   return failures;
 };
+
+/** `@domains/<folder>` tells a reader of any import which folder the code came from. */
+export const checkDomainNames = (
+  packages: readonly { readonly directory: string; readonly name: string }[],
+) =>
+  packages.flatMap(({ directory, name }) => {
+    const folder = /^packages\/domains\/([^/]+)$/.exec(directory)?.[1];
+    if (folder === undefined)
+      return name.startsWith("@domains/")
+        ? [`Only packages/domains may use the @domains scope: ${directory} is ${name}`]
+        : [];
+    return name === `@domains/${folder}`
+      ? []
+      : [`${directory} must be named @domains/${folder}, not ${name}`];
+  });

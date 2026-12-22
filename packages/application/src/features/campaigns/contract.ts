@@ -1,4 +1,4 @@
-import { CampaignSchema } from "@tx-agent-kit/email/api";
+import { CampaignSchema } from "@domains/email/api";
 import { Schema } from "effect";
 import {
   ApiEmail,

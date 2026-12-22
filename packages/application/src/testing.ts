@@ -1,8 +1,8 @@
 import {Effect} from "effect";
 import Stripe from "stripe";
-import {user} from "@tx-agent-kit/auth";
-import {Credits} from "@tx-agent-kit/credits";
-import {member,organization} from "@tx-agent-kit/organization";
+import {user} from "@domains/auth";
+import {Credits} from "@domains/credits";
+import {member,organization} from "@domains/organization";
 import {attempt,connect,type EdgeEnv} from "@tx-agent-kit/runtime";
 import {createApplication} from "./application";
 import {inTenant} from "./platform/context";

@@ -7,7 +7,7 @@ import {
   type FeedbackSinceWindow,
   type FeedbackTriageStatus,
   type FeedbackTriageUpdateRequest,
-} from "@tx-agent-kit/feedback";
+} from "@domains/feedback";
 import { failure, type EdgeEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inControl } from "../platform/context";

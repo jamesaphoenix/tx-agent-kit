@@ -22,7 +22,7 @@ export class Tenancy extends Context.Service<
       databaseId: string,
     ) => Effect.Effect<void, DomainError>;
   }
->()("@tx-agent-kit/tenancy/service/Tenancy") {
+>()("@domains/tenancy/service/Tenancy") {
   static live(
     control: DatabaseBinding,
     shards: Readonly<Record<string, DatabaseBinding>>,

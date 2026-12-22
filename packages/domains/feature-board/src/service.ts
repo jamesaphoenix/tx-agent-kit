@@ -1,5 +1,5 @@
-import { auditLog, auditRow } from "@tx-agent-kit/audit";
-import { eventRow, insertEventQuery } from "@tx-agent-kit/outbox";
+import { auditLog, auditRow } from "@domains/audit";
+import { eventRow, insertEventQuery } from "@domains/outbox";
 import {
   Database,
   attempt,
@@ -56,7 +56,7 @@ const FeatureTableQuery = defineTableListQuery(features, {
 });
 
 export class FeatureBoard extends Context.Service<FeatureBoard>()(
-  "@tx-agent-kit/feature-board/service/FeatureBoard",
+  "@domains/feature-board/service/FeatureBoard",
   {
     make: Effect.gen(function* () {
       const { tenantId, tenantClient: db } = yield* Database;

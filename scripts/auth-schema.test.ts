@@ -66,7 +66,7 @@ describe("splitAuthSchema", () => {
 
     const orgSchema =
       byPath.get("packages/domains/organization/src/schema.ts") ?? "";
-    expect(orgSchema).toContain('import { user } from "@tx-agent-kit/auth/schema";');
+    expect(orgSchema).toContain('import { user } from "@domains/auth/schema";');
     expect(orgSchema).toContain(
       "export const controlTables = { organization, member, invitation, team, teamMember };",
     );

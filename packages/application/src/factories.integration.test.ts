@@ -1,10 +1,10 @@
 import {expect,it} from "vitest";
 import {connect,run} from "@tx-agent-kit/runtime";
 import {env} from "@tx-agent-kit/runtime/testing";
-import {createUserFactory} from "@tx-agent-kit/auth/testing";
-import {createOrganizationFactory,createTeamFactory,createMemberFactory,createTeamMemberFactory} from "@tx-agent-kit/organization/testing";
-import {user} from "@tx-agent-kit/auth";
-import {organization,team,member,teamMember} from "@tx-agent-kit/organization";
+import {createUserFactory} from "@domains/auth/testing";
+import {createOrganizationFactory,createTeamFactory,createMemberFactory,createTeamMemberFactory} from "@domains/organization/testing";
+import {user} from "@domains/auth";
+import {organization,team,member,teamMember} from "@domains/organization";
 import {createTenantScenario} from "./testing";
 it("inserts typed relationship factories into the real control database",async()=>{
  const owner=createUserFactory({email:`${crypto.randomUUID()}@example.test`});

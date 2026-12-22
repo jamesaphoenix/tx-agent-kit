@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/native-jobs",
+  "name": "@domains/native-jobs",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -15,7 +15,7 @@
     "drizzle-orm": "catalog:",
     "@tx-agent-kit/query": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
-    "@tx-agent-kit/outbox": "workspace:*"
+    "@domains/outbox": "workspace:*"
   },
   "devDependencies": {
     "@tx-agent-kit/testing": "workspace:*"

@@ -1,4 +1,4 @@
-import { AuditLogSchema } from "@tx-agent-kit/audit/api";
+import { AuditLogSchema } from "@domains/audit/api";
 import { Schema } from "effect";
 import { listContract, READ, tenantParams } from "../../platform/contract";
 

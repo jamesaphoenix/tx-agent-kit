@@ -10,7 +10,7 @@ import {
   SubmitEmailFeedbackResponseSchema,
   SubmitFeedbackReportInput,
   UpsertFeedbackRatingInput,
-} from "@tx-agent-kit/feedback/api";
+} from "@domains/feedback/api";
 import { Schema } from "effect";
 import {
   ApiOkSchema,

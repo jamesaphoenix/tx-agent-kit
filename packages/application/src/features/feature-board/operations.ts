@@ -1,4 +1,4 @@
-import { FeatureBoard, FeatureListQuery } from "@tx-agent-kit/feature-board";
+import { FeatureBoard, FeatureListQuery } from "@domains/feature-board";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inTenant, type ApplicationContext } from "../../platform/context";

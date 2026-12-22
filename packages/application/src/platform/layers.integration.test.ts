@@ -1,5 +1,5 @@
-import { Credits } from "@tx-agent-kit/credits";
-import { EmailDelivery } from "@tx-agent-kit/email";
+import { Credits } from "@domains/credits";
+import { EmailDelivery } from "@domains/email";
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";

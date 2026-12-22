@@ -80,7 +80,7 @@ describe("domain-templates", () => {
 
     // Modern src/service.ts with canonical key, defineTableListQuery, and runListQuery (zero legacy pagination)
     expect(ext.service).toContain(
-      '"@tx-agent-kit/fixture-notes/service/FixtureNotesService"',
+      '"@domains/fixture-notes/service/FixtureNotesService"',
     );
     expect(ext.service).toContain("defineTableListQuery");
     expect(ext.service).toContain("runListQuery");
@@ -111,7 +111,7 @@ describe("domain-templates", () => {
     expect(apiTest).toContain("page.hasMore");
     expect(apiTest).not.toContain("Page(");
     // Apps reach domains only through the application package.
-    expect(apiTest).not.toContain("@tx-agent-kit/fixture-notes");
+    expect(apiTest).not.toContain("@domains/fixture-notes");
   });
 
   it("declares each operation once, in the feature's contract", () => {
@@ -167,7 +167,7 @@ describe("domain-templates", () => {
     expect(wiredApi).toContain(
       'import { fixture_notesContracts, fixture_notesGroup } from "./features/fixture-notes/contract";',
     );
-    expect(wiredApi).toContain('from "@tx-agent-kit/fixture-notes/api"');
+    expect(wiredApi).toContain('from "@domains/fixture-notes/api"');
     expect(wiredApi).toContain("fixture_notesGroup,\n  // scaffold:api-groups");
     expect(wiredApi).toContain("...fixture_notesContracts,\n  // scaffold:api-contracts");
 

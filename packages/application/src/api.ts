@@ -61,9 +61,9 @@ export {
   type BillingCapabilitiesValue,
   type BillingInvoice,
   type BillingPreferenceAdmin,
-} from "@tx-agent-kit/billing/api";
-export { MeteredActionPublicSchema, type LedgerEntryRecord } from "@tx-agent-kit/credits/api";
-export { EmailPreferencePublicSchema } from "@tx-agent-kit/email/api";
+} from "@domains/billing/api";
+export { MeteredActionPublicSchema, type LedgerEntryRecord } from "@domains/credits/api";
+export { EmailPreferencePublicSchema } from "@domains/email/api";
 export {
   EmailFeedbackSessionResponseSchema,
   FeedbackHubSourceSchema,
@@ -82,13 +82,13 @@ export {
   UpsertFeedbackRatingInput,
   QueryBooleanSchema,
   QueryLimitSchema,
-} from "@tx-agent-kit/feedback/api";
+} from "@domains/feedback/api";
 export {
   NativeJobSchema,
   NativeJobTargetSchema,
   type NativeJobRow,
-} from "@tx-agent-kit/native-jobs/api";
-export { EventDeliveryPublicSchema } from "@tx-agent-kit/outbox/api";
+} from "@domains/native-jobs/api";
+export { EventDeliveryPublicSchema } from "@domains/outbox/api";
 export { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 // scaffold:api-exports
 export { CapabilitySchema, type CapabilityRecord } from "./features/auth/contract";

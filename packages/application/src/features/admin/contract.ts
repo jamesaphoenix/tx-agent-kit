@@ -8,8 +8,8 @@ import {
   PrivateFeedbackItemsResponseSchema,
   PrivateFeedbackRankingsResponseSchema,
   PrivateFeedbackSummaryResponseSchema,
-} from "@tx-agent-kit/feedback/api";
-import { OrganizationSchema } from "@tx-agent-kit/organization/api";
+} from "@domains/feedback/api";
+import { OrganizationSchema } from "@domains/organization/api";
 import { Schema } from "effect";
 import {
   ApiId,

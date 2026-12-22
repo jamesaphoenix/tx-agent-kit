@@ -2,7 +2,7 @@ import {
   AutomationRunSchema,
   AutomationSchema,
   CreateAutomationInput,
-} from "@tx-agent-kit/automation/api";
+} from "@domains/automation/api";
 import { Schema } from "effect";
 import {
   ApiOkSchema,

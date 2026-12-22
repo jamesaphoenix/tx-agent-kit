@@ -14,7 +14,12 @@ import {
 } from "./factories";
 import { scanInternalTableLeaks } from "./internal-tables";
 import { checkOperationPolicies } from "./operation-policy";
-import { checkDependencyCycles, checkOwnership, schemaTables } from "./project";
+import {
+  checkDependencyCycles,
+  checkDomainNames,
+  checkOwnership,
+  schemaTables,
+} from "./project";
 import { scanHardcodedSecrets } from "./secrets";
 import { scanSuppressions } from "./suppressions";
 import { checkTenantColumns } from "./tenant-columns";
@@ -114,6 +119,12 @@ const [secretFailures, internalLeakFailures, suppressionFailures] =
 
 const failures = [
   ...checkOperationPolicies(operations),
+  ...checkDomainNames(
+    manifests.map(({ directory, manifest }) => ({
+      directory,
+      name: manifest.name,
+    })),
+  ),
   ...manifests
     .filter(
       ({ directory, manifest }) =>

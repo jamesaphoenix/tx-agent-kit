@@ -49,7 +49,7 @@ const samplePackages = [
     hermeticFiles: [],
   },
   {
-    name: "@tx-agent-kit/organization",
+    name: "@domains/organization",
     path: "packages/domains/organization",
     scripts: {},
     dependencies: ["@tx-agent-kit/runtime"],
@@ -60,7 +60,7 @@ const samplePackages = [
     hermeticFiles: [],
   },
   {
-    name: "@tx-agent-kit/credits",
+    name: "@domains/credits",
     path: "packages/domains/credits",
     scripts: {},
     dependencies: ["@tx-agent-kit/runtime"],
@@ -74,7 +74,7 @@ const samplePackages = [
     name: "@tx-agent-kit/api",
     path: "apps/api",
     scripts: {},
-    dependencies: ["@tx-agent-kit/organization", "@tx-agent-kit/credits"],
+    dependencies: ["@domains/organization", "@domains/credits"],
     testFiles: ["apps/api/src/telemetry.test.ts"],
     integrationFiles: ["apps/api/src/index.integration.test.ts"],
     buildFiles: ["apps/api/src/index.build.test.ts"],
@@ -167,7 +167,7 @@ describe("selectChecks", () => {
       },
       {
         file: "packages/domains/credits/src/service.integration.test.ts",
-        expectedPkg: "@tx-agent-kit/credits",
+        expectedPkg: "@domains/credits",
       },
       {
         file: "apps/web/src/features/auth/auth.play.test.ts",
@@ -210,9 +210,9 @@ describe("selectChecks", () => {
     });
     expect(plan.selection).toBe("affected");
     expect(plan.packages.map((pkg) => pkg.name)).toEqual([
+      "@domains/credits",
+      "@domains/organization",
       "@tx-agent-kit/api",
-      "@tx-agent-kit/credits",
-      "@tx-agent-kit/organization",
       "@tx-agent-kit/runtime",
       "@tx-agent-kit/web",
     ]);
@@ -242,8 +242,8 @@ describe("selectChecks", () => {
     });
     expect(plan.selection).toBe("affected");
     expect(plan.packages.map((pkg) => pkg.name)).toEqual([
+      "@domains/organization",
       "@tx-agent-kit/api",
-      "@tx-agent-kit/organization",
     ]);
   });
 

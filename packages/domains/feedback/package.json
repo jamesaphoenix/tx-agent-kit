@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/feedback",
+  "name": "@domains/feedback",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -14,7 +14,7 @@
   "dependencies": {
     "effect": "catalog:",
     "drizzle-orm": "catalog:",
-    "@tx-agent-kit/auth": "workspace:*",
+    "@domains/auth": "workspace:*",
     "@tx-agent-kit/query": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*"
   },

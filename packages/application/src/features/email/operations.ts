@@ -1,6 +1,6 @@
-import { AuthDirectory } from "@tx-agent-kit/auth";
-import { Email, emailDeliveryStatus } from "@tx-agent-kit/email";
-import { EmailSendListQuery } from "@tx-agent-kit/email/api";
+import { AuthDirectory } from "@domains/auth";
+import { Email, emailDeliveryStatus } from "@domains/email";
+import { EmailSendListQuery } from "@domains/email/api";
 import { required, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inControl, inTenant, type ApplicationContext, type SignedInContext } from "../../platform/context";

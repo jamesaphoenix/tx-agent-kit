@@ -42,7 +42,7 @@ Every endpoint requires `Authorization: Bearer <FEEDBACK_API_TOKEN>`, verified i
 
 ## Generating 1-Click Email Feedback Links
 
-Use `buildEmailFeedbackLinks` from `@tx-agent-kit/feedback` (or re-exported from `@tx-agent-kit/application`) when rendering trial exit, cancellation, or check-in emails:
+Use `buildEmailFeedbackLinks` from `@domains/feedback` (or re-exported from `@tx-agent-kit/application`) when rendering trial exit, cancellation, or check-in emails:
 
 ```ts
 import { buildEmailFeedbackLinks } from "@tx-agent-kit/application";

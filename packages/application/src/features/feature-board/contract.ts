@@ -1,4 +1,4 @@
-import { CreateFeature, FeatureSchema, UpdateFeatureStatus } from "@tx-agent-kit/feature-board/api";
+import { CreateFeature, FeatureSchema, UpdateFeatureStatus } from "@domains/feature-board/api";
 import { Schema } from "effect";
 import {
   ApiOkSchema,

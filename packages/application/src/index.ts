@@ -1,8 +1,8 @@
-export { Audit, auditRow } from "@tx-agent-kit/audit";
-export { Billing, stripeClient } from "@tx-agent-kit/billing";
-export { Credits } from "@tx-agent-kit/credits";
-export { Email } from "@tx-agent-kit/email";
-export { FeatureBoard } from "@tx-agent-kit/feature-board";
+export { Audit, auditRow } from "@domains/audit";
+export { Billing, stripeClient } from "@domains/billing";
+export { Credits } from "@domains/credits";
+export { Email } from "@domains/email";
+export { FeatureBoard } from "@domains/feature-board";
 export {
   FeedbackHubService,
   FeedbackService,
@@ -10,11 +10,11 @@ export {
   createEmailFeedbackToken,
   verifyEmailFeedbackToken,
   verifyFeedbackApiToken,
-} from "@tx-agent-kit/feedback";
-export { NativeJobs } from "@tx-agent-kit/native-jobs";
-export { Organizations } from "@tx-agent-kit/organization";
-export { Outbox, eventRow, type OutboxMessage } from "@tx-agent-kit/outbox";
-export { Tenancy } from "@tx-agent-kit/tenancy";
+} from "@domains/feedback";
+export { NativeJobs } from "@domains/native-jobs";
+export { Organizations } from "@domains/organization";
+export { Outbox, eventRow, type OutboxMessage } from "@domains/outbox";
+export { Tenancy } from "@domains/tenancy";
 export {
   AppApi,
   EdgeApi,

@@ -32,7 +32,7 @@ it("discovers exported symbols from schema.internal.ts and flags browser/API lea
     },
     {
       path: "packages/application/src/api.ts",
-      content: `import { AuthApi } from "@tx-agent-kit/auth/api"; export { AuthApi };`,
+      content: `import { AuthApi } from "@domains/auth/api"; export { AuthApi };`,
     },
     {
       path: "apps/web/src/pages/login.ts",
@@ -48,11 +48,11 @@ it("discovers exported symbols from schema.internal.ts and flags browser/API lea
     },
     {
       path: "packages/application/src/api.ts",
-      content: `import { verification } from "@tx-agent-kit/auth/schema.internal";`,
+      content: `import { verification } from "@domains/auth/schema.internal";`,
     },
     {
       path: "apps/web/src/pages/login.ts",
-      content: `import { secretTokens } from "@tx-agent-kit/auth/schema";`,
+      content: `import { secretTokens } from "@domains/auth/schema";`,
     },
     {
       path: "apps/web/src/pages/other.ts",
@@ -92,11 +92,11 @@ it("scans a real repository fixture across domain api.ts, application api.ts, an
     );
     await writeFile(
       join(fixture, "packages/application/src/features/billing/contract.ts"),
-      `import { webhookEvents } from "@tx-agent-kit/billing/schema.internal"; export const z = webhookEvents;\n`,
+      `import { webhookEvents } from "@domains/billing/schema.internal"; export const z = webhookEvents;\n`,
     );
     await writeFile(
       join(fixture, "apps/web/src/features/billing/billing-page.ts"),
-      `import { webhookEvents } from "@tx-agent-kit/billing/schema.internal"; export const y = webhookEvents;\n`,
+      `import { webhookEvents } from "@domains/billing/schema.internal"; export const y = webhookEvents;\n`,
     );
 
     const failures = await scanInternalTableLeaks(fixture);

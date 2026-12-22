@@ -48,7 +48,7 @@ const CampaignTableQuery = defineTableListQuery(campaigns, {
 });
 
 export class Campaigns extends Context.Service<Campaigns>()(
-  "@tx-agent-kit/email/campaigns",
+  "@domains/email/campaigns",
   {
     make: Effect.gen(function* () {
       const { tenantId, tenantClient: db } = yield* Database;

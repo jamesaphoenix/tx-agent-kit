@@ -22,7 +22,7 @@ function schemaTypeFor(type: DomainField["type"]): string {
 export function domainPackageJson(name: string): string {
   return JSON.stringify(
     {
-      name: `@tx-agent-kit/${name}`,
+      name: `@domains/${name}`,
       private: true,
       version: "0.1.0",
       type: "module",
@@ -222,7 +222,7 @@ ${tableFilterDefs}
 });
 
 export class ${typeName}Service extends Context.Service<${typeName}Service>()(
-  ${JSON.stringify(`@tx-agent-kit/${name}/service/${typeName}Service`)},
+  ${JSON.stringify(`@domains/${name}/service/${typeName}Service`)},
   {
     make: Effect.gen(function* () {
       const { tenantId, tenantClient: db } = yield* Database;
@@ -458,7 +458,7 @@ export function domainContractSource(
   ${typeName}PageSchema,
   ${typeName}Row,
   Update${typeName},
-} from "@tx-agent-kit/${name}/api";
+} from "@domains/${name}/api";
 import { Schema } from "effect";
 import {
 ${platform.map((line) => `  ${line},`).join("\n")}
@@ -526,7 +526,7 @@ export function domainOperationsSource(
       ? changedField(fields[0].key)
       : `{ ${fields.map((f) => `...(${changedField(f.key)})`).join(", ")} }`;
 
-  return `import { ${typeName}Service } from "@tx-agent-kit/${name}";
+  return `import { ${typeName}Service } from "@domains/${name}";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import type { Effect } from "effect";
 import { inTenant, type ApplicationContext } from "../../context";
@@ -574,7 +574,7 @@ export function wireDomainIntoApi(
     )
     .replace(
       "// scaffold:api-exports",
-      `export { ${typeName}ListQuery, ${typeName}PageSchema, ${typeName}Row } from "@tx-agent-kit/${name}/api";\n// scaffold:api-exports`,
+      `export { ${typeName}ListQuery, ${typeName}PageSchema, ${typeName}Row } from "@domains/${name}/api";\n// scaffold:api-exports`,
     )
     .replace("// scaffold:api-groups", `${id}Group,\n  // scaffold:api-groups`)
     .replace("// scaffold:api-contracts", `...${id}Contracts,\n  // scaffold:api-contracts`);

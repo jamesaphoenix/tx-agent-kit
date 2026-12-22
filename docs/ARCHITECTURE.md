@@ -16,7 +16,7 @@ flowchart LR
 ## Packages
 
 ```text
-packages/domains/<name>   tables, business rules, typed errors, Effect services
+packages/domains/<name>   tables, business rules, typed errors, Effect services; imported as @domains/<name>
 packages/application      operations, access checks, cross-domain workflows, API definition
 packages/query            cursor-paginated lists bound to Drizzle columns
 packages/config           project metadata and canonical URLs

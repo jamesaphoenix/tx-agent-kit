@@ -1,6 +1,6 @@
-import { notificationQuery } from "@tx-agent-kit/audit";
-import { completeRunQueries, dueAutomations } from "@tx-agent-kit/automation";
-import { organizationMemberIds } from "@tx-agent-kit/organization";
+import { notificationQuery } from "@domains/audit";
+import { completeRunQueries, dueAutomations } from "@domains/automation";
+import { organizationMemberIds } from "@domains/organization";
 import {
   attempt,
   connect,

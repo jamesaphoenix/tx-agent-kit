@@ -1,6 +1,6 @@
-import { Credits, Metering } from "@tx-agent-kit/credits";
-import { NativeJobSchema, NativeJobs } from "@tx-agent-kit/native-jobs";
-import { Outbox, TraceContextSchema } from "@tx-agent-kit/outbox";
+import { Credits, Metering } from "@domains/credits";
+import { NativeJobSchema, NativeJobs } from "@domains/native-jobs";
+import { Outbox, TraceContextSchema } from "@domains/outbox";
 import {
   attempt,
   failure,
@@ -11,7 +11,7 @@ import {
   type EdgeEnv,
   type NativeMessage,
 } from "@tx-agent-kit/runtime";
-import type { TenantPlacement } from "@tx-agent-kit/tenancy";
+import type { TenantPlacement } from "@domains/tenancy";
 import { Effect, Layer, Schema } from "effect";
 import { inTenant, inTenantDatabase, withTenantLayer } from "../platform/context";
 import { NativeTenantServices } from "../platform/layers";

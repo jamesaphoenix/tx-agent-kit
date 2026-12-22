@@ -1,4 +1,4 @@
-import { Campaigns } from "@tx-agent-kit/email";
+import { Campaigns } from "@domains/email";
 import { connect, run, type DomainError } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import type { Effect } from "effect";

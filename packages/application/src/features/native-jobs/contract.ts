@@ -1,6 +1,6 @@
-import { BudgetRequestSchema, JobBudgetSchema, MeteredActionPublicSchema } from "@tx-agent-kit/credits/api";
-import { NativeJobSchema, RequestNativeJob } from "@tx-agent-kit/native-jobs/api";
-import { EventDeliveryPublicSchema } from "@tx-agent-kit/outbox/api";
+import { BudgetRequestSchema, JobBudgetSchema, MeteredActionPublicSchema } from "@domains/credits/api";
+import { NativeJobSchema, RequestNativeJob } from "@domains/native-jobs/api";
+import { EventDeliveryPublicSchema } from "@domains/outbox/api";
 import { Schema } from "effect";
 import {
   ApiOkSchema,

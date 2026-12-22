@@ -2,10 +2,10 @@ import {
   Billing,
   StripePayments,
   stripePaymentsLayer,
-} from "@tx-agent-kit/billing";
-import { Credits } from "@tx-agent-kit/credits";
-import { FeedbackHubService } from "@tx-agent-kit/feedback";
-import { Outbox, eventRow } from "@tx-agent-kit/outbox";
+} from "@domains/billing";
+import { Credits } from "@domains/credits";
+import { FeedbackHubService } from "@domains/feedback";
+import { Outbox, eventRow } from "@domains/outbox";
 import {
   failure,
   provideScoped,

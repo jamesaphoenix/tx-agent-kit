@@ -1,5 +1,5 @@
 import type { JsonObject } from "@tx-agent-kit/runtime";
-import { eventRow } from "@tx-agent-kit/outbox";
+import { eventRow } from "@domains/outbox";
 import {
   canonicalJson,
   nativeEventId,
@@ -72,7 +72,7 @@ const NativeJobTableQuery = defineTableListQuery(nativeJobs, {
 const terminal = (status: NativeJobRow["status"]) =>
   !["requested", "ready", "awaiting_approval"].includes(status);
 export class NativeJobs extends Context.Service<NativeJobs>()(
-  "@tx-agent-kit/native-jobs/service/NativeJobs",
+  "@domains/native-jobs/service/NativeJobs",
   {
     make: Effect.gen(function* () {
       const { tenantId, tenantClient: db, tenant } = yield* Database;

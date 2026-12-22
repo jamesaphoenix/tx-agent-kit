@@ -1,4 +1,4 @@
-import { AutomationListQuery, AutomationRunListQuery, Automations } from "@tx-agent-kit/automation";
+import { AutomationListQuery, AutomationRunListQuery, Automations } from "@domains/automation";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import type { Effect } from "effect";
 import { inTenant, type ApplicationContext } from "../../platform/context";

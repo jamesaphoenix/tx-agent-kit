@@ -1,4 +1,4 @@
-import { controlTables } from "@tx-agent-kit/organization";
+import { controlTables } from "@domains/organization";
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Schema } from "effect";
