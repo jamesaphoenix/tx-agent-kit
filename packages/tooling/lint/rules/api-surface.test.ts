@@ -35,7 +35,7 @@ new RuleTester({ cwd: root }).run("api-surface", rule, {
       filename: appApi,
       code: `
         import { HttpApi } from "effect/http-api";
-        import { CreditsApi } from "@tx-agent-kit/credits/api";
+        import { CreditsApi } from "@domains/credits/api";
         export const EdgeApi = HttpApi.make("edge").add(CreditsApi);
       `,
     },
@@ -52,12 +52,12 @@ new RuleTester({ cwd: root }).run("api-surface", rule, {
   invalid: [
     {
       filename: featureContract,
-      code: "import { webhookEvents } from '@tx-agent-kit/billing/schema.internal';",
+      code: "import { webhookEvents } from '@domains/billing/schema.internal';",
       errors: [{ messageId: "internalSchema" }],
     },
     {
       filename: featureContract,
-      code: "import { Billing } from '@tx-agent-kit/billing';",
+      code: "import { Billing } from '@domains/billing';",
       errors: [{ messageId: "serverModule" }],
     },
     {
@@ -77,7 +77,7 @@ new RuleTester({ cwd: root }).run("api-surface", rule, {
     },
     {
       filename: appApi,
-      code: "import { webhookEvents } from '@tx-agent-kit/billing/schema.internal';",
+      code: "import { webhookEvents } from '@domains/billing/schema.internal';",
       errors: [{ messageId: "internalSchema" }],
     },
     {
@@ -112,7 +112,7 @@ new RuleTester({ cwd: root }).run("api-surface", rule, {
     },
     {
       filename: appApi,
-      code: "import { CreditService } from '@tx-agent-kit/credits';",
+      code: "import { CreditService } from '@domains/credits';",
       errors: [{ messageId: "serverModule" }],
     },
     {

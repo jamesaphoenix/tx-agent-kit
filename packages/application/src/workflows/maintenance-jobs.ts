@@ -1,7 +1,7 @@
-import { Credits, expiredReservationRows } from "@tx-agent-kit/credits";
-import { pruneSendsQuery } from "@tx-agent-kit/email";
-import { jobUsesReservation } from "@tx-agent-kit/native-jobs";
-import { pruneEventQueries } from "@tx-agent-kit/outbox";
+import { Credits, expiredReservationRows } from "@domains/credits";
+import { pruneSendsQuery } from "@domains/email";
+import { jobUsesReservation } from "@domains/native-jobs";
+import { pruneEventQueries } from "@domains/outbox";
 import {
   attempt,
   connect,

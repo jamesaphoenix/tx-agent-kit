@@ -1,5 +1,5 @@
-import { Billing } from "@tx-agent-kit/billing";
-import { CreditLedgerListQuery, Credits, UsageRecordListQuery } from "@tx-agent-kit/credits";
+import { Billing } from "@domains/billing";
+import { CreditLedgerListQuery, Credits, UsageRecordListQuery } from "@domains/credits";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inControl, inTenant, type ApplicationContext } from "../../platform/context";

@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/feature-board",
+  "name": "@domains/feature-board",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -15,8 +15,8 @@
     "drizzle-orm": "catalog:",
     "@tx-agent-kit/query": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
-    "@tx-agent-kit/outbox": "workspace:*",
-    "@tx-agent-kit/audit": "workspace:*"
+    "@domains/outbox": "workspace:*",
+    "@domains/audit": "workspace:*"
   },
   "devDependencies": {
     "@tx-agent-kit/testing": "workspace:*"

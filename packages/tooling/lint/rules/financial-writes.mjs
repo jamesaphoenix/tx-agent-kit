@@ -76,10 +76,10 @@ const WRITE_ANY_RE = new RegExp(
 );
 
 const CREDIT_IMPORT_SOURCES = new Set([
-  "@tx-agent-kit/credits",
-  "@tx-agent-kit/credits/schema",
-  "@tx-agent-kit/credits/schema.internal",
-  "@tx-agent-kit/credits/schema/internal",
+  "@domains/credits",
+  "@domains/credits/schema",
+  "@domains/credits/schema.internal",
+  "@domains/credits/schema/internal",
   "./schema",
   "./schema.ts",
   "./schema.internal",

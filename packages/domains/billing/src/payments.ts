@@ -49,7 +49,7 @@ export class StripePayments extends Context.Service<
       input: Stripe.InvoiceListParams,
     ) => Effect.Effect<ReadonlyArray<BillingInvoice>, DomainError>;
   }
->()("@tx-agent-kit/billing/payments/StripePayments") {}
+>()("@domains/billing/payments/StripePayments") {}
 
 export const stripePaymentsLayer = (secret?: string) => {
   const client = secret ? stripeClient(secret) : undefined;

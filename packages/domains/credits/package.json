@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/credits",
+  "name": "@domains/credits",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
     "drizzle-orm": "catalog:",
     "@tx-agent-kit/query": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
-    "@tx-agent-kit/outbox": "workspace:*"
+    "@domains/outbox": "workspace:*"
   },
   "devDependencies": {
     "@tx-agent-kit/testing": "workspace:*"

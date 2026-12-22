@@ -4,7 +4,7 @@ import {
   BillingPreferenceAdminSchema,
   SubscriptionPublicSchema,
   UpdateRechargeInput,
-} from "@tx-agent-kit/billing/api";
+} from "@domains/billing/api";
 import {
   CommitCredits,
   CreditAccountSchema,
@@ -12,7 +12,7 @@ import {
   ReservationSchema,
   ReserveCredits,
   UsageRecordSchema,
-} from "@tx-agent-kit/credits/api";
+} from "@domains/credits/api";
 import { Schema } from "effect";
 import {
   ApiOkSchema,

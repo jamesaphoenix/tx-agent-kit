@@ -1,6 +1,6 @@
-import { Credits, Metering } from "@tx-agent-kit/credits";
-import { NativeJobs } from "@tx-agent-kit/native-jobs";
-import { Outbox } from "@tx-agent-kit/outbox";
+import { Credits, Metering } from "@domains/credits";
+import { NativeJobs } from "@domains/native-jobs";
+import { Outbox } from "@domains/outbox";
 import {
   dbLayer,
   failure,

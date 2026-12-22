@@ -1,4 +1,4 @@
-import { FeedbackHubService, FeedbackListQuery, FeedbackService } from "@tx-agent-kit/feedback";
+import { FeedbackHubService, FeedbackListQuery, FeedbackService } from "@domains/feedback";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inControl, type ApplicationContext } from "../../platform/context";

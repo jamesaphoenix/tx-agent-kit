@@ -5,7 +5,7 @@ import {
   EventDeliveryListQuery,
   EventDeliveryPageSchema,
   EventDeliveryPublicSchema,
-} from "@tx-agent-kit/outbox/api";
+} from "@domains/outbox/api";
 
 export {
   EventDeliveryListQuery,

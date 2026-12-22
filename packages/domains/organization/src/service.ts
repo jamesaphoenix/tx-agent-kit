@@ -1,4 +1,4 @@
-import { user } from "@tx-agent-kit/auth";
+import { user } from "@domains/auth";
 import {
   ControlDatabase,
   attempt,
@@ -86,7 +86,7 @@ const hasRole = (roles: string, target: string) =>
     .includes(target);
 
 export class Organizations extends Context.Service<Organizations>()(
-  "@tx-agent-kit/organization/service/Organizations",
+  "@domains/organization/service/Organizations",
   {
     make: Effect.gen(function* () {
       const { client: db } = yield* ControlDatabase;

@@ -2,7 +2,7 @@ import {
   EmailDeliveryStatusSchema,
   EmailPreferencePublicSchema,
   EmailSendSchema,
-} from "@tx-agent-kit/email/api";
+} from "@domains/email/api";
 import { Schema } from "effect";
 import {
   ApiId,

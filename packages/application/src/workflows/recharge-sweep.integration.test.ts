@@ -1,4 +1,4 @@
-import { StripePayments } from "@tx-agent-kit/billing";
+import { StripePayments } from "@domains/billing";
 import { DomainError, failure, run, type JsonObject } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";

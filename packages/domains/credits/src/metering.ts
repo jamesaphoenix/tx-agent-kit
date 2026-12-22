@@ -26,7 +26,7 @@ export interface UsageReport {
 }
 const positive = (value: number) => Number.isSafeInteger(value) && value > 0;
 export class Metering extends Context.Service<Metering>()(
-  "@tx-agent-kit/credits/metering",
+  "@domains/credits/metering",
   {
     make: Effect.gen(function* () {
       const { tenantId, tenant, tenantClient: db } = yield* Database;

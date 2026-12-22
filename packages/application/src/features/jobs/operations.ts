@@ -1,4 +1,4 @@
-import { Outbox } from "@tx-agent-kit/outbox";
+import { Outbox } from "@domains/outbox";
 import { Effect } from "effect";
 import { inTenant } from "../../platform/context";
 import { drainTenantEvents } from "../../workflows/event-jobs";

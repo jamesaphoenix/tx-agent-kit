@@ -1,5 +1,5 @@
-import { Billing } from "@tx-agent-kit/billing";
-import { Organizations } from "@tx-agent-kit/organization";
+import { Billing } from "@domains/billing";
+import { Organizations } from "@domains/organization";
 import { attempt, failure } from "@tx-agent-kit/runtime";
 import { Effect, Layer } from "effect";
 import { inControl, type SignedInContext } from "../platform/context";

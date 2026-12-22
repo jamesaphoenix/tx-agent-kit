@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/billing",
+  "name": "@domains/billing",
   "version": "0.1.0",
   "private": true,
   "type": "module",

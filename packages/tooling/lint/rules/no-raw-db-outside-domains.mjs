@@ -45,7 +45,7 @@ const rule = {
         source === "drizzle-orm" ||
         source.startsWith("drizzle-orm/") ||
         source === "@tx-agent-kit/db" ||
-        /^@tx-agent-kit\/[^/]+\/schema(?:\.internal)?$/.test(source)
+        /^@(?:tx-agent-kit|domains)\/[^/]+\/schema(?:\.internal)?$/.test(source)
       ) {
         hasDrizzleContext = true;
       }

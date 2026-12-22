@@ -59,7 +59,7 @@ new RuleTester({ cwd: root }).run("no-raw-db-outside-domains", rule, {
     },
     {
       filename: appOp,
-      code: "import { organization } from '@tx-agent-kit/organization/schema'; db.delete(organization).where(eq(organization.id, id));",
+      code: "import { organization } from '@domains/organization/schema'; db.delete(organization).where(eq(organization.id, id));",
       errors: [{ messageId: "rawDb" }],
     },
     {

@@ -1,4 +1,4 @@
-import { ApiKeyPublicSchema } from "@tx-agent-kit/auth/api";
+import { ApiKeyPublicSchema } from "@domains/auth/api";
 import { Effect, Schema } from "effect";
 import {
   ApiId,

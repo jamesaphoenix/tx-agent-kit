@@ -1,4 +1,4 @@
-import type { PricingPolicy } from "@tx-agent-kit/credits";
+import type { PricingPolicy } from "@domains/credits";
 /** Product-owned pricing. Existing fixed-price credit units are unchanged. */
 export const pricingPolicies: Readonly<Record<string, PricingPolicy>> = {
   "standard-v1": {

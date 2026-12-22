@@ -1,4 +1,4 @@
-import { MemberListQuery, OrganizationListQuery, Organizations } from "@tx-agent-kit/organization";
+import { MemberListQuery, OrganizationListQuery, Organizations } from "@domains/organization";
 import { attempt, failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inControl, type ApplicationContext, type SignedInContext } from "../../platform/context";

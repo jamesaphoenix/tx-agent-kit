@@ -77,7 +77,7 @@ export const auditRow = (
   createdAt: Date.now(),
 });
 
-export class Audit extends Context.Service<Audit>()("@tx-agent-kit/audit/service/Audit", {
+export class Audit extends Context.Service<Audit>()("@domains/audit/service/Audit", {
   make: Effect.gen(function* () {
     const { tenantId, tenantClient: db } = yield* Database;
     return {

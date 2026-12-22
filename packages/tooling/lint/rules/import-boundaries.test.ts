@@ -18,15 +18,15 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
   valid: [
     {
       filename: resolve(root, "packages/application/src/application.ts"),
-      code: "import { Email } from '@tx-agent-kit/email';",
+      code: "import { Email } from '@domains/email';",
     },
     {
       filename: resolve(root, "packages/application/src/example.test.ts"),
-      code: "import { testFactories } from '@tx-agent-kit/auth/testing';",
+      code: "import { testFactories } from '@domains/auth/testing';",
     },
     {
       filename: service,
-      code: "import { Email } from '@tx-agent-kit/email'; import { notes } from './schema';",
+      code: "import { Email } from '@domains/email'; import { notes } from './schema';",
     },
     {
       filename: service,
@@ -34,15 +34,15 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     },
     {
       filename: schema,
-      code: "export { emailSends } from '@tx-agent-kit/email/schema';",
+      code: "export { emailSends } from '@domains/email/schema';",
     },
     {
       filename: db,
-      code: "import { controlTables } from '@tx-agent-kit/email/schema';",
+      code: "import { controlTables } from '@domains/email/schema';",
     },
     {
       filename: db,
-      code: "import { internalTables } from '@tx-agent-kit/auth/schema.internal';",
+      code: "import { internalTables } from '@domains/auth/schema.internal';",
     },
     {
       filename: service,
@@ -85,7 +85,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     // App tests may build rows with a domain's /testing factories.
     {
       filename: appTest,
-      code: "import { createMeteredActionsFactory } from '@tx-agent-kit/credits/testing';",
+      code: "import { createMeteredActionsFactory } from '@domains/credits/testing';",
     },
   ],
   invalid: [
@@ -107,7 +107,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       },
       {
         filename: resolve(root, "packages/runtime/src/env.ts"),
-        code: "import { Email } from '@tx-agent-kit/email';",
+        code: "import { Email } from '@domains/email';",
       },
       {
         filename: resolve(root, "packages/runtime/src/env.ts"),
@@ -115,21 +115,21 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       },
     ].map((entry) => ({ ...entry, errors: [{ messageId: "upward" }] })),
     ...[
-      "import { CreditsListQuery } from '@tx-agent-kit/credits/api';",
-      "import { Credits } from '@tx-agent-kit/credits';",
-      "import type { OutboxMessage } from '@tx-agent-kit/outbox';",
-      "export { NativeJobSchema } from '@tx-agent-kit/native-jobs';",
-      "const auth = import('@tx-agent-kit/auth');",
+      "import { CreditsListQuery } from '@domains/credits/api';",
+      "import { Credits } from '@domains/credits';",
+      "import type { OutboxMessage } from '@domains/outbox';",
+      "export { NativeJobSchema } from '@domains/native-jobs';",
+      "const auth = import('@domains/auth');",
       "import { user } from '../../../packages/domains/auth/src/schema';",
     ].map((code) => ({ filename: app, code, errors: domainError })),
     {
       filename: appTest,
-      code: "import { user } from '@tx-agent-kit/auth';",
+      code: "import { user } from '@domains/auth';",
       errors: domainError,
     },
     {
       filename: browser,
-      code: "import { CreditsApi } from '@tx-agent-kit/credits/api';",
+      code: "import { CreditsApi } from '@domains/credits/api';",
       errors: domainError,
     },
     ...[
@@ -139,12 +139,12 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     ].map((code) => ({ filename: service, code, errors: 1 })),
     {
       filename: service,
-      code: "import { testFactories } from '@tx-agent-kit/auth/testing';",
+      code: "import { testFactories } from '@domains/auth/testing';",
       errors: 1,
     },
     {
       filename: service,
-      code: "import { secrets } from '@tx-agent-kit/auth/schema.internal';",
+      code: "import { secrets } from '@domains/auth/schema.internal';",
       errors: 1,
     },
     {
@@ -153,14 +153,14 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       errors: 1,
     },
     ...[
-      "export { Email } from '@tx-agent-kit/email/src/service';",
+      "export { Email } from '@domains/email/src/service';",
       "import { x } from '../../email/src/schema';",
-      "const x = import('@tx-agent-kit/email/src/schema');",
-      "type X = import('@tx-agent-kit/email/src/service').Email;",
-      "const x = require('@tx-agent-kit/email/src/service');",
-      "import x = require('@tx-agent-kit/email/src/service');",
-      "export * from '@tx-agent-kit/email/src/service';",
-      "const x = import(`@tx-agent-kit/email/src/service`);",
+      "const x = import('@domains/email/src/schema');",
+      "type X = import('@domains/email/src/service').Email;",
+      "const x = require('@domains/email/src/service');",
+      "import x = require('@domains/email/src/service');",
+      "export * from '@domains/email/src/service';",
+      "const x = import(`@domains/email/src/service`);",
       "import { x } from '../../../../runtime/src/index';",
     ].map((code) => ({ filename: service, code, errors: 1 })),
     {
@@ -175,13 +175,13 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     },
     {
       filename: db,
-      code: "import { controlTables } from '@tx-agent-kit/email';",
+      code: "import { controlTables } from '@domains/email';",
       errors: 1,
     },
     ...[
-      "import { Email } from '@tx-agent-kit/email';",
-      "import { Email } from '@tx-agent-kit/email/schema';",
-      "import { Secrets } from '@tx-agent-kit/auth/schema.internal';",
+      "import { Email } from '@domains/email';",
+      "import { Email } from '@domains/email/schema';",
+      "import { Secrets } from '@domains/auth/schema.internal';",
       "import { Application } from '@tx-agent-kit/application';",
       "import { Database } from '@tx-agent-kit/runtime';",
       "import { controlSchema } from '@tx-agent-kit/db';",

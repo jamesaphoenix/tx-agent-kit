@@ -1,5 +1,5 @@
 import { connect, shardBindings } from "@tx-agent-kit/runtime";
-import { Tenancy } from "@tx-agent-kit/tenancy";
+import { Tenancy } from "@domains/tenancy";
 import { tenantLocations } from "./schema.internal";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { eq } from "drizzle-orm";

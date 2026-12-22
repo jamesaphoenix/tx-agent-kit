@@ -1,8 +1,8 @@
 import { beforeEach, expect, it } from "vitest";
 import { Effect } from "effect";
-import { Credits } from "@tx-agent-kit/credits";
-import { Outbox } from "@tx-agent-kit/outbox";
-import { NativeJobs } from "@tx-agent-kit/native-jobs";
+import { Credits } from "@domains/credits";
+import { Outbox } from "@domains/outbox";
+import { NativeJobs } from "@domains/native-jobs";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { nativeEventId, nativeResumeEventId, run } from "@tx-agent-kit/runtime";
 import { createApplication } from "../application";
@@ -292,9 +292,9 @@ it("pauses metered work durably and funds an idempotent approval before publishi
 });
 it("lets members inspect budgets while requiring an administrator for decisions", async () => {
   const { connect } = await import("@tx-agent-kit/runtime");
-  const { member } = await import("@tx-agent-kit/organization");
+  const { member } = await import("@domains/organization");
   const { createMemberFactory } =
-    await import("@tx-agent-kit/organization/testing");
+    await import("@domains/organization/testing");
   const job = input(),
     { credits: _credits, ...base } = job;
   await run(

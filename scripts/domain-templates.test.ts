@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Schema } from "effect";
@@ -80,7 +80,7 @@ describe("domain-templates", () => {
 
     // Modern src/service.ts with canonical key, defineTableListQuery, and runListQuery (zero legacy pagination)
     expect(ext.service).toContain(
-      '"@tx-agent-kit/fixture-notes/service/FixtureNotesService"',
+      '"@domains/fixture-notes/service/FixtureNotesService"',
     );
     expect(ext.service).toContain("defineTableListQuery");
     expect(ext.service).toContain("runListQuery");
@@ -111,7 +111,38 @@ describe("domain-templates", () => {
     expect(apiTest).toContain("page.hasMore");
     expect(apiTest).not.toContain("Page(");
     // Apps reach domains only through the application package.
-    expect(apiTest).not.toContain("@tx-agent-kit/fixture-notes");
+    expect(apiTest).not.toContain("@domains/fixture-notes");
+  });
+
+  it("generates feature files whose shared imports exist", () => {
+    const feature = resolve(
+      import.meta.dirname,
+      "../packages/application/src/features/fixture-notes",
+    );
+    const fields = [{ key: "title", type: "text" as const }];
+    const sources = [
+      domainOperationsSource(
+        "fixture-notes",
+        "fixture_notes",
+        "FixtureNotes",
+        "workspace",
+        fields,
+      ),
+      domainContractSource(
+        "fixture-notes",
+        "fixture_notes",
+        "FixtureNotes",
+        "workspace",
+        fields,
+      ),
+    ];
+    const imports = sources.flatMap((source) =>
+      [...source.matchAll(/from "(\.\.\/[^"]+)"/g)].map((match) => match[1] ?? ""),
+    );
+    expect(imports).toContain("../../platform/operation");
+    expect(
+      imports.filter((path) => !existsSync(`${resolve(feature, path)}.ts`)),
+    ).toEqual([]);
   });
 
   it("declares each operation once, in the feature's contract", () => {
@@ -167,7 +198,7 @@ describe("domain-templates", () => {
     expect(wiredApi).toContain(
       'import { fixture_notesContracts, fixture_notesGroup } from "./features/fixture-notes/contract";',
     );
-    expect(wiredApi).toContain('from "@tx-agent-kit/fixture-notes/api"');
+    expect(wiredApi).toContain('from "@domains/fixture-notes/api"');
     expect(wiredApi).toContain("fixture_notesGroup,\n  // scaffold:api-groups");
     expect(wiredApi).toContain("...fixture_notesContracts,\n  // scaffold:api-contracts");
 

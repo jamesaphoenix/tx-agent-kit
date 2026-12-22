@@ -1,4 +1,4 @@
-import { CampaignListQuery, Campaigns } from "@tx-agent-kit/email";
+import { CampaignListQuery, Campaigns } from "@domains/email";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import type { Effect } from "effect";
 import { inTenant, type ApplicationContext } from "../../platform/context";

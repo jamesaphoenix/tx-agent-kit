@@ -67,7 +67,7 @@ const AutomationRunTableQuery = defineTableListQuery(automationRuns, {
 });
 
 export class Automations extends Context.Service<Automations>()(
-  "@tx-agent-kit/automation/service/Automations",
+  "@domains/automation/service/Automations",
   {
     make: Effect.gen(function* () {
       const { tenantId, tenantClient: db } = yield* Database;

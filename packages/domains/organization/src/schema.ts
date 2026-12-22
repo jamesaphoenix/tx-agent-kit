@@ -7,7 +7,7 @@ import {
   text,
   timestampMs,
 } from "@tx-agent-kit/runtime/schema";
-import { user } from '@tx-agent-kit/auth/schema';
+import { user } from '@domains/auth/schema';
 export const organization = table("organization", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),

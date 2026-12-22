@@ -1,4 +1,4 @@
-import { Audit, NotificationListQuery } from "@tx-agent-kit/audit";
+import { Audit, NotificationListQuery } from "@domains/audit";
 import { inTenant } from "../../platform/context";
 import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";

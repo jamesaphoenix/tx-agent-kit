@@ -1,4 +1,4 @@
-import { Credits } from "@tx-agent-kit/credits";
+import { Credits } from "@domains/credits";
 import { dbLayer } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";

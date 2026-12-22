@@ -4,8 +4,8 @@ import { appPackageNames, domainNames, domainPackageNames, fileContext, staticSt
 
 /** Table subpaths only the database registry (packages/db) imports. */
 const INTERNAL_SCHEMA_SUBPATH =
-  /^@tx-agent-kit\/[^/]+\/schema(?:\.internal|\/internal)$/;
-const PUBLIC_API_SUBPATH = /^@tx-agent-kit\/[^/]+\/api$/;
+  /^@(?:tx-agent-kit|domains)\/[^/]+\/schema(?:\.internal|\/internal)$/;
+const PUBLIC_API_SUBPATH = /^@(?:tx-agent-kit|domains)\/[^/]+\/api$/;
 const BROWSER_SAFE_SUBPATHS = new Set([
   "@tx-agent-kit/runtime/errors",
   "@tx-agent-kit/runtime/json",
@@ -121,7 +121,7 @@ const rule = {
     const check = (node) => {
       const specifier = staticString(node);
       if (specifier === undefined || node == null) return;
-      const packageName = /^@tx-agent-kit\/([^/]+)(?:\/|$)/.exec(
+      const packageName = /^@(?:tx-agent-kit|domains)\/([^/]+)(?:\/|$)/.exec(
         specifier,
       )?.[1];
       let messageId;
@@ -149,7 +149,7 @@ const rule = {
       const isPublicServerSubpath = PUBLIC_SERVER_SUBPATHS.has(specifier);
       const isTestingSubpath =
         specifier === "@tx-agent-kit/testing/postgres" ||
-        /^@tx-agent-kit\/[^/]+\/testing$/.test(specifier);
+        /^@(?:tx-agent-kit|domains)\/[^/]+\/testing$/.test(specifier);
 
       const domain = appSource
         ? importedDomain(specifier, domainPackages, testFile)
@@ -185,11 +185,11 @@ const rule = {
         messageId = "executable";
       else if (domain !== undefined) messageId = "domain";
       else if (
-        /^@tx-agent-kit\/[^/]+\//.test(specifier) &&
+        /^@(?:tx-agent-kit|domains)\/[^/]+\//.test(specifier) &&
         !isPublicApiSubpath &&
         !isBrowserSafe &&
         !isPublicServerSubpath &&
-        !/^@tx-agent-kit\/[^/]+\/schema$/.test(specifier) &&
+        !/^@(?:tx-agent-kit|domains)\/[^/]+\/schema$/.test(specifier) &&
         !(isInternalSchemaSubpath && path.startsWith("packages/db/src/")) &&
         !(isTestingSubpath && testFile)
       )

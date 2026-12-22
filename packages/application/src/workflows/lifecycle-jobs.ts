@@ -1,7 +1,7 @@
 import { project } from "@tx-agent-kit/config";
-import type { LifecycleCampaign } from "@tx-agent-kit/email";
-import { buildEmailFeedbackLinks } from "@tx-agent-kit/feedback";
-import { Organizations } from "@tx-agent-kit/organization";
+import type { LifecycleCampaign } from "@domains/email";
+import { buildEmailFeedbackLinks } from "@domains/feedback";
+import { Organizations } from "@domains/organization";
 import { captureServerEvent, type EdgeEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inControl } from "../platform/context";

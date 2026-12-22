@@ -44,6 +44,8 @@ The code matches the layout below. When you move code, do not mix the move with 
 
 ### `packages/domains/<name>`
 
+Imported as `@domains/<name>`, so an import shows which domain it came from. Entry points:
+
 ```text
 .                             public Effect services and domain types
 /api                          browser-safe schemas, list queries, HTTP errors
@@ -172,7 +174,7 @@ Lint enforces most of these. When a check fails, fix the code.
 
 **Effect**
 
-- A service is a `Context.Service` with a key like `@tx-agent-kit/<pkg>/<module>/<Service>`, next to its `Live` Layer in `service.ts`. Capture dependencies when it is built. Pure rules stay ordinary functions.
+- A service is a `Context.Service` with a key like `<package name>/<module>/<Service>`, such as `@domains/credits/service/Credits`, next to its `Live` Layer in `service.ts`. Capture dependencies when it is built. Pure rules stay ordinary functions.
 - Expected failures are typed errors: `yield* error`, never `throw`. Run Effects only where an app or vendor callback starts, never inside another Effect.
 - `packages/application` assembles Layers. Apps supply configuration and lifecycles through `openNodeAppEnv`. Keep the signed-in user and tenant scoped to one call (`inTenant`, `withTenantLayer`, `inControl`).
 

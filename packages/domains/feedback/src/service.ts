@@ -57,7 +57,7 @@ const FeedbackTableQuery = defineTableListQuery(feedbackRequests, {
 });
 
 export class FeedbackService extends Context.Service<FeedbackService>()(
-  "@tx-agent-kit/feedback/service/FeedbackService",
+  "@domains/feedback/service/FeedbackService",
   {
     make: Effect.gen(function* () {
       const { client: db } = yield* ControlDatabase;

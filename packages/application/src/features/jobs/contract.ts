@@ -1,4 +1,4 @@
-import { DomainEventSchema } from "@tx-agent-kit/outbox/api";
+import { DomainEventSchema } from "@domains/outbox/api";
 import { Schema } from "effect";
 import {
   ApiOkSchema,

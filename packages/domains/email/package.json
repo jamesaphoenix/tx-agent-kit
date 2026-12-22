@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/email",
+  "name": "@domains/email",
   "version": "0.1.0",
   "private": true,
   "type": "module",

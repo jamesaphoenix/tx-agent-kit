@@ -1,4 +1,4 @@
-import { user } from "@tx-agent-kit/auth";
+import { user } from "@domains/auth";
 import { attempt, type DatabaseClient } from "@tx-agent-kit/runtime";
 import { desc, gte, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";

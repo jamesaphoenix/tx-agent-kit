@@ -118,7 +118,7 @@ const rule = {
       }
 
       // Domain root packages export Effect services (server-only); /api and /schema are allowed
-      const domainMatch = /^@tx-agent-kit\/([^/]+)(?:\/(.*))?$/.exec(specifier);
+      const domainMatch = /^@(?:tx-agent-kit|domains)\/([^/]+)(?:\/(.*))?$/.exec(specifier);
       if (domainMatch) {
         const pkg = domainMatch[1];
         const subpath = domainMatch[2];

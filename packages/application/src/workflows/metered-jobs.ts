@@ -5,9 +5,9 @@ import {
   MeteredActionSchema,
   Metering,
   priceUsage,
-} from "@tx-agent-kit/credits";
-import { NativeJobSchema, NativeJobs } from "@tx-agent-kit/native-jobs";
-import { Outbox } from "@tx-agent-kit/outbox";
+} from "@domains/credits";
+import { NativeJobSchema, NativeJobs } from "@domains/native-jobs";
+import { Outbox } from "@domains/outbox";
 import {
   attempt,
   failure,

@@ -1,5 +1,5 @@
-import { noActiveSubscriptionSql } from "@tx-agent-kit/billing";
-import { Organizations } from "@tx-agent-kit/organization";
+import { noActiveSubscriptionSql } from "@domains/billing";
+import { Organizations } from "@domains/organization";
 import { failure } from "@tx-agent-kit/runtime";
 import { Context, Effect, Layer } from "effect";
 

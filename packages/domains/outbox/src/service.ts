@@ -100,7 +100,7 @@ export const eventRow = (
     };
   });
 
-export class Outbox extends Context.Service<Outbox>()("@tx-agent-kit/outbox/service/Outbox", {
+export class Outbox extends Context.Service<Outbox>()("@domains/outbox/service/Outbox", {
   make: Effect.gen(function* () {
     const { tenantId, tenantClient: db } = yield* Database;
     return {

@@ -1,6 +1,6 @@
-import { Credits } from "@tx-agent-kit/credits";
-import { EmailDelivery, emailDeliveryLayer } from "@tx-agent-kit/email";
-import { controlTables } from "@tx-agent-kit/organization/schema";
+import { Credits } from "@domains/credits";
+import { EmailDelivery, emailDeliveryLayer } from "@domains/email";
+import { controlTables } from "@domains/organization/schema";
 import {
   attempt,
   failure,

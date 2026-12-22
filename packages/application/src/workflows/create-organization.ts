@@ -1,5 +1,5 @@
-import { Credits } from "@tx-agent-kit/credits";
-import { eventRow, Outbox } from "@tx-agent-kit/outbox";
+import { Credits } from "@domains/credits";
+import { eventRow, Outbox } from "@domains/outbox";
 import { attempt, failure } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inTenant, placeTenant, type ApplicationContext, type SignedInContext } from "../platform/context";

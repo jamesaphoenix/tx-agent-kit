@@ -1,12 +1,12 @@
-import { Audit } from "@tx-agent-kit/audit";
+import { Audit } from "@domains/audit";
 import {
   Campaigns,
   Email,
   hasImmediateLifecycleEmail,
-} from "@tx-agent-kit/email";
-import { FeatureBoard } from "@tx-agent-kit/feature-board";
-import { Organizations } from "@tx-agent-kit/organization";
-import { Outbox } from "@tx-agent-kit/outbox";
+} from "@domains/email";
+import { FeatureBoard } from "@domains/feature-board";
+import { Organizations } from "@domains/organization";
+import { Outbox } from "@domains/outbox";
 import {
   failure,
   observe,

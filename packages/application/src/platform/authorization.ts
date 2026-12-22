@@ -1,4 +1,4 @@
-import { AuthDirectory } from "@tx-agent-kit/auth";
+import { AuthDirectory } from "@domains/auth";
 import {
   failure,
   type Actor,

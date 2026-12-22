@@ -159,13 +159,13 @@ new RuleTester({ cwd: root }).run("financial-writes", rule, {
       "jobBudgets",
     ].map((symbol) => ({
       filename: appFile,
-      code: `import { ${symbol} } from '@tx-agent-kit/credits/schema'; db.update(${symbol}).set({});`,
+      code: `import { ${symbol} } from '@domains/credits/schema'; db.update(${symbol}).set({});`,
       errors: [{ messageId: "writer" }],
     })),
     // Aliased imports
     {
       filename: appFile,
-      code: "import { creditLedger as ledger } from '@tx-agent-kit/credits'; db.insert(ledger);",
+      code: "import { creditLedger as ledger } from '@domains/credits'; db.insert(ledger);",
       errors: [{ messageId: "writer" }],
     },
     {

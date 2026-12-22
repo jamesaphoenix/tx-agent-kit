@@ -4,11 +4,11 @@ Imports flow from apps into application programs, then domain services and runti
 
 ## Service ownership
 
-Each domain owns its tables (`schema.ts` and optional `schema.internal.ts`), browser-safe `/api` contracts and `@tx-agent-kit/query` definitions, rules, `testing.ts` factories, and Effect services. A service uses a deterministic key (`@tx-agent-kit/<package>/<module>/<Service>`), captures dependencies in `make`, exposes Effect methods, and declares an open `Live` Layer beside the class. See `packages/domains/credits/src/service.ts`:
+Each domain owns its tables (`schema.ts` and optional `schema.internal.ts`), browser-safe `/api` contracts and `@tx-agent-kit/query` definitions, rules, `testing.ts` factories, and Effect services. A service uses a deterministic key (`<package name>/<module>/<Service>`), captures dependencies in `make`, exposes Effect methods, and declares an open `Live` Layer beside the class. See `packages/domains/credits/src/service.ts`:
 
 ```ts
 export class Credits extends Context.Service<Credits>()(
-  "@tx-agent-kit/credits/service/Credits",
+  "@domains/credits/service/Credits",
   {
     make: Effect.gen(function* () {
       const { tenantClient: db, tenantId } = yield* Database;

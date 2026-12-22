@@ -1,4 +1,4 @@
-import { controlTables } from '@tx-agent-kit/organization';
+import { controlTables } from '@domains/organization';
 import { createAuth } from '@tx-agent-kit/application';
 
 // Offline schema generation only: schemaOnly auth never opens a database.

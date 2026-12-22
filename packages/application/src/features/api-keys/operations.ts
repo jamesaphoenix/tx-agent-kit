@@ -1,4 +1,4 @@
-import { AuthDirectory } from "@tx-agent-kit/auth";
+import { AuthDirectory } from "@domains/auth";
 import { attempt, failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inControl, type ApplicationContext } from "../../platform/context";

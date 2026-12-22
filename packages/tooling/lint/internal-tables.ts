@@ -210,8 +210,8 @@ export function checkInternalTableLeaks(
         }
       }
 
-      // 3. Package-specifier import leaking an internal symbol from `@tx-agent-kit/<owner>`
-      const pkgMatch = /^@tx-agent-kit\/([^/]+)(?:\/(.*))?$/.exec(specifier);
+      // 3. Package-specifier import leaking an internal symbol from `@domains/<owner>`
+      const pkgMatch = /^@(?:tx-agent-kit|domains)\/([^/]+)(?:\/(.*))?$/.exec(specifier);
       if (pkgMatch) {
         const targetOwner = pkgMatch[1];
         const internalSymbols = targetOwner ? byOwner.get(targetOwner) : undefined;

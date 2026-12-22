@@ -1,4 +1,4 @@
-import { Organizations } from "@tx-agent-kit/organization";
+import { Organizations } from "@domains/organization";
 import { inControl } from "../../platform/context";
 import {
   getPrivateFeedbackRankings,
