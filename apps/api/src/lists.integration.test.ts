@@ -1,35 +1,14 @@
 import { operations } from "@tx-agent-kit/application";
-import { makeEdgeClient } from "@tx-agent-kit/application/api";
-import { createTenantScenario } from "@tx-agent-kit/application/testing";
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect } from "effect";
 import { expect, it } from "vitest";
-import { createApiFetchHandler } from "./router";
-
-const newEmail = () => `${crypto.randomUUID()}@example.test`;
-const administrator = newEmail();
-const everyList = {
-  ...env,
-  ENABLED_MODULES: "admin,automations,campaigns",
-  SYSTEM_ADMIN_EMAILS: administrator,
-};
-
-const handle = createApiFetchHandler(everyList);
-const callApi: typeof globalThis.fetch = (input, init) => handle(new Request(input, init));
-
-const signIn = (email = newEmail()) =>
-  Effect.gen(function* () {
-    const { actor, organization } = yield* createTenantScenario(everyList, { email });
-    const headers = Object.fromEntries(actor.headers);
-    const client = yield* makeEdgeClient("http://localhost:3310", { headers, fetch: callApi });
-    return { client, headers, tenantId: organization.id };
-  });
+import { signIn } from "./testing";
 
 it("reads a filtered, sorted list to the end and back with the cursors the API returns", async () => {
   const { forwards, backwards } = await run(
     Effect.gen(function* () {
-      const { client, tenantId } = yield* signIn();
+      const { client, tenantId } = yield* signIn(env);
       const params = { tenantId };
       for (const title of ["d", "Other 1", "a", "f", "Other 2", "c", "g", "e", "b"]) {
         const wanted = title.startsWith("Other") ? title : `Search ${title}`;
@@ -73,7 +52,7 @@ it("reads a filtered, sorted list to the end and back with the cursors the API r
 });
 
 it("reads a list input from the query string and names the parameter it does not accept", async () => {
-  const { headers, tenantId } = await run(signIn());
+  const { callApi, headers, tenantId } = await run(signIn(env));
   const list = (query: string, init: RequestInit = { headers }) =>
     callApi(`http://localhost:3310/api/organizations/${tenantId}/features?${query}`, init);
 
@@ -117,13 +96,20 @@ it("reads a list input from the query string and names the parameter it does not
 });
 
 it("returns the page a caller asked for from every list, by each field it sorts on", async () => {
-  const { client, headers, tenantId } = await run(signIn(administrator));
+  const administrator = `${crypto.randomUUID()}@example.test`;
+  const everyModule = operations.flatMap((operation) => operation.module ?? []).join(",");
+  const { client, callApi, headers, tenantId, workspaceId } = await run(
+    signIn({ ...env, ENABLED_MODULES: everyModule, SYSTEM_ADMIN_EMAILS: administrator }, administrator),
+  );
   const { id } = await run(
     client.feedback.createFeedback({ payload: { title: "Comment on me", description: "" } }),
   );
   for (const { path, input } of operations) {
     if (!("sortBy" in input.fields)) continue;
-    const url = path.replace(":tenantId", tenantId).replace(":id", id);
+    const url = path
+      .replace(":tenantId", tenantId)
+      .replace(":workspaceId", workspaceId)
+      .replace(":id", id);
     for (const sortBy of input.fields.sortBy.schema.members[0].literals) {
       const request = `${url}?limit=7&sortBy=${sortBy}`;
       const response = await callApi(`http://localhost:3310${request}`, { headers });

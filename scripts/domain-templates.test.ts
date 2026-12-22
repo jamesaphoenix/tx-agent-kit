@@ -99,18 +99,17 @@ describe("domain-templates", () => {
     expect(ext.factory).toContain('required: ["tenantId", "workspaceId"]');
     expect(ext.factory).toContain("export const testFactories");
 
-    // Modern API integration test using ListQuery + PageSchema
+    // The API test filters by every field, through the typed client.
     const apiTest = domainApiTest(
       "fixture-notes",
-      "FixtureNotes",
+      "fixture_notes",
       "workspace",
       fields,
     );
-    expect(apiTest).toContain("FixtureNotesPageSchema");
-    expect(apiTest).toContain("FixtureNotesListQuery.toSearchParams");
-    expect(apiTest).toContain("page.items");
-    expect(apiTest).toContain("page.hasMore");
-    expect(apiTest).not.toContain("Page(");
+    expect(apiTest).toContain("client.fixture_notes.fixture_notes_list({ params, query })");
+    expect(apiTest).toContain(
+      'filters: {"title":{"eq":"example"},"priority":{"eq":1},"published":{"eq":true}},',
+    );
     // Apps reach domains only through the application package.
     expect(apiTest).not.toContain("@domains/fixture-notes");
   });
@@ -162,6 +161,8 @@ describe("domain-templates", () => {
       'path: "/api/organizations/:tenantId/workspaces/:workspaceId/fixture-notes/:id"',
     );
     expect(contract).toContain('id: "fixture_notes_remove"');
+    expect(contract).toContain("export const list = listContract({");
+    expect(contract).toContain("  query: FixtureNotesListQuery,\n  item: FixtureNotesSchema,");
     expect(contract).toContain("export const fixture_notesResource");
     expect(
       domainContractSource("notes", "notes", "Notes", "organization", fields),
@@ -219,18 +220,15 @@ describe("domain-templates", () => {
       "fixture-notes",
       "fixture_notes",
     );
-    const handlers = domainApiHandlers("fixture_notes", "FixtureNotes");
+    const handlers = domainApiHandlers("fixture_notes");
     expect(wiredServer).toContain(
       'import { fixture_notesHandlers } from "./fixture-notes";',
-    );
-    expect(handlers).toContain(
-      'import { EdgeApi, FixtureNotesListQuery } from "@tx-agent-kit/application/api";',
     );
     expect(handlers).toContain(
       'HttpApiBuilder.group(EdgeApi, "fixture_notes"',
     );
     expect(handlers).toContain(
-      "fromFilteredList(operationsById.fixture_notes_list, FixtureNotesListQuery)",
+      "runAuthed(operationsById.fixture_notes_list, { ...req.params, ...req.query })",
     );
     expect(wiredServer).toContain(
       "fixture_notesHandlers,\n  // scaffold:all-handlers",

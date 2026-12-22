@@ -216,7 +216,7 @@ it("${name}: authenticated CRUD validates scope and empty updates", async () => 
 
 await put(
   `apps/api/src/${name}.integration.test.ts`,
-  domainApiTest(name, typeName, scope, fields),
+  domainApiTest(name, id, scope, fields),
 );
 
 await writeFile(
@@ -238,7 +238,7 @@ await writeFile(
 );
 await put(
   apiHandlersFile,
-  domainApiHandlers(id, typeName),
+  domainApiHandlers(id),
 );
 await writeFile(
   apiServerFile,
