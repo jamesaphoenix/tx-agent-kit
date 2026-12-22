@@ -1,40 +1,37 @@
+import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema } from "effect";
-import { defineListQuery, Filter } from "@tx-agent-kit/query";
+import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
 import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
+import { automationRuns, automations } from "./schema";
 
-export const AutomationActionSchema = Schema.Literals(["notification"]);
-
-export const AutomationSchema = Schema.Struct({
-  id: Schema.String,
-  tenantId: Schema.String,
-  name: Schema.String,
-  action: AutomationActionSchema,
-  intervalMs: Schema.Int,
-  nextRunAt: Schema.Int,
-  enabled: Schema.Boolean,
-  createdAt: Schema.Int,
+export const AutomationSchema = publicRecord(createSelectSchema(automations), {
+  public: [
+    "id",
+    "tenantId",
+    "name",
+    "action",
+    "intervalMs",
+    "nextRunAt",
+    "enabled",
+    "createdAt",
+  ],
+  private: [],
 });
-export type AutomationRecord = typeof AutomationSchema.Type;
 
-export const AutomationRunSchema = Schema.Struct({
-  id: Schema.String,
-  tenantId: Schema.String,
-  automationId: Schema.String,
-  status: Schema.String,
-  createdAt: Schema.Int,
-});
-export type AutomationRunRecord = typeof AutomationRunSchema.Type;
-
-/** Transitional aliases for Wave 1 compatibility; prefer AutomationSchema / AutomationRunSchema. */
-export const Automation = AutomationSchema;
-export const AutomationRun = AutomationRunSchema;
+export const AutomationRunSchema = publicRecord(
+  createSelectSchema(automationRuns),
+  {
+    public: ["id", "tenantId", "automationId", "status", "createdAt"],
+    private: [],
+  },
+);
 
 export const CreateAutomationInput = Schema.Struct({
   name: Schema.String.pipe(
     Schema.check(Schema.isMinLength(1)),
     Schema.check(Schema.isMaxLength(120)),
   ),
-  action: AutomationActionSchema,
+  action: AutomationSchema.fields.action,
   intervalMs: Schema.Finite.pipe(
     Schema.check(Schema.isInt()),
     Schema.check(Schema.isGreaterThanOrEqualTo(60000)),
@@ -47,13 +44,10 @@ export const AutomationListQuery = defineListQuery({
   sortable: ["createdAt", "nextRunAt", "name", "id"],
   filters: {
     enabled: Filter.boolean(),
-    action: Filter.enum(["notification"]),
+    action: Filter.enum(automations.action.enumValues),
     name: Filter.text(),
   },
 });
-
-export const AutomationPageSchema =
-  AutomationListQuery.PageSchema(AutomationSchema);
 
 export const AutomationRunListQuery = defineListQuery({
   name: "automation.runs",
@@ -63,8 +57,5 @@ export const AutomationRunListQuery = defineListQuery({
     status: Filter.text(),
   },
 });
-
-export const AutomationRunPageSchema =
-  AutomationRunListQuery.PageSchema(AutomationRunSchema);
 
 export const AutomationErrors = AppHttpErrors;

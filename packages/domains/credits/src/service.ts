@@ -20,55 +20,14 @@ import {
   CreditLedgerListQuery,
   UsageRecordListQuery,
   positiveAmount,
-  type BudgetRequestRecord,
-  type CreditAccountRecord,
-  type JobBudgetRecord,
-  type LedgerEntryRecord,
-  type MeteredActionPublic,
-  type ReservationRecord,
-  type UsageRecordItem,
 } from "./api";
 import {
-  budgetRequests,
   creditAccounts,
   creditLedger,
   creditReservations,
-  jobBudgets,
-  meteredActions,
   usageRecords,
 } from "./schema";
 import { budgetFundings, creditReversals } from "./schema.internal";
-
-type CheckDtoParity<
-  Dto,
-  Row extends Dto,
-  Omitted extends keyof Row = never,
-> = [
-  Exclude<keyof Row, Omitted> extends keyof Dto ? true : never,
-  keyof Dto extends Exclude<keyof Row, Omitted> ? true : never,
-];
-const _creditsDtoParity: [
-  CheckDtoParity<CreditAccountRecord, typeof creditAccounts.$inferSelect>,
-  CheckDtoParity<LedgerEntryRecord, typeof creditLedger.$inferSelect>,
-  CheckDtoParity<ReservationRecord, typeof creditReservations.$inferSelect>,
-  CheckDtoParity<UsageRecordItem, typeof usageRecords.$inferSelect>,
-  CheckDtoParity<JobBudgetRecord, typeof jobBudgets.$inferSelect>,
-  CheckDtoParity<BudgetRequestRecord, typeof budgetRequests.$inferSelect>,
-  CheckDtoParity<
-    MeteredActionPublic,
-    typeof meteredActions.$inferSelect,
-    "claimToken"
-  >,
-] = [
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-];
-void _creditsDtoParity;
 
 const CreditLedgerTableQuery = defineTableListQuery(creditLedger, {
   name: CreditLedgerListQuery.name,

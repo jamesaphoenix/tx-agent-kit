@@ -12,43 +12,8 @@ import {
 } from "@tx-agent-kit/query/drizzle";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import {
-  MemberListQuery,
-  OrganizationListQuery,
-  type InvitationRecord,
-  type MemberRecord,
-  type OrganizationRecord,
-  type TeamMemberPublic,
-  type TeamRecord,
-} from "./api";
+import { MemberListQuery, OrganizationListQuery } from "./api";
 import { invitation, member, organization, team, teamMember } from "./schema";
-
-type CheckDtoParity<
-  Dto,
-  Row extends Dto,
-  Omitted extends keyof Row = never,
-> = [
-  Exclude<keyof Row, Omitted> extends keyof Dto ? true : never,
-  keyof Dto extends Exclude<keyof Row, Omitted> ? true : never,
-];
-const _organizationDtoParity: [
-  CheckDtoParity<OrganizationRecord, typeof organization.$inferSelect>,
-  CheckDtoParity<TeamRecord, typeof team.$inferSelect>,
-  CheckDtoParity<
-    TeamMemberPublic,
-    typeof teamMember.$inferSelect,
-    "membershipKey"
-  >,
-  CheckDtoParity<MemberRecord, typeof member.$inferSelect>,
-  CheckDtoParity<InvitationRecord, typeof invitation.$inferSelect>,
-] = [
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-];
-void _organizationDtoParity;
 
 const OrganizationTableQuery = defineTableListQuery(organization, {
   name: OrganizationListQuery.name,

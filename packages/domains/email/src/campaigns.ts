@@ -12,7 +12,7 @@ import {
 } from "@tx-agent-kit/query/drizzle";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { CampaignListQuery, type CampaignRecord } from "./api";
+import { CampaignListQuery } from "./api";
 import {
   isLifecycleCampaignId,
   lifecycleCampaignId,
@@ -20,16 +20,6 @@ import {
 } from "./lifecycle";
 import { campaigns } from "./schema";
 import { enrollments } from "./schema.internal";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _campaignDtoParity: CheckDtoParity<
-  CampaignRecord,
-  typeof campaigns.$inferSelect
-> = [true, true];
-void _campaignDtoParity;
 
 const CampaignTableQuery = defineTableListQuery(campaigns, {
   name: CampaignListQuery.name,

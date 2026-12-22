@@ -1,25 +1,21 @@
+import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema, SchemaTransformation } from "effect";
-import { defineListQuery, Filter } from "@tx-agent-kit/query";
+import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
 import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
+import {
+  feedbackComments,
+  feedbackRatings,
+  feedbackReports,
+  feedbackRequests,
+} from "./schema";
 
-export const FeedbackStatusSchema = Schema.Literals([
-  "open",
-  "planned",
-  "in_progress",
-  "done",
-  "declined",
-]);
-
-export const FeedbackSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.String,
-  title: Schema.String,
-  description: Schema.String,
-  status: FeedbackStatusSchema,
-  createdAt: Schema.Int,
-  voteCount: Schema.Finite,
-});
-export type FeedbackRecord = typeof FeedbackSchema.Type;
+export const FeedbackSchema = publicRecord(
+  createSelectSchema(feedbackRequests),
+  {
+    public: ["id", "userId", "title", "description", "status", "createdAt"],
+    private: [],
+  },
+).pipe(Schema.fieldsAssign({ voteCount: Schema.Finite }));
 
 export const CreateFeedback = Schema.Struct({
   title: Schema.String.pipe(
@@ -29,31 +25,24 @@ export const CreateFeedback = Schema.Struct({
   description: Schema.String.pipe(Schema.check(Schema.isMaxLength(10000))),
 });
 
-export const FeedbackCommentSchema = Schema.Struct({
-  id: Schema.String,
-  requestId: Schema.String,
-  userId: Schema.String,
-  body: Schema.String,
-  createdAt: Schema.Int,
-});
-export type FeedbackCommentRecord = typeof FeedbackCommentSchema.Type;
-
-/** Transitional aliases for Wave 1 compatibility. */
-export const Feedback = FeedbackSchema;
-export const FeedbackComment = FeedbackCommentSchema;
+export const FeedbackCommentSchema = publicRecord(
+  createSelectSchema(feedbackComments),
+  {
+    public: ["id", "requestId", "userId", "body", "createdAt"],
+    private: [],
+  },
+);
 
 export const FeedbackListQuery = defineListQuery({
   name: "feedback.requests",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "title", "status", "id"],
   filters: {
-    status: Filter.enum(["open", "planned", "in_progress", "done", "declined"]),
+    status: Filter.enum(feedbackRequests.status.enumValues),
     title: Filter.text(),
     userId: Filter.text(),
   },
 });
-
-export const FeedbackPageSchema = FeedbackListQuery.PageSchema(FeedbackSchema);
 
 export const FeedbackErrors = AppHttpErrors;
 
@@ -68,18 +57,9 @@ export const FEEDBACK_HUB_SOURCES = [
   "stripe_cancel",
 ] as const;
 
-export const FEEDBACK_TRIAGE_STATUSES = [
-  "new",
-  "reviewed",
-  "resolved",
-  "ignored",
-] as const;
+export const FEEDBACK_TRIAGE_STATUSES = feedbackReports.status.enumValues;
 
-export const FEEDBACK_SENTIMENTS = [
-  "positive",
-  "neutral",
-  "negative",
-] as const;
+export const FEEDBACK_SENTIMENTS = ["positive", "neutral", "negative"] as const;
 
 export const FEEDBACK_SINCE_WINDOWS = ["7d", "30d", "90d", "all"] as const;
 
@@ -112,11 +92,9 @@ export const FeedbackActorRoleSchema = Schema.Literals([
 ]);
 export type FeedbackActorRole = typeof FeedbackActorRoleSchema.Type;
 
-export const FeedbackReportCategorySchema = Schema.Literals([
-  "bug",
-  "feedback",
-  "feature_request",
-]);
+export const FeedbackReportCategorySchema = Schema.Literals(
+  feedbackReports.category.enumValues,
+);
 export type FeedbackReportCategory = typeof FeedbackReportCategorySchema.Type;
 
 export const EmailFeedbackSourceSchema = Schema.Literals(
@@ -305,21 +283,26 @@ export const SubmitFeedbackReportInput = Schema.Struct({
 });
 export type SubmitFeedbackReportPayload = typeof SubmitFeedbackReportInput.Type;
 
-export const FeedbackReportSchema = Schema.Struct({
-  id: Schema.String,
-  category: FeedbackReportCategorySchema,
-  message: Schema.String,
-  route: Schema.NullOr(Schema.String),
-  viewport: Schema.NullOr(Schema.String),
-  posthogReplayUrl: Schema.NullOr(Schema.String),
-  actorEmail: Schema.NullOr(Schema.String),
-  actorName: Schema.NullOr(Schema.String),
-  userId: Schema.NullOr(Schema.String),
-  status: FeedbackTriageStatusSchema,
-  createdAt: Schema.Int,
-  updatedAt: Schema.Int,
-});
-export type FeedbackReportRecord = typeof FeedbackReportSchema.Type;
+export const FeedbackReportSchema = publicRecord(
+  createSelectSchema(feedbackReports),
+  {
+    public: [
+      "id",
+      "category",
+      "message",
+      "route",
+      "viewport",
+      "posthogReplayUrl",
+      "actorEmail",
+      "actorName",
+      "userId",
+      "status",
+      "createdAt",
+      "updatedAt",
+    ],
+    private: [],
+  },
+);
 
 export const UpsertFeedbackRatingInput = Schema.Struct({
   surface: Schema.String.pipe(
@@ -343,18 +326,23 @@ export const UpsertFeedbackRatingInput = Schema.Struct({
 });
 export type UpsertFeedbackRatingPayload = typeof UpsertFeedbackRatingInput.Type;
 
-export const FeedbackRatingSchema = Schema.Struct({
-  id: Schema.String,
-  surface: Schema.String,
-  targetKey: Schema.String,
-  userId: Schema.String,
-  rating: Schema.Int,
-  reasonTag: Schema.NullOr(Schema.String),
-  note: Schema.NullOr(Schema.String),
-  createdAt: Schema.Int,
-  updatedAt: Schema.Int,
-});
-export type FeedbackRatingRecord = typeof FeedbackRatingSchema.Type;
+export const FeedbackRatingSchema = publicRecord(
+  createSelectSchema(feedbackRatings),
+  {
+    public: [
+      "id",
+      "surface",
+      "targetKey",
+      "userId",
+      "rating",
+      "reasonTag",
+      "note",
+      "createdAt",
+      "updatedAt",
+    ],
+    private: [],
+  },
+);
 
 // ---------------------------------------------------------------------------
 // 1-Click signed email feedback contracts

@@ -12,29 +12,8 @@ import {
 } from "@tx-agent-kit/query/drizzle";
 import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import {
-  FeedbackListQuery,
-  type CreateFeedback,
-  type FeedbackCommentRecord,
-  type FeedbackRecord,
-} from "./api";
+import { FeedbackListQuery, type CreateFeedback } from "./api";
 import { feedbackComments, feedbackRequests, feedbackVotes } from "./schema";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _feedbackDtoParity: [
-  CheckDtoParity<
-    FeedbackRecord,
-    typeof feedbackRequests.$inferSelect & { voteCount: number }
-  >,
-  CheckDtoParity<FeedbackCommentRecord, typeof feedbackComments.$inferSelect>,
-] = [
-  [true, true],
-  [true, true],
-];
-void _feedbackDtoParity;
 
 const FeedbackTableQuery = defineTableListQuery(feedbackRequests, {
   name: FeedbackListQuery.name,

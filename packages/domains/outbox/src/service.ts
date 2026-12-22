@@ -14,33 +14,8 @@ import {
 } from "@tx-agent-kit/query/drizzle";
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import {
-  EventDeliveryListQuery,
-  type DomainEventRecord,
-  type EventDeliveryPublic,
-} from "./api";
+import { EventDeliveryListQuery } from "./api";
 import { domainEvents, eventDeliveries } from "./schema";
-
-type CheckDtoParity<
-  Dto,
-  Row extends Dto,
-  Omitted extends keyof Row = never,
-> = [
-  Exclude<keyof Row, Omitted> extends keyof Dto ? true : never,
-  keyof Dto extends Exclude<keyof Row, Omitted> ? true : never,
-];
-const _outboxDtoParity: [
-  CheckDtoParity<DomainEventRecord, typeof domainEvents.$inferSelect>,
-  CheckDtoParity<
-    EventDeliveryPublic,
-    typeof eventDeliveries.$inferSelect,
-    "claimToken"
-  >,
-] = [
-  [true, true],
-  [true, true],
-];
-void _outboxDtoParity;
 
 const EventDeliveryTableQuery = defineTableListQuery(eventDeliveries, {
   name: EventDeliveryListQuery.name,

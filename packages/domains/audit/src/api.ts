@@ -1,29 +1,20 @@
-import { Schema } from "effect";
-import { defineListQuery, Filter } from "@tx-agent-kit/query";
+import { createSelectSchema } from "drizzle-orm/effect-schema";
+import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
 import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
+import { auditLog, notifications } from "./schema";
 
-export const AuditLogSchema = Schema.Struct({
-  id: Schema.String,
-  tenantId: Schema.String,
-  actorId: Schema.String,
-  action: Schema.String,
-  resourceId: Schema.String,
-  createdAt: Schema.Int,
+export const AuditLogSchema = publicRecord(createSelectSchema(auditLog), {
+  public: ["id", "tenantId", "actorId", "action", "resourceId", "createdAt"],
+  private: [],
 });
-export type AuditLog = typeof AuditLogSchema.Type;
 
-export const NotificationSchema = Schema.Struct({
-  id: Schema.String,
-  tenantId: Schema.String,
-  userId: Schema.String,
-  title: Schema.String,
-  readAt: Schema.NullOr(Schema.Int),
-  createdAt: Schema.Int,
-});
-export type NotificationItem = typeof NotificationSchema.Type;
-
-/** Transitional alias for Wave 1 compatibility; prefer NotificationSchema. */
-export const Notification = NotificationSchema;
+export const NotificationSchema = publicRecord(
+  createSelectSchema(notifications),
+  {
+    public: ["id", "tenantId", "userId", "title", "readAt", "createdAt"],
+    private: [],
+  },
+);
 
 export const AuditLogListQuery = defineListQuery({
   name: "audit.logs",
@@ -37,8 +28,6 @@ export const AuditLogListQuery = defineListQuery({
   },
 });
 
-export const AuditLogPageSchema = AuditLogListQuery.PageSchema(AuditLogSchema);
-
 export const NotificationListQuery = defineListQuery({
   name: "audit.notifications",
   defaultSort: { field: "createdAt", order: "desc" },
@@ -48,8 +37,5 @@ export const NotificationListQuery = defineListQuery({
     createdAt: Filter.number(),
   },
 });
-
-export const NotificationPageSchema =
-  NotificationListQuery.PageSchema(NotificationSchema);
 
 export const AuditErrors = AppHttpErrors;

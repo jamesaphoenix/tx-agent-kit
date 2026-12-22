@@ -1,36 +1,21 @@
+import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema } from "effect";
-import { defineListQuery, Filter } from "@tx-agent-kit/query";
+import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
 import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
+import { features } from "./schema";
 
-export const FeatureStatusSchema = Schema.Literals([
-  "planned",
-  "in_progress",
-  "done",
-  "open",
-]);
-
-export const FeatureSchema = Schema.Struct({
-  id: Schema.String,
-  tenantId: Schema.String,
-  userId: Schema.String,
-  title: Schema.String,
-  description: Schema.String,
-  status: FeatureStatusSchema,
-  createdAt: Schema.Int,
+export const FeatureSchema = publicRecord(createSelectSchema(features), {
+  public: [
+    "id",
+    "tenantId",
+    "userId",
+    "title",
+    "description",
+    "status",
+    "createdAt",
+  ],
+  private: [],
 });
-export type FeatureRecord = typeof FeatureSchema.Type;
-
-export const FeatureVoteSchema = Schema.Struct({
-  id: Schema.String,
-  tenantId: Schema.String,
-  featureId: Schema.String,
-  userId: Schema.String,
-  createdAt: Schema.Int,
-});
-export type FeatureVoteRecord = typeof FeatureVoteSchema.Type;
-
-/** Transitional alias for Wave 1 compatibility. */
-export const Feature = FeatureSchema;
 
 export const CreateFeature = Schema.Struct({
   title: Schema.String.pipe(
@@ -42,7 +27,7 @@ export const CreateFeature = Schema.Struct({
 });
 
 export const UpdateFeatureStatus = Schema.Struct({
-  status: FeatureStatusSchema,
+  status: FeatureSchema.fields.status,
 });
 
 export const FeatureListQuery = defineListQuery({
@@ -50,12 +35,10 @@ export const FeatureListQuery = defineListQuery({
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "title", "status", "id"],
   filters: {
-    status: Filter.enum(["planned", "in_progress", "done", "open"]),
+    status: Filter.enum(features.status.enumValues),
     title: Filter.text(),
     userId: Filter.text(),
   },
 });
-
-export const FeaturePageSchema = FeatureListQuery.PageSchema(FeatureSchema);
 
 export const FeatureBoardErrors = AppHttpErrors;

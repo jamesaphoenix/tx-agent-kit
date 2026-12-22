@@ -7,12 +7,7 @@ import {
 } from "@tx-agent-kit/runtime";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import {
-  billingCapabilities,
-  type BillingPreferenceAdmin,
-  type BillingPreferencePublic,
-  type SubscriptionPublic,
-} from "./api";
+import { billingCapabilities } from "./api";
 import { StripePayments } from "./payments";
 import { billingPreferences, subscriptions } from "./schema";
 import {
@@ -20,36 +15,6 @@ import {
   creditPurchases,
   webhookEvents,
 } from "./schema.internal";
-
-type CheckDtoParity<
-  Dto,
-  Row extends Dto,
-  Omitted extends keyof Row = never,
-> = [
-  Exclude<keyof Row, Omitted> extends keyof Dto ? true : never,
-  keyof Dto extends Exclude<keyof Row, Omitted> ? true : never,
-];
-const _billingDtoParity: [
-  CheckDtoParity<
-    SubscriptionPublic,
-    typeof subscriptions.$inferSelect,
-    "stripeCustomerId" | "stripeSubscriptionId"
-  >,
-  CheckDtoParity<
-    BillingPreferencePublic,
-    typeof billingPreferences.$inferSelect,
-    "clientSecret" | "pendingPaymentIntentId"
-  >,
-  CheckDtoParity<
-    BillingPreferenceAdmin,
-    typeof billingPreferences.$inferSelect
-  >,
-] = [
-  [true, true],
-  [true, true],
-  [true, true],
-];
-void _billingDtoParity;
 
 const RECHARGE_COOLDOWN_MS = 15 * 60_000;
 const RECHARGE_PROCESSING_LEASE_MS = RECHARGE_COOLDOWN_MS;

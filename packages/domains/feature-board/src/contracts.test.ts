@@ -1,4 +1,4 @@
-import { CreateFeature,Feature } from '@domains/feature-board';
+import { CreateFeature,FeatureSchema } from '@domains/feature-board';
 import { Schema } from 'effect';
 import { describe,expect,it } from 'vitest';
 describe('Drizzle-derived public contracts', () => {
@@ -8,6 +8,6 @@ describe('Drizzle-derived public contracts', () => {
         expect(() => Schema.decodeUnknownSync(CreateFeature)({ title: 'x'.repeat(201), description: '' })).toThrow();
     });
     it('inherits the persisted enum', () => {
-        expect(() => Schema.decodeUnknownSync(Feature)({ id: 'f', tenantId: 'a', userId: 'u', title: 'x', description: '', status: 'invented', createdAt: 1 })).toThrow();
+        expect(() => Schema.decodeUnknownSync(FeatureSchema)({ id: 'f', tenantId: 'a', userId: 'u', title: 'x', description: '', status: 'invented', createdAt: 1 })).toThrow();
     });
 });

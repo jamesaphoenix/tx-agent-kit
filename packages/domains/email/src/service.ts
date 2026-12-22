@@ -13,33 +13,8 @@ import {
 } from "@tx-agent-kit/query/drizzle";
 import { and, eq } from "drizzle-orm";
 import { Console, Context, Effect, Layer } from "effect";
-import {
-  EmailSendListQuery,
-  type EmailPreferencePublic,
-  type EmailSendRecord,
-} from "./api";
+import { EmailSendListQuery } from "./api";
 import { emailPreferences, emailSends } from "./schema";
-
-type CheckDtoParity<
-  Dto,
-  Row extends Dto,
-  Omitted extends keyof Row = never,
-> = [
-  Exclude<keyof Row, Omitted> extends keyof Dto ? true : never,
-  keyof Dto extends Exclude<keyof Row, Omitted> ? true : never,
-];
-const _emailDtoParity: [
-  CheckDtoParity<EmailSendRecord, typeof emailSends.$inferSelect>,
-  CheckDtoParity<
-    EmailPreferencePublic,
-    typeof emailPreferences.$inferSelect,
-    "token"
-  >,
-] = [
-  [true, true],
-  [true, true],
-];
-void _emailDtoParity;
 
 const EmailSendTableQuery = defineTableListQuery(emailSends, {
   name: EmailSendListQuery.name,

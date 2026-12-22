@@ -13,8 +13,6 @@ import {
   type EmailFeedbackSessionResponse,
   type EmailFeedbackSource,
   type FeedbackHubSource,
-  type FeedbackRatingRecord,
-  type FeedbackReportRecord,
   type FeedbackSentiment,
   type FeedbackSinceWindow,
   type FeedbackTriageStatus,
@@ -48,19 +46,6 @@ export {
   buildFeedbackSummary,
   filterAndPaginateFeedbackItems,
 } from "./hub-analytics";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _hubDtoParity: [
-  CheckDtoParity<FeedbackReportRecord, typeof feedbackReports.$inferSelect>,
-  CheckDtoParity<FeedbackRatingRecord, typeof feedbackRatings.$inferSelect>,
-] = [
-  [true, true],
-  [true, true],
-];
-void _hubDtoParity;
 
 export interface RecordCancellationFeedbackInput {
   readonly stripeSubscriptionId: string;

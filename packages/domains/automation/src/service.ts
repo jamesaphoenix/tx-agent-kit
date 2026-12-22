@@ -12,26 +12,8 @@ import {
 } from "@tx-agent-kit/query/drizzle";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import {
-  AutomationListQuery,
-  AutomationRunListQuery,
-  type AutomationRecord,
-  type AutomationRunRecord,
-} from "./api";
+import { AutomationListQuery, AutomationRunListQuery } from "./api";
 import { automationRuns, automations } from "./schema";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _automationDtoParity: [
-  CheckDtoParity<AutomationRecord, typeof automations.$inferSelect>,
-  CheckDtoParity<AutomationRunRecord, typeof automationRuns.$inferSelect>,
-] = [
-  [true, true],
-  [true, true],
-];
-void _automationDtoParity;
 
 const AutomationTableQuery = defineTableListQuery(automations, {
   name: AutomationListQuery.name,

@@ -11,26 +11,8 @@ import {
 } from "@tx-agent-kit/query/drizzle";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import {
-  AuditLogListQuery,
-  NotificationListQuery,
-  type AuditLog,
-  type NotificationItem,
-} from "./api";
+import { AuditLogListQuery, NotificationListQuery } from "./api";
 import { auditLog, notifications } from "./schema";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _auditDtoParity: [
-  CheckDtoParity<AuditLog, typeof auditLog.$inferSelect>,
-  CheckDtoParity<NotificationItem, typeof notifications.$inferSelect>,
-] = [
-  [true, true],
-  [true, true],
-];
-void _auditDtoParity;
 
 const AuditLogTableQuery = defineTableListQuery(auditLog, {
   name: AuditLogListQuery.name,

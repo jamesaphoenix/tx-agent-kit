@@ -19,21 +19,10 @@ import { and, desc, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
 import {
   NativeJobListQuery,
-  type NativeJobRecord,
   type NativeJobRow,
   type RequestNativeJob,
 } from "./api";
 import { nativeJobs } from "./schema";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _nativeJobDtoParity: CheckDtoParity<
-  NativeJobRecord,
-  typeof nativeJobs.$inferSelect
-> = [true, true];
-void _nativeJobDtoParity;
 
 const NativeJobTableQuery = defineTableListQuery(nativeJobs, {
   name: NativeJobListQuery.name,

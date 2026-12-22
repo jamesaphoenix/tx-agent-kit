@@ -14,26 +14,8 @@ import {
 } from "@tx-agent-kit/query/drizzle";
 import { and, desc, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import {
-  FeatureListQuery,
-  type CreateFeature,
-  type FeatureRecord,
-  type FeatureVoteRecord,
-} from "./api";
+import { FeatureListQuery, type CreateFeature } from "./api";
 import { features, votes } from "./schema";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _featureDtoParity: [
-  CheckDtoParity<FeatureRecord, typeof features.$inferSelect>,
-  CheckDtoParity<FeatureVoteRecord, typeof votes.$inferSelect>,
-] = [
-  [true, true],
-  [true, true],
-];
-void _featureDtoParity;
 
 const FeatureTableQuery = defineTableListQuery(features, {
   name: FeatureListQuery.name,
