@@ -8,6 +8,17 @@ import { SettingsMembersPage } from "./members-page";
 import { SettingsOrganizationPage } from "./organization-page";
 import { SettingsWorkspacesPage } from "./workspaces-page";
 
+const members = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `mem-${index}`,
+    organizationId: "org-1",
+    userId: `user-${index}`,
+    role: index === 0 ? "owner" : "member",
+    createdAt: "2026-10-01T10:00:00.000Z",
+    name: `Person ${index}`,
+    email: `person-${index}@example.test`,
+  }));
+
 describe("Organization settings", () => {
   it.effect("SettingsOrganizationPage renames the organization", () =>
     Effect.gen(function* () {
@@ -25,6 +36,72 @@ describe("Organization settings", () => {
         yield* play.type(HtmlLocator.label("Organization name"), "Acme Edge");
         yield* play.click(HtmlLocator.role("button", { name: "Save name" }));
         expect(env.state.organizations[0]?.name).toBe("Acme Edge");
+      }).pipe(env.provide);
+    }),
+  );
+
+  it.effect("SettingsOrganizationPage offers every other member as the new owner", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/settings/organization",
+        edge: { members: members(150) },
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(SettingsOrganizationPage, {
+          tenantId: "org-1",
+          admin: true,
+          owner: true,
+        });
+
+        yield* play.expect(HtmlLocator.role("option", { name: "Person 149" })).toExist();
+        yield* play.expect(HtmlLocator.role("option", { name: "Person 0" })).toBeAbsent();
+        expect(env.listRequests("/members")).toEqual([
+          { limit: "100" },
+          { limit: "100", cursor: "100" },
+        ]);
+      }).pipe(env.provide);
+    }),
+  );
+
+  it.effect("SettingsOrganizationPage loads no members for someone who cannot transfer ownership", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({ url: "/settings/organization" });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(SettingsOrganizationPage, {
+          tenantId: "org-1",
+          admin: true,
+          owner: false,
+        });
+
+        yield* play.expect(HtmlLocator.label("Organization name")).toExist();
+        expect(env.listRequests("/members")).toEqual([]);
+      }).pipe(env.provide);
+    }),
+  );
+
+  it.effect("SettingsMembersPage pages through the members", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/settings/members",
+        edge: { members: members(30) },
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(SettingsMembersPage, {
+          tenantId: "org-1",
+          currentUserId: "user-0",
+          admin: true,
+        });
+
+        yield* play.expect(Locator.text("Person 0")).toExist();
+        yield* play.expect(Locator.text("Person 29")).toBeAbsent();
+        yield* play.click(HtmlLocator.role("button", { name: "Next" }));
+        yield* play.expect(Locator.text("Person 29")).toExist();
+        yield* play.expect(Locator.text("Person 0")).toBeAbsent();
+        yield* play.click(HtmlLocator.role("button", { name: "Previous" }));
+        yield* play.expect(Locator.text("Person 0")).toExist();
       }).pipe(env.provide);
     }),
   );

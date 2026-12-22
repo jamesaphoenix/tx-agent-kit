@@ -12,8 +12,8 @@ import { toast, ToastProvider } from "@/components/ui/sonner";
 import { formatErrorMessage } from "@/lib/errors";
 import { AppNavigation } from "@/lib/routes";
 import {
+  AllMembersQuery,
   DeleteOrganizationCommand,
-  MembersQuery,
   OrganizationsQuery,
   TransferOwnershipCommand,
   UpdateOrganizationCommand,
@@ -49,8 +49,8 @@ export const SettingsOrganizationPage = Html.component({
   queries: {
     organizations: { query: OrganizationsQuery, args: () => ({}) },
     members: {
-      query: MembersQuery,
-      args: ({ props }) => ({ tenantId: props.tenantId }),
+      query: AllMembersQuery,
+      args: ({ props }) => (props.owner ? { tenantId: props.tenantId } : undefined),
     },
   },
 }).make({
@@ -154,7 +154,7 @@ export const SettingsOrganizationPage = Html.component({
             ?.name ?? "")
         : "";
     const eligibleOwners =
-      h.queries.members._tag === "Success"
+      h.queries.members?._tag === "Success"
         ? h.queries.members.value.filter((m) => m.role !== "owner")
         : [];
 

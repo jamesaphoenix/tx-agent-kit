@@ -61,6 +61,39 @@ describe("App lists", () => {
     }),
   );
 
+  it.effect("offers every organization in the switcher, not only the first page", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/settings/members",
+        edge: {
+          organizations: Array.from({ length: 150 }, (_, index) => ({
+            id: `org-${index + 1}`,
+            name: `Organization ${index + 1}`,
+            role: "owner",
+          })),
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.change(
+          HtmlLocator.role("combobox", { name: "Switch organization" }),
+          "org-150",
+        );
+        yield* play
+          .expect(
+            Locator.text("Organization 150").pipe(
+              Locator.inside(Locator.attr("data-app-status", "true")),
+            ),
+          )
+          .toExist();
+        expect(env.listRequests("/api/organizations")).toEqual([
+          { limit: "100" },
+          { limit: "100", cursor: "100" },
+        ]);
+      }).pipe(env.provide);
+    }),
+  );
 });
 
 describe("App session handling", () => {

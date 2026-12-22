@@ -87,11 +87,13 @@ export {
   NativeJobTargetSchema,
   type NativeJobRow,
 } from "@domains/native-jobs/api";
+export { OrganizationSummary } from "@domains/organization/api";
 export { EventDeliveryPublicSchema } from "@domains/outbox/api";
 export { readEveryPage } from "@tx-agent-kit/query";
 export { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 // scaffold:api-exports
 export { CapabilitySchema, type CapabilityRecord } from "./features/auth/contract";
+export { MemberWithProfileSchema } from "./features/organization/contract";
 export {
   ApiId,
   ApiOkSchema,

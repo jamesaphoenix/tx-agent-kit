@@ -3,7 +3,7 @@ import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { CommandFormView } from "@/components/shared/command-form";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { QueryView } from "@/components/shared/query-view";
+import { ListView, QueryView } from "@/components/shared/query-view";
 import { PageHeader, SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,7 @@ import {
 } from "./queries";
 
 const MembersMessage = UiSchema.TaggedEnum({
+  ChangedPage: { cursor: Schema.String },
   UpdatedInviteEmail: { value: Schema.String },
   UpdatedInviteRole: { value: Schema.Literals(["member", "admin"]) },
   UpdatedInviteWorkspace: { value: Schema.String },
@@ -57,6 +58,7 @@ export const SettingsMembersPage = Html.component({
     admin: Schema.Boolean,
   }),
   model: Schema.Struct({
+    cursor: Schema.optional(Schema.String),
     inviteEmail: Schema.String,
     inviteRole: Schema.Literals(["member", "admin"]),
     inviteWorkspaceId: Schema.String,
@@ -70,7 +72,10 @@ export const SettingsMembersPage = Html.component({
   queries: {
     members: {
       query: MembersQuery,
-      args: ({ props }) => ({ tenantId: props.tenantId }),
+      args: ({ props, model }) => ({
+        params: { tenantId: props.tenantId },
+        query: { cursor: model.cursor },
+      }),
     },
     workspaces: {
       query: WorkspacesQuery,
@@ -96,6 +101,7 @@ export const SettingsMembersPage = Html.component({
   head: () => [Head.title("Members")],
   update: ($, message) =>
     MembersMessage.match(message, {
+      ChangedPage: ({ cursor }) => $.evolve({ cursor }),
       UpdatedInviteEmail: ({ value }) =>
         $.evolve({ inviteEmail: value, error: "" }),
       UpdatedInviteRole: ({ value }) => $.evolve({ inviteRole: value }),
@@ -254,9 +260,9 @@ export const SettingsMembersPage = Html.component({
           title: "Organization members",
           description: "Assign roles and workspace membership.",
         },
-        QueryView(h, h.queries.members, {
-          isEmpty: (rows) => rows.length === 0,
+        ListView(h, h.queries.members, {
           emptyTitle: "No members found",
+          onPage: (cursor) => MembersMessage.ChangedPage({ cursor }),
           render: (rows) =>
             Table(h, { class: "min-w-[640px]" }).children(
               TableHeader(h).children(
