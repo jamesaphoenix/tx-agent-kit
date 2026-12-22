@@ -142,7 +142,7 @@ export const ResourceExplorer = Html.component({
               ),
             ),
             TableBody(h).children(
-              filtered.slice(0, 30).map((entry) =>
+              filtered.map((entry) =>
                 TableRow(h, { class: "cursor-pointer" })
                   .key(entry.id)
                   .attr(
@@ -244,7 +244,7 @@ export const ResourceExplorer = Html.component({
             "Capabilities returned by /api/capabilities appear here when active.",
           render: (caps) =>
             h.ul.class("divide-y divide-border text-sm").children(
-              caps.slice(0, 15).map((cap) =>
+              caps.map((cap) =>
                 h.li
                   .key(cap.id)
                   .class("flex items-center justify-between gap-3 py-2.5")
