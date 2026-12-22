@@ -13,6 +13,7 @@ import {
   EdgeApi,
   Principal,
 } from "@tx-agent-kit/application/api";
+import { pageKind } from "@tx-agent-kit/config";
 import { createMcpFetchHandler } from "@tx-agent-kit/mcp";
 import {
   openNodeAppEnv,
@@ -733,9 +734,6 @@ const apiWebHandler = HttpRouter.toWebHandler(ApiLayer, {
   disableLogger: true,
 });
 
-const SPA_ROUTE_RE =
-  /^\/(dashboard|onboarding|features|feedback|feedback-admin|roadmap|credits|billing|notifications|email|campaigns|automations|native-jobs|audit|data|settings|oauth|org|app|account|admin|sign-in|sign-up|forgot-password|reset-password|invite|device|authorize|unsubscribe)(\/|$)/;
-
 const STATIC_ASSET_EXT_RE =
   /\.(html|js|mjs|css|json|png|jpe?g|webp|gif|svg|ico|woff2?|xml|txt)$/i;
 
@@ -785,18 +783,6 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".xml": "application/xml; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
 };
-
-const PUBLIC_PAGE_PATHS = new Set([
-  "/",
-  "/blog",
-  "/blog/a-small-start",
-  "/feedback",
-  "/roadmap",
-  "/pricing",
-  "/changelog",
-  "/terms",
-  "/privacy",
-]);
 
 const ALLOWED_AUTH_ORG_PATHS = new Set([
   "/api/auth/organization/create",
@@ -875,13 +861,10 @@ async function serveStaticOrSpa(
   }
 
   const assetsDir = resolve(env.ASSETS_DIR ?? resolve("apps/web/dist"));
-  const isAppRoute = SPA_ROUTE_RE.test(decodedPath);
+  const page = pageKind(decodedPath);
   const isAsset = STATIC_ASSET_EXT_RE.test(decodedPath);
   const trimmedPath = decodedPath.length > 1 ? decodedPath.replace(/\/$/, "") : decodedPath;
-  const isPublicPage =
-    PUBLIC_PAGE_PATHS.has(trimmedPath) || PUBLIC_PAGE_PATHS.has(decodedPath);
-
-  if (!isAppRoute && !isAsset && !isPublicPage) {
+  if (!page && !isAsset) {
     return new Response("Page not found", {
       status: 404,
       headers: {
@@ -915,7 +898,7 @@ async function serveStaticOrSpa(
         headers,
       });
     }
-    if (!isAppRoute) {
+    if (page !== "app") {
       return new Response("Page not found", {
         status: 404,
         headers: {
@@ -932,7 +915,7 @@ async function serveStaticOrSpa(
     readonly size: number;
     readonly filePath: string;
   } | null = null;
-  if (isPublicPage && trimmedPath !== "/") {
+  if (page === "public" && trimmedPath !== "/") {
     const pageRel = trimmedPath.replace(/^\/+/, "");
     file = await readSafeFile(assetsDir, `${pageRel}/index.html`, headOnly);
   }
@@ -957,7 +940,7 @@ async function serveStaticOrSpa(
     "referrer-policy": "strict-origin-when-cross-origin",
     "x-frame-options": "DENY",
   });
-  if (isAppRoute && !isPublicPage) {
+  if (page === "app") {
     headers.set("X-Robots-Tag", "noindex, nofollow");
   }
   return new Response(headOnly ? null : file.bytes, {

@@ -42,3 +42,46 @@ export const publicPages = [
 ] as const;
 export const canonicalUrl = (path: string) =>
   new URL(path, `https://${project.domain}`).href;
+
+/**
+ * First path segment of every web page that is not a public page. The API serves the web app for
+ * these and answers 404 for anything else; apps/web/src/routes.test.ts fails if a route is missing.
+ */
+const appPathSegments = new Set([
+  "account",
+  "admin",
+  "app",
+  "audit",
+  "authorize",
+  "automations",
+  "billing",
+  "campaigns",
+  "credits",
+  "dashboard",
+  "data",
+  "device",
+  "email",
+  "features",
+  "feedback",
+  "feedback-admin",
+  "forgot-password",
+  "invite",
+  "native-jobs",
+  "notifications",
+  "oauth",
+  "onboarding",
+  "org",
+  "reset-password",
+  "roadmap",
+  "settings",
+  "sign-in",
+  "sign-up",
+  "unsubscribe",
+]);
+
+/** Public pages may appear in search results, app pages may not, and undefined is not a page. */
+export const pageKind = (pathname: string): "public" | "app" | undefined => {
+  const trimmed = pathname.replace(/\/$/, "") || "/";
+  if (publicPages.some((page) => page.path === trimmed)) return "public";
+  return appPathSegments.has(pathname.split("/")[1] ?? "") ? "app" : undefined;
+};

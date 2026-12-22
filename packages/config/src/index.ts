@@ -1,2 +1,2 @@
 export { project } from '../../../project.config.ts';
-export { publicPages, canonicalUrl } from './public-pages.ts';
+export { publicPages, canonicalUrl, pageKind } from './public-pages.ts';
