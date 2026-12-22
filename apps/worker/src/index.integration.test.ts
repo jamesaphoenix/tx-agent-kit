@@ -1,3 +1,4 @@
+import { closeTelemetry } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
 import { createServer } from "node:http";
@@ -152,9 +153,14 @@ it("keeps sending how far the outbox is behind while the drain hangs", async () 
     log: silent,
   });
   try {
-    await vi.waitFor(() => expect(progress.length).toBeGreaterThan(1), {
-      timeout: 10_000,
-    });
+    await vi.waitFor(
+      async () => {
+        // Sends what was recorded since the last call, so two values mean the worker kept recording.
+        await closeTelemetry();
+        expect(progress.length).toBeGreaterThan(1);
+      },
+      { timeout: 10_000 },
+    );
     expect(drains).toBe(2);
     expect(new Set(progress)).toEqual(new Set([Math.floor(createdAt / 1000)]));
   } finally {

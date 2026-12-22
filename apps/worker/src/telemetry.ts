@@ -6,6 +6,7 @@ import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { OpenTelemetryPlugin } from "@temporalio/interceptors-opentelemetry";
 import { OpenTelemetryWorkflowClientInterceptor } from "@temporalio/interceptors-opentelemetry/lib/client";
 import {
+  closeTelemetry,
   observedCallback,
   resolveAllowedOtlpUrl,
   resolveOtlpHeaders,
@@ -116,7 +117,9 @@ export async function nativeTelemetry(
       ? [new OpenTelemetryPlugin({ resource, spanProcessor: processor })]
       : [],
     clientInterceptor: new OpenTelemetryWorkflowClientInterceptor(),
-    shutdown: () => sdk?.shutdown() ?? Promise.resolve(),
+    shutdown: async () => {
+      await Promise.all([sdk?.shutdown(), closeTelemetry()]);
+    },
   };
 }
 

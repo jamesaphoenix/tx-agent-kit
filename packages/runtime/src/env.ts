@@ -4,7 +4,7 @@ import {
   type DatabaseBinding,
   type DatabaseUrls,
 } from "./driver";
-import type { TelemetryConfig } from "./telemetry";
+import { closeTelemetry, type TelemetryConfig } from "./telemetry";
 
 export interface OutboxMessage {
   readonly eventId: string;
@@ -355,6 +355,9 @@ export function openNodeAppEnv(
   }
   return {
     env,
-    dispose: database.dispose,
+    dispose: async () => {
+      await closeTelemetry();
+      await database.dispose();
+    },
   };
 }

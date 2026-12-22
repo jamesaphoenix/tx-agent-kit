@@ -27,7 +27,7 @@ vi.mock("@opentelemetry/exporter-trace-otlp-http", () => ({
   },
 }));
 
-import { nativeTelemetry } from "./telemetry";
+import { nativeTelemetry, observeNative } from "./telemetry";
 
 const ENV_KEYS = [
   "OTEL_EXPORTER_OTLP_ENDPOINT",
@@ -153,6 +153,26 @@ describe("nativeTelemetry OTLP hardening", () => {
       });
     } finally {
       await telemetry.shutdown();
+    }
+  });
+
+  it("sends the logs and metrics of finished work before the process ends", async () => {
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "http://otel-collector:4318";
+    const sent = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => Response.json({}));
+    try {
+      const telemetry = await nativeTelemetry("local", "worker");
+      await observeNative("native.activity", async () => "done");
+      expect(sent).not.toHaveBeenCalled();
+      await telemetry.shutdown();
+      expect(sent.mock.calls.map(([url]) => String(url)).sort()).toEqual([
+        "http://otel-collector:4318/v1/logs",
+        "http://otel-collector:4318/v1/metrics",
+        "http://otel-collector:4318/v1/traces",
+      ]);
+    } finally {
+      sent.mockRestore();
     }
   });
 });

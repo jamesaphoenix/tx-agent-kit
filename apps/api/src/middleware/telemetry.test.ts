@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { httpRoute, observeHttp } from "./telemetry";
 const traceId = "1234567890abcdef1234567890abcdef";
 it("correlates early client errors and forwards the HTTP span as the application parent", async () => {
@@ -40,6 +40,22 @@ it("creates safe context for malformed parents and keeps raw IDs out of route la
     /^00-[a-f0-9]{32}-[a-f0-9]{16}-01$/,
   );
 });
+it("answers a failed request without waiting for its Sentry report", async () => {
+  const report = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(() => new Promise<Response>(() => {}));
+  try {
+    const response = await observeHttp(
+      new Request("https://test/api/modules"),
+      { SENTRY_DSN: "https://public@sentry.test/1" },
+      async () => new Response(null, { status: 500 }),
+    );
+    expect(response.status).toBe(500);
+    expect(report).toHaveBeenCalledTimes(1);
+  } finally {
+    report.mockRestore();
+  }
+}, 1_000);
 it("turns unexpected handler exceptions and unsafe 5xx bodies into correlated safe responses", async () => {
   for (const handler of [
     async () => {

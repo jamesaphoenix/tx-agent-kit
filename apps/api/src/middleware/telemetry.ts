@@ -168,19 +168,18 @@ export async function observeHttp(
           : Effect.logInfo("HTTP request completed");
     yield* log.pipe(Effect.annotateLogs(attributes));
     if (response.status >= 500) {
+      const { body, status } = response;
+      // The report is sent in the background, so a slow Sentry never delays the answer.
       yield* Effect.promise(() =>
         captureServerException(config, {
           errorType: unhandledError?.type ?? "HttpServerError",
-          message:
-            unhandledError?.message ??
-            `HTTP ${response.status} on ${method} ${route}`,
+          message: unhandledError?.message ?? `HTTP ${status} on ${method} ${route}`,
           route,
           method,
-          statusCode: response.status,
+          statusCode: status,
           trace: carrier,
         }),
-      );
-      const { body } = response;
+      ).pipe(Effect.forkDetach({ startImmediately: true }));
       if (body !== null) {
         yield* Effect.promise(() => body.cancel().catch(() => {}));
       }
@@ -196,7 +195,7 @@ export async function observeHttp(
           code: "unavailable",
           message: "The service is temporarily unavailable.",
         }),
-        { status: response.status, headers: errorHeaders },
+        { status, headers: errorHeaders },
       );
       return yield* new HttpResponseError({ response });
     }

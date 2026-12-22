@@ -124,11 +124,9 @@ service:
 
     metrics:
       receivers: [otlp, docker_stats, hostmetrics]
-      # No `batch` here: GMP rejects >1 point per series per request ("Duplicate
-      # TimeSeries"), and a 10s batch merges two 5s app-export cycles into one
-      # request so ~30% of points get dropped. Forwarding each export untouched
-      # gives exactly one point per series per request. Metric volume is tiny (a
-      # few exports/min per service), so un-batched writes are well within GMP limits.
+      # No `batch` here: GMP rejects a request with two points of one series ("Duplicate
+      # TimeSeries"), and a batch could join two exports of the same process. There are only
+      # a few exports a minute, so sending each on its own is well within GMP's limits.
       processors: [memory_limiter, resourcedetection, resource, transform/container_labels, filter/container_noise]
       exporters: [googlemanagedprometheus]
 

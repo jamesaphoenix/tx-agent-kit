@@ -10,6 +10,7 @@ import {
   settleNativeJob,
 } from "@tx-agent-kit/application";
 import {
+  closeTelemetry,
   currentTrace,
   observe,
   run,
@@ -182,7 +183,8 @@ async function eventually<A>(
   read: () => Promise<A>,
   check: (value: A) => void,
 ) {
-  const end = Date.now() + 20000;
+  // A running process sends its metrics every 30 seconds.
+  const end = Date.now() + 45_000;
   for (;;) {
     try {
       const value = await read();
@@ -195,7 +197,7 @@ async function eventually<A>(
   }
 }
 
-it("ingests real API, database, outbox, native metering and settlement spans, logs and exact invocation deltas", async () => {
+it("ingests real API, database, outbox, native metering and settlement spans, logs and exact invocation counts", async () => {
   const urls = decodeUrls(process.env.OTEL_TEST_URLS);
   const testEnv = {
     ...env,
@@ -344,6 +346,26 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
       )
     ).balance,
   ).toBe(94);
+  const unsampled = crypto.randomUUID().replaceAll("-", "");
+  await Promise.all(
+    [1, 2].map(() =>
+      run(
+        observe(Effect.succeed(true), "test.unsampled", testEnv, {
+          traceparent: `00-${unsampled}-1234567890abcdef-00`,
+        }),
+      ),
+    ),
+  );
+  await run(
+    observe(
+      Effect.logInfo("token=fake-secret-for-redaction-test"),
+      "test.redaction",
+      testEnv,
+      carrier,
+    ),
+  );
+  // As a process does when it stops: everything arrives without waiting for the timer.
+  await closeTelemetry();
   const ingested = await eventually(
     async () =>
       Schema.decodeUnknownSync(TraceResponse)(
@@ -385,7 +407,7 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
           await fetch(`${urls.prometheus}/api/v1/query?query=${metricQuery}`)
         ).json(),
       ),
-    (value) => expect(Number(value.data.result[0]?.value[1])).toBe(5),
+    (value) => expect(Number(value.data.result[0]?.value[1])).toBe(8),
   );
   await eventually(
     async () =>
@@ -400,33 +422,6 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
       expect(
         value.data.result.flatMap((stream) => stream.values).length,
       ).toBeGreaterThan(0),
-  );
-  const unsampled = crypto.randomUUID().replaceAll("-", "");
-  await Promise.all(
-    [1, 2].map(() =>
-      run(
-        observe(Effect.succeed(true), "test.unsampled", testEnv, {
-          traceparent: `00-${unsampled}-1234567890abcdef-00`,
-        }),
-      ),
-    ),
-  );
-  await run(
-    observe(
-      Effect.logInfo("token=fake-secret-for-redaction-test"),
-      "test.redaction",
-      testEnv,
-      carrier,
-    ),
-  );
-  await eventually(
-    async () =>
-      Schema.decodeUnknownSync(PromResponse)(
-        await (
-          await fetch(`${urls.prometheus}/api/v1/query?query=${metricQuery}`)
-        ).json(),
-      ),
-    (value) => expect(Number(value.data.result[0]?.value[1])).toBe(8),
   );
   const noTrace = Schema.decodeUnknownSync(
     Schema.Struct({ data: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.Json))) }),

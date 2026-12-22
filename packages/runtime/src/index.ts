@@ -149,14 +149,9 @@ export {
   redactTelemetry,
   resolveAllowedOtlpUrl,
   resolveOtlpHeaders,
-  resolveTelemetry,
-  clearTelemetryCache,
+  closeTelemetry,
 } from "./telemetry";
-export type {
-  CachedTelemetry,
-  TelemetryConfig,
-  TraceCarrier,
-} from "./telemetry";
+export type { TelemetryConfig, TraceCarrier } from "./telemetry";
 
 export { observedCallback } from "./telemetry-boundary";
 export { reportTelemetryExport } from "./telemetry-diagnostics";
