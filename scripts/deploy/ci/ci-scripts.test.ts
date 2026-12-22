@@ -486,6 +486,23 @@ describe("find-tree-evidence", () => {
     });
   });
 
+  it("still publishes and deploys when reused evidence skips full CI", () => {
+    const release = readFileSync(join(repoRoot, ".github/workflows/release.yml"), "utf8");
+    const jobBlock = (id: string) =>
+      release.split(/^ {2}(?=[\w-]+:$)/m).find((block) => block.startsWith(`${id}:`)) ?? "";
+
+    // Without a status function, a skipped ancestor skips the job as well.
+    for (const [id, upstream] of [
+      ["publish_images", "image_inputs"],
+      ["deploy", "publish_images"],
+    ] as const) {
+      const condition = /^ {4}if: (.+)$/m.exec(jobBlock(id))?.[1] ?? "";
+      expect(condition, id).toContain("!cancelled()");
+      expect(condition, id).toContain(`needs.${upstream}.result == 'success'`);
+      expect(condition, id).toContain("needs.guard_ref.result == 'success'");
+    }
+  });
+
   it("skips 404 workflows (e.g. unregistered release.yml) and still rethrows non-404 errors", () => {
     const required = ["Static Checks"];
     const hitWithMissingRelease = findEvidence({

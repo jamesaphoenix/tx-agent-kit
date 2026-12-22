@@ -152,6 +152,8 @@ jobs:
   publish_images:
     name: Build & Push Images
     needs: [guard_ref, image_inputs]
+    # A reused tree skips full_ci, and GitHub would then skip every job after it.
+    if: ${{ !cancelled() && needs.guard_ref.result == 'success' && needs.image_inputs.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     outputs:
@@ -269,6 +271,7 @@ jobs:
   deploy:
     name: Deploy & Verify Release
     needs: [guard_ref, publish_images]
+    if: ${{ !cancelled() && needs.guard_ref.result == 'success' && needs.publish_images.result == 'success' }}
     environment: ${{ needs.guard_ref.outputs.environment }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
