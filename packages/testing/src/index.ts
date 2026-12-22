@@ -16,6 +16,8 @@ import {
   type BuildSchema,
 } from "drizzle-orm/effect-schema";
 
+export { TEST_SENTRY_DSN, sentryReports } from "./sentry";
+
 const BASE_EPOCH_MS = Date.UTC(2026, 0, 1, 0, 0, 0);
 
 let factorySequence = 0;

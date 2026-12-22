@@ -1,5 +1,6 @@
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
+import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
 import { Schema } from "effect";
 import { afterEach, assert, expect, it, vi } from "vitest";
 import { createApplication } from "../application";
@@ -316,25 +317,30 @@ it("forwards domain events to PostHog under the organization, attributed to its 
   expect(JSON.stringify(body)).not.toContain(email);
 });
 
+const queueEmail = async (
+  tenantId: string,
+  recipient: string,
+  createdAt: number,
+) => {
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      "INSERT INTO email_sends (id, tenant_id, recipient, subject, body, status, created_at) VALUES (?, ?, ?, 'Hello', 'Body', 'pending', ?)",
+    )
+    .bind(id, tenantId, recipient, createdAt)
+    .run();
+  return id;
+};
+const emailStatus = (id: string) =>
+  db
+    .prepare("SELECT status FROM email_sends WHERE id = ?")
+    .bind(id)
+    .first<{ status: string }>();
+
 it("holds pending sends when Resend is not configured, and still expires stale ones", async () => {
   const { tenantId, email } = await fixture();
-  const pending = async (createdAt: number) => {
-    const id = crypto.randomUUID();
-    await db
-      .prepare(
-        "INSERT INTO email_sends (id, tenant_id, recipient, subject, body, status, created_at) VALUES (?, ?, ?, 'Hello', 'Body', 'pending', ?)",
-      )
-      .bind(id, tenantId, email, createdAt)
-      .run();
-    return id;
-  };
-  const status = (id: string) =>
-    db
-      .prepare("SELECT status FROM email_sends WHERE id = ?")
-      .bind(id)
-      .first<{ status: string }>();
-  const fresh = await pending(Date.now());
-  const stale = await pending(Date.now() - DAY_MS);
+  const fresh = await queueEmail(tenantId, email, Date.now());
+  const stale = await queueEmail(tenantId, email, Date.now() - DAY_MS);
   const transport = vi
     .spyOn(globalThis, "fetch")
     .mockRejectedValue(new Error("External effects forbidden"));
@@ -347,6 +353,67 @@ it("holds pending sends when Resend is not configured, and still expires stale o
   expect(result.sent).toBe(0);
   expect(result.skipped).toBeGreaterThan(0);
   expect(transport).not.toHaveBeenCalled();
-  expect(await status(fresh)).toEqual({ status: "pending" });
-  expect(await status(stale)).toEqual({ status: "expired" });
+  expect(await emailStatus(fresh)).toEqual({ status: "pending" });
+  expect(await emailStatus(stale)).toEqual({ status: "expired" });
+});
+
+it("reports emails that expired unsent, once for the sweep that dropped them", async () => {
+  const { tenantId, email } = await fixture();
+  const old = Date.now() - DAY_MS;
+  const stale = [
+    await queueEmail(tenantId, email, old),
+    await queueEmail(tenantId, email, old),
+  ];
+  const transport = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response());
+  const { RESEND_API_KEY: _key, EMAIL_FROM: _from, ...base } = env;
+  const live = {
+    ...base,
+    ENVIRONMENT: "staging" as const,
+    SENTRY_DSN: TEST_SENTRY_DSN,
+  };
+
+  await run(sendPendingEmails(db, live, tenantId));
+  await run(sendPendingEmails(db, live, tenantId));
+
+  for (const id of stale)
+    expect(await emailStatus(id)).toEqual({ status: "expired" });
+  expect(sentryReports(transport.mock.calls)).toEqual([
+    {
+      type: "EmailExpired",
+      value: "Unsent email was dropped after 23 hours",
+      environment: "staging",
+      tags: {},
+    },
+  ]);
+  const sent = JSON.stringify(transport.mock.calls);
+  expect(sent).not.toContain(email);
+  expect(sent).not.toContain(tenantId);
+});
+
+it("fails the sweep when Resend rejects the API key, and keeps the email for later", async () => {
+  const { tenantId, email } = await fixture();
+  const waiting = await queueEmail(tenantId, email, Date.now());
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    async () => new Response("{}", { status: 401 }),
+  );
+  await expect(
+    run(
+      sendPendingEmails(
+        db,
+        {
+          ...env,
+          ENVIRONMENT: "staging",
+          RESEND_API_KEY: "revoked",
+          EMAIL_FROM: "sender@example.test",
+        },
+        tenantId,
+      ),
+    ),
+  ).rejects.toMatchObject({
+    code: "unavailable",
+    message: "Resend rejected the API key",
+  });
+  expect(await emailStatus(waiting)).toEqual({ status: "pending" });
 });
