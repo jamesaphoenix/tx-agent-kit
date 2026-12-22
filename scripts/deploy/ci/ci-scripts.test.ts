@@ -1209,61 +1209,16 @@ describe("compute-image-inputs (image-inputs-v2)", () => {
     expect(changedDockerignore.hash).not.toBe(baseline.hash);
   });
 
-  it("includes @tx-agent-kit/db, @tx-agent-kit/local-runtime, and Postgres migrations in Docker image inputs", () => {
-    const packagesWithDb = [
-      ...samplePackages,
-      { name: "@tx-agent-kit/db", path: "packages/db", dependencies: [] },
-      {
-        name: "@tx-agent-kit/local-runtime",
-        path: "packages/local-runtime",
-        dependencies: ["@tx-agent-kit/runtime"],
-      },
-    ];
-    const entriesWithDb = [
-      ...baseEntries,
-      {
-        mode: "100644",
-        type: "blob",
-        sha: "mig1",
-        path: "packages/db/migrations/postgres/control/0001_init/migration.sql",
-      },
-      {
-        mode: "100644",
-        type: "blob",
-        sha: "lr1",
-        path: "packages/local-runtime/src/state.ts",
-      },
-    ];
-
-    const apiInputs = computeImageInputsFromTree({
-      target: "api",
-      entries: entriesWithDb,
-      packages: packagesWithDb,
-    });
-    expect(apiInputs.packages).toContain("@tx-agent-kit/db");
-    expect(apiInputs.packages).toContain("@tx-agent-kit/local-runtime");
-    expect(apiInputs.files).toContain(
-      "packages/db/migrations/postgres/control/0001_init/migration.sql",
-    );
-    expect(apiInputs.files).toContain("packages/local-runtime/src/state.ts");
-
-    const workerInputs = computeImageInputsFromTree({
-      target: "worker",
-      entries: entriesWithDb,
-      packages: packagesWithDb,
-    });
-    expect(workerInputs.packages).toContain("@tx-agent-kit/db");
-    expect(workerInputs.packages).toContain("@tx-agent-kit/local-runtime");
-
-    const migrationUpdated = computeImageInputsFromTree({
-      target: "api",
-      entries: entriesWithDb.map((entry) =>
-        entry.path.endsWith("migration.sql")
-          ? { ...entry, sha: "mig2" }
-          : entry,
-      ),
-      packages: packagesWithDb,
-    });
-    expect(migrationUpdated.hash).not.toBe(apiInputs.hash);
+  it("includes the Postgres migrations, which the image applies itself", () => {
+    const migration = "packages/db/migrations/postgres/control/0001_init/migration.sql";
+    const inputs = (target: "api" | "worker", sha: string) =>
+      computeImageInputsFromTree({
+        target,
+        entries: [...baseEntries, { mode: "100644", type: "blob", sha, path: migration }],
+        packages: samplePackages,
+      });
+    expect(inputs("api", "one").files).toContain(migration);
+    expect(inputs("worker", "one").files).toContain(migration);
+    expect(inputs("api", "two").hash).not.toBe(inputs("api", "one").hash);
   });
 });

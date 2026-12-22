@@ -31,7 +31,6 @@
     "@domains/automation": "workspace:*",
     "@better-auth/api-key": "1.7.30",
     "@better-auth/oauth-provider": "1.7.30",
-    "@better-auth/core": "1.7.30",
     "@domains/native-jobs": "workspace:*"
   },
   "scripts": {

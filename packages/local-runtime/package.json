@@ -16,11 +16,5 @@
     "pg": "catalog:",
     "proper-lockfile": "^4.1.2",
     "@effect/ui-devtools": "catalog:"
-  },
-  "devDependencies": {
-    "@effect/vitest": "catalog:",
-    "@types/pg": "catalog:",
-    "@types/proper-lockfile": "^4.1.4",
-    "vitest": "catalog:"
   }
 }

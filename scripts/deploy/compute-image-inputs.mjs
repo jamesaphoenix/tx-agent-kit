@@ -37,33 +37,14 @@ const ROOT_IMAGE_FILES = new Set([
   "pnpm-workspace.yaml",
   "tsconfig.json",
   "project.config.ts",
-  "drizzle.control.config.ts",
-  "drizzle.tenant.config.ts",
   "scripts/migrate.ts",
-  "scripts/postgres-connections.ts",
   "scripts/postgres-migrations.ts",
 ]);
 
 const TARGET_ROOT_PACKAGES = {
-  api: [
-    "@tx-agent-kit/api",
-    "@tx-agent-kit/web",
-    "@tx-agent-kit/db",
-    "@tx-agent-kit/local-runtime",
-  ],
-  worker: [
-    "@tx-agent-kit/worker",
-    "@tx-agent-kit/db",
-    "@tx-agent-kit/local-runtime",
-  ],
-  all: [
-    "@tx-agent-kit/api",
-    "@tx-agent-kit/worker",
-    "@tx-agent-kit/web",
-    "@tx-agent-kit/mcp",
-    "@tx-agent-kit/db",
-    "@tx-agent-kit/local-runtime",
-  ],
+  api: ["@tx-agent-kit/api", "@tx-agent-kit/web"],
+  worker: ["@tx-agent-kit/worker"],
+  all: ["@tx-agent-kit/api", "@tx-agent-kit/web", "@tx-agent-kit/worker"],
 };
 
 /**
@@ -272,25 +253,16 @@ export function computeImageInputs(options = {}) {
     if (!entry.path.endsWith("/package.json")) continue;
     const pkgDir = normalizePath(dirname(entry.path));
     if (!workspaceMatches(pkgDir, patterns)) continue;
-    /** @type {{ name?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string>; optionalDependencies?: Record<string, string>; peerDependencies?: Record<string, string> }} */
+    /** @type {{ name?: string; dependencies?: Record<string, string> }} */
     const manifest = JSON.parse(readFileAtRef(repoRoot, ref, entry.path));
     if (typeof manifest.name !== "string" || manifest.name.length === 0) {
       continue;
     }
-    const deps = [
-      ...new Set(
-        Object.keys({
-          ...manifest.dependencies,
-          ...manifest.devDependencies,
-          ...manifest.optionalDependencies,
-          ...manifest.peerDependencies,
-        }),
-      ),
-    ].sort();
+    // Development dependencies are not installed in the image.
     packages.push({
       name: manifest.name,
       path: pkgDir,
-      dependencies: deps,
+      dependencies: Object.keys(manifest.dependencies ?? {}).sort(),
     });
   }
 

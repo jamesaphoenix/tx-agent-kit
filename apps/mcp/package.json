@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@tx-agent-kit/runtime": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.27.1",
     "@tx-agent-kit/application": "workspace:*",
-    "@effect/platform-node": "catalog:"
+    "@tx-agent-kit/runtime": "workspace:*",
+    "effect": "catalog:"
   },
   "scripts": {
     "cli": "pnpm -w cli"
