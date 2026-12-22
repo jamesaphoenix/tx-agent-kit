@@ -1,7 +1,7 @@
 import type { DatabaseBinding } from "@tx-agent-kit/runtime";
 import { apiKey } from "@better-auth/api-key";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
-import { oauthProvider } from "@better-auth/oauth-provider";
+import { getOAuthProviderApi, oauthProvider } from "@better-auth/oauth-provider";
 import { authAdapterSchema } from "@tx-agent-kit/auth";
 import { Organizations } from "@tx-agent-kit/organization";
 import {
@@ -16,14 +16,14 @@ import {
 import { createAccessControl } from "better-auth/plugins/access";
 import { defaultStatements, adminAc, ownerAc, memberAc } from "better-auth/plugins/organization/access";
 import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthEndpoint } from "better-auth/api";
 import {
   bearer,
   deviceAuthorization,
   organization as organizationPlugin,
 } from "better-auth/plugins";
 import type { Table } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { AuthGuards } from "./auth-guards";
 import { hashPassword, verifyPassword } from "./auth-password";
 interface AuthOptions {
@@ -66,13 +66,34 @@ const baseOAuthOptions = (operationScopes: readonly string[] = []) => ({
   allowDynamicClientRegistration: true,
   allowUnauthenticatedClientRegistration: true,
 });
-export const oauthOptions = (
+const oauthOptions = (
   baseURL: string,
   operationScopes: readonly string[] = [],
 ) => ({
   ...baseOAuthOptions(operationScopes),
   resources: [baseURL + "/api", baseURL + "/mcp"],
   clientRegistrationDefaultResources: [baseURL + "/api", baseURL + "/mcp"],
+});
+/**
+ * Checks an OAuth access token from server code through `auth.api.verifyAccessToken`. Better Auth
+ * supplies the endpoint context, and the endpoint is never reachable over HTTP.
+ */
+const accessTokenPlugin = (
+  options: Parameters<typeof getOAuthProviderApi>[1],
+) => ({
+  id: "access-token" as const,
+  endpoints: {
+    verifyAccessToken: createAuthEndpoint.serverOnly(
+      {
+        method: "POST",
+        body: Schema.toStandardSchemaV1(Schema.Struct({ token: Schema.String })),
+      },
+      async (context) =>
+        getOAuthProviderApi(context, options).requireActiveAccessToken(
+          context.body.token,
+        ),
+    ),
+  },
 });
 type OAuthPluginRaw = ReturnType<typeof oauthProvider>;
 type OAuthAuthorizeRaw = OAuthPluginRaw["endpoints"]["oauth2Authorize"];
@@ -122,6 +143,9 @@ export const createAuth = (config: AuthConfig) => {
         ),
       ),
     );
+  const oauth = config.schemaOnly
+    ? baseOAuthOptions(config.operationScopes)
+    : oauthOptions(config.baseURL, config.operationScopes);
   return betterAuth({
     secret: config.secret,
     ...(config.cookiePrefix ? { advanced: { cookiePrefix: config.cookiePrefix } } : {}),
@@ -171,12 +195,8 @@ export const createAuth = (config: AuthConfig) => {
         verificationUri: "/device",
         validateClient: (id) => id === "tx-agent-kit-cli",
       }),
-      ((): OAuthPlugin =>
-        oauthProvider(
-          config.schemaOnly
-            ? baseOAuthOptions(config.operationScopes)
-            : oauthOptions(config.baseURL, config.operationScopes),
-        ))(),
+      ((): OAuthPlugin => oauthProvider(oauth))(),
+      accessTokenPlugin(oauth),
       organizationPlugin({
         ac: organizationAccess,
         roles: organizationRoles,

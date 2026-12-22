@@ -50,15 +50,6 @@
   "overrides": [
     {
       "files": [
-        "packages/application/src/authentication.ts"
-      ],
-      "rules": {
-        "typescript/consistent-type-assertions": "off",
-        "typescript/no-non-null-assertion": "off"
-      }
-    },
-    {
-      "files": [
         "apps/mcp/src/index.integration.test.ts",
         "apps/worker/src/config.ts",
         "apps/worker/src/dispatcher.ts",

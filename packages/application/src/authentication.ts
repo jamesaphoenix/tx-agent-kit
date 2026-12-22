@@ -1,5 +1,3 @@
-import type { GenericEndpointContext } from "@better-auth/core";
-import { getOAuthProviderApi } from "@better-auth/oauth-provider";
 import {
   attempt,
   type Actor,
@@ -7,7 +5,7 @@ import {
   type EdgeEnv,
 } from "@tx-agent-kit/runtime";
 import { Context, Effect, Layer } from "effect";
-import { oauthOptions, type Auth } from "./auth";
+import type { Auth } from "./auth";
 
 export class AuthService extends Context.Service<
   AuthService,
@@ -51,16 +49,8 @@ export const authenticationLayer = (
           };
         }
         return yield* Effect.gen(function* () {
-          const context = {
-            context: yield* attempt(() => auth.$context),
-            headers,
-            path: "/oauth2/introspect",
-          } as GenericEndpointContext;
           const claims = yield* attempt(() =>
-            getOAuthProviderApi(
-              context,
-              oauthOptions(env.APP_URL),
-            ).requireActiveAccessToken(token),
+            auth.api.verifyAccessToken({ body: { token }, headers }),
           );
           if (
             typeof claims.sub !== "string" ||
