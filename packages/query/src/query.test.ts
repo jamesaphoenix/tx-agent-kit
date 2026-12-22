@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { eq } from "drizzle-orm";
+import { eq, getTableColumns, type SQL } from "drizzle-orm";
 import {
   bigint,
   boolean,
@@ -33,8 +33,8 @@ import {
 } from "./index";
 import {
   compileListQuery,
-  defineTableListQuery,
   escapeLikePattern,
+  recordColumns,
   runListQuery,
   runListQueryFrom,
   type DrizzleListDatabase,
@@ -93,22 +93,7 @@ const pgDialect = new PgDialect();
 const sqliteDialect = new SQLiteDialect();
 
 const pgMapping = (tenantId: string) => ({
-  idColumn: pgItems.id,
-  sortColumns: {
-    createdAt: pgItems.createdAt,
-    score: pgItems.score,
-    priority: pgItems.priority,
-    title: pgItems.title,
-    id: pgItems.id,
-  },
-  filterColumns: {
-    title: pgItems.title,
-    score: pgItems.score,
-    featured: pgItems.featured,
-    status: pgItems.status,
-    createdAt: pgItems.createdAt,
-    updatedMs: pgItems.updatedMs,
-  },
+  columns: getTableColumns(pgItems),
   scope: {
     scopeKey: tenantId,
     where: [eq(pgItems.tenantId, tenantId)],
@@ -117,22 +102,7 @@ const pgMapping = (tenantId: string) => ({
 });
 
 const sqliteMapping = (tenantId: string) => ({
-  idColumn: sqliteItems.id,
-  sortColumns: {
-    createdAt: sqliteItems.createdAt,
-    score: sqliteItems.score,
-    priority: sqliteItems.priority,
-    title: sqliteItems.title,
-    id: sqliteItems.id,
-  },
-  filterColumns: {
-    title: sqliteItems.title,
-    score: sqliteItems.score,
-    featured: sqliteItems.featured,
-    status: sqliteItems.status,
-    createdAt: sqliteItems.createdAt,
-    updatedMs: sqliteItems.updatedMs,
-  },
+  columns: getTableColumns(sqliteItems),
   scope: {
     scopeKey: tenantId,
     where: [eq(sqliteItems.tenantId, tenantId)],
@@ -143,7 +113,7 @@ const sqliteMapping = (tenantId: string) => ({
 describe("@tx-agent-kit/query", () => {
   describe("browser safety and error contract", () => {
     it("has zero node:*, Buffer, or database driver usage across @tx-agent-kit/query sources", () => {
-      for (const browserFile of ["core.ts", "index.ts"]) {
+      for (const browserFile of ["core.ts", "index.ts", "record.ts"]) {
         const source = readFileSync(
           resolve(import.meta.dirname, browserFile),
           "utf8",
@@ -882,94 +852,112 @@ describe("@tx-agent-kit/query", () => {
     });
   });
 
-  describe("single-layer defineTableListQuery and runListQuery", () => {
-    const pgTableQuery = defineTableListQuery(pgItems, {
-      name: "items.table",
-      defaultLimit: 20,
-      maxLimit: 50,
-      maxOffset: 500,
+  it("selects only the columns a record shows", () => {
+    const Item = Schema.Struct({ title: Schema.String, id: Schema.String });
+    expect(recordColumns(pgItems, Item)).toEqual({
       id: pgItems.id,
-      defaultSort: { field: "createdAt", order: "desc" },
-      sortable: {
-        createdAt: pgItems.createdAt,
-        score: pgItems.score,
-        title: pgItems.title,
-      },
-      filters: {
-        status: {
-          column: pgItems.status,
-          filter: Filter.enum(["open", "in_progress", "done"]),
-        },
-        title: {
-          column: pgItems.title,
-          filter: Filter.text(),
-        },
-      },
+      title: pgItems.title,
     });
+    // @ts-expect-error the table has no "votes" column
+    recordColumns(pgItems, Schema.Struct({ votes: Schema.Finite }));
+  });
 
-    const sqliteTableQuery = defineTableListQuery(sqliteItems, {
-      name: "items.sqlite",
-      id: sqliteItems.id,
-      defaultSort: { field: "score", order: "asc" },
-      sortable: {
-        score: sqliteItems.score,
-        title: sqliteItems.title,
-      },
-      filters: {
-        title: { column: sqliteItems.title, filter: Filter.text() },
-      },
-    });
+  describe("runListQuery", () => {
+    interface Asked {
+      where: SQL | undefined;
+      limit: number;
+      offset: number;
+    }
 
-    it("exposes the full browser-safe surface and infers dialect from Drizzle columns", () => {
-      expect(pgTableQuery.name).toBe("items.table");
-      expect(pgTableQuery.defaultLimit).toBe(20);
-      expect(pgTableQuery.maxLimit).toBe(50);
-      expect(pgTableQuery.maxOffset).toBe(500);
-      expect(pgTableQuery.sortable).toEqual(["createdAt", "score", "title"]);
-      expect(pgTableQuery.defaultInput()).toEqual({
-        limit: 20,
-        sortBy: "createdAt",
-        sortOrder: "desc",
+    /** A Drizzle select that answers from `rows` and notes what it was asked. */
+    const fakeSelect = <Row>(
+      rows: ReadonlyArray<Row>,
+      asked: Asked,
+    ): DrizzleSelectFromChain<Row> => {
+      const offsetChain = (offset: number) => {
+        asked.offset = offset;
+        return Promise.resolve(rows.slice(offset, offset + asked.limit));
+      };
+      const limitChain = (limit: number) => {
+        asked.limit = limit;
+        return Object.assign(Promise.resolve(rows.slice(0, limit)), {
+          offset: offsetChain,
+        });
+      };
+      const orderChain = () =>
+        Object.assign(Promise.resolve(rows), { limit: limitChain });
+      const whereChain = (where: SQL | undefined) => {
+        asked.where = where;
+        return Object.assign(Promise.resolve(rows), {
+          orderBy: orderChain,
+          limit: limitChain,
+        });
+      };
+      return Object.assign(Promise.resolve(rows), {
+        where: whereChain,
+        orderBy: orderChain,
       });
-      expect(pgTableQuery.table).toBe(pgItems);
-      expect(pgTableQuery.idColumn).toBe(pgItems.id);
+    };
 
-      const params = pgTableQuery.toSearchParams({
-        limit: 5,
-        sortBy: "score",
-        sortOrder: "asc",
-        filters: { status: { eq: "open" }, title: { contains: "abc" } },
-      });
-      expect(params.get("filter.status.eq")).toBe("open");
-      expect(params.get("filter.title.contains")).toBe("abc");
-    });
-
-    it.effect("compiles directly via query.compile(input, scope) with auto-inferred pg and sqlite dialects", () =>
+    it.effect("reads the SQL dialect from the columns when the caller names none", () =>
       Effect.gen(function* () {
-        const compiledPg = yield* pgTableQuery.compile(
-          {
-            limit: 10,
-            filters: { title: { contains: "50%_off" }, status: { eq: "open" } },
-          },
-          {
-            scopeKey: "tenant:t1",
-            where: [eq(pgItems.tenantId, "t1")],
-          },
+        const input = { filters: { title: { contains: "Alpha" } } };
+        const scope = { scopeKey: "t1", where: [] };
+        const pg = yield* compileListQuery(itemsQuery, input, {
+          columns: getTableColumns(pgItems),
+          scope,
+        });
+        expect(pgDialect.sqlToQuery(present(pg.where)).sql).toBe(
+          '"items"."title" ilike $1',
         );
-        const pgSql = pgDialect.sqlToQuery(present(compiledPg.where));
-        expect(pgSql.sql).toContain('"items"."tenant_id" = $1');
-        expect(pgSql.sql).toContain('"items"."title" ilike');
-        expect(compiledPg.countWhere).toBeDefined();
+        const sqlite = yield* compileListQuery(itemsQuery, input, {
+          columns: getTableColumns(sqliteItems),
+          scope,
+        });
+        expect(sqliteDialect.sqlToQuery(present(sqlite.where)).sql).toBe(
+          'lower("items"."title") like ? escape ?',
+        );
+      }),
+    );
 
-        const compiledSq = yield* sqliteTableQuery.compile(
-          { filters: { title: { contains: "Alpha" } } },
-          {
-            scopeKey: "tenant:t1",
-            where: [eq(sqliteItems.tenantId, "t1")],
-          },
+    it.effect("asks which column a name is when the table has none by that name", () =>
+      Effect.gen(function* () {
+        const byOwner = defineListQuery({
+          name: "items.by-owner",
+          defaultSort: { field: "id", order: "asc" },
+          sortable: ["id"],
+          filters: { owner: Filter.text() },
+        });
+        const input = { filters: { owner: { eq: "ada" } } };
+        const asked: Asked = { where: undefined, limit: 0, offset: -1 };
+        const rows: ReadonlyArray<typeof pgItems.$inferSelect> = [];
+        const db: DrizzleListDatabase<typeof pgItems> = {
+          select: () => ({ from: () => fakeSelect(rows, asked) }),
+          $count: () => Promise.resolve(0),
+        };
+
+        yield* runListQuery(db, pgItems, byOwner, input, {
+          scopeKey: "t1",
+          where: [],
+          columns: { owner: pgItems.tenantId },
+        });
+        expect(pgDialect.sqlToQuery(present(asked.where)).sql).toBe(
+          '"items"."tenant_id" = $1',
         );
-        const sqSql = sqliteDialect.sqlToQuery(present(compiledSq.where));
-        expect(sqSql.sql).toContain('lower("items"."title") like ? escape ?');
+
+        const unmapped = yield* Effect.flip(
+          runListQuery(
+            db,
+            pgItems,
+            byOwner,
+            input,
+            // @ts-expect-error nobody said which column "owner" is
+            { scopeKey: "t1", where: [] },
+          ),
+        );
+        expect(unmapped.message).toBe(
+          'Filter field "owner" is not mapped to a column',
+        );
       }),
     );
 
@@ -1011,39 +999,12 @@ describe("@tx-agent-kit/query", () => {
           },
         ];
 
-        let capturedLimit = 0;
-        let capturedOffset = -1;
+        const asked: Asked = { where: undefined, limit: 0, offset: -1 };
         let countCalls = 0;
-
-        const makeChain = <Row>(
-          rows: ReadonlyArray<Row>,
-        ): DrizzleSelectFromChain<Row> => {
-          const offsetChain = (offsetVal: number) => {
-            capturedOffset = offsetVal;
-            return Promise.resolve(rows.slice(offsetVal, offsetVal + capturedLimit));
-          };
-          const limitChain = (limitVal: number) => {
-            capturedLimit = limitVal;
-            return Object.assign(Promise.resolve(rows.slice(0, limitVal)), {
-              offset: offsetChain,
-            });
-          };
-          const orderChain = () =>
-            Object.assign(Promise.resolve(rows), { limit: limitChain });
-          const whereChain = () =>
-            Object.assign(Promise.resolve(rows), {
-              orderBy: orderChain,
-              limit: limitChain,
-            });
-          return Object.assign(Promise.resolve(rows), {
-            where: whereChain,
-            orderBy: orderChain,
-          });
-        };
 
         const fakeDb: DrizzleListDatabase<typeof pgItems> = {
           select: () => ({
-            from: () => makeChain(allRows),
+            from: () => fakeSelect(allRows, asked),
           }),
           $count: () => {
             countCalls++;
@@ -1055,15 +1016,15 @@ describe("@tx-agent-kit/query", () => {
         const page1 = yield* runListQuery(
           fakeDb,
           pgItems,
-          pgTableQuery,
+          itemsQuery,
           { limit: 2, offset: 0 },
           {
             scopeKey: "tenant:t1",
             where: [eq(pgItems.tenantId, "t1")],
           },
         );
-        expect(capturedLimit).toBe(3);
-        expect(capturedOffset).toBe(0);
+        expect(asked.limit).toBe(3);
+        expect(asked.offset).toBe(0);
         expect(countCalls).toBe(0);
         expect(page1.items.map((r) => r.id)).toEqual(["1", "2"]);
         expect(page1.hasMore).toBe(true);
@@ -1074,18 +1035,19 @@ describe("@tx-agent-kit/query", () => {
         const pageWithTotal = yield* runListQueryFrom(
           fakeDb,
           pgItems,
-          pgTableQuery,
+          itemsQuery,
           { limit: 2, includeTotal: true },
           {
             scopeKey: "tenant:t1",
             where: [eq(pgItems.tenantId, "t1")],
             from: () =>
-              makeChain(
+              fakeSelect(
                 allRows.map((r) => ({
                   id: r.id,
                   title: r.title,
                   createdAt: r.createdAt,
                 })),
+                asked,
               ),
           },
         );
@@ -1131,7 +1093,7 @@ describe("@tx-agent-kit/query", () => {
           runListQuery(
             failingDb,
             pgItems,
-            pgTableQuery,
+            itemsQuery,
             { limit: 2 },
             { scopeKey: "tenant:t1", where: [eq(pgItems.tenantId, "t1")] },
           ),
@@ -1199,9 +1161,7 @@ describe("@tx-agent-kit/query", () => {
           filters: { updatedMs: Filter.number() },
         });
         const intIdMapping = {
-          idColumn: pgItems.score,
-          sortColumns: { id: pgItems.score },
-          filterColumns: { updatedMs: pgItems.updatedMs },
+          columns: { id: pgItems.score, updatedMs: pgItems.updatedMs },
           scope: { scopeKey: "t1", where: [eq(pgItems.tenantId, "t1")] },
           dialect: "pg" as const,
         };

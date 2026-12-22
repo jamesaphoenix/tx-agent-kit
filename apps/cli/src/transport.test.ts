@@ -1,13 +1,13 @@
 import { Effect, Exit, Layer } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { describe, expect, it, vi } from "vitest";
-import { operations } from "@tx-agent-kit/application";
+import { operations, operationsById } from "@tx-agent-kit/application";
 import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { ProfileFolder, writeCliProfile } from "./profiles";
-import { executeRemoteOperation } from "./transport";
+import { decodeResult, executeRemoteOperation } from "./transport";
 
 const createWorkspace = operations.find((op) => op.id === "createWorkspace");
 if (!createWorkspace) throw new Error("No createWorkspace operation");
@@ -74,6 +74,24 @@ describe("CLI remote Effect HttpClient transport", () => {
 
     expect(result).toMatchObject({ id: "workspace" });
     expect(spy).toHaveBeenCalledOnce();
+  });
+
+  it("reads an API result back into the operation's types, dates included", async () => {
+    const workspace = {
+      id: "team-1",
+      name: "Design",
+      memberCount: 1,
+      organizationId: "org-1",
+      updatedAt: null,
+    };
+    expect(
+      await Effect.runPromise(
+        decodeResult(operationsById.getWorkspace.output, {
+          ...workspace,
+          createdAt: "2026-01-02T03:04:05.000Z",
+        }),
+      ),
+    ).toEqual({ ...workspace, createdAt: new Date("2026-01-02T03:04:05.000Z") });
   });
 
   // Without this, "remove from workspace .." reached the endpoint that removes a member from the

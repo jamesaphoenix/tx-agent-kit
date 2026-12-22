@@ -1,11 +1,8 @@
-// Server-only internal credits tables (reversals, budget fundings, metered actions).
+// Server-only internal credits tables (reversals, budget fundings).
 // Never import this module from browser-safe /api contracts.
-import { sql } from "drizzle-orm";
 import {
-  check,
   index,
   integer,
-  json,
   primaryKey,
   table,
   text,
@@ -35,39 +32,4 @@ export const budgetFundings = table(
   ],
 );
 
-export const meteredActions = table(
-  "metered_actions",
-  {
-    tenantId: text("tenant_id").notNull(),
-    jobId: text("job_id").notNull(),
-    actionId: text("action_id").notNull(),
-    operation: text("operation").notNull(),
-    maxCredits: integer("max_credits").notNull(),
-    state: text("state", {
-      enum: ["reserved", "started", "recorded", "uncertain", "released"],
-    }).notNull(),
-    claimToken: text("claim_token").notNull(),
-    actualCredits: integer("actual_credits"),
-    reconciledBy: text("reconciled_by"),
-    providerReference: text("provider_reference"),
-    providerCostUsd: text("provider_cost_usd"),
-    result: json("result").$type<
-      import("effect").Schema.JsonObject
-    >(),
-    createdAt: integer("created_at").notNull(),
-    completedAt: integer("completed_at"),
-  },
-  (t) => [
-    primaryKey({ columns: [t.tenantId, t.jobId, t.actionId] }),
-    check(
-      "action_bounds",
-      sql`${t.maxCredits} > 0 AND (${t.actualCredits} IS NULL OR (${t.actualCredits} >= 0 AND ${t.actualCredits} <= ${t.maxCredits}))`,
-    ),
-  ],
-);
-
-export const internalTenantTables = {
-  creditReversals,
-  budgetFundings,
-  meteredActions,
-};
+export const internalTenantTables = { creditReversals, budgetFundings };

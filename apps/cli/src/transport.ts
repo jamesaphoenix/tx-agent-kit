@@ -5,7 +5,7 @@ import {
   type Exposure,
   type RequestFields,
 } from "@tx-agent-kit/application";
-import type { JsonValue } from "@tx-agent-kit/runtime";
+import { failure, type DomainError, type JsonValue } from "@tx-agent-kit/runtime";
 import { Effect, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { RemoteTransportError } from "./errors";
@@ -24,6 +24,17 @@ export const JsonInputRecordSchema = Schema.Record(
   Schema.String,
   Schema.UndefinedOr(Schema.Json),
 );
+
+/** Turn the API's JSON back into the operation's result type. */
+export const decodeResult = <
+  S extends Schema.Top & { readonly DecodingServices: never },
+>(
+  output: S,
+  result: JsonValue,
+): Effect.Effect<S["Type"], DomainError> =>
+  Schema.decodeUnknownEffect(Schema.toCodecJson(output))(result).pipe(
+    Effect.mapError(() => failure("unavailable", "Invalid API result")),
+  );
 
 const RemoteErrorBodySchema = Schema.Struct({
   code: Schema.optional(Schema.String),

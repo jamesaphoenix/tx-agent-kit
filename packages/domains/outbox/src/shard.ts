@@ -4,7 +4,7 @@ import {
   type DatabaseClient,
 } from "@tx-agent-kit/runtime";
 import { and, eq, exists, inArray, lt, notInArray, sql } from "drizzle-orm";
-import { domainEvents, eventDeliveries } from "./schema.internal";
+import { domainEvents, eventDeliveries } from "./schema";
 
 /** Deletes events and deliveries finished before `before`. Run the queries in one batch, in order. */
 export const pruneEventQueries = (db: DatabaseClient, before: number) =>

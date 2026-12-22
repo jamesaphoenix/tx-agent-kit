@@ -9,107 +9,23 @@ import {
   required,
   type DomainError,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQuery,
-} from "@tx-agent-kit/query/drizzle";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, desc, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
   CreditLedgerListQuery,
   UsageRecordListQuery,
   positiveAmount,
-  type BudgetRequestRecord,
-  type CreditAccountRecord,
-  type JobBudgetRecord,
-  type LedgerEntryRecord,
-  type MeteredActionPublic,
-  type ReservationRecord,
-  type UsageRecordItem,
 } from "./api";
 import {
-  budgetRequests,
   creditAccounts,
   creditLedger,
   creditReservations,
-  jobBudgets,
   usageRecords,
 } from "./schema";
-import {
-  budgetFundings,
-  creditReversals,
-  meteredActions,
-} from "./schema.internal";
+import { budgetFundings, creditReversals } from "./schema.internal";
 
-type CheckDtoParity<
-  Dto,
-  Row extends Dto,
-  Omitted extends keyof Row = never,
-> = [
-  Exclude<keyof Row, Omitted> extends keyof Dto ? true : never,
-  keyof Dto extends Exclude<keyof Row, Omitted> ? true : never,
-];
-const _creditsDtoParity: [
-  CheckDtoParity<CreditAccountRecord, typeof creditAccounts.$inferSelect>,
-  CheckDtoParity<LedgerEntryRecord, typeof creditLedger.$inferSelect>,
-  CheckDtoParity<ReservationRecord, typeof creditReservations.$inferSelect>,
-  CheckDtoParity<UsageRecordItem, typeof usageRecords.$inferSelect>,
-  CheckDtoParity<JobBudgetRecord, typeof jobBudgets.$inferSelect>,
-  CheckDtoParity<BudgetRequestRecord, typeof budgetRequests.$inferSelect>,
-  CheckDtoParity<
-    MeteredActionPublic,
-    typeof meteredActions.$inferSelect,
-    "claimToken"
-  >,
-] = [
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-];
-void _creditsDtoParity;
-
-const CreditLedgerTableQuery = defineTableListQuery(creditLedger, {
-  name: CreditLedgerListQuery.name,
-  id: creditLedger.id,
-  defaultSort: CreditLedgerListQuery.defaultSort,
-  sortable: {
-    createdAt: creditLedger.createdAt,
-    amount: creditLedger.amount,
-    kind: creditLedger.kind,
-    id: creditLedger.id,
-  },
-  filters: {
-    kind: {
-      column: creditLedger.kind,
-      filter: Filter.enum(["grant", "reserve", "settle", "release", "refund"]),
-    },
-    reference: { column: creditLedger.reference, filter: Filter.text() },
-    amount: { column: creditLedger.amount, filter: Filter.number() },
-    createdAt: { column: creditLedger.createdAt, filter: Filter.number() },
-  },
-});
-
-const UsageRecordTableQuery = defineTableListQuery(usageRecords, {
-  name: UsageRecordListQuery.name,
-  id: usageRecords.id,
-  defaultSort: UsageRecordListQuery.defaultSort,
-  sortable: {
-    createdAt: usageRecords.createdAt,
-    amount: usageRecords.amount,
-    operation: usageRecords.operation,
-    id: usageRecords.id,
-  },
-  filters: {
-    operation: { column: usageRecords.operation, filter: Filter.text() },
-    amount: { column: usageRecords.amount, filter: Filter.number() },
-    createdAt: { column: usageRecords.createdAt, filter: Filter.number() },
-  },
-});
 // Only these trigger aborts are business conflicts. Anything else (a dropped
 // connection, a timeout) is transient, so callers must retry rather than give up.
 const creditTriggerAborts = [
@@ -555,7 +471,7 @@ export class Credits extends Context.Service<Credits>()(
         ledgerPage: (
           input: ListQueryInput<typeof CreditLedgerListQuery> = {},
         ) =>
-          runListQuery(db, creditLedger, CreditLedgerTableQuery, input, {
+          runListQuery(db, creditLedger, CreditLedgerListQuery, input, {
             scopeKey: `tenant:${tenantId}`,
             where: [eq(creditLedger.tenantId, tenantId)],
             dialect: authDatabaseProvider,
@@ -578,7 +494,7 @@ export class Credits extends Context.Service<Credits>()(
         usagePage: (
           input: ListQueryInput<typeof UsageRecordListQuery> = {},
         ) =>
-          runListQuery(db, usageRecords, UsageRecordTableQuery, input, {
+          runListQuery(db, usageRecords, UsageRecordListQuery, input, {
             scopeKey: `tenant:${tenantId}`,
             where: [eq(usageRecords.tenantId, tenantId)],
             dialect: authDatabaseProvider,

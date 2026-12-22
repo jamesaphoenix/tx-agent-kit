@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { expect, it } from "vitest";
 import { MeteredActionPublicSchema, positiveAmount } from "./api";
 
@@ -9,4 +10,10 @@ it("rejects fractional, zero and unsafe credit amounts", () => {
 
 it("omits internal claimToken from MeteredActionPublicSchema", () => {
   expect("claimToken" in MeteredActionPublicSchema.fields).toBe(false);
+});
+
+it("accepts only the action states the table allows", () => {
+  const isState = Schema.is(MeteredActionPublicSchema.fields.state);
+  expect(isState("reserved")).toBe(true);
+  expect(isState("invented")).toBe(false);
 });

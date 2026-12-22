@@ -7,60 +7,12 @@ import {
   failure,
   required,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQueryFrom,
-} from "@tx-agent-kit/query/drizzle";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { recordColumns, runListQueryFrom } from "@tx-agent-kit/query/drizzle";
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import {
-  EventDeliveryListQuery,
-  type DomainEventRecord,
-  type EventDeliveryPublic,
-} from "./api";
-import { domainEvents, eventDeliveries } from "./schema.internal";
-
-type CheckDtoParity<
-  Dto,
-  Row extends Dto,
-  Omitted extends keyof Row = never,
-> = [
-  Exclude<keyof Row, Omitted> extends keyof Dto ? true : never,
-  keyof Dto extends Exclude<keyof Row, Omitted> ? true : never,
-];
-const _outboxDtoParity: [
-  CheckDtoParity<DomainEventRecord, typeof domainEvents.$inferSelect>,
-  CheckDtoParity<
-    EventDeliveryPublic,
-    typeof eventDeliveries.$inferSelect,
-    "claimToken"
-  >,
-] = [
-  [true, true],
-  [true, true],
-];
-void _outboxDtoParity;
-
-const EventDeliveryTableQuery = defineTableListQuery(eventDeliveries, {
-  name: EventDeliveryListQuery.name,
-  id: eventDeliveries.id,
-  defaultSort: EventDeliveryListQuery.defaultSort,
-  sortable: {
-    nextAttemptAt: eventDeliveries.nextAttemptAt,
-    attempts: eventDeliveries.attempts,
-    status: eventDeliveries.status,
-    id: eventDeliveries.id,
-  },
-  filters: {
-    status: {
-      column: eventDeliveries.status,
-      filter: Filter.enum(["pending", "accepted", "dead"]),
-    },
-    consumer: { column: eventDeliveries.consumer, filter: Filter.text() },
-    eventId: { column: eventDeliveries.eventId, filter: Filter.text() },
-  },
-});
+import { EventDeliveryListQuery, EventDeliveryPublicSchema } from "./api";
+import { domainEvents, eventDeliveries } from "./schema";
 
 export const insertEventQuery = (
   db: DatabaseClient,
@@ -71,17 +23,10 @@ export const insertEventQuery = (
     ? db.insert(domainEvents).values(event).onConflictDoNothing()
     : db.insert(domainEvents).values(event);
 
-const publicDeliveryColumns = {
-  id: eventDeliveries.id,
-  tenantId: eventDeliveries.tenantId,
-  eventId: eventDeliveries.eventId,
-  consumer: eventDeliveries.consumer,
-  status: eventDeliveries.status,
-  attempts: eventDeliveries.attempts,
-  leaseUntil: eventDeliveries.leaseUntil,
-  nextAttemptAt: eventDeliveries.nextAttemptAt,
-  acceptedAt: eventDeliveries.acceptedAt,
-};
+const publicDeliveryColumns = recordColumns(
+  eventDeliveries,
+  EventDeliveryPublicSchema,
+);
 
 export const eventRow = (
   tenantId: string,
@@ -184,7 +129,7 @@ export class Outbox extends Context.Service<Outbox>()("@domains/outbox/service/O
       deliveriesPage: (
         input: ListQueryInput<typeof EventDeliveryListQuery> = {},
       ) =>
-        runListQueryFrom(db, eventDeliveries, EventDeliveryTableQuery, input, {
+        runListQueryFrom(db, eventDeliveries, EventDeliveryListQuery, input, {
           scopeKey: `tenant:${tenantId}:consumer:temporal`,
           where: [
             eq(eventDeliveries.tenantId, tenantId),

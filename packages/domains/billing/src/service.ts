@@ -5,13 +5,13 @@ import {
   required,
   type EdgeEnv,
 } from "@tx-agent-kit/runtime";
+import { recordColumns } from "@tx-agent-kit/query/drizzle";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
+  BillingPreferencePublicSchema,
+  SubscriptionPublicSchema,
   billingCapabilities,
-  type BillingPreferenceAdmin,
-  type BillingPreferencePublic,
-  type SubscriptionPublic,
 } from "./api";
 import { StripePayments } from "./payments";
 import { billingPreferences, subscriptions } from "./schema";
@@ -20,36 +20,6 @@ import {
   creditPurchases,
   webhookEvents,
 } from "./schema.internal";
-
-type CheckDtoParity<
-  Dto,
-  Row extends Dto,
-  Omitted extends keyof Row = never,
-> = [
-  Exclude<keyof Row, Omitted> extends keyof Dto ? true : never,
-  keyof Dto extends Exclude<keyof Row, Omitted> ? true : never,
-];
-const _billingDtoParity: [
-  CheckDtoParity<
-    SubscriptionPublic,
-    typeof subscriptions.$inferSelect,
-    "stripeCustomerId" | "stripeSubscriptionId"
-  >,
-  CheckDtoParity<
-    BillingPreferencePublic,
-    typeof billingPreferences.$inferSelect,
-    "clientSecret" | "pendingPaymentIntentId"
-  >,
-  CheckDtoParity<
-    BillingPreferenceAdmin,
-    typeof billingPreferences.$inferSelect
-  >,
-] = [
-  [true, true],
-  [true, true],
-  [true, true],
-];
-void _billingDtoParity;
 
 const RECHARGE_COOLDOWN_MS = 15 * 60_000;
 const RECHARGE_PROCESSING_LEASE_MS = RECHARGE_COOLDOWN_MS;
@@ -243,14 +213,12 @@ export class Billing extends Context.Service<Billing>()(
             );
             const [row] = yield* attempt(() =>
               db
-                .select({
-                  tenantId: billingPreferences.tenantId,
-                  enabled: billingPreferences.enabled,
-                  threshold: billingPreferences.threshold,
-                  monthlyLimitCents: billingPreferences.monthlyLimitCents,
-                  lastAttemptAt: billingPreferences.lastAttemptAt,
-                  status: billingPreferences.status,
-                })
+                .select(
+                  recordColumns(
+                    billingPreferences,
+                    BillingPreferencePublicSchema,
+                  ),
+                )
                 .from(billingPreferences)
                 .where(eq(billingPreferences.tenantId, tenantId)),
             );
@@ -330,12 +298,7 @@ export class Billing extends Context.Service<Billing>()(
         subscriptionPublic: (tenantId: string) =>
           attempt(() =>
             db
-              .select({
-                tenantId: subscriptions.tenantId,
-                status: subscriptions.status,
-                priceId: subscriptions.priceId,
-                updatedAt: subscriptions.updatedAt,
-              })
+              .select(recordColumns(subscriptions, SubscriptionPublicSchema))
               .from(subscriptions)
               .where(eq(subscriptions.tenantId, tenantId))
               .limit(1),

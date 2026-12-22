@@ -5,14 +5,11 @@ import {
   failure,
   required,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQuery,
-} from "@tx-agent-kit/query/drizzle";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { CampaignListQuery, type CampaignRecord } from "./api";
+import { CampaignListQuery } from "./api";
 import {
   isLifecycleCampaignId,
   lifecycleCampaignId,
@@ -20,32 +17,6 @@ import {
 } from "./lifecycle";
 import { campaigns } from "./schema";
 import { enrollments } from "./schema.internal";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _campaignDtoParity: CheckDtoParity<
-  CampaignRecord,
-  typeof campaigns.$inferSelect
-> = [true, true];
-void _campaignDtoParity;
-
-const CampaignTableQuery = defineTableListQuery(campaigns, {
-  name: CampaignListQuery.name,
-  id: campaigns.id,
-  defaultSort: CampaignListQuery.defaultSort,
-  sortable: {
-    createdAt: campaigns.createdAt,
-    name: campaigns.name,
-    trigger: campaigns.trigger,
-    id: campaigns.id,
-  },
-  filters: {
-    name: { column: campaigns.name, filter: Filter.text() },
-    trigger: { column: campaigns.trigger, filter: Filter.text() },
-  },
-});
 
 export class Campaigns extends Context.Service<Campaigns>()(
   "@domains/email/campaigns",
@@ -78,7 +49,7 @@ export class Campaigns extends Context.Service<Campaigns>()(
         listPage: (
           input: ListQueryInput<typeof CampaignListQuery> = {},
         ) =>
-          runListQuery(db, campaigns, CampaignTableQuery, input, {
+          runListQuery(db, campaigns, CampaignListQuery, input, {
             scopeKey: `tenant:${tenantId}`,
             where: [eq(campaigns.tenantId, tenantId)],
             dialect: authDatabaseProvider,

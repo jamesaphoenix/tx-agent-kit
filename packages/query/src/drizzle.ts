@@ -24,7 +24,6 @@ import {
 } from "drizzle-orm";
 import {
   canonicalizeFilters,
-  defineListQuery,
   findOneOf,
   ownValue,
   MAX_SORTS,
@@ -55,17 +54,9 @@ export interface QueryScope {
   readonly where: ReadonlyArray<SQL | undefined>;
 }
 
-export interface TableQueryScope extends QueryScope {
-  readonly dialect?: SqlDialect | undefined;
-}
-
-export interface DrizzleQueryMapping<
-  SortKey extends string,
-  FilterKey extends string,
-> {
-  readonly idColumn: AnyColumn;
-  readonly sortColumns: Readonly<Record<SortKey, AnyColumn>>;
-  readonly filterColumns: Readonly<Record<FilterKey, AnyColumn>>;
+export interface DrizzleQueryMapping {
+  /** Each column the query may use, under the query's name for it. `id` breaks ties. */
+  readonly columns: Readonly<Record<string, AnyColumn>>;
   readonly scope: QueryScope;
   readonly dialect?: SqlDialect | undefined;
 }
@@ -91,7 +82,7 @@ export interface ListQueryCompileInput<
   readonly includeTotal?: boolean | undefined;
 }
 
-export interface CompiledListQuery<DefaultRow extends object = object> {
+export interface CompiledListQuery {
   readonly where: SQL | undefined;
   readonly countWhere: SQL | undefined;
   readonly orderBy: ReadonlyArray<SQL>;
@@ -102,57 +93,10 @@ export interface CompiledListQuery<DefaultRow extends object = object> {
   readonly scopeHash: string;
   readonly effectiveSorts: ReadonlyArray<SortSpec<string>>;
   readonly includeTotal: boolean;
-  readonly finalize: <Row extends object = DefaultRow>(
+  readonly finalize: <Row extends object>(
     rows: ReadonlyArray<Row>,
     total?: number | null,
   ) => ListPage<Row>;
-}
-
-export interface TableFilterFieldSpec<
-  TSpec extends FilterFieldSpec = FilterFieldSpec,
-> {
-  readonly column: AnyColumn;
-  readonly filter: TSpec;
-}
-
-export type TableFilterSpecRecord = Readonly<
-  Record<string, TableFilterFieldSpec>
->;
-
-export type ExtractFilterSpecs<TTableFilters extends TableFilterSpecRecord> = {
-  readonly [K in keyof TTableFilters]: TTableFilters[K]["filter"];
-};
-
-interface FilterOfEntry extends Struct.Lambda {
-  <Entry extends TableFilterFieldSpec>(entry: Entry): Entry["filter"];
-  readonly "~lambda.out": this["~lambda.in"] extends TableFilterFieldSpec
-    ? this["~lambda.in"]["filter"]
-    : never;
-}
-
-const filterOfEntry = Struct.lambda<FilterOfEntry>((entry) => entry.filter);
-
-interface ColumnOfEntry extends Struct.Lambda {
-  (entry: TableFilterFieldSpec): AnyColumn;
-  readonly "~lambda.out": AnyColumn;
-}
-
-const columnOfEntry = Struct.lambda<ColumnOfEntry>((entry) => entry.column);
-
-export type SortColumnRecord = Readonly<Record<string, AnyColumn>>;
-
-export interface TableListQuerySpec<
-  TSortable extends SortColumnRecord,
-  TFilters extends TableFilterSpecRecord = Readonly<Record<string, never>>,
-> {
-  readonly name: string;
-  readonly id: AnyColumn;
-  readonly defaultLimit?: number | undefined;
-  readonly maxLimit?: number | undefined;
-  readonly maxOffset?: number | undefined;
-  readonly defaultSort: SortSpec<NoInfer<keyof TSortable & string>>;
-  readonly sortable: TSortable;
-  readonly filters: TFilters;
 }
 
 export type TableRow<TTable extends Table> = TTable extends {
@@ -160,23 +104,6 @@ export type TableRow<TTable extends Table> = TTable extends {
 }
   ? Row
   : InferSelectModel<TTable> & object;
-
-export interface TableListQueryDefinition<
-  TTable extends Table,
-  SortKey extends string,
-  TFilters extends FilterSpecRecord,
-> extends ListQueryDefinition<SortKey, TFilters> {
-  readonly table: TTable;
-  readonly idColumn: AnyColumn;
-  readonly sortColumns: Readonly<Record<SortKey, AnyColumn>>;
-  readonly filterColumns: Readonly<
-    Record<Extract<keyof TFilters, string>, AnyColumn>
-  >;
-  readonly compile: (
-    rawInput: ListQueryCompileInput<SortKey, TFilters>,
-    scope: TableQueryScope,
-  ) => Effect.Effect<CompiledListQuery<TableRow<TTable>>, QueryError>;
-}
 
 export interface DrizzleOffsetChain<Row>
   extends PromiseLike<ReadonlyArray<Row>> {}
@@ -216,13 +143,25 @@ export interface DrizzleListDatabase<TTable extends Table> {
   $count: (source: TTable, filters?: SQL) => PromiseLike<number>;
 }
 
-export interface RunListQueryScope extends TableQueryScope {}
+export interface RunListQueryScope extends QueryScope {
+  readonly dialect?: SqlDialect | undefined;
+  readonly columns?: Readonly<Record<string, AnyColumn>> | undefined;
+}
 
 export interface RunListQueryCustomScope<Row extends object>
-  extends TableQueryScope {
+  extends RunListQueryScope {
   readonly from: () => DrizzleSelectFromChain<Row>;
   readonly countFrom?: (() => DrizzleCountFromChain) | undefined;
 }
+
+/** The columns a record shows, so that a select never loads the private ones. */
+export const recordColumns = <
+  TTable extends Table,
+  Name extends keyof TTable["_"]["columns"] & string,
+>(
+  table: TTable,
+  record: Schema.Struct<Readonly<Record<Name, Schema.Top>>>,
+) => Struct.pick(getTableColumns(table), Struct.keys(record.fields));
 
 /** Escapes LIKE wildcard characters (backslash, percent, underscore). */
 export function escapeLikePattern(value: string): string {
@@ -658,19 +597,17 @@ function compileDateFilter(
 }
 
 export function compileListQuery<
-  DefaultRow extends object = object,
-  SortKey extends string = string,
-  TFilters extends FilterSpecRecord = FilterSpecRecord,
+  SortKey extends string,
+  TFilters extends FilterSpecRecord,
 >(
   def: ListQueryDefinition<SortKey, TFilters>,
   rawInput: ListQueryCompileInput<NoInfer<SortKey>, NoInfer<TFilters>>,
-  mapping: DrizzleQueryMapping<
-    NoInfer<SortKey>,
-    Extract<keyof NoInfer<TFilters>, string>
-  >,
-): Effect.Effect<CompiledListQuery<DefaultRow>, QueryError> {
+  mapping: DrizzleQueryMapping,
+): Effect.Effect<CompiledListQuery, QueryError> {
   return Effect.gen(function* () {
-    const dialect: SqlDialect = mapping.dialect ?? inferDialect(mapping.idColumn);
+    const { columns } = mapping;
+    const idColumn = columns.id;
+    const dialect: SqlDialect = mapping.dialect ?? inferDialect(idColumn);
 
     // 1. Validate limit
     const requestedLimit = rawInput.limit ?? def.defaultLimit;
@@ -770,7 +707,7 @@ export function compileListQuery<
 
     // Verify all sort columns exist in mapping
     for (const sortSpec of effectiveSorts) {
-      if (!Object.hasOwn(mapping.sortColumns, sortSpec.field)) {
+      if (!Object.hasOwn(columns, sortSpec.field)) {
         return yield* new QueryError({
           code: "INVALID_SORT",
           message: `Sort field "${sortSpec.field}" is not mapped to a column`,
@@ -792,7 +729,7 @@ export function compileListQuery<
           });
         }
         const fieldSpec: FilterFieldSpec = def.filters[filterKey];
-        const column = ownValue<AnyColumn>(mapping.filterColumns, filterKey);
+        const column = ownValue(columns, filterKey);
         if (column === undefined) {
           return yield* new QueryError({
             code: "INVALID_FILTER",
@@ -918,8 +855,8 @@ export function compileListQuery<
     // effectiveSorts always holds at least one entry: explicit sorts or the default.
     const primaryOrder: SortDirection = effectiveSorts[0].order;
     const lastSortColumn =
-      mapping.sortColumns[effectiveSorts[effectiveSorts.length - 1].field];
-    const endsWithIdColumn = lastSortColumn === mapping.idColumn;
+      columns[effectiveSorts[effectiveSorts.length - 1].field];
+    const endsWithIdColumn = lastSortColumn === idColumn;
 
     interface OrderEntry {
       readonly column: AnyColumn;
@@ -931,7 +868,7 @@ export function compileListQuery<
       const sqlOrder =
         direction === "backward" ? flipDirection(s.order) : s.order;
       return {
-        column: mapping.sortColumns[s.field],
+        column: columns[s.field],
         logicalOrder: s.order,
         sqlOrder,
       };
@@ -941,7 +878,7 @@ export function compileListQuery<
       const idSqlOrder =
         direction === "backward" ? flipDirection(primaryOrder) : primaryOrder;
       orderEntries.push({
-        column: mapping.idColumn,
+        column: idColumn,
         logicalOrder: primaryOrder,
         sqlOrder: idSqlOrder,
       });
@@ -983,7 +920,7 @@ export function compileListQuery<
     } else if (keySeekId !== undefined) {
       const isIdOnlySort =
         effectiveSorts.length === 1 &&
-        mapping.sortColumns[effectiveSorts[0].field] === mapping.idColumn;
+        columns[effectiveSorts[0].field] === idColumn;
       if (!isIdOnlySort) {
         return yield* new QueryError({
           code: "INVALID_CURSOR",
@@ -991,16 +928,16 @@ export function compileListQuery<
             "afterId and beforeId key seek require sorting solely by the id column",
         });
       }
-      const idVal = yield* coerceIdForColumn(mapping.idColumn, keySeekId);
+      const idVal = yield* coerceIdForColumn(idColumn, keySeekId);
       const idLogicalOrder = orderEntries[orderEntries.length - 1].logicalOrder;
       paginationPredicate =
         rawInput.afterId !== undefined
           ? idLogicalOrder === "asc"
-            ? gt(mapping.idColumn, idVal)
-            : lt(mapping.idColumn, idVal)
+            ? gt(idColumn, idVal)
+            : lt(idColumn, idVal)
           : idLogicalOrder === "asc"
-            ? lt(mapping.idColumn, idVal)
-            : gt(mapping.idColumn, idVal);
+            ? lt(idColumn, idVal)
+            : gt(idColumn, idVal);
     }
 
     // 10. Combine mandatory scope predicates FIRST, then filters, then pagination
@@ -1032,15 +969,15 @@ export function compileListQuery<
           : and(...allPredicates);
 
     // 11. Precompute row property lookup keys for finalize()
-    const idPropertyKey = resolveColumnPropertyKey(mapping.idColumn);
+    const idPropertyKey = resolveColumnPropertyKey(idColumn);
     const idCandidateKeys = [
       ...(idPropertyKey !== undefined ? [idPropertyKey] : []),
-      mapping.idColumn.name,
+      idColumn.name,
       "id",
     ];
     const sortCandidateKeysList: ReadonlyArray<ReadonlyArray<string>> =
       effectiveSorts.map((sortSpec) => {
-        const col = mapping.sortColumns[sortSpec.field];
+        const col = columns[sortSpec.field];
         const propKey = resolveColumnPropertyKey(col);
         return [
           ...(propKey !== undefined ? [propKey] : []),
@@ -1054,7 +991,7 @@ export function compileListQuery<
       rawInput.afterId !== undefined ||
       offset > 0;
 
-    const finalize = <Row extends object = DefaultRow>(
+    const finalize = <Row extends object>(
       rows: ReadonlyArray<Row>,
       total?: number | null,
     ): ListPage<Row> => {
@@ -1121,79 +1058,31 @@ export function compileListQuery<
   });
 }
 
-/**
- * Define a single-layer Drizzle-bound list query specification.
- * Browser-safe (uses only pure drizzle-orm column metadata, zero Node/driver imports)
- * and compiles directly into Drizzle predicates/orderBy without repeating column maps.
- */
-export function defineTableListQuery<
-  const TTable extends Table,
-  const TSortable extends SortColumnRecord,
-  const TFilters extends TableFilterSpecRecord = Readonly<Record<string, never>>,
->(
-  table: TTable,
-  spec: TableListQuerySpec<TSortable, TFilters>,
-): TableListQueryDefinition<
-  TTable,
-  keyof TSortable & string,
-  ExtractFilterSpecs<TFilters>
-> {
-  type SortKey = keyof TSortable & string;
-  type FilterSpecs = ExtractFilterSpecs<TFilters>;
-  type FilterKey = Extract<keyof FilterSpecs, string>;
-
-  const sortableKeys: Array<SortKey> = Struct.keys(spec.sortable);
-  const filterSpecs: FilterSpecs = Struct.map(spec.filters, filterOfEntry);
-  const filterColumns: Readonly<Record<FilterKey, AnyColumn>> = Struct.map(
-    spec.filters,
-    columnOfEntry,
-  );
-  const sortColumns: Readonly<Record<SortKey, AnyColumn>> = spec.sortable;
-  const defaultDialect = inferDialect(spec.id);
-
-  const baseDef = defineListQuery<SortKey, FilterSpecs>({
-    name: spec.name,
-    defaultLimit: spec.defaultLimit,
-    maxLimit: spec.maxLimit,
-    maxOffset: spec.maxOffset,
-    defaultSort: spec.defaultSort,
-    sortable: sortableKeys,
-    filters: filterSpecs,
-  });
-
-  const compile = (
-    rawInput: ListQueryCompileInput<SortKey, FilterSpecs>,
-    scope: TableQueryScope,
-  ): Effect.Effect<CompiledListQuery<TableRow<TTable>>, QueryError> =>
-    compileListQuery<TableRow<TTable>, SortKey, FilterSpecs>(
-      baseDef,
-      rawInput,
-      {
-        idColumn: spec.id,
-        sortColumns,
-        filterColumns,
-        scope,
-        dialect: scope.dialect ?? defaultDialect,
-      },
-    );
-
-  return {
-    ...baseDef,
-    table,
-    idColumn: spec.id,
-    sortColumns,
-    filterColumns,
-    compile,
-  };
-}
-
 function toExecutionError<Cause>(_cause: Cause): QueryExecutionError {
   return new QueryExecutionError({
     message: "List query execution failed",
   });
 }
 
-/** One page of a table's own rows. */
+/** Asks for the column behind every name in `Name`, and for nothing when there are none. */
+type ColumnsFor<Name extends string> = [Name] extends [never]
+  ? object
+  : { readonly columns: Readonly<Record<Name, AnyColumn>> };
+
+/** The names a list query uses that its table has no column for. */
+type NamesOutside<
+  TTable extends Table,
+  SortKey extends string,
+  TFilters extends FilterSpecRecord,
+> = Exclude<
+  SortKey | Extract<keyof TFilters, string> | "id",
+  keyof TTable["_"]["columns"]
+>;
+
+/**
+ * One page of a table's own rows. A sort or filter name is the table's column of that name. If the
+ * table has none, the types ask for the column in `scope.columns`.
+ */
 export function runListQuery<
   TTable extends Table,
   SortKey extends string,
@@ -1201,11 +1090,12 @@ export function runListQuery<
 >(
   db: DrizzleListDatabase<NoInfer<TTable>>,
   table: TTable,
-  query: TableListQueryDefinition<NoInfer<TTable>, SortKey, TFilters>,
+  query: ListQueryDefinition<SortKey, TFilters>,
   rawInput: ListQueryCompileInput<NoInfer<SortKey>, NoInfer<TFilters>>,
-  scope: RunListQueryScope,
+  scope: RunListQueryScope &
+    ColumnsFor<NamesOutside<TTable, SortKey, TFilters>>,
 ): Effect.Effect<ListPage<TableRow<TTable>>, QueryError | QueryExecutionError> {
-  return runListQueryFrom(db, table, query, rawInput, {
+  return fetchListPage(db, table, query, rawInput, {
     ...scope,
     from: () => db.select().from(table),
   });
@@ -1220,37 +1110,37 @@ export function runListQueryFrom<
 >(
   db: DrizzleListDatabase<NoInfer<TTable>>,
   table: TTable,
-  query: TableListQueryDefinition<NoInfer<TTable>, SortKey, TFilters>,
+  query: ListQueryDefinition<SortKey, TFilters>,
+  rawInput: ListQueryCompileInput<NoInfer<SortKey>, NoInfer<TFilters>>,
+  scope: RunListQueryCustomScope<Row> &
+    ColumnsFor<NamesOutside<TTable, SortKey, TFilters>>,
+): Effect.Effect<ListPage<Row>, QueryError | QueryExecutionError> {
+  return fetchListPage(db, table, query, rawInput, scope);
+}
+
+function fetchListPage<
+  TTable extends Table,
+  SortKey extends string,
+  TFilters extends FilterSpecRecord,
+  Row extends object,
+>(
+  db: DrizzleListDatabase<NoInfer<TTable>>,
+  table: TTable,
+  query: ListQueryDefinition<SortKey, TFilters>,
   rawInput: ListQueryCompileInput<NoInfer<SortKey>, NoInfer<TFilters>>,
   scope: RunListQueryCustomScope<Row>,
 ): Effect.Effect<ListPage<Row>, QueryError | QueryExecutionError> {
   return Effect.gen(function* () {
-    const compiled = yield* query.compile(rawInput, scope);
-    const countFrom = scope.countFrom;
-    const count =
-      countFrom === undefined
-        ? Effect.tryPromise({
-            try: () => Promise.resolve(db.$count(table, compiled.countWhere)),
-            catch: toExecutionError,
-          })
-        : Effect.tryPromise({
-            try: () => Promise.resolve(countFrom().where(compiled.countWhere)),
-            catch: toExecutionError,
-          }).pipe(Effect.map((countRows) => countRows[0]?.count ?? 0));
-    return yield* fetchListPage(compiled, scope.from(), count);
-  });
-}
-
-function fetchListPage<Row extends object>(
-  compiled: CompiledListQuery,
-  selectFrom: DrizzleSelectFromChain<Row>,
-  count: Effect.Effect<number, QueryExecutionError>,
-): Effect.Effect<ListPage<Row>, QueryExecutionError> {
-  return Effect.gen(function* () {
+    const compiled = yield* compileListQuery(query, rawInput, {
+      columns: { ...getTableColumns(table), ...scope.columns },
+      scope,
+      dialect: scope.dialect,
+    });
     const rows = yield* Effect.tryPromise({
       try: () =>
         Promise.resolve(
-          selectFrom
+          scope
+            .from()
             .where(compiled.where)
             .orderBy(...compiled.orderBy)
             .limit(compiled.limit)
@@ -1261,6 +1151,17 @@ function fetchListPage<Row extends object>(
     if (!compiled.includeTotal) {
       return compiled.finalize<Row>(rows);
     }
-    return compiled.finalize<Row>(rows, yield* count);
+    const countFrom = scope.countFrom;
+    const total =
+      countFrom === undefined
+        ? yield* Effect.tryPromise({
+            try: () => Promise.resolve(db.$count(table, compiled.countWhere)),
+            catch: toExecutionError,
+          })
+        : yield* Effect.tryPromise({
+            try: () => Promise.resolve(countFrom().where(compiled.countWhere)),
+            catch: toExecutionError,
+          }).pipe(Effect.map((countRows) => countRows[0]?.count ?? 0));
+    return compiled.finalize<Row>(rows, total);
   });
 }

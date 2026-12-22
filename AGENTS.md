@@ -49,8 +49,8 @@ Imported as `@domains/<name>`, so an import shows which domain it came from. Ent
 ```text
 .                             public Effect services and domain types
 /api                          browser-safe schemas, list queries, HTTP errors
-/schema                       public Drizzle tables
-/schema.internal              server-only tables: secrets, claim tokens, outbox
+/schema                       tables that an /api record or another domain uses
+/schema.internal              every other table: sessions, credentials, payment receipts
 /testing                      a row factory for every table
 ```
 
@@ -190,9 +190,10 @@ Lint enforces most of these. When a check fails, fix the code.
 
 **Data**
 
-- Drizzle tables are the source of truth. Derive schemas with `drizzle-orm/effect-schema`, and go through the owning domain's service. No raw SQL outside `packages/domains`.
+- Drizzle tables are the source of truth. Make an API record in `api.ts` with `publicRecord(createSelectSchema(table), { public, private })`. It does not compile until every column is in one of the two lists.
+- Read and write a table through the owning domain's service. No raw SQL outside `packages/domains`.
 - Every tenant query includes `tenantId`. Look up tenant placement in the directory, and fail closed when it is missing.
-- Use `@tx-agent-kit/query` for paginated, sorted or filtered lists.
+- Use `@tx-agent-kit/query` for paginated, sorted or filtered lists. Define the query once, in `api.ts`, and pass it to `runListQuery` in the service.
 - Write atomically with serializable Postgres transactions. Never edit or prune the credit ledger or usage records.
 - Reserve credits before paid work, and hold unclear usage for reconciliation instead of refunding it.
 - After changing a table or trigger, run `pnpm db:generate` and `pnpm factories:sync`, then commit the results.

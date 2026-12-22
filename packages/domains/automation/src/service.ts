@@ -5,66 +5,12 @@ import {
   failure,
   required,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQuery,
-} from "@tx-agent-kit/query/drizzle";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import {
-  AutomationListQuery,
-  AutomationRunListQuery,
-  type AutomationRecord,
-  type AutomationRunRecord,
-} from "./api";
+import { AutomationListQuery, AutomationRunListQuery } from "./api";
 import { automationRuns, automations } from "./schema";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _automationDtoParity: [
-  CheckDtoParity<AutomationRecord, typeof automations.$inferSelect>,
-  CheckDtoParity<AutomationRunRecord, typeof automationRuns.$inferSelect>,
-] = [
-  [true, true],
-  [true, true],
-];
-void _automationDtoParity;
-
-const AutomationTableQuery = defineTableListQuery(automations, {
-  name: AutomationListQuery.name,
-  id: automations.id,
-  defaultSort: AutomationListQuery.defaultSort,
-  sortable: {
-    createdAt: automations.createdAt,
-    nextRunAt: automations.nextRunAt,
-    name: automations.name,
-    id: automations.id,
-  },
-  filters: {
-    enabled: { column: automations.enabled, filter: Filter.boolean() },
-    action: {
-      column: automations.action,
-      filter: Filter.enum(["notification"]),
-    },
-    name: { column: automations.name, filter: Filter.text() },
-  },
-});
-
-const AutomationRunTableQuery = defineTableListQuery(automationRuns, {
-  name: AutomationRunListQuery.name,
-  id: automationRuns.id,
-  defaultSort: AutomationRunListQuery.defaultSort,
-  sortable: {
-    createdAt: automationRuns.createdAt,
-    id: automationRuns.id,
-  },
-  filters: {
-    status: { column: automationRuns.status, filter: Filter.text() },
-  },
-});
 
 export class Automations extends Context.Service<Automations>()(
   "@domains/automation/service/Automations",
@@ -82,7 +28,7 @@ export class Automations extends Context.Service<Automations>()(
         listPage: (
           input: ListQueryInput<typeof AutomationListQuery> = {},
         ) =>
-          runListQuery(db, automations, AutomationTableQuery, input, {
+          runListQuery(db, automations, AutomationListQuery, input, {
             scopeKey: `tenant:${tenantId}`,
             where: [eq(automations.tenantId, tenantId)],
             dialect: authDatabaseProvider,
@@ -141,7 +87,7 @@ export class Automations extends Context.Service<Automations>()(
           id: string,
           input: ListQueryInput<typeof AutomationRunListQuery> = {},
         ) =>
-          runListQuery(db, automationRuns, AutomationRunTableQuery, input, {
+          runListQuery(db, automationRuns, AutomationRunListQuery, input, {
             scopeKey: `tenant:${tenantId}:automation:${id}`,
             where: [
               eq(automationRuns.tenantId, tenantId),

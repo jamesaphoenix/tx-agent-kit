@@ -10,65 +10,17 @@ import {
   failure,
   required,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQuery,
-} from "@tx-agent-kit/query/drizzle";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, desc, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
 import {
   NativeJobListQuery,
-  type NativeJobRecord,
   type NativeJobRow,
   type RequestNativeJob,
 } from "./api";
 import { nativeJobs } from "./schema";
 
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _nativeJobDtoParity: CheckDtoParity<
-  NativeJobRecord,
-  typeof nativeJobs.$inferSelect
-> = [true, true];
-void _nativeJobDtoParity;
-
-const NativeJobTableQuery = defineTableListQuery(nativeJobs, {
-  name: NativeJobListQuery.name,
-  id: nativeJobs.id,
-  defaultSort: NativeJobListQuery.defaultSort,
-  sortable: {
-    createdAt: nativeJobs.createdAt,
-    deadlineAt: nativeJobs.deadlineAt,
-    status: nativeJobs.status,
-    credits: nativeJobs.credits,
-    id: nativeJobs.id,
-  },
-  filters: {
-    status: {
-      column: nativeJobs.status,
-      filter: Filter.enum([
-        "requested",
-        "ready",
-        "awaiting_approval",
-        "succeeded",
-        "failed",
-        "cancelled",
-      ]),
-    },
-    target: {
-      column: nativeJobs.target,
-      filter: Filter.enum(["rendering", "agent-runtime"]),
-    },
-    billingMode: {
-      column: nativeJobs.billingMode,
-      filter: Filter.enum(["fixed", "metered"]),
-    },
-    kind: { column: nativeJobs.kind, filter: Filter.text() },
-  },
-});
 const terminal = (status: NativeJobRow["status"]) =>
   !["requested", "ready", "awaiting_approval"].includes(status);
 export class NativeJobs extends Context.Service<NativeJobs>()(
@@ -195,7 +147,7 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
         listPage: (
           input: ListQueryInput<typeof NativeJobListQuery> = {},
         ) =>
-          runListQuery(db, nativeJobs, NativeJobTableQuery, input, {
+          runListQuery(db, nativeJobs, NativeJobListQuery, input, {
             scopeKey: `tenant:${tenantId}`,
             where: [eq(nativeJobs.tenantId, tenantId)],
             dialect: authDatabaseProvider,

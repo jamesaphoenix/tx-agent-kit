@@ -7,53 +7,12 @@ import {
   failure,
   required,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQuery,
-} from "@tx-agent-kit/query/drizzle";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, desc, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import {
-  FeatureListQuery,
-  type CreateFeature,
-  type FeatureRecord,
-  type FeatureVoteRecord,
-} from "./api";
+import { FeatureListQuery, type CreateFeature } from "./api";
 import { features, votes } from "./schema";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _featureDtoParity: [
-  CheckDtoParity<FeatureRecord, typeof features.$inferSelect>,
-  CheckDtoParity<FeatureVoteRecord, typeof votes.$inferSelect>,
-] = [
-  [true, true],
-  [true, true],
-];
-void _featureDtoParity;
-
-const FeatureTableQuery = defineTableListQuery(features, {
-  name: FeatureListQuery.name,
-  id: features.id,
-  defaultSort: FeatureListQuery.defaultSort,
-  sortable: {
-    createdAt: features.createdAt,
-    title: features.title,
-    status: features.status,
-    id: features.id,
-  },
-  filters: {
-    status: {
-      column: features.status,
-      filter: Filter.enum(["planned", "in_progress", "done", "open"]),
-    },
-    title: { column: features.title, filter: Filter.text() },
-    userId: { column: features.userId, filter: Filter.text() },
-  },
-});
 
 export class FeatureBoard extends Context.Service<FeatureBoard>()(
   "@domains/feature-board/service/FeatureBoard",
@@ -83,7 +42,7 @@ export class FeatureBoard extends Context.Service<FeatureBoard>()(
         listPage: (
           input: ListQueryInput<typeof FeatureListQuery> = {},
         ) =>
-          runListQuery(db, features, FeatureTableQuery, input, {
+          runListQuery(db, features, FeatureListQuery, input, {
             scopeKey: `tenant:${tenantId}`,
             where: [eq(features.tenantId, tenantId)],
             dialect: authDatabaseProvider,

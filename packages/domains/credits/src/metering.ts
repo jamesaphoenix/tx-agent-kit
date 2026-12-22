@@ -9,9 +9,11 @@ import {
   required,
   type JsonObject,
 } from "@tx-agent-kit/runtime";
+import { recordColumns } from "@tx-agent-kit/query/drizzle";
+import { MeteredActionPublicSchema } from "./api";
 import { Credits } from "./service";
-import { jobBudgets, budgetRequests } from "./schema";
-import { budgetFundings, meteredActions } from "./schema.internal";
+import { budgetRequests, jobBudgets, meteredActions } from "./schema";
+import { budgetFundings } from "./schema.internal";
 import { priceUsage, type PricingPolicy } from "./cost";
 
 export const MeteredActionSchema = createSelectSchema(meteredActions, {
@@ -201,21 +203,7 @@ export class Metering extends Context.Service<Metering>()(
         publicActions: (jobId: string) =>
           attempt(() =>
             db
-              .select({
-                tenantId: meteredActions.tenantId,
-                jobId: meteredActions.jobId,
-                actionId: meteredActions.actionId,
-                operation: meteredActions.operation,
-                maxCredits: meteredActions.maxCredits,
-                state: meteredActions.state,
-                actualCredits: meteredActions.actualCredits,
-                reconciledBy: meteredActions.reconciledBy,
-                providerReference: meteredActions.providerReference,
-                providerCostUsd: meteredActions.providerCostUsd,
-                result: meteredActions.result,
-                createdAt: meteredActions.createdAt,
-                completedAt: meteredActions.completedAt,
-              })
+              .select(recordColumns(meteredActions, MeteredActionPublicSchema))
               .from(meteredActions)
               .where(
                 and(

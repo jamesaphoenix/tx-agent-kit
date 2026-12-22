@@ -67,29 +67,30 @@ describe("domain-templates", () => {
       fields,
     );
 
-    // Browser-safe src/api.ts with pure Schema.Struct + defineListQuery (zero Drizzle runtime imports)
-    expect(ext.api).toContain("Schema.Struct");
+    // The table is the only place that says what type a column has.
+    expect(ext.api).toContain(
+      "publicRecord(createSelectSchema(fixture_notes), {",
+    );
+    expect(ext.api).toContain("title: FixtureNotesSchema.fields.title,");
+    expect(ext.api).not.toMatch(/Schema\.(String|Int|Boolean)\b/);
     expect(ext.api).toContain("defineListQuery");
     expect(ext.api).toContain("Filter.text()");
     expect(ext.api).toContain("Filter.number()");
     expect(ext.api).toContain("Filter.boolean()");
     expect(ext.api).toContain("@tx-agent-kit/runtime/errors");
     expect(ext.api).not.toContain('"@tx-agent-kit/runtime"');
-    expect(ext.api).not.toContain("drizzle-orm");
     expect(ext.api).not.toContain("schema.internal");
 
-    // Modern src/service.ts with canonical key, defineTableListQuery, and runListQuery (zero legacy pagination)
+    // The service runs the list query from api.ts; it does not define a second one.
     expect(ext.service).toContain(
       '"@domains/fixture-notes/service/FixtureNotesService"',
     );
-    expect(ext.service).toContain("defineTableListQuery");
-    expect(ext.service).toContain("runListQuery");
-    expect(ext.service).toContain("CheckDtoParity");
+    expect(ext.service).toContain(
+      "runListQuery(db, fixture_notes, FixtureNotesListQuery, input, {",
+    );
     expect(ext.service).toContain('from "@tx-agent-kit/query/drizzle"');
-    expect(ext.service).not.toContain("PageInput");
-    expect(ext.service).not.toContain("pageInput");
-    expect(ext.service).not.toContain("pageResult");
-    expect(ext.service).not.toContain("decodePageCursor");
+    expect(ext.service).not.toContain("Filter.");
+    expect(ext.service).not.toContain("Parity");
 
     // Modern src/testing.ts backed by makeTableFactory
     expect(ext.factory).toContain(

@@ -5,79 +5,18 @@ import {
   authDatabaseProvider,
   failure,
 } from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQueryFrom,
-} from "@tx-agent-kit/query/drizzle";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { runListQueryFrom } from "@tx-agent-kit/query/drizzle";
+import { and, eq, getTableColumns, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import {
-  MemberListQuery,
-  OrganizationListQuery,
-  type InvitationRecord,
-  type MemberRecord,
-  type OrganizationRecord,
-  type TeamMemberPublic,
-  type TeamRecord,
-} from "./api";
+import { MemberListQuery, OrganizationListQuery } from "./api";
 import { invitation, member, organization, team, teamMember } from "./schema";
 
-type CheckDtoParity<
-  Dto,
-  Row extends Dto,
-  Omitted extends keyof Row = never,
-> = [
-  Exclude<keyof Row, Omitted> extends keyof Dto ? true : never,
-  keyof Dto extends Exclude<keyof Row, Omitted> ? true : never,
-];
-const _organizationDtoParity: [
-  CheckDtoParity<OrganizationRecord, typeof organization.$inferSelect>,
-  CheckDtoParity<TeamRecord, typeof team.$inferSelect>,
-  CheckDtoParity<
-    TeamMemberPublic,
-    typeof teamMember.$inferSelect,
-    "membershipKey"
-  >,
-  CheckDtoParity<MemberRecord, typeof member.$inferSelect>,
-  CheckDtoParity<InvitationRecord, typeof invitation.$inferSelect>,
-] = [
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-];
-void _organizationDtoParity;
-
-const OrganizationTableQuery = defineTableListQuery(organization, {
-  name: OrganizationListQuery.name,
-  id: organization.id,
-  defaultSort: OrganizationListQuery.defaultSort,
-  sortable: {
-    name: organization.name,
-    id: organization.id,
-  },
-  filters: {
-    name: { column: organization.name, filter: Filter.text() },
-    role: { column: member.role, filter: Filter.text() },
-  },
-});
-
-const MemberTableQuery = defineTableListQuery(member, {
-  name: MemberListQuery.name,
-  id: member.id,
-  defaultSort: MemberListQuery.defaultSort,
-  sortable: {
-    createdAt: member.createdAt,
-    role: member.role,
-    id: member.id,
-  },
-  filters: {
-    role: { column: member.role, filter: Filter.text() },
-    userId: { column: member.userId, filter: Filter.text() },
-  },
-});
+const memberWithUser = {
+  ...getTableColumns(member),
+  name: user.name,
+  email: user.email,
+};
 
 const hasRole = (roles: string, target: string) =>
   roles
@@ -183,9 +122,10 @@ export class Organizations extends Context.Service<Organizations>()(
           userId: string,
           input: ListQueryInput<typeof OrganizationListQuery> = {},
         ) =>
-          runListQueryFrom(db, organization, OrganizationTableQuery, input, {
+          runListQueryFrom(db, organization, OrganizationListQuery, input, {
             scopeKey: `user:${userId}`,
             where: [eq(member.userId, userId)],
+            columns: { role: member.role },
             dialect: authDatabaseProvider,
             from: () =>
               db
@@ -218,21 +158,13 @@ export class Organizations extends Context.Service<Organizations>()(
           tenantId: string,
           input: ListQueryInput<typeof MemberListQuery> = {},
         ) =>
-          runListQueryFrom(db, member, MemberTableQuery, input, {
+          runListQueryFrom(db, member, MemberListQuery, input, {
             scopeKey: `tenant:${tenantId}`,
             where: [eq(member.organizationId, tenantId)],
             dialect: authDatabaseProvider,
             from: () =>
               db
-                .select({
-                  id: member.id,
-                  organizationId: member.organizationId,
-                  userId: member.userId,
-                  role: member.role,
-                  createdAt: member.createdAt,
-                  name: user.name,
-                  email: user.email,
-                })
+                .select(memberWithUser)
                 .from(member)
                 .innerJoin(user, eq(user.id, member.userId)),
             countFrom: () =>
@@ -256,15 +188,7 @@ export class Organizations extends Context.Service<Organizations>()(
         listMembersWithUsers: (tenantId: string, limit?: number) =>
           attempt(() => {
             const query = db
-              .select({
-                id: member.id,
-                organizationId: member.organizationId,
-                userId: member.userId,
-                role: member.role,
-                createdAt: member.createdAt,
-                name: user.name,
-                email: user.email,
-              })
+              .select(memberWithUser)
               .from(member)
               .innerJoin(user, eq(user.id, member.userId))
               .where(eq(member.organizationId, tenantId));
@@ -295,14 +219,7 @@ export class Organizations extends Context.Service<Organizations>()(
             isAdmin || !userId
               ? db.select().from(team).where(eq(team.organizationId, tenantId))
               : db
-                  .select({
-                    id: team.id,
-                    name: team.name,
-                    memberCount: team.memberCount,
-                    organizationId: team.organizationId,
-                    createdAt: team.createdAt,
-                    updatedAt: team.updatedAt,
-                  })
+                  .select(getTableColumns(team))
                   .from(team)
                   .innerJoin(teamMember, eq(teamMember.teamId, team.id))
                   .where(
@@ -336,15 +253,7 @@ export class Organizations extends Context.Service<Organizations>()(
         listTeamMembersWithUsers: (tenantId: string, teamId: string) =>
           attempt(() =>
             db
-              .select({
-                id: member.id,
-                organizationId: member.organizationId,
-                userId: member.userId,
-                role: member.role,
-                createdAt: member.createdAt,
-                name: user.name,
-                email: user.email,
-              })
+              .select(memberWithUser)
               .from(teamMember)
               .innerJoin(
                 team,
