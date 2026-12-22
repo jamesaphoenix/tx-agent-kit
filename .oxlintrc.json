@@ -62,6 +62,8 @@
     ],
     "typescript/no-non-null-assertion": "error",
     "typescript/no-explicit-any": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/method-signature-style": "error",
     "typescript/no-unsafe-argument": "error",
     "typescript/no-unsafe-assignment": "error",
     "typescript/no-unsafe-call": "error",

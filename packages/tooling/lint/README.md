@@ -37,8 +37,10 @@ The root `.oxlintrc.json` loads `plugin.mjs`. Custom rules visit the AST already
 | `typescript/consistent-type-assertions` | `error`                         | No `as T` or `<T>x` anywhere, tests included; `as const` is allowed |
 | `typescript/no-non-null-assertion`      | `error`                         | No `x!`; narrow or assert the value exists |
 | `typescript/no-explicit-any`            | `error`                         | No explicit `any` anywhere, tests included |
+| `typescript/no-unsafe-function-type`    | `error`                         | No `Function` type; write the parameters and the result |
+| `typescript/method-signature-style`     | `error`                         | Write `save: (note: Note) => void`, not `save(note: Note): void`. TypeScript lets the method form accept an implementation that takes fewer inputs |
 | `typescript/no-unsafe-*`                | `error`                         | Type-aware: a value typed `any` by a library cannot be returned, assigned, passed, called or read in production code. Tests are exempt because Vitest matchers return `any` |
-| `agent-kit/no-type-escapes`             | `error`                         | No written type predicate, `!` on a declaration, overload or `declare`. `legacy` lists the files whose overloads a library's shape requires; `packages/query/src/narrow.ts` holds the only predicates |
+| `agent-kit/no-type-escapes`             | `error`                         | No written type predicate, `!` on a declaration, overload or `declare`, and no import that reaches Effect's `cast` or `hole`. `legacy` lists the files whose overloads a library's shape requires; `packages/query/src/narrow.ts` holds the only predicates |
 
 Each custom rule has a co-located `*.test.ts` using Oxlint's native RuleTester. `plugin.test.ts` also invokes the real CLI with the real configuration against disposable files, proving registration, diagnostics, native-rule scope and nested-directory execution. Preserve these assertions when changing enforcement.
 
@@ -58,7 +60,7 @@ Input decoder exceptions live in `rules/validated-input.mjs`. Each requires a di
 
 ## Protecting the rules
 
-`.github/CODEOWNERS` names the files that decide what passes, and the ruleset in `.github/rulesets/main.json` requires the owner's review before a change to them reaches `main`. Other pull requests need no approval, but every change to `main` goes through one.
+`.github/CODEOWNERS` names the files that decide what passes, and the ruleset in `.github/rulesets/main.json` sends every change to `main` through a pull request. **The ruleset does not enforce the owner's review yet.** With `required_approving_review_count` at 0, GitHub merged a pull request that changed these files without an approval. Setting it to 1 blocks the merge, for every pull request. Until then the owner reads these changes before they merge because `AGENTS.md` says so, not because GitHub insists.
 
 GitHub does not copy rulesets into a new repository. In a new project, put its owner in `CODEOWNERS`, then run:
 
@@ -66,7 +68,7 @@ GitHub does not copy rulesets into a new repository. In a new project, put its o
 gh api --method POST "repos/{owner}/{repo}/rulesets" --input .github/rulesets/main.json
 ```
 
-GitHub does not let anyone approve their own pull request. When the owner's account opened it, an administrator merges it with "bypass rules" after reading the diff. Agents must not do that: `gh pr merge --admin` on these files needs the owner's explicit approval.
+To enforce it, give agents their own GitHub account without administrator rights, then set the count to 1. GitHub does not let anyone approve their own pull request, so when agents share the owner's account the owner can only merge with "bypass rules", and so can the agent. Agents must not do that: merging a change to these files needs the owner's explicit approval.
 
 ## Effect semantic diagnostics
 

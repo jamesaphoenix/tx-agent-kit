@@ -52,18 +52,20 @@ export class FactoryError extends Schema.TaggedError<FactoryError>()(
 ) {}
 
 export interface DrizzleInsertReturning<TRow> {
-  returning(): PromiseLike<ReadonlyArray<TRow>>;
+  returning: () => PromiseLike<ReadonlyArray<TRow>>;
 }
 
 export interface DrizzleInsertValues<TInsert, TRow> {
-  values(row: TInsert): DrizzleInsertReturning<TRow>;
-  values(rows: Array<TInsert>): DrizzleInsertReturning<TRow>;
+  values: {
+    (row: TInsert): DrizzleInsertReturning<TRow>;
+    (rows: Array<TInsert>): DrizzleInsertReturning<TRow>;
+  };
 }
 
 export interface DrizzleInsertDb<TTable extends Table> {
-  insert(
+  insert: (
     table: TTable,
-  ): DrizzleInsertValues<InferInsertModel<TTable>, InferSelectModel<TTable>>;
+  ) => DrizzleInsertValues<InferInsertModel<TTable>, InferSelectModel<TTable>>;
 }
 
 export type FactoryOverridesInput<

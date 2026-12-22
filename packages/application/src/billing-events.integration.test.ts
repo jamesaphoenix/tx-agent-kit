@@ -1,3 +1,4 @@
+import { Effect, Layer } from "effect";
 import type { BillingPaymentIntent } from "@tx-agent-kit/billing";
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
@@ -292,7 +293,6 @@ it("retains resolved dispute states after late creation and keeps lost disputes 
 
 it("persists 3DS recovery when an injected payment provider fails in the typed channel", async () => {
   const { id } = await fixture();
-  const { Layer, Effect } = await import("effect");
   const { StripePayments } = await import("@tx-agent-kit/billing");
   const { DomainError } = await import("@tx-agent-kit/runtime");
   const { sweepRecharge } = await import("./billing-events");
@@ -467,7 +467,6 @@ it("acknowledges subscription invoice refunds and non-credit disputes cleanly wi
 
 it("avoids cross-shard polling, prevents processing double-claims, and unwedges canceled pending intents", async () => {
   const { id } = await fixture();
-  const { Layer, Effect } = await import("effect");
   const { Billing, StripePayments } = await import("@tx-agent-kit/billing");
   const { vi } = await import("vitest");
   const { sweepRecharge } = await import("./billing-events");
@@ -572,7 +571,6 @@ it("avoids cross-shard polling, prevents processing double-claims, and unwedges 
 });
 
 it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline recovery, placement check, and per-tenant isolation", async () => {
-  const { Layer, Effect } = await import("effect");
   const { Billing, StripePayments } = await import("@tx-agent-kit/billing");
   const { Credits } = await import("@tx-agent-kit/credits");
   const { connect, DomainError } = await import("@tx-agent-kit/runtime");
@@ -907,7 +905,6 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
 });
 
 it("processes shard-1 tenants in sweepRecharge when shard-0 and shard-1 share one DatabaseBinding", async () => {
-  const { Layer, Effect } = await import("effect");
   const { StripePayments } = await import("@tx-agent-kit/billing");
   const { sweepRecharge } = await import("./billing-events");
 
@@ -1072,7 +1069,6 @@ it("processes shard-1 tenants in sweepRecharge when shard-0 and shard-1 share on
 });
 
 it("processes shard-1 tenants when SHARD_0 and SHARD_1 are distinct DatabaseBinding instances and allowedDatabaseIds includes both", async () => {
-  const { Layer, Effect } = await import("effect");
   const { StripePayments } = await import("@tx-agent-kit/billing");
   const { DatabaseBinding } = await import("@tx-agent-kit/runtime");
   const { sweepRecharge } = await import("./billing-events");
@@ -1174,7 +1170,6 @@ it("processes shard-1 tenants when SHARD_0 and SHARD_1 are distinct DatabaseBind
 });
 
 it("does not emit billing.payment_failed or flip preferences to failed on transient stripe.customer or post-charge DB errors", async () => {
-  const { Layer, Effect } = await import("effect");
   const { StripePayments } = await import("@tx-agent-kit/billing");
   const { DomainError } = await import("@tx-agent-kit/runtime");
   const { vi } = await import("vitest");

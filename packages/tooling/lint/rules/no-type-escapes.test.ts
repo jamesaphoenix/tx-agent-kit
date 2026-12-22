@@ -13,6 +13,9 @@ const options = [{ legacy: [listed] }];
 new RuleTester({ cwd: root }).run("no-type-escapes", rule, {
   valid: [
     { filename: core, code: "const isText = (value: string | number) => typeof value === 'string';" },
+    { filename: core, code: 'import { Effect, pipe } from "effect";' },
+    { filename: core, code: 'import { constVoid } from "effect/Function"; import { cast } from "./film.ts";' },
+    { filename: core, code: 'import * as Effect from "effect/Effect";' },
     { filename: core, code: "const isNote = Schema.is(Note);" },
     { filename: core, code: "let user: User | undefined;" },
     { filename: core, code: "class Box { user: User | undefined; }" },
@@ -23,6 +26,15 @@ new RuleTester({ cwd: root }).run("no-type-escapes", rule, {
     { filename: resolve(root, "packages/query/src/narrow.ts"), code: "const is = (value: Json): value is Note => true;" },
   ],
   invalid: [
+    { filename: core, code: 'import { cast } from "effect/Function";', errors: [{ messageId: "cast" }] },
+    { filename: core, code: 'import { cast as toUser, pipe } from "effect";', errors: [{ messageId: "cast" }] },
+    { filename: core, code: 'import { hole } from "effect";', errors: [{ messageId: "cast" }] },
+    { filename: core, code: 'import { Function } from "effect";', errors: [{ messageId: "cast" }] },
+    { filename: core, code: 'import * as F from "effect/Function";', errors: [{ messageId: "cast" }] },
+    { filename: core, code: 'import * as E from "effect";', errors: [{ messageId: "cast" }] },
+    { filename: core, code: 'export { cast } from "effect/Function";', errors: [{ messageId: "cast" }] },
+    { filename: core, code: 'export * from "effect/Function";', errors: [{ messageId: "cast" }] },
+    { filename: core, code: 'const F = await import("effect/Function");', errors: [{ messageId: "cast" }] },
     { filename: core, code: "const isUser = (value: object): value is User => value !== null;", errors: [{ messageId: "predicate" }] },
     { filename: core, code: "function check(value: object): asserts value is User {}", errors: [{ messageId: "predicate" }] },
     { filename: core, code: "class A { ok(): this is B { return true; } }", errors: [{ messageId: "predicate" }] },
