@@ -52,7 +52,7 @@ describe("CLI remote Effect HttpClient transport", () => {
   it("sends catalog commands with escaped path params, bearer token, and JSON body", async () => {
     const { spy, layer } = mockHttpClient((request) => {
       expect(request.url).toBe(
-        "https://api.example.test/api/organizations/org%2Fone/workspaces",
+        "https://api.example.test/api/organizations/org%20one/workspaces",
       );
       expect(request.method).toBe("POST");
       expect(request.headers.authorization).toBe("Bearer credential");
@@ -67,13 +67,33 @@ describe("CLI remote Effect HttpClient transport", () => {
         "https://api.example.test",
         "credential",
         operation,
-        { tenantId: "org/one", name: "Prototype" },
+        { tenantId: "org one", name: "Prototype" },
       ).pipe(Effect.provide(layer)),
     );
 
     expect(result).toMatchObject({ id: "workspace" });
     expect(spy).toHaveBeenCalledOnce();
   });
+
+  // Without this, "remove from workspace .." reached the endpoint that removes a member from the
+  // whole organization.
+  it.each(["..", ".", "a/b", "a%2Fb", ""])(
+    "refuses the path value %j instead of calling a different endpoint",
+    async (id) => {
+      const { spy, layer } = mockHttpClient(() => Response.json({}));
+      const unassign = operations.find((op) => op.id === "unassignWorkspaceMember");
+      if (!unassign) throw new Error("No unassignWorkspaceMember operation");
+      const exit = await Effect.runPromiseExit(
+        executeRemoteOperation("https://api.example.test", "credential", unassign, {
+          tenantId: "org",
+          id,
+          userId: "user",
+        }).pipe(Effect.provide(layer)),
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(spy).not.toHaveBeenCalled();
+    },
+  );
 
   it("preserves API error details and validates input before transport", async () => {
     const { spy, layer } = mockHttpClient(() =>

@@ -5,11 +5,12 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { Array as Arr, Option, Schema } from "effect";
+import { Array as Arr, Option, Result, Schema } from "effect";
 import { isJsonObject } from "@tx-agent-kit/runtime";
 import {
   CapabilitySchema,
   deriveMcpTools,
+  requestTarget,
   type CapabilityRecord,
   type McpToolDefinition,
 } from "@tx-agent-kit/application/api";
@@ -84,24 +85,6 @@ const isToolAllowedForPinnedContext = (
   }
   if (pinned.workspaceId && tool.name === "workspace_createWorkspace") {
     return false;
-  }
-  return true;
-};
-
-export const isSafePathSegment = (value: string): boolean => {
-  if (value.length === 0 || value === "." || value === "..") return false;
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (
-      code <= 0x1f ||
-      code === 0x7f ||
-      (code >= 0xd800 && code <= 0xdfff) ||
-      value[i] === "/" ||
-      value[i] === "\\" ||
-      value[i] === "%"
-    ) {
-      return false;
-    }
   }
   return true;
 };
@@ -274,51 +257,18 @@ async function executeToolCall(options: {
     args.body = Object.fromEntries(bodyEntries);
   }
 
-  let pathError: string | undefined;
-  const path = tool.path.replace(/\{([^}]+)\}/g, (_, key: string) => {
-    const rawValue = args[key];
-    if (typeof rawValue !== "string") {
-      pathError ??= `Missing parameter ${key}`;
-      return "";
-    }
-    if (!isSafePathSegment(rawValue)) {
-      pathError ??= `Invalid path parameter ${key}`;
-      return "";
-    }
-    try {
-      return encodeURIComponent(rawValue);
-    } catch {
-      pathError ??= `Invalid path parameter ${key}`;
-      return "";
-    }
-  });
-  if (pathError) return mcpError(pathError, 400);
-
-  let target: URL;
-  try {
-    target = new URL(path, options.apiOrigin);
-  } catch {
-    return mcpError("Invalid request target", 400);
-  }
-  if (target.origin !== options.apiOrigin || target.pathname !== path) {
-    return mcpError("Path normalization rejected", 400);
-  }
-  if (tool.method === "GET") {
-    for (const [key, value] of Object.entries(args)) {
-      if (!tool.path.includes(`{${key}}`) && value !== undefined) {
-        target.searchParams.set(key, String(value));
-      }
-    }
-  }
+  const { body, ...fields } = args;
+  const target = requestTarget(options.apiOrigin, tool, fields);
+  if (Result.isFailure(target)) return mcpError(target.failure.message, 400);
 
   const response = await options.apiFetch(
-    new Request(target, {
+    new Request(target.success.url, {
       method: tool.method,
       headers: options.headers,
       signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
       ...(["GET", "DELETE"].includes(tool.method)
         ? {}
-        : { body: JSON.stringify(args.body ?? {}) }),
+        : { body: JSON.stringify(body ?? {}) }),
     }),
   );
   return {
