@@ -48,7 +48,9 @@ async function stopOwnedChild(child: ChildProcess | undefined) {
   try {
     process.kill(-child.pid, "SIGTERM");
   } catch (error) {
-    if (causeCode(error) !== "ESRCH") throw error;
+    // macOS answers EPERM when the group has exited but is not reaped; the wait below confirms it.
+    if (causeCode(error) !== "ESRCH" && causeCode(error) !== "EPERM")
+      throw error;
   }
   const deadline = Date.now() + 15000;
   while (child.exitCode === null && child.signalCode === null) {
@@ -207,7 +209,6 @@ test(
         assert.equal(decodeBalance(result.stdout).data.balance, 1000);
       }
       await stopWorktree(root, a.branch);
-      await git(a.path, ["restore", "--staged", "--worktree", "."]);
       await removeWorktree(root, a.branch, { yes: true, mergedInto: sha });
       a.path = "";
       assert.equal(
@@ -224,7 +225,6 @@ test(
         if (fixture.path) {
           await stopWorktree(root, fixture.branch);
           await stopOwnedChild(fixture.child);
-          await git(fixture.path, ["restore", "--staged", "--worktree", "."]);
           await removeWorktree(root, fixture.branch, {
             yes: true,
             mergedInto: sha,

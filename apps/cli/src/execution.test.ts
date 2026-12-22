@@ -1,5 +1,6 @@
 import { operationsById } from "@tx-agent-kit/application";
 import {
+  LocalDatabase,
   LocalInfra,
   LocalRuntimeError,
   LocalSeed,
@@ -19,6 +20,7 @@ const localRuntime = Layer.mergeAll(
       Effect.fail(new LocalRuntimeError({ code: "STARTED", message: "Stopped by the test." })),
   }),
   Layer.mock(LocalInfra, {}),
+  Layer.mock(LocalDatabase, {}),
   Layer.mock(LocalSeed, {}),
   Layer.mock(ProcessSupervisor, {}),
 );

@@ -11,6 +11,7 @@ import {
 } from "@tx-agent-kit/application";
 import {
   LOCAL_PERSONAS,
+  LocalDatabase,
   LocalInfra,
   LocalRuntimeError,
   LocalSeed,
@@ -228,7 +229,7 @@ const ensurePersonaSetup = (
   app: SeedApplication,
   persona: LocalPersona,
   root: string,
-  state: WorktreeState["Service"],
+  seed: LocalSeed["Service"],
 ): Effect.Effect<
   {
     readonly actor: Actor;
@@ -243,7 +244,7 @@ const ensurePersonaSetup = (
   LocalRuntimeError | DomainError
 > =>
   Effect.gen(function* () {
-    const existingOpt = yield* state.readPersonaContext(root, persona);
+    const existingOpt = yield* seed.readPersonaContext(root, persona);
     const mutableContext: {
       email: string;
       password: string;
@@ -257,7 +258,7 @@ const ensurePersonaSetup = (
         };
 
     const save = (): Effect.Effect<void, LocalRuntimeError> =>
-      state.writePersonaContext(root, persona, {
+      seed.writePersonaContext(root, persona, {
         email: mutableContext.email,
         password: mutableContext.password,
         ...(mutableContext.tenantId !== undefined
@@ -334,7 +335,7 @@ const ensurePersonaSetup = (
       // Fixture-only application operation, never an API endpoint or remote command.
       yield* app.seedLocalCredits(mutableContext.tenantId, actor);
     } else {
-      const ownerOpt = yield* state.readPersonaContext(root, "owner");
+      const ownerOpt = yield* seed.readPersonaContext(root, "owner");
       const tenantId = Option.getOrUndefined(ownerOpt)?.tenantId;
       if (Option.isNone(ownerOpt) || !tenantId) {
         return yield* new LocalRuntimeError({
@@ -403,6 +404,7 @@ export const withLocal = <A, E, R>(
   | R
   | WorktreeState
   | LocalInfra
+  | LocalDatabase
   | LocalSeed
   | ProcessSupervisor
   | FileSystem.FileSystem
@@ -412,6 +414,7 @@ export const withLocal = <A, E, R>(
   Effect.gen(function* () {
     const state = yield* WorktreeState;
     const infra = yield* LocalInfra;
+    const database = yield* LocalDatabase;
     const seed = yield* LocalSeed;
     const processes = yield* ProcessSupervisor;
     const fs = yield* FileSystem.FileSystem;
@@ -446,7 +449,7 @@ export const withLocal = <A, E, R>(
         catch: localFailure("LOCAL_ENDPOINT_MISMATCH"),
       });
 
-      const contextOpt = yield* state.readPersonaContext(root, persona);
+      const contextOpt = yield* seed.readPersonaContext(root, persona);
       if (Option.isNone(contextOpt)) {
         return yield* new LocalRuntimeError({
           code: "PERSONA_NOT_SEEDED",
@@ -543,7 +546,7 @@ export const withLocal = <A, E, R>(
         });
 
       const save = (): Effect.Effect<void, LocalRuntimeError> =>
-        state.writePersonaContext(root, persona, {
+        seed.writePersonaContext(root, persona, {
           email: mutableContext.email,
           password: mutableContext.password,
           ...(mutableContext.tenantId !== undefined
@@ -591,7 +594,7 @@ export const withLocal = <A, E, R>(
           stderrOnly: true,
         });
         // Migrating (re)starts Postgres, which can change its port, so read the URLs afterwards.
-        const urls = yield* infra.configureLocalPostgresEnv(root);
+        const urls = yield* database.configureLocalDatabaseEnv(root);
 
         let runtimeRef: ReturnType<typeof openNodeAppEnv> | undefined;
 
@@ -634,7 +637,7 @@ export const withLocal = <A, E, R>(
           seedApplication(app),
           persona,
           root,
-          state,
+          seed,
         );
 
         return yield* action({
@@ -673,6 +676,7 @@ export const seedLocalPersonas = (
   LocalRuntimeFailure | RemoteTransportError | DomainError,
   | WorktreeState
   | LocalInfra
+  | LocalDatabase
   | LocalSeed
   | ProcessSupervisor
   | FileSystem.FileSystem
@@ -682,6 +686,7 @@ export const seedLocalPersonas = (
   Effect.gen(function* () {
     const state = yield* WorktreeState;
     const infra = yield* LocalInfra;
+    const database = yield* LocalDatabase;
     const seed = yield* LocalSeed;
     const processes = yield* ProcessSupervisor;
     const fs = yield* FileSystem.FileSystem;
@@ -772,7 +777,7 @@ export const seedLocalPersonas = (
           });
         }
         // Migrating (re)starts Postgres, which can change its port, so read the URLs afterwards.
-        const urls = yield* infra.configureLocalPostgresEnv(root);
+        const urls = yield* database.configureLocalDatabaseEnv(root);
 
         const opened = yield* Effect.acquireRelease(
           Effect.sync(() =>
@@ -801,7 +806,7 @@ export const seedLocalPersonas = (
 
         const app = createAppFn(opened.env);
         const results = yield* seed.runSeedPersonas(root, ordered, (persona) =>
-          ensurePersonaSetup(app, persona, root, state).pipe(
+          ensurePersonaSetup(app, persona, root, seed).pipe(
             Effect.map((setup) => ({
               persona,
               email: setup.context.email,

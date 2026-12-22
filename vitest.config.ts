@@ -116,7 +116,7 @@ export default defineConfig(async () => {
         environment: "node",
         include: [
           "apps/worker/src/**/*.hermetic.test.ts",
-          "scripts/worktree/**/*.hermetic.test.ts",
+          "packages/local-runtime/src/**/*.hermetic.test.ts",
         ],
         fileParallelism: false,
         testTimeout: 120_000,

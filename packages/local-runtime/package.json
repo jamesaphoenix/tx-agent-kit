@@ -7,18 +7,11 @@
     ".": "./src/index.ts",
     "./errors": "./src/errors.ts",
     "./state": "./src/state.ts",
-    "./process": "./src/process.ts",
-    "./infra": "./src/infra.ts",
-    "./dev": "./src/dev.ts",
-    "./seed": "./src/seed.ts",
-    "./doctor": "./src/doctor.ts",
     "./devtools": "./src/devtools.ts"
   },
   "dependencies": {
     "effect": "catalog:",
     "@effect/platform-node": "catalog:",
-    "@tx-agent-kit/application": "workspace:*",
-    "@tx-agent-kit/config": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
     "pg": "catalog:",
     "proper-lockfile": "^4.1.2",

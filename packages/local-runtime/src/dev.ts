@@ -1,4 +1,5 @@
 import { Context, Effect, FileSystem, Layer, Option, Path } from "effect";
+import { LocalDatabase } from "./database.ts";
 import {
   LocalRuntimeError,
   LockError,
@@ -20,8 +21,6 @@ import {
 
 export interface StartDevRuntimeOptions {
   readonly root?: string | undefined;
-  readonly skipSeed?: boolean | undefined;
-  readonly withWorker?: boolean | undefined;
 }
 
 export interface DevRuntimeService {
@@ -47,6 +46,7 @@ export class DevRuntime extends Context.Service<
       const state = yield* WorktreeState;
       const processes = yield* ProcessSupervisor;
       const infra = yield* LocalInfra;
+      const database = yield* LocalDatabase;
       const seed = yield* LocalSeed;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -104,16 +104,14 @@ export class DevRuntime extends Context.Service<
 
             const secrets = yield* seed.ensureLocalSecrets(root);
 
-            if (!options.skipSeed) {
-              yield* processes.runCommand(
-                "pnpm",
-                ["--silent", "cli", "dev", "seed", "--all"],
-                { cwd: root, stderrOnly: true },
-              );
-            }
+            yield* processes.runCommand(
+              "pnpm",
+              ["--silent", "cli", "dev", "seed", "--all"],
+              { cwd: root, stderrOnly: true },
+            );
 
             // Seeding (re)starts Postgres, which can change its port, so read the URLs afterwards.
-            const postgresUrls = yield* infra.configureLocalPostgresEnv(root);
+            const postgresUrls = yield* database.configureLocalDatabaseEnv(root);
 
             yield* processes.acquireDirectoryLock(path.join(root, "state"), {
               staleMs: 10_000,
@@ -204,7 +202,7 @@ export class DevRuntime extends Context.Service<
             const workerExists = yield* fs
               .exists(workerEntryPath)
               .pipe(Effect.catch(() => Effect.succeed(false)));
-            if (options.withWorker !== false && workerExists) {
+            if (workerExists) {
               const workerProc = yield* processes.spawnSupervised(
                 "worker",
                 "pnpm",
@@ -266,11 +264,7 @@ export class DevRuntime extends Context.Service<
               devtoolsMcpPort,
               devtoolsMcpUrl,
               dbSchema: context.schema,
-              postgresUrls: redactDatabaseUrls({
-                CONTROL_DB: postgresUrls.CONTROL_DB,
-                SHARD_0: postgresUrls.SHARD_0,
-                SHARD_1: postgresUrls.SHARD_1,
-              }),
+              postgresUrls: redactDatabaseUrls(postgresUrls),
               workers: activeServices,
             };
 

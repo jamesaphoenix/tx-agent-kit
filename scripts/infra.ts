@@ -7,7 +7,6 @@ import {
   WorktreeState,
   causeMessage,
 } from "@tx-agent-kit/local-runtime";
-import { ensureWorktreePostgres } from "./worktree/postgres";
 import { stopSharedInfrastructure } from "./worktree/infra";
 
 const [action = "ensure", ...flags] = process.argv.slice(2);
@@ -18,15 +17,6 @@ const program = Effect.gen(function* () {
   const root = yield* state.repositoryRoot();
 
   if (action === "ensure" && flags.length === 0) {
-    yield* infra.ensureWorktreeContext(root);
-    yield* Effect.tryPromise({
-      try: () => ensureWorktreePostgres(root),
-      catch: (cause) =>
-        new LocalRuntimeError({
-          code: "POSTGRES_ENSURE_FAILED",
-          message: causeMessage(cause),
-        }),
-    });
     yield* infra.ensureLocalInfra(root);
     yield* Console.log(JSON.stringify({ ready: true }));
     return;

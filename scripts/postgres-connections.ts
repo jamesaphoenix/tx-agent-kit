@@ -1,7 +1,7 @@
 import {
-  readWorktreePostgres,
-  ensureWorktreePostgres,
-} from "./worktree/postgres";
+  ensureWorktreeDatabase,
+  readWorktreeDatabase,
+} from "@tx-agent-kit/local-runtime";
 
 export const postgresBindings = ["CONTROL_DB", "SHARD_0", "SHARD_1"] as const;
 export type PostgresBinding = (typeof postgresBindings)[number];
@@ -305,8 +305,8 @@ export function resolvePostgresConnections(
 
 export async function resolveLocalPostgres(root: string, provision = false) {
   const owned = provision
-    ? await ensureWorktreePostgres(root)
-    : await readWorktreePostgres(root);
+    ? await ensureWorktreeDatabase(root)
+    : await readWorktreeDatabase(root);
   if (!owned) {
     throw new Error(
       "Run pnpm infra:ensure to create this worktree's local Postgres schemas",

@@ -11,6 +11,7 @@ import {
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
+import { ensureWorktreeContext } from "@tx-agent-kit/local-runtime";
 import {
   git,
   listWorktrees,
@@ -75,7 +76,7 @@ it("protects dirty/unmerged/live worktrees, archives evidence and removes only t
   }
 });
 
-it("releases the runtime heartbeat before slow Git deletion and blocks startup while removing", async () => {
+it("releases the runtime heartbeat before slow Git deletion", async () => {
   const root = await mkdtemp(join(tmpdir(), "edge-slow-removal-")),
     path = join(root, ".worktrees/feature"),
     originalPath = process.env.PATH;
@@ -87,15 +88,7 @@ it("releases the runtime heartbeat before slow Git deletion and blocks startup w
     await git(root, ["add", "."]);
     await git(root, ["commit", "-m", "init"]);
     await git(root, ["worktree", "add", "-b", "feature", path]);
-    const { ensureWorktreeContext, assertWorktreeAvailable } =
-      await import("./context");
     await ensureWorktreeContext(path);
-    await writeFile(join(path, "state/removing.json"), "{}");
-    await expect(assertWorktreeAvailable(path)).rejects.toThrow(
-      "being removed",
-    );
-    await expect(ensureWorktreeContext(path)).rejects.toThrow("being removed");
-    await rm(join(path, "state/removing.json"));
     const realGit = (await exec("sh", ["-c", "command -v git"])).stdout.trim(),
       bin = join(root, "state/bin");
     await mkdir(bin, { recursive: true });

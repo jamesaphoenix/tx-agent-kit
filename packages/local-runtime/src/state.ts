@@ -1,10 +1,11 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { createServer } from "node:net";
 import {
   Context,
   Effect,
   FileSystem,
   Layer,
+  ManagedRuntime,
   Option,
   Path,
   Schema,
@@ -15,9 +16,12 @@ import {
   LocalRuntimeError,
   WorktreeOwnershipError,
   causeCode,
-  causeMessage,
-  isPlatformNotFound,
 } from "./errors.ts";
+import {
+  atomicWriteJson,
+  decodeJsonText,
+  readFileIfExists,
+} from "./files.ts";
 import { commandOutput } from "./process.ts";
 
 export const DEFAULT_API_PORT = 4000;
@@ -27,9 +31,6 @@ export const DEFAULT_DEVTOOLS_MCP_PORT = 4774;
 
 export const devtoolsMcpUrlForPort = (port: number): string =>
   `http://127.0.0.1:${port}/mcp`;
-
-export const sharedPostgresContainerName = (project: string): string =>
-  `tx-agent-kit-shared-${project}`;
 
 export const WorktreePortsSchema = Schema.Struct({
   api: Schema.Int,
@@ -69,24 +70,6 @@ export const DevelopmentRuntimeSchema = Schema.Struct({
   workers: Schema.optional(Schema.Array(Schema.String)),
 });
 export type DevelopmentRuntime = typeof DevelopmentRuntimeSchema.Type;
-
-export const LocalPersonaContextSchema = Schema.Struct({
-  email: Schema.String,
-  password: Schema.String,
-  tenantId: Schema.optional(Schema.String),
-  workspaceId: Schema.optional(Schema.String),
-});
-export type LocalPersonaContext = typeof LocalPersonaContextSchema.Type;
-
-export const WorktreePostgresSchema = Schema.Struct({
-  version: Schema.Literal(2),
-  container: Schema.String,
-  root: Schema.String,
-  schema: Schema.String,
-  role: Schema.String,
-  urls: Schema.Record(Schema.String, Schema.String),
-});
-export type WorktreePostgres = typeof WorktreePostgresSchema.Type;
 
 export const ExecutionEnvironmentSchema = Schema.Struct({
   address: Schema.String,
@@ -130,28 +113,6 @@ export interface PublicWorktreeContext {
   readonly prefix: string;
   readonly schema: string;
   readonly ports: WorktreePorts;
-}
-
-export interface RuntimeStatusSnapshot {
-  readonly mode: "local";
-  readonly root: string;
-  readonly state: string;
-  readonly worktreeId: string | null;
-  readonly postgresSchema: string | null;
-  readonly dbSchema: string | null;
-  readonly postgresUrls: Readonly<Record<string, string>> | null;
-  readonly apiUrl: string | null;
-  readonly webUrl: string | null;
-  readonly devtoolsMcpPort: number | null;
-  readonly devtoolsMcpUrl: string | null;
-  readonly workers: readonly string[];
-  readonly runtime: DevelopmentRuntime | null;
-  readonly worktree: PublicWorktreeContext | null;
-  readonly persona: string;
-  readonly organization: string | null;
-  readonly workspace: string | null;
-  readonly seeded: boolean;
-  readonly temporal: boolean | null;
 }
 
 const LIBPQ_PASSWORD_RE =
@@ -201,9 +162,6 @@ const redactRuntime = (runtime: DevelopmentRuntime): DevelopmentRuntime =>
       }
     : runtime;
 
-export const POSTGRES_BINDINGS = ["CONTROL_DB", "SHARD_0", "SHARD_1"] as const;
-export type PostgresBinding = (typeof POSTGRES_BINDINGS)[number];
-
 export const worktreeSuffix = (root: string): string =>
   createHash("sha256").update(root).digest("hex").slice(0, 10);
 
@@ -216,8 +174,6 @@ export const publicWorktreeContext = (
   ports: context.ports,
 });
 
-export const localStateDir = (root: string): string => `${root}/state/postgres`;
-
 const isProcessAlive = (pid: number): boolean => {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -228,7 +184,8 @@ const isProcessAlive = (pid: number): boolean => {
   }
 };
 
-const probePortOnce = (
+/** The preferred port, or any free one when it is taken. */
+export const availablePort = (
   preferred: number,
 ): Effect.Effect<number, LocalRuntimeError> =>
   Effect.callback<number, LocalRuntimeError>((resume) => {
@@ -236,7 +193,7 @@ const probePortOnce = (
     server.once("error", (error) => {
       const code = causeCode(error);
       if (code === "EADDRINUSE" && preferred !== 0) {
-        resume(probePortOnce(0));
+        resume(availablePort(0));
         return;
       }
       resume(
@@ -258,94 +215,6 @@ const probePortOnce = (
     return Effect.sync(() => {
       server.close();
     });
-  });
-
-export const availablePort = (
-  preferred: number,
-): Effect.Effect<number, LocalRuntimeError> => probePortOnce(preferred);
-
-const decodeJsonText = <S extends Schema.Top>(
-  schema: S,
-  text: string,
-  label: string,
-): Effect.Effect<S["Type"], LocalRuntimeError, S["DecodingServices"]> =>
-  Schema.decodeEffect(Schema.fromJsonString(schema))(text).pipe(
-    Effect.mapError(
-      (error) =>
-        new LocalRuntimeError({
-          code: "INVALID_JSON",
-          message: `Invalid ${label}: ${error.message}`,
-        }),
-    ),
-  );
-
-const encodeJsonText = <S extends Schema.Top>(
-  schema: S,
-  value: S["Type"],
-  label: string,
-  space?: number,
-): Effect.Effect<string, LocalRuntimeError, S["EncodingServices"]> =>
-  Schema.encodeEffect(Schema.fromJsonString(schema, space ? { space } : {}))(
-    value,
-  ).pipe(
-    Effect.mapError(
-      (error) =>
-        new LocalRuntimeError({
-          code: "JSON_ENCODE_FAILED",
-          message: `Failed to encode ${label}: ${error.message}`,
-        }),
-    ),
-  );
-
-const readFileIfExists = (
-  fs: FileSystem.FileSystem,
-  filePath: string,
-): Effect.Effect<Option.Option<string>, LocalRuntimeError> =>
-  fs.readFileString(filePath, "utf8").pipe(
-    Effect.map(Option.some),
-    Effect.catch((error) =>
-      isPlatformNotFound(error)
-        ? Effect.succeed(Option.none<string>())
-        : Effect.fail(
-            new LocalRuntimeError({
-              code: "FS_READ_FAILED",
-              message: `Failed to read ${filePath}: ${error.message}`,
-            }),
-          ),
-    ),
-  );
-
-const atomicWriteText = (
-  fs: FileSystem.FileSystem,
-  filePath: string,
-  text: string,
-): Effect.Effect<void, LocalRuntimeError> =>
-  Effect.gen(function* () {
-    const suffix = randomBytes(6).toString("hex");
-    const temporary = `${filePath}.${suffix}.tmp`;
-    yield* fs
-      .writeFileString(temporary, text, { mode: 0o600, flag: "wx" })
-      .pipe(
-        Effect.mapError(
-          (error) =>
-            new LocalRuntimeError({
-              code: "FS_WRITE_FAILED",
-              message: `Failed to write temporary file ${temporary}: ${error.message}`,
-            }),
-        ),
-      );
-    yield* fs.rename(temporary, filePath).pipe(
-      Effect.tapError(() =>
-        fs.remove(temporary, { force: true }).pipe(Effect.ignore),
-      ),
-      Effect.mapError(
-        (error) =>
-          new LocalRuntimeError({
-            code: "FS_RENAME_FAILED",
-            message: `Failed to replace ${filePath}: ${error.message}`,
-          }),
-      ),
-    );
   });
 
 const isValidLoopbackApi = (urlText: string): boolean => {
@@ -387,53 +256,6 @@ const validateWorktreeContext = (
       );
 };
 
-const validateWorktreePostgres = (
-  value: WorktreePostgres,
-  context: WorktreeContext | undefined,
-  root: string,
-): Effect.Effect<WorktreePostgres, WorktreeOwnershipError> => {
-  if (!context) {
-    return Effect.fail(
-      new WorktreeOwnershipError({
-        root,
-        message: "Invalid worktree database ownership",
-      }),
-    );
-  }
-  const urlsValid = POSTGRES_BINDINGS.every((binding) => {
-    const raw = value.urls[binding];
-    if (!raw) return false;
-    try {
-      const parsed = new URL(raw);
-      return (
-        parsed.username === context.schema &&
-        /^[a-f0-9]{64}$/.test(parsed.password) &&
-        parsed.search === "" &&
-        parsed.hash === "" &&
-        parsed.pathname === `/${binding.toLowerCase()}` &&
-        ["127.0.0.1", "localhost"].includes(parsed.hostname)
-      );
-    } catch {
-      return false;
-    }
-  });
-  const valid =
-    value.version === 2 &&
-    value.root === context.root &&
-    value.schema === context.schema &&
-    value.role === context.schema &&
-    value.container === sharedPostgresContainerName(context.project) &&
-    urlsValid;
-  return valid
-    ? Effect.succeed(value)
-    : Effect.fail(
-        new WorktreeOwnershipError({
-          root,
-          message: "Invalid worktree database ownership",
-        }),
-      );
-};
-
 export interface WorktreeStateService {
   readonly repositoryRoot: (
     cwd?: string,
@@ -470,28 +292,6 @@ export interface WorktreeStateService {
     root: string,
     context: WorktreeContext,
   ) => Effect.Effect<void, LocalRuntimeError>;
-  readonly readWorktreePostgres: (
-    root: string,
-  ) => Effect.Effect<
-    Option.Option<WorktreePostgres>,
-    WorktreeOwnershipError | LocalRuntimeError
-  >;
-  readonly readPersonaContext: (
-    root: string,
-    persona: string,
-  ) => Effect.Effect<Option.Option<LocalPersonaContext>, LocalRuntimeError>;
-  readonly writePersonaContext: (
-    root: string,
-    persona: string,
-    context: LocalPersonaContext,
-  ) => Effect.Effect<void, LocalRuntimeError>;
-  readonly readStatusSnapshot: (
-    root: string,
-    persona?: string,
-  ) => Effect.Effect<
-    RuntimeStatusSnapshot,
-    WorktreeOwnershipError | LocalRuntimeError
-  >;
 }
 
 export class WorktreeState extends Context.Service<
@@ -636,31 +436,13 @@ export class WorktreeState extends Context.Service<
         root: string,
         runtime: DevelopmentRuntime,
       ): Effect.Effect<void, LocalRuntimeError> =>
-        Effect.gen(function* () {
-          const stateDir = path.join(root, "state");
-          yield* fs
-            .makeDirectory(stateDir, { recursive: true, mode: 0o700 })
-            .pipe(
-              Effect.mapError(
-                (error) =>
-                  new LocalRuntimeError({
-                    code: "FS_MKDIR_FAILED",
-                    message: `Failed to create ${stateDir}: ${error.message}`,
-                  }),
-              ),
-            );
-          const sanitized = redactRuntime(runtime);
-          const encoded = yield* encodeJsonText(
-            DevelopmentRuntimeSchema,
-            sanitized,
-            "state/runtime.json",
-          );
-          yield* atomicWriteText(
-            fs,
-            path.join(stateDir, "runtime.json"),
-            `${encoded}\n`,
-          );
-        });
+        atomicWriteJson(
+          fs,
+          path.join(root, "state"),
+          "runtime.json",
+          DevelopmentRuntimeSchema,
+          redactRuntime(runtime),
+        );
 
       const removeActiveRuntime = (
         root: string,
@@ -733,185 +515,13 @@ export class WorktreeState extends Context.Service<
         root: string,
         context: WorktreeContext,
       ): Effect.Effect<void, LocalRuntimeError> =>
-        Effect.gen(function* () {
-          const stateDir = path.join(root, "state");
-          yield* fs
-            .makeDirectory(stateDir, { recursive: true, mode: 0o700 })
-            .pipe(
-              Effect.mapError(
-                (error) =>
-                  new LocalRuntimeError({
-                    code: "FS_MKDIR_FAILED",
-                    message: `Failed to create ${stateDir}: ${error.message}`,
-                  }),
-              ),
-            );
-          const encoded = yield* encodeJsonText(
-            WorktreeContextSchema,
-            context,
-            "state/worktree.json",
-          );
-          yield* atomicWriteText(
-            fs,
-            path.join(stateDir, "worktree.json"),
-            `${encoded}\n`,
-          );
-        });
-
-      const readWorktreePostgres = (
-        root: string,
-      ): Effect.Effect<
-        Option.Option<WorktreePostgres>,
-        WorktreeOwnershipError | LocalRuntimeError
-      > =>
-        Effect.gen(function* () {
-          const raw = yield* readFileIfExists(
-            fs,
-            path.join(root, "state/worktree-postgres.json"),
-          );
-          if (Option.isNone(raw)) return Option.none<WorktreePostgres>();
-          const parsed = yield* decodeJsonText(
-            WorktreePostgresSchema,
-            raw.value,
-            "state/worktree-postgres.json",
-          ).pipe(
-            Effect.mapError(
-              () =>
-                new WorktreeOwnershipError({
-                  root,
-                  message:
-                    "Legacy Postgres data retained or invalid worktree-postgres.json; see docs/WORKTREES.md",
-                }),
-            ),
-          );
-          const contextOpt = yield* readWorktreeContext(root);
-          const verified = yield* validateWorktreePostgres(
-            parsed,
-            Option.getOrUndefined(contextOpt),
-            root,
-          );
-          return Option.some(verified);
-        });
-
-      const readPersonaContext = (
-        root: string,
-        persona: string,
-      ): Effect.Effect<Option.Option<LocalPersonaContext>, LocalRuntimeError> =>
-        Effect.gen(function* () {
-          const filePath = path.join(
-            root,
-            "state/postgres",
-            `${persona}-context.json`,
-          );
-          const raw = yield* readFileIfExists(fs, filePath);
-          if (Option.isNone(raw)) return Option.none<LocalPersonaContext>();
-          const parsed = yield* decodeJsonText(
-            LocalPersonaContextSchema,
-            raw.value,
-            `${persona}-context.json`,
-          );
-          return Option.some(parsed);
-        });
-
-      const writePersonaContext = (
-        root: string,
-        persona: string,
-        context: LocalPersonaContext,
-      ): Effect.Effect<void, LocalRuntimeError> =>
-        Effect.gen(function* () {
-          const dir = path.join(root, "state/postgres");
-          yield* fs.makeDirectory(dir, { recursive: true, mode: 0o700 }).pipe(
-            Effect.mapError(
-              (error) =>
-                new LocalRuntimeError({
-                  code: "FS_MKDIR_FAILED",
-                  message: `Failed to create ${dir}: ${error.message}`,
-                }),
-            ),
-          );
-          const encoded = yield* encodeJsonText(
-            LocalPersonaContextSchema,
-            context,
-            `${persona}-context.json`,
-            2,
-          );
-          yield* atomicWriteText(
-            fs,
-            path.join(dir, `${persona}-context.json`),
-            `${encoded}\n`,
-          );
-        });
-
-      const readStatusSnapshot = (
-        root: string,
-        persona = "owner",
-      ): Effect.Effect<
-        RuntimeStatusSnapshot,
-        WorktreeOwnershipError | LocalRuntimeError
-      > =>
-        Effect.gen(function* () {
-          const execution = yield* readExecutionConfiguration(root);
-          const worktreeOpt = yield* readWorktreeContext(root);
-          const runtimeOpt = yield* readActiveRuntime(root);
-          const personaOpt = yield* readPersonaContext(root, persona);
-          const worktreePostgresOpt = yield* readWorktreePostgres(root).pipe(
-            Effect.catch(() => Effect.succeed(Option.none<WorktreePostgres>())),
-          );
-
-          const worktree = Option.getOrUndefined(worktreeOpt);
-          const runtime = Option.getOrUndefined(runtimeOpt);
-          const personaContext = Option.getOrUndefined(personaOpt);
-          const worktreePostgres = Option.getOrUndefined(worktreePostgresOpt);
-
-          const apiUrl =
-            runtime?.apiUrl ??
-            runtime?.api ??
-            (worktree ? `http://127.0.0.1:${worktree.ports.api}` : null);
-          const webUrl =
-            runtime?.webUrl ??
-            runtime?.web ??
-            (worktree ? `http://localhost:${worktree.ports.web}` : null);
-          const devtoolsMcpPort =
-            runtime?.devtoolsMcpPort ?? worktree?.ports.devtoolsMcp ?? null;
-          const devtoolsMcpUrl =
-            runtime?.devtoolsMcpUrl ??
-            (devtoolsMcpPort !== null
-              ? devtoolsMcpUrlForPort(devtoolsMcpPort)
-              : null);
-          const postgresSchema =
-            runtime?.dbSchema ??
-            worktreePostgres?.schema ??
-            worktree?.schema ??
-            null;
-          const postgresUrls = runtime?.postgresUrls
-            ? redactDatabaseUrls(runtime.postgresUrls)
-            : worktreePostgres?.urls
-              ? redactDatabaseUrls(worktreePostgres.urls)
-              : null;
-          const worktreeId = runtime?.worktreeId ?? worktree?.id ?? null;
-
-          return {
-            mode: "local" as const,
-            root,
-            state: path.join(root, "state"),
-            worktreeId,
-            postgresSchema,
-            dbSchema: postgresSchema,
-            postgresUrls,
-            apiUrl,
-            webUrl,
-            devtoolsMcpPort,
-            devtoolsMcpUrl,
-            workers: runtime?.workers ?? [],
-            runtime: runtime ?? null,
-            worktree: worktree ? publicWorktreeContext(worktree) : null,
-            persona,
-            organization: personaContext?.tenantId ?? null,
-            workspace: personaContext?.workspaceId ?? null,
-            seeded: Boolean(personaContext?.tenantId),
-            temporal: execution.temporal,
-          };
-        });
+        atomicWriteJson(
+          fs,
+          path.join(root, "state"),
+          "worktree.json",
+          WorktreeContextSchema,
+          context,
+        );
 
       return {
         repositoryRoot,
@@ -924,37 +534,31 @@ export class WorktreeState extends Context.Service<
         assertWorktreeAvailable,
         readWorktreeContext,
         writeWorktreeContext,
-        readWorktreePostgres,
-        readPersonaContext,
-        writePersonaContext,
-        readStatusSnapshot,
       };
     }),
   );
 }
 
-const WorktreeStateNodeLayer = WorktreeState.Live.pipe(
-  Layer.provide(NodeServices.layer),
+const nodeRuntime = ManagedRuntime.make(
+  WorktreeState.Live.pipe(Layer.provideMerge(NodeServices.layer)),
 );
+const runState = <A, E>(
+  use: (state: WorktreeStateService) => Effect.Effect<A, E>,
+): Promise<A> => nodeRuntime.runPromise(WorktreeState.use(use));
 
-/** Convenience bridge for worktree lifecycle scripts that expect Promise returns. */
-export const activeRuntime = async (
-  root: string,
-): Promise<DevelopmentRuntime | undefined> =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const state = yield* WorktreeState;
-      const runtime = yield* state.readActiveRuntime(root);
-      return Option.getOrUndefined(runtime);
-    }).pipe(Effect.provide(WorktreeStateNodeLayer)),
+// Promise versions for scripts, usable without loading this package's index.
+export const repositoryIdentity = (root: string) =>
+  runState((state) => state.repositoryIdentity(root));
+
+export const activeRuntime = (root: string) =>
+  runState((state) =>
+    state.readActiveRuntime(root).pipe(Effect.map(Option.getOrUndefined)),
   );
 
-/** Convenience bridge for worktree lifecycle scripts that expect Promise returns. */
-export const availablePortPromise = async (
-  preferred: number,
-): Promise<number> =>
-  Effect.runPromise(
-    availablePort(preferred).pipe(
-      Effect.mapError((error) => causeMessage(error)),
-    ),
+export const readWorktreeContext = (root: string) =>
+  runState((state) =>
+    state.readWorktreeContext(root).pipe(Effect.map(Option.getOrUndefined)),
   );
+
+export const assertWorktreeAvailable = (root: string) =>
+  runState((state) => state.assertWorktreeAvailable(root));
