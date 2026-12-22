@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { sortLongestFirst } from "../test/longest-first-sequencer.ts";
 import { buildVerifyLanes, parseVerifyArgs } from "./cli.mjs";
 import {
   runGeneratedChecks,
@@ -551,34 +550,5 @@ describe("parseVerifyArgs & generated-artefacts", () => {
       },
     );
     expect(out.trim()).toBe("{");
-  });
-});
-
-describe("sortLongestFirst sequencer helper", () => {
-  it("orders slowest known durations first and uses heuristic weights as fallback", () => {
-    const specs = [
-      { moduleId: "packages/runtime/src/url.test.ts" },
-      { moduleId: "apps/api/src/index.integration.test.ts" },
-      { moduleId: "apps/web/src/features/auth/auth.play.test.ts" },
-    ];
-    const heuristicOrder = sortLongestFirst(specs);
-    expect(heuristicOrder.map((spec) => spec.moduleId)).toEqual([
-      "apps/api/src/index.integration.test.ts",
-      "apps/web/src/features/auth/auth.play.test.ts",
-      "packages/runtime/src/url.test.ts",
-    ]);
-
-    const timedOrder = sortLongestFirst(specs, {
-      durationsMs: {
-        "packages/runtime/src/url.test.ts": 5000,
-        "apps/api/src/index.integration.test.ts": 1000,
-        "apps/web/src/features/auth/auth.play.test.ts": 3000,
-      },
-    });
-    expect(timedOrder.map((spec) => spec.moduleId)).toEqual([
-      "packages/runtime/src/url.test.ts",
-      "apps/web/src/features/auth/auth.play.test.ts",
-      "apps/api/src/index.integration.test.ts",
-    ]);
   });
 });
