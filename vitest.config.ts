@@ -68,7 +68,7 @@ export default defineConfig(async () => {
 
   let workerCleanup: (() => Promise<void>) | undefined;
 
-  if (shouldInclude("worker")) {
+  if (shouldInclude("worker") || shouldInclude("observability")) {
     const { provisionIsolatedTestDatabases } = await import(
       "./scripts/test-postgres"
     );
@@ -88,18 +88,25 @@ export default defineConfig(async () => {
       await provisioned.dispose();
     };
 
-    projects.push({
-      test: {
-        name: "worker",
-        environment: "node",
-        include: ["apps/worker/src/**/*.native.test.ts"],
-        setupFiles: ["./scripts/test-setup.ts"],
-        env: envVars,
-        fileParallelism: false,
-        testTimeout: 60_000,
-        hookTimeout: 60_000,
-      },
-    });
+    for (const [name, include] of Object.entries({
+      worker: ["apps/worker/src/**/*.native.test.ts"],
+      // Needs the telemetry stack that `pnpm test:observability` starts.
+      observability: ["apps/{api,worker}/src/**/*.observability.test.ts"],
+    })) {
+      if (!shouldInclude(name)) continue;
+      projects.push({
+        test: {
+          name,
+          environment: "node",
+          include,
+          setupFiles: ["./scripts/test-setup.ts"],
+          env: envVars,
+          fileParallelism: false,
+          testTimeout: 60_000,
+          hookTimeout: 60_000,
+        },
+      });
+    }
   }
 
   if (shouldInclude("hermetic")) {

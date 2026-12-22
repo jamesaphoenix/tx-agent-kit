@@ -27,6 +27,8 @@
     "test:integration": "vitest run --config vitest.integration.config.ts --configLoader runner",
     "test:hermetic": "vitest run --project hermetic",
     "test:worker": "vitest run --project worker",
+    "test:observability": "tsx scripts/test-observability.ts",
+    "test:worktree": "node --import tsx --test --test-concurrency=1 scripts/worktree/*.build.test.ts",
     "test:browser": "node --import tsx --test apps/web/src/app.browser.test.ts",
     "cli": "tsx apps/cli/src/index.ts",
     "setup": "tsx scripts/setup.ts",
