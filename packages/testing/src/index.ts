@@ -20,9 +20,9 @@ const BASE_EPOCH_MS = Date.UTC(2026, 0, 1, 0, 0, 0);
 
 let factorySequence = 0;
 
-/** Resets the deterministic test factory sequence counter to zero. */
-export function resetFactorySequence(): void {
-  factorySequence = 0;
+/** Restarts the sequence behind every factory's ids and unique values. */
+export function resetFactorySequence(start = 0): void {
+  factorySequence = start;
 }
 
 /** Returns the next deterministic sequence integer (1-based). */
