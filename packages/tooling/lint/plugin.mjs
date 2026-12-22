@@ -1,5 +1,6 @@
 // @ts-check
 import apiSurface from "./rules/api-surface.mjs";
+import declaredImports from "./rules/declared-imports.mjs";
 import domainLayout from "./rules/domain-layout.mjs";
 import domainSchema from "./rules/domain-schema.mjs";
 import effectCore from "./rules/effect-core.mjs";
@@ -24,6 +25,7 @@ export default {
   meta: { name: "agent-kit" },
   rules: {
     "api-surface": apiSurface,
+    "declared-imports": declaredImports,
     "domain-layout": domainLayout,
     "domain-schema": domainSchema,
     "effect-core": effectCore,

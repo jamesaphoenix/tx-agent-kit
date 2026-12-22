@@ -19,6 +19,7 @@
     "agent-kit/api-surface": "error",
     "agent-kit/no-per-request-router-build": "error",
     "agent-kit/workspace-escape": "error",
+    "agent-kit/declared-imports": "error",
     "agent-kit/enforce-drizzle-list-query": "error",
     "agent-kit/no-raw-db-outside-domains": "error",
     "agent-kit/no-raw-sql": [
