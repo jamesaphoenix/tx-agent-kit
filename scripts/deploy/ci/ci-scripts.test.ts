@@ -1126,6 +1126,7 @@ describe("compute-image-inputs (image-inputs-v2)", () => {
     { mode: "100644", type: "blob", sha: "web1", path: "apps/web/src/main.ts" },
     { mode: "100644", type: "blob", sha: "wrk1", path: "apps/worker/src/index.ts" },
     { mode: "100644", type: "blob", sha: "cli1", path: "apps/cli/src/index.ts" },
+    { mode: "100644", type: "blob", sha: "wt1", path: "scripts/worktree/create.ts" },
   ];
 
   it("resolves transitive workspace packages per target and ignores docs/tests/unrelated packages", () => {
@@ -1159,6 +1160,7 @@ describe("compute-image-inputs (image-inputs-v2)", () => {
     expect(baseline.files).not.toContain("packages/runtime/src/index.test.ts");
     expect(baseline.files).not.toContain("apps/worker/src/index.ts");
     expect(baseline.files).not.toContain("apps/cli/src/index.ts");
+    expect(baseline.files).not.toContain("scripts/worktree/create.ts");
 
     // Docs, tests, worker, and CLI edits must NOT invalidate the API image hash.
     const unchangedApi = computeImageInputsFromTree({
