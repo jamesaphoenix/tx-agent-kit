@@ -413,16 +413,14 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
               { jobId: id },
               yield* attempt(() => nativeResumeEventId(id, reference, tenantId)),
             );
+            const now = Date.now();
+            // The event is written before the update, under the same condition, so it exists
+            // only if this call moves the job out of awaiting_approval.
             yield* attempt(() =>
               tenant.batch([
                 tenant
                   .prepare(
-                    "UPDATE native_jobs SET status='ready' WHERE tenant_id=? AND id=? AND status='awaiting_approval' AND deadline_at>?",
-                  )
-                  .bind(tenantId, id, Date.now()),
-                tenant
-                  .prepare(
-                    "INSERT INTO domain_events(id,tenant_id,type,payload,created_at,trace_context) SELECT ?,tenant_id,?,?,?,? FROM native_jobs WHERE tenant_id=? AND id=? AND status='ready' AND billing_mode='metered' ON CONFLICT DO NOTHING",
+                    "INSERT INTO domain_events(id,tenant_id,type,payload,created_at,trace_context) SELECT ?,tenant_id,?,?,?,? FROM native_jobs WHERE tenant_id=? AND id=? AND status='awaiting_approval' AND deadline_at>? ON CONFLICT DO NOTHING",
                   )
                   .bind(
                     event.id,
@@ -434,7 +432,13 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
                       : null,
                     tenantId,
                     id,
+                    now,
                   ),
+                tenant
+                  .prepare(
+                    "UPDATE native_jobs SET status='ready' WHERE tenant_id=? AND id=? AND status='awaiting_approval' AND deadline_at>?",
+                  )
+                  .bind(tenantId, id, now),
               ]),
             );
             return yield* get(id);

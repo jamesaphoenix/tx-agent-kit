@@ -121,6 +121,8 @@ export class Campaigns extends Context.Service<Campaigns>()(
                 ),
             );
             const row = yield* required(rows[0], "Campaign not found.");
+            if (row.cancelledAt !== null)
+              return yield* failure("conflict", "Campaign is cancelled.");
             const step = yield* required(
               row.steps[0],
               "Campaign has no steps.",
@@ -141,6 +143,7 @@ export class Campaigns extends Context.Service<Campaigns>()(
                   and(
                     eq(campaigns.tenantId, tenantId),
                     eq(campaigns.trigger, trigger),
+                    isNull(campaigns.cancelledAt),
                   ),
                 )
                 .limit(20),
@@ -194,18 +197,33 @@ export class Campaigns extends Context.Service<Campaigns>()(
             }
             return enrolled;
           }),
-        cancel: (id: string) =>
-          attempt(() =>
-            db
-              .update(enrollments)
-              .set({ completedAt: Date.now() })
-              .where(
-                and(
-                  eq(enrollments.tenantId, tenantId),
-                  eq(enrollments.campaignId, id),
+        cancel: (id: string) => {
+          const now = Date.now();
+          return attempt(() =>
+            db.batch([
+              db
+                .update(campaigns)
+                .set({ cancelledAt: now })
+                .where(
+                  and(
+                    eq(campaigns.tenantId, tenantId),
+                    eq(campaigns.id, id),
+                    isNull(campaigns.cancelledAt),
+                  ),
                 ),
-              ),
-          ).pipe(Effect.as({ ok: true })),
+              db
+                .update(enrollments)
+                .set({ completedAt: now })
+                .where(
+                  and(
+                    eq(enrollments.tenantId, tenantId),
+                    eq(enrollments.campaignId, id),
+                    isNull(enrollments.completedAt),
+                  ),
+                ),
+            ]),
+          ).pipe(Effect.as({ ok: true }));
+        },
       };
     }),
   },

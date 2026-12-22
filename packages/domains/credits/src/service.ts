@@ -7,6 +7,7 @@ import {
   authDatabaseProvider,
   failure,
   required,
+  type DomainError,
 } from "@tx-agent-kit/runtime";
 import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
 import {
@@ -109,6 +110,19 @@ const UsageRecordTableQuery = defineTableListQuery(usageRecords, {
     createdAt: { column: usageRecords.createdAt, filter: Filter.number() },
   },
 });
+// Only these trigger aborts are business conflicts. Anything else (a dropped
+// connection, a timeout) is transient, so callers must retry rather than give up.
+const creditTriggerAborts = [
+  "insufficient credits",
+  "account frozen",
+  "spend cap exceeded",
+  "reservation requires ledger debit",
+];
+const batchFailure = (conflictMessage: string) => (error: DomainError) =>
+  creditTriggerAborts.some((reason) => error.message.includes(reason))
+    ? failure("conflict", conflictMessage)
+    : failure("unavailable", "Credit ledger is unavailable; retry");
+
 export class Credits extends Context.Service<Credits>()(
   "@tx-agent-kit/credits/service/Credits",
   {
@@ -248,11 +262,8 @@ export class Credits extends Context.Service<Credits>()(
               .bind(cost === null ? "released" : "committed", id, tenantId),
           );
           yield* attempt(() => tenant.batch(statements)).pipe(
-            Effect.mapError(() =>
-              failure(
-                "conflict",
-                "Credit settlement violates balance, cap or state",
-              ),
+            Effect.mapError(
+              batchFailure("Credit settlement violates balance, cap or state"),
             ),
           );
           // Read back the final state to reject a racing incompatible finalization.
@@ -340,11 +351,8 @@ export class Credits extends Context.Service<Credits>()(
             );
           }
           yield* attempt(() => tenant.batch(statements)).pipe(
-            Effect.mapError(() =>
-              failure(
-                "conflict",
-                "Insufficient credits, frozen account, spend cap or duplicate reservation",
-              ),
+            Effect.mapError(
+              batchFailure("Insufficient credits, frozen account or spend cap"),
             ),
           );
           const row = yield* getReservation(id);

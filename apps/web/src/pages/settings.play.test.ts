@@ -273,4 +273,59 @@ describe("Settings routes and mutations", () => {
       }).pipe(env.provide);
     }),
   );
+
+  it.effect(
+    "an admin who demotes themselves loses admin controls straight away",
+    () =>
+      Effect.gen(function* () {
+        const env = makeWebTestEnv({
+          url: "/settings/members",
+          edge: {
+            organizations: [{ id: "org-1", name: "Acme Corp", role: "admin" }],
+            permissions: { admin: true, owner: false },
+            members: [
+              {
+                id: "mem-1",
+                organizationId: "org-1",
+                userId: "user-1",
+                role: "admin",
+                createdAt: "2026-10-01T10:00:00.000Z",
+                name: "Alex Owner",
+                email: "owner@example.test",
+              },
+            ],
+          },
+          // The server applies the demotion to the caller's own permissions.
+          customResponder: (request) => {
+            if (
+              request.method === "PATCH" &&
+              request.pathname === "/api/organizations/org-1/members/mem-1"
+            ) {
+              env.state.permissions = { admin: false, owner: false };
+              env.state.organizations = [
+                { id: "org-1", name: "Acme Corp", role: "member" },
+              ];
+            }
+            return new Response(null, { status: 418 });
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          const ownRole = HtmlLocator.role("combobox", {
+            name: "Role for owner@example.test",
+          });
+          yield* play.expect(ownRole).toExist();
+
+          yield* play.change(ownRole, "member");
+          yield* play.expect(Locator.text("Member role updated.")).toExist();
+          expect(env.state.members[0]?.role).toBe("member");
+
+          yield* play.expect(ownRole).toBeAbsent();
+          yield* play
+            .expect(HtmlLocator.role("button", { name: "Invite member" }))
+            .toBeAbsent();
+        }).pipe(env.provide);
+      }),
+  );
 });

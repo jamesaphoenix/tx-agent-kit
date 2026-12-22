@@ -46,6 +46,16 @@ it("holds uncertain provider calls for reconciliation instead of refunding or re
  await execute(tenant,Metering.use(s=>s.close(job)));
  expect((await execute(tenant,Credits.use(s=>s.account()))).balance).toBe(95);
 });
+it("keeps a budget active when an already-recorded action is reported uncertain",async()=>{
+ // A client whose record response was lost marks the call uncertain on retry. Nothing is
+ // left to reconcile, so the budget must not move to reconciliation, where reconcile refuses
+ // the recorded action and nothing ever reactivates it.
+ const tenant=crypto.randomUUID(),job=crypto.randomUUID();await execute(tenant,Credits.use(s=>s.grant("seed",100)));await execute(tenant,Metering.use(s=>s.open(job,20,policy,Date.now()+60000)));
+ await execute(tenant,Metering.use(s=>s.allocate(job,"done","model",5)));const claim=await execute(tenant,Metering.use(s=>s.claim(job,"done")));
+ await execute(tenant,Metering.use(s=>s.record(job,"done",claim.claimToken,{credits:5,providerReference:"call-done",providerCostUsd:"0.05",result:{ok:true}})));
+ await execute(tenant,Metering.use(s=>s.uncertain(job,"done")));
+ expect((await execute(tenant,Metering.use(s=>s.get(job)))).status).toBe("active");
+});
 it("applies markup once to exact aggregate provider cost and rounds only at job settlement",async()=>{
  const tenant=crypto.randomUUID(),job=crypto.randomUUID();const pricing={id:"fractional",creditsPerUsd:"1000",markupBasisPoints:12000};
  await execute(tenant,Credits.use(s=>s.grant("seed",100)));await execute(tenant,Metering.use(s=>s.open(job,20,pricing,Date.now()+60000)));

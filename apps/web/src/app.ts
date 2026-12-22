@@ -1,5 +1,6 @@
 import { project } from "@tx-agent-kit/config";
-import { Cause, Effect, Schema, Stream } from "effect";
+import { Cause, Effect, Option, Schema, Stream } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import {
   Command,
   Component,
@@ -11,13 +12,19 @@ import {
 } from "effect/ui";
 import { Html, HtmlHead } from "effect/ui/html";
 import { PageShell } from "@/components/app/page-shell";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toaster, ToastProvider } from "@/components/ui/sonner";
 import { setActiveTenantId } from "@/lib/edge-client";
 import { formatErrorMessage } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
-import { AlertCircleIcon } from "@/lib/icons";
+import { AlertCircleIcon, RefreshCcwIcon } from "@/lib/icons";
 import { getNavItems, navItemToRoute } from "@/lib/nav-registry";
 import {
   captureProductPageview,
@@ -61,6 +68,7 @@ import {
   OrganizationsQuery,
   PermissionsQuery,
   SessionQuery,
+  SetActiveOrganizationCommand,
   SignOutCommand,
   WorkspacesQuery,
 } from "@/queries";
@@ -698,6 +706,7 @@ const AuthenticatedApp = Html.component({
     userName: Schema.String,
     userEmail: Schema.String,
     sessionId: Schema.String,
+    activeOrganizationId: Schema.NullOr(Schema.String),
     modules: Schema.Array(Schema.String),
     theme: Schema.Literals(["light", "dark"]),
   }),
@@ -718,7 +727,7 @@ const AuthenticatedApp = Html.component({
   },
 }).make({
   init: ($) => ({
-    selectedOrgId: routeOrgId($.props.route),
+    selectedOrgId: routeOrgId($.props.route) ?? $.props.activeOrganizationId,
   }),
   subscriptions: ({ props }) => [
     Router.subscription(AppRoute, props.route, (route) =>
@@ -729,25 +738,41 @@ const AuthenticatedApp = Html.component({
   ],
   update: ($, message) =>
     AuthAppMessage.match(message, {
-      SelectedOrganization: ({ orgId }) =>
-        $.props.route._tag === "Dashboard"
-          ? $.evolve({ selectedOrgId: orgId }).run(
+      SelectedOrganization: ({ orgId }) => {
+        // The session remembers the choice, so a reload or a new tab opens
+        // any tenant page in this organization. If saving it fails, the
+        // switch still applies to this tab.
+        const remember = SetActiveOrganizationCommand.make({
+          organizationId: orgId,
+        }).pipe(
+          Command.match({
+            onSuccess: () => Component.noop,
+            onFailure: () => Component.noop,
+          }),
+        );
+        const selected = $.evolve({ selectedOrgId: orgId });
+        const route = $.props.route;
+        return route._tag === "Dashboard"
+          ? selected.run(
+              remember,
               AppNavigation.Dashboard.replace({ search: { org: orgId } }).pipe(
                 Command.asNoop,
               ),
             )
-          : $.props.route._tag === "Billing"
-            ? $.evolve({ selectedOrgId: orgId }).run(
+          : route._tag === "Billing"
+            ? selected.run(
+                remember,
                 AppNavigation.Billing.replace({
                   search: {
-                    ...($.props.route.search.tab !== undefined
-                      ? { tab: $.props.route.search.tab }
+                    ...(route.search.tab !== undefined
+                      ? { tab: route.search.tab }
                       : {}),
                     org: orgId,
                   },
                 }).pipe(Command.asNoop),
               )
-            : $.evolve({ selectedOrgId: orgId }),
+            : selected.run(remember);
+      },
       SyncedRouteOrg: ({ orgId }) =>
         orgId !== null ? $.evolve({ selectedOrgId: orgId }) : $.model,
       ToggledTheme: () => $.emit(AuthAppEvents.ToggledTheme()),
@@ -832,6 +857,7 @@ const AppMessage = UiSchema.TaggedEnum({
   RequestedSignOut: {},
   SignedOut: {},
   SessionUnauthenticated: {},
+  RetriedSession: {},
 });
 
 const ClearTenantCommand = Command.make("app/ClearTenant", {}, () =>
@@ -859,6 +885,10 @@ function currentBrowserPathname(): string {
     : "/";
 }
 
+const RefreshSessionCommand = Command.make("app/RefreshSession", {}, () =>
+  SessionQuery.invalidate().pipe(Effect.as(Component.noop)),
+);
+
 export const App = Html.component({
   name: "App",
   props: Schema.Struct({ route: AppRoute }),
@@ -873,8 +903,7 @@ export const App = Html.component({
       query: SessionQuery,
       args: ({ model }) => (isPublicRoute(model.route) ? undefined : {}),
       onChange: (result) =>
-        (result._tag === "Success" && !result.waiting && result.value === null) ||
-        (result._tag === "Failure" && !result.waiting)
+        result._tag === "Success" && !result.waiting && result.value === null
           ? AppMessage.SessionUnauthenticated()
           : undefined,
     },
@@ -942,10 +971,9 @@ export const App = Html.component({
         const sessionResult = $.queries.session;
         if (
           sessionResult &&
-          ((sessionResult._tag === "Success" &&
-            !sessionResult.waiting &&
-            sessionResult.value === null) ||
-            (sessionResult._tag === "Failure" && !sessionResult.waiting))
+          sessionResult._tag === "Success" &&
+          !sessionResult.waiting &&
+          sessionResult.value === null
         ) {
           const returnTo = routePathForReturnTo(route);
           return next.run(
@@ -985,6 +1013,7 @@ export const App = Html.component({
           ),
         );
       },
+      RetriedSession: () => $.run(RefreshSessionCommand.make({})),
     }),
   view: (h, model) => {
     const route = model.route;
@@ -1089,7 +1118,35 @@ export const App = Html.component({
                 Skeleton(h, { class: "h-48 w-full rounded-xl" }),
               );
           }
-          if (sessionResult._tag === "Failure" || sessionResult.value === null) {
+          // A failed refetch keeps its previous success, so a signed-in user
+          // stays on their page through a transient session error.
+          const knownSession = AsyncResult.value(sessionResult);
+          if (Option.isNone(knownSession)) {
+            const error = AsyncResult.isFailure(sessionResult)
+              ? Cause.findErrorOption(sessionResult.cause)
+              : Option.none();
+            return h.main.class("mx-auto max-w-lg p-8").children(
+              Alert(h, { variant: "destructive" }).children(
+                Icon(h, AlertCircleIcon),
+                AlertTitle(h).children("Unable to check your session"),
+                AlertDescription(h).children(
+                  Option.match(error, {
+                    onNone: () => "Could not reach the sign-in service.",
+                    onSome: formatErrorMessage,
+                  }),
+                ),
+                AlertAction(h).children(
+                  Button(h, {
+                    variant: "outline",
+                    size: "xs",
+                    onPress: AppMessage.RetriedSession(),
+                  }).children(Icon(h, RefreshCcwIcon, { class: "size-3" }), "Retry"),
+                ),
+              ),
+            );
+          }
+          const session = knownSession.value;
+          if (session === null) {
             const returnTo = routePathForReturnTo(route);
             return h.main
               .class("mx-auto max-w-md space-y-4 px-6 py-16 text-center")
@@ -1103,7 +1160,6 @@ export const App = Html.component({
                   .children("Continue to sign in"),
               );
           }
-          const session = sessionResult.value;
           const modules =
             h.queries.modules && h.queries.modules._tag === "Success"
               ? [...h.queries.modules.value]
@@ -1115,6 +1171,7 @@ export const App = Html.component({
               userName: session.user.name,
               userEmail: session.user.email,
               sessionId: session.session.id,
+              activeOrganizationId: session.session.activeOrganizationId,
               modules,
               theme: model.theme,
             },

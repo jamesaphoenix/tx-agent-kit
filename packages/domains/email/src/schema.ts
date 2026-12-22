@@ -51,6 +51,7 @@ export const campaigns = table(
       .$type<{ delayMs: number; subject: string; body: string }[]>()
       .notNull(),
     createdAt: integer("created_at").notNull(),
+    cancelledAt: integer("cancelled_at"),
   },
   (t) => [index("campaign_tenant_trigger_idx").on(t.tenantId, t.trigger)],
 );

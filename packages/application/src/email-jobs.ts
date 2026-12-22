@@ -54,6 +54,7 @@ export const sendPendingEmails = (
       }>(),
     );
     let sent = 0;
+    let skipped = 0;
     for (const email of results) {
       const preference = yield* attempt(() =>
         database
@@ -94,8 +95,6 @@ export const sendPendingEmails = (
         sent++;
         continue;
       }
-      if (!env.RESEND_API_KEY || !env.EMAIL_FROM)
-        return yield* failure("invalid", "Resend is not configured");
       // Resend only retains idempotency keys for 24h. Transition expired rows out of pending so they cannot starve the shard.
       if (Date.now() - email.created_at > EMAIL_IDEMPOTENCY_WINDOW_MS) {
         yield* attempt(() =>
@@ -113,6 +112,10 @@ export const sendPendingEmails = (
             tenantId: email.tenant_id,
           },
         );
+        continue;
+      }
+      if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+        skipped++;
         continue;
       }
       const optOut =
@@ -219,7 +222,12 @@ export const sendPendingEmails = (
       );
       sent++;
     }
-    return { sent };
+    if (skipped > 0)
+      yield* Effect.logWarning(
+        "Email delivery is not configured; pending sends are held",
+        { skipped },
+      );
+    return { sent, skipped };
   });
 /** Lifecycle nudges to one person stay at least this far apart, across campaigns. */
 const LIFECYCLE_GAP_MS = 24 * 60 * 60 * 1000;
@@ -337,7 +345,7 @@ const advanceEnrollment = (
       database.batch([
         database
           .prepare(
-            "INSERT INTO email_sends (id, tenant_id, recipient, subject, body, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT DO NOTHING",
+            "INSERT INTO email_sends (id, tenant_id, recipient, subject, body, status, created_at) SELECT ?, ?, ?, ?, ?, 'pending', ? WHERE EXISTS (SELECT 1 FROM email_enrollments WHERE id = ? AND tenant_id = ? AND step = ? AND completed_at IS NULL) ON CONFLICT DO NOTHING",
           )
           .bind(
             `${row.id}:${row.step}`,
@@ -346,10 +354,13 @@ const advanceEnrollment = (
             step.subject,
             step.body,
             now,
+            row.id,
+            row.tenant_id,
+            row.step,
           ),
         database
           .prepare(
-            "UPDATE email_enrollments SET step = ?, next_step_at = ?, completed_at = ? WHERE id = ? AND tenant_id = ? AND step = ?",
+            "UPDATE email_enrollments SET step = ?, next_step_at = ?, completed_at = ? WHERE id = ? AND tenant_id = ? AND step = ? AND completed_at IS NULL",
           )
           .bind(
             row.step + 1,
@@ -370,7 +381,7 @@ export const sweepCampaigns = (database: DatabaseBinding, env: EdgeEnv) =>
     const { results } = yield* attempt(() =>
       database
         .prepare(
-          "SELECT e.id, e.tenant_id, e.campaign_id, e.recipient, e.step, c.steps FROM email_enrollments e LEFT JOIN email_campaigns c ON c.id = e.campaign_id AND c.tenant_id = e.tenant_id WHERE e.completed_at IS NULL AND e.next_step_at <= ? ORDER BY e.next_step_at, e.id LIMIT 50",
+          "SELECT e.id, e.tenant_id, e.campaign_id, e.recipient, e.step, c.steps FROM email_enrollments e LEFT JOIN email_campaigns c ON c.id = e.campaign_id AND c.tenant_id = e.tenant_id WHERE e.completed_at IS NULL AND c.cancelled_at IS NULL AND e.next_step_at <= ? ORDER BY e.next_step_at, e.id LIMIT 50",
         )
         .bind(now)
         .all<DueEnrollment>(),

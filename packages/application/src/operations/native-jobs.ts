@@ -15,15 +15,15 @@ import {
   EventDeliveryListQuery,
   EventDeliveryPublicSchema,
 } from "@tx-agent-kit/outbox/api";
-import {
-  attempt,
-  failure,
-  nativeEventId,
-  nativeResumeEventId,
-} from "@tx-agent-kit/runtime";
+import { attempt, failure, nativeEventId } from "@tx-agent-kit/runtime";
 import { Effect, Layer, Schema } from "effect";
 import { inTenant, withTenantLayer } from "../context";
 import { NativeTenantServices, meteringLayer } from "../layers";
+import {
+  approveNativeBudget,
+  reconcileNativeUsage,
+  rejectNativeBudget,
+} from "../metered-jobs";
 import { loadNativeDispatchScoped, pushNativeEvent } from "../native-jobs";
 import { op } from "../operation";
 import { pricingPolicy } from "../pricing";
@@ -84,26 +84,20 @@ export const nativeJobsOperations = [
     signedIn((c, i) =>
       withTenantLayer(c.env, i.tenantId, NativeTenantServices, (placement) =>
         Effect.gen(function* () {
-          const meteringService = yield* Metering;
-          const nativeJobs = yield* NativeJobs;
-          const budget = yield* meteringService.approve(
-            i.id,
-            i.requestId,
-            i.expectedRevision,
-            i.newBudgetCredits,
-            c.actor.userId,
-          );
-          const job = yield* nativeJobs.resume(i.id, i.requestId);
-          if (job.status === "ready") {
-            const eventId = yield* attempt(() =>
-              nativeResumeEventId(i.id, i.requestId, i.tenantId),
-            );
+          const { budget, resumeEventId } = yield* approveNativeBudget({
+            tenantId: i.tenantId,
+            jobId: i.id,
+            requestId: i.requestId,
+            expectedRevision: i.expectedRevision,
+            newBudgetCredits: i.newBudgetCredits,
+            actorId: c.actor.userId,
+          });
+          if (resumeEventId)
             yield* pushNativeEvent(c.env, {
               tenantId: i.tenantId,
               databaseId: placement.databaseId,
-              eventId,
+              eventId: resumeEventId,
             });
-          }
           return budget;
         }),
       )),
@@ -130,17 +124,11 @@ export const nativeJobsOperations = [
     BudgetRequestSchema,
     signedIn((c, i) =>
       withTenantLayer(c.env, i.tenantId, NativeTenantServices, () =>
-        Effect.gen(function* () {
-          const meteringService = yield* Metering;
-          const nativeJobs = yield* NativeJobs;
-          const request = yield* meteringService.reject(
-            i.id,
-            i.requestId,
-            i.expectedRevision,
-            c.actor.userId,
-          );
-          yield* nativeJobs.cancel(i.id);
-          return request;
+        rejectNativeBudget({
+          jobId: i.id,
+          requestId: i.requestId,
+          expectedRevision: i.expectedRevision,
+          actorId: c.actor.userId,
         }),
       )),
     {
@@ -168,30 +156,20 @@ export const nativeJobsOperations = [
     signedIn((c, i) =>
       withTenantLayer(c.env, i.tenantId, NativeTenantServices, (placement) =>
         Effect.gen(function* () {
-          const meteringService = yield* Metering;
-          const nativeJobs = yield* NativeJobs;
-          yield* meteringService.reconcile(
-            i.id,
-            i.actionId,
-            i.actualCredits,
-            i.evidence,
-            c.actor.userId,
-          );
-          const job = yield* nativeJobs.get(i.id);
-          if (["failed", "cancelled", "succeeded"].includes(job.status))
-            return yield* meteringService.close(i.id);
-          const budget = yield* meteringService.get(i.id);
-          if (budget.status === "active") {
-            yield* nativeJobs.resume(i.id, `reconcile:${i.actionId}`);
-            const eventId = yield* attempt(() =>
-              nativeResumeEventId(i.id, `reconcile:${i.actionId}`, i.tenantId),
-            );
+          const { budget, resumeEventId } = yield* reconcileNativeUsage({
+            tenantId: i.tenantId,
+            jobId: i.id,
+            actionId: i.actionId,
+            actualCredits: i.actualCredits,
+            evidence: i.evidence,
+            actorId: c.actor.userId,
+          });
+          if (resumeEventId)
             yield* pushNativeEvent(c.env, {
               tenantId: i.tenantId,
               databaseId: placement.databaseId,
-              eventId,
+              eventId: resumeEventId,
             });
-          }
           return budget;
         }),
       )),

@@ -1,4 +1,5 @@
-import { Context, Duration, Effect, FileSystem, Layer, Path } from "effect";
+import { Context, Duration, Effect, FileSystem, Layer, Path, Stream } from "effect";
+import type * as PlatformError from "effect/PlatformError";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { Scope } from "effect/Scope";
 import { lock, unlockSync } from "proper-lockfile";
@@ -20,6 +21,44 @@ export const resolveShutdownTimeoutMs = (): number => {
   return Number.isFinite(configured) && configured > 0
     ? configured
     : DEFAULT_SHUTDOWN_TIMEOUT_MS;
+};
+
+export interface CommandOutput {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/**
+ * Runs a command to completion and collects stdout, stderr and the exit code. Unlike
+ * `spawner.string`, which returns stdout whatever the exit code, callers can tell failure apart.
+ */
+export const commandOutput = (
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  command: ChildProcess.Command,
+): Effect.Effect<CommandOutput, PlatformError.PlatformError> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const handle = yield* spawner.spawn(command);
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [
+          Stream.mkString(Stream.decodeText(handle.stdout)),
+          Stream.mkString(Stream.decodeText(handle.stderr)),
+          handle.exitCode,
+        ],
+        { concurrency: "unbounded" },
+      );
+      return { exitCode: Number(exitCode), stdout, stderr };
+    }),
+  );
+
+/**
+ * NodeRuntime.runMain interrupts on SIGINT and SIGTERM only. A closed terminal sends SIGHUP,
+ * whose default action exits without running finalizers, so detached supervised process groups
+ * kept running. Call this before runMain to re-raise SIGHUP as SIGTERM.
+ */
+export const stopOnHangup = (): void => {
+  process.on("SIGHUP", () => process.kill(process.pid, "SIGTERM"));
 };
 
 export interface RunCommandOptions {
@@ -237,17 +276,24 @@ export class ProcessSupervisor extends Context.Service<
             extendEnv: true,
             stdin: "ignore",
           });
-          return yield* spawner.string(cmd).pipe(
-            Effect.map((out) => out.trim()),
+          const output = yield* commandOutput(spawner, cmd).pipe(
             Effect.mapError(
               (error) =>
                 new ProcessFailedError({
                   program,
-                  exitCode: 1,
-                  message: `${program} ${args.join(" ")} failed: ${error.message}`,
+                  exitCode: 127,
+                  message: `Failed to execute ${program}: ${error.message}`,
                 }),
             ),
           );
+          if (output.exitCode !== 0) {
+            return yield* new ProcessFailedError({
+              program,
+              exitCode: output.exitCode,
+              message: `${program} ${args.join(" ")} exited with code ${output.exitCode}: ${output.stderr.trim()}`,
+            });
+          }
+          return output.stdout.trim();
         });
 
       const spawnSupervised = (

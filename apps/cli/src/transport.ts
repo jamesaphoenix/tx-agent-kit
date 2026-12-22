@@ -175,8 +175,23 @@ export const writeCliProfile = (
           }),
       ),
     );
+    const file = profileFilePath(path, safeName);
+    // The create mode does not apply to a file that already exists: tighten it before the token
+    // is written, so a profile left at 0644 never holds a world-readable bearer token.
+    const exists = yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false));
+    if (exists) {
+      yield* fs.chmod(file, 0o600).pipe(
+        Effect.mapError(
+          (error) =>
+            new RemoteTransportError({
+              code: "FS_ERROR",
+              message: `Unable to restrict profile '${safeName}' permissions: ${error.message}`,
+            }),
+        ),
+      );
+    }
     yield* fs
-      .writeFileString(profileFilePath(path, safeName), `${encoded}\n`, {
+      .writeFileString(file, `${encoded}\n`, {
         mode: 0o600,
       })
       .pipe(

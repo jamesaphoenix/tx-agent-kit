@@ -32,18 +32,28 @@ type ChargeWithInvoice = Stripe.Charge & {
   readonly invoice?: string | { readonly id: string } | null;
 };
 
-// A card error's serialised cause carries the failed PaymentIntent; read only the fields used here.
-const decodeCardErrorCause = Schema.decodeUnknownOption(
-  Schema.Struct({
-    payment_intent: Schema.optionalKey(
-      Schema.Struct({
-        id: Schema.String,
-        status: Schema.String,
-        client_secret: Schema.NullOr(Schema.String),
-      }),
-    ),
-  }),
-);
+const StripeChargeFailure = Schema.Struct({
+  type: Schema.optional(Schema.String),
+  payment_intent: Schema.optional(
+    Schema.Struct({
+      id: Schema.String,
+      status: Schema.String,
+      client_secret: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
+});
+
+/** A Stripe failure that proves the card was not charged, or undefined when the outcome is unknown. */
+const cardFailure = (cause: JsonObject | undefined) => {
+  const decoded = Schema.decodeUnknownOption(StripeChargeFailure)(cause);
+  if (Option.isNone(decoded)) return undefined;
+  const status = decoded.value.payment_intent?.status;
+  return decoded.value.type === "StripeCardError" ||
+    status === "requires_payment_method" ||
+    status === "requires_action"
+    ? decoded.value
+    : undefined;
+};
 
 const isCreditKind = (kind: string | undefined) =>
   kind === "credits" || kind === "recharge";
@@ -540,9 +550,18 @@ export const rechargeSweep = (
               .pipe(
                 Effect.catch((error) =>
                   Effect.gen(function* () {
-                    const failedIntent = Option.getOrUndefined(
-                      decodeCardErrorCause(error.cause),
-                    )?.payment_intent;
+                    const declined = cardFailure(error.cause);
+                    if (!declined) {
+                      // The charge may have succeeded. Release the claim so a later
+                      // cycle retries; a recorded recharge raises the balance first.
+                      yield* billing.resetRechargeIdle(pref.tenantId);
+                      yield* Effect.logWarning(
+                        "Recharge charge outcome unknown; will retry",
+                        { tenantId: pref.tenantId, error: error.message },
+                      );
+                      return null;
+                    }
+                    const failedIntent = declined.payment_intent;
                     const requiresAction =
                       failedIntent?.status === "requires_action";
                     yield* billing.setRechargePending(pref.tenantId, {
@@ -551,7 +570,7 @@ export const rechargeSweep = (
                         ? failedIntent.id
                         : null,
                       clientSecret: requiresAction
-                        ? failedIntent.client_secret
+                        ? (failedIntent.client_secret ?? null)
                         : null,
                     });
                     yield* notify(

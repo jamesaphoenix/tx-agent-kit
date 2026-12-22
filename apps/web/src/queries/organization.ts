@@ -240,7 +240,9 @@ export class UpdateMemberRoleCommand extends UiHttpApi.CommandService<UpdateMemb
     client: EdgeClient,
     group: "members",
     endpoint: "updateMember",
-    invalidates: () => [MembersTag],
+    // The caller may have changed their own role, so their permissions and
+    // organization list role are stale too.
+    invalidates: () => [MembersTag, PermissionsTag, OrganizationsTag],
   },
 ) {}
 

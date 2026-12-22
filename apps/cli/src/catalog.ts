@@ -92,11 +92,41 @@ const STRING_ONLY_FIELDS = new Set([
   "trigger",
 ]);
 
+// Every identifier is a string, whatever it looks like: `--run-id 123` must not become 123.
+const isStringOnlyField = (field: string): boolean =>
+  STRING_ONLY_FIELDS.has(field) || /Ids?$/.test(field);
+
 const decodeJsonValueOption = Schema.decodeOption(
   Schema.fromJsonString(Schema.Json),
 );
 
-export const coerceCliFieldValue = (field: string, raw: string): JsonValue => {
+const decodeObjectSchema = Schema.decodeUnknownSync(
+  Schema.Struct({
+    properties: Schema.optionalKey(
+      Schema.Record(
+        Schema.String,
+        Schema.Struct({ type: Schema.optionalKey(Schema.Json) }),
+      ),
+    ),
+  }),
+);
+
+/** Input fields the operation declares as strings: their flag values are sent as typed text. */
+export const stringFieldNames = (operation: Operation): ReadonlySet<string> => {
+  const { properties = {} } = decodeObjectSchema(operationJsonSchemas(operation).input);
+  return new Set(
+    Object.entries(properties)
+      .filter(([, property]) => property.type === "string")
+      .map(([name]) => name),
+  );
+};
+
+export const coerceCliFieldValue = (
+  field: string,
+  raw: string,
+  stringFields?: ReadonlySet<string>,
+): JsonValue => {
+  if (stringFields?.has(field)) return raw;
   if (raw === "null") return null;
   if (raw === "true") return true;
   if (raw === "false") return false;
@@ -107,7 +137,7 @@ export const coerceCliFieldValue = (field: string, raw: string): JsonValue => {
     const parsed = decodeJsonValueOption(raw);
     if (Option.isSome(parsed)) return parsed.value;
   }
-  if (/^-?\d+$/.test(raw) && !STRING_ONLY_FIELDS.has(field)) {
+  if (/^-?\d+$/.test(raw) && !isStringOnlyField(field)) {
     return Number(raw);
   }
   return raw;

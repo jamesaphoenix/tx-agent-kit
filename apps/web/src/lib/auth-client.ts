@@ -103,6 +103,9 @@ export interface AuthClientShape {
     UiError
   >;
   readonly revokeSession: (token: string) => Effect.Effect<void, UiError>;
+  readonly setActiveOrganization: (
+    organizationId: string,
+  ) => Effect.Effect<void, UiError>;
   readonly requestPasswordReset: (
     input: RequestPasswordResetInput,
   ) => Effect.Effect<void, UiError>;
@@ -369,6 +372,20 @@ export const AuthClientLive: Layer.Layer<AuthClient> = Layer.sync(
             result.error
               ? Effect.fail(
                   authFailure(result.error, "Unable to revoke session."),
+                )
+              : Effect.void,
+          ),
+        ),
+
+      setActiveOrganization: (organizationId) =>
+        runAuth(
+          () => client.organization.setActive({ organizationId }),
+          "Unable to switch organization.",
+        ).pipe(
+          Effect.flatMap((result) =>
+            result.error
+              ? Effect.fail(
+                  authFailure(result.error, "Unable to switch organization."),
                 )
               : Effect.void,
           ),

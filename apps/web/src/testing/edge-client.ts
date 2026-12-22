@@ -234,6 +234,7 @@ export interface EdgeTestState {
     trigger: string;
     steps: Array<{ delayMs: number; subject: string; body: string }>;
     createdAt: number;
+    cancelledAt: number | null;
   }>;
   automations: Array<{
     id: string;
@@ -1114,6 +1115,7 @@ export function EdgeClientTest(
           trigger: data.trigger,
           steps: [...data.steps],
           createdAt: now,
+          cancelledAt: null,
         };
         state.campaigns.unshift(created);
         return jsonResponse(created);
