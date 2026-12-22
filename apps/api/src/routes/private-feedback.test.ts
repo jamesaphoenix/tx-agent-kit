@@ -474,6 +474,55 @@ describe("Private Feedback API, Email Feedback routes, and Stripe cancellation c
     expect(badTriage.status).toBe(400);
   });
 
+  const token = "super-secret-feedback-hub-token";
+  const call = (path: string, init: { readonly method?: string; readonly body?: string } = {}) =>
+    createApiFetchHandler(makeEnv(makeSeedStore(), { FEEDBACK_API_TOKEN: token }))(
+      new Request(`http://127.0.0.1/v1/private/feedback/${path}`, {
+        ...init,
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      }),
+    );
+  const reviewed = { method: "PATCH", body: JSON.stringify({ status: "reviewed" }) };
+
+  it.each([
+    "summary?since=999d",
+    "summary?redactPii=yes",
+    "rankings?since=1y",
+    "items?source=twitter",
+    "items?status=open",
+    "items?sentiment=angry",
+    "items?limit=0",
+    "items?limit=201",
+    "items?limit=1.5",
+    "items?limit=ten",
+  ])("refuses %s, like the admin API", async (path) => {
+    expect((await call(path)).status).toBe(400);
+  });
+
+  it("refuses a search text or cursor that is too long", async () => {
+    expect((await call(`items?q=${"a".repeat(200)}`)).status).toBe(200);
+    expect((await call(`items?q=${"a".repeat(201)}`)).status).toBe(400);
+    expect((await call(`items?cursor=${"a".repeat(301)}`)).status).toBe(400);
+  });
+
+  it("treats an empty query value as not given", async () => {
+    const response = await call("items?source=&status=&since=&q=&limit=&cursor=&redactPii=");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ totalMatching: 2, nextCursor: null });
+  });
+
+  it("refuses a triage change it cannot read, a wrong method and an unknown path", async () => {
+    expect((await call("items/support_report/rep-1", reviewed)).status).toBe(200);
+    expect((await call("items/unknown_source/rep-1", reviewed)).status).toBe(400);
+    expect((await call("items/support_report/%E0%A4%A", reviewed)).status).toBe(400);
+    expect(
+      (await call("items/support_report/rep-1", { method: "PATCH", body: "{not-json" })).status,
+    ).toBe(400);
+    expect((await call("items/support_report/rep-1")).status).toBe(405);
+    expect((await call("rankings", { method: "POST" })).status).toBe(405);
+    expect((await call("nope")).status).toBe(404);
+  });
+
   it("handles public 1-click /v1/email/feedback GET and POST with signed tokens", async () => {
     const store = makeSeedStore();
     const env = makeEnv(store);

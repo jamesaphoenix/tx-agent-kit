@@ -1,4 +1,4 @@
-import { Schema, SchemaTransformation } from "effect";
+import { Schema } from "effect";
 import { defineListQuery, Filter } from "@tx-agent-kit/query";
 import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 
@@ -131,21 +131,6 @@ export const FeedbackContextValueSchema = Schema.Union([
   Schema.Null,
 ]);
 export type FeedbackContextValue = typeof FeedbackContextValueSchema.Type;
-
-export const QueryBooleanSchema = Schema.Literals(["true", "false"]).pipe(
-  Schema.decodeTo(
-    Schema.Boolean,
-    SchemaTransformation.transform({
-      decode: (value) => value === "true",
-      encode: (value) => (value ? "true" : "false"),
-    }),
-  ),
-);
-
-export const QueryLimitSchema = Schema.FiniteFromString.pipe(
-  Schema.check(Schema.isInt()),
-  Schema.check(Schema.isBetween({ minimum: 1, maximum: 200 })),
-);
 
 export const PrivateFeedbackItemSchema = Schema.Struct({
   id: Schema.String,
