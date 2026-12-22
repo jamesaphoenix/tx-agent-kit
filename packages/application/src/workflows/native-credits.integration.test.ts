@@ -12,7 +12,7 @@ import {
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
-import { NativeTenantServices } from "./layers";
+import { NativeTenantServices } from "../platform/layers";
 import {
   approveNativeBudget,
   reconcileNativeUsage,

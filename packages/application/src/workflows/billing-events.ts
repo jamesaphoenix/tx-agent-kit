@@ -21,8 +21,8 @@ import {
   inTenant,
   inTenantDatabase,
   resolveTenant,
-} from "./context";
-import { billingLayer } from "./layers";
+} from "../platform/context";
+import { billingLayer } from "../platform/layers";
 
 const NEW_SUBSCRIPTION_SECONDS = 7 * 24 * 60 * 60;
 const RECHARGE_COOLDOWN_MS = 15 * 60_000;

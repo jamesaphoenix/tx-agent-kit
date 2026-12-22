@@ -9,7 +9,7 @@ import {
   type EdgeEnv,
 } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
-import { inTenantDatabase } from "./context";
+import { inTenantDatabase } from "../platform/context";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const expiredReservations = (database: DatabaseBinding) =>

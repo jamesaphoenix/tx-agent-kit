@@ -14,11 +14,11 @@ import {
   type TraceCarrier,
 } from "@tx-agent-kit/runtime";
 import { Effect, Schema, type Layer } from "effect";
-import { createAuth } from "./auth";
-import { AuthService, authenticationLayer } from "./authentication";
-import { authorizeOperation } from "./authorization";
-import { authorize, inTenant, type ApplicationContext } from "./context";
-import type { DecodedScope } from "./operation";
+import { createAuth } from "./platform/auth";
+import { AuthService, authenticationLayer } from "./platform/authentication";
+import { authorizeOperation } from "./platform/authorization";
+import { authorize, inTenant, type ApplicationContext } from "./platform/context";
+import type { DecodedScope } from "./platform/operation";
 import type { OperationContract } from "./platform/contract";
 import {
   operations,
@@ -28,8 +28,8 @@ import {
   type OperationId,
   type OperationResult,
 } from "./operations";
-import { exposed } from "./policy";
-import { isUntracedOperation } from "./untraced";
+import { exposed } from "./platform/policy";
+import { isUntracedOperation } from "./platform/untraced";
 
 const operationsIndex = new Map<string, Operation>(
   operations.map((operation) => [operation.id, operation]),

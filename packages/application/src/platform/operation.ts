@@ -1,7 +1,7 @@
 import { failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect, Schema } from "effect";
 import type { ApplicationContext } from "./context";
-import type { OperationContract } from "./platform/contract";
+import type { OperationContract } from "./contract";
 
 export interface DecodedScope {
   readonly tenantId?: string;

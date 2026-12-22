@@ -6,7 +6,7 @@ import { expect, it, vi } from "vitest";
 import { createAuth } from "./auth";
 import type { ApplicationContext } from "./context";
 import { implement } from "./operation";
-import { rootBodyContract, WRITE } from "./platform/contract";
+import { rootBodyContract, WRITE } from "./contract";
 
 const testContract = rootBodyContract("POST", {
   id: "test",

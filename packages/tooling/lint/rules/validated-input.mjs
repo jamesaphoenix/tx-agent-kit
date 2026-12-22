@@ -3,7 +3,7 @@ import { fileContext, memberName, staticString } from "../context.mjs";
 
 // Reviewed transport decoders, not file-wide exemptions.
 const BOUNDARIES = new Set([
-  "packages/application/src/operation.ts",
+  "packages/application/src/platform/operation.ts",
   "packages/application/src/application.ts",
   "apps/cli/src/local.ts",
 ]);

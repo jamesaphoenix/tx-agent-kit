@@ -1,8 +1,8 @@
 import { MemberListQuery, OrganizationListQuery, Organizations } from "@tx-agent-kit/organization";
 import { attempt, failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
-import { inControl, type ApplicationContext, type SignedInContext } from "../../context";
-import { implement } from "../../operation";
+import { inControl, type ApplicationContext, type SignedInContext } from "../../platform/context";
+import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
 import { listItems } from "../../platform/list";
 import { bootstrapOrganization, createOrganization } from "../../workflows/create-organization";

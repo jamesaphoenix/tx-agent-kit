@@ -1,8 +1,8 @@
 import { env } from "@tx-agent-kit/runtime/testing";
 import { run, type Actor } from "@tx-agent-kit/runtime";
 import { assert, expect, it } from "vitest";
-import { createApplication } from "./application";
-import { operations } from "./operations";
+import { createApplication } from "../application";
+import { operations } from "../operations";
 const setup = async () => {
   const app = createApplication(env);
   const login = await app.auth.api.signUpEmail({

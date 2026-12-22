@@ -30,10 +30,10 @@ export {
   type OperationCatalogEntry,
 } from "./api";
 export { createApplication } from "./application";
-export { createAuth, type Auth } from "./auth";
-export { sweepAutomations } from "./automation-jobs";
-export { applyStripeEvent, sweepRecharge } from "./billing-events";
-export { discoverCapabilities, Capability } from "./capabilities";
+export { createAuth, type Auth } from "./platform/auth";
+export { sweepAutomations } from "./workflows/automation-jobs";
+export { applyStripeEvent, sweepRecharge } from "./workflows/billing-events";
+export { discoverCapabilities, Capability } from "./platform/capabilities";
 export {
   authorize,
   inTenant,
@@ -43,9 +43,9 @@ export {
   run,
   withTenantLayer,
   type Actor,
-} from "./context";
-export { sendPendingEmails, sweepCampaigns } from "./email-jobs";
-export { captureDomainEvent } from "./lifecycle-jobs";
+} from "./platform/context";
+export { sendPendingEmails, sweepCampaigns } from "./workflows/email-jobs";
+export { captureDomainEvent } from "./workflows/lifecycle-jobs";
 export {
   getEmailFeedbackSessionByToken,
   getPrivateFeedbackRankings,
@@ -54,7 +54,7 @@ export {
   resolveFeedbackAppId,
   submitEmailFeedbackByToken,
   updatePrivateFeedbackTriage,
-} from "./feedback-hub";
+} from "./workflows/feedback-hub";
 export {
   drainTenantEvents,
   enrollEventCampaigns,
@@ -64,19 +64,19 @@ export {
   publishDomainEvent,
   supportedEvents,
   type DrainTenantEventsResult,
-} from "./event-jobs";
+} from "./workflows/event-jobs";
 export {
   NativeTenantServices,
   TenantServices,
   billingLayer,
   makeApplicationLayer,
   meteringLayer,
-} from "./layers";
+} from "./platform/layers";
 export {
   expiredReservations,
   pruneTransientRecords,
   releaseExpiredReservation,
-} from "./maintenance-jobs";
+} from "./workflows/maintenance-jobs";
 export {
   BudgetRequest,
   JobBudget,
@@ -87,9 +87,9 @@ export {
   executeNativeMeter,
   metering,
   type NativeMeterResult,
-} from "./metered-jobs";
-export * from "./native-jobs";
-export { loadEventTrace } from "./native-jobs";
+} from "./workflows/metered-jobs";
+export * from "./workflows/native-jobs";
+export { loadEventTrace } from "./workflows/native-jobs";
 export {
   operations,
   operationsById,
@@ -108,8 +108,8 @@ export {
   type Effects,
   type Exposure,
   type Surface,
-} from "./policy";
+} from "./platform/policy";
 export { RequestTargetError, requestTarget, type RequestFields } from "./platform/request";
-export { protocolRoutes } from "./protocols";
+export { protocolRoutes } from "./platform/protocols";
 export { resources, type CrudResource } from "./resources";
-export { isUntracedOperation, untracedOperations } from "./untraced";
+export { isUntracedOperation, untracedOperations } from "./platform/untraced";

@@ -39,7 +39,7 @@ Layers have three owners: the domain keeps its open service Layer beside the ser
 
 ## Application composition
 
-`packages/application/src/layers.ts` assembles open domain Layers with database infrastructure. `makeApplicationLayer()` creates a fresh Layer for each invocation, preventing implicit Layer memoization from retaining a previous tenant. `inTenant()` and `withTenantLayer()` resolve directory placement before building the scoped Layer through `provideScoped()`. `inControl()` provides the global control context.
+`packages/application/src/platform/layers.ts` assembles open domain Layers with database infrastructure. `makeApplicationLayer()` creates a fresh Layer for each invocation, preventing implicit Layer memoization from retaining a previous tenant. `inTenant()` and `withTenantLayer()` resolve directory placement before building the scoped Layer through `provideScoped()`. `inControl()` provides the global control context.
 
 ```ts
 const program = inTenant(

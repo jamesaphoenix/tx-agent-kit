@@ -1,6 +1,6 @@
 # Native job credit budgets
 
-Existing `credits` requests keep their fixed-price behaviour. For a dynamic rendering or agent job, send `billing: { mode: "metered", budgetCredits: 20, pricingPolicyId: "standard-v1" }` instead of `credits`. The server owns policies in `packages/application/src/pricing.ts`. The example policy uses 1,000 credits per USD and a 20% markup. Choose your product's units and version a new policy when changing prices. Existing balances and fixed job prices are not rescaled.
+Existing `credits` requests keep their fixed-price behaviour. For a dynamic rendering or agent job, send `billing: { mode: "metered", budgetCredits: 20, pricingPolicyId: "standard-v1" }` instead of `credits`. The server owns policies in `packages/application/src/workflows/pricing.ts`. The example policy uses 1,000 credits per USD and a 20% markup. Choose your product's units and version a new policy when changing prices. Existing balances and fixed job prices are not rescaled.
 
 The job coordinator reserves the initial budget before dispatch. A frozen policy and original deadline are stored with the budget. Every paid provider call needs a stable action ID, operation and conservative maximum credit allocation. Parallel allocations use an atomic database condition so they cannot overspend the funded limit.
 

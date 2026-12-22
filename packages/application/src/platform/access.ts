@@ -1,7 +1,7 @@
 import { failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
-import { systemAdministrator } from "../authorization";
-import type { ApplicationContext, SignedInContext } from "../context";
+import { systemAdministrator } from "./authorization";
+import type { ApplicationContext, SignedInContext } from "./context";
 
 /** Run a handler that needs the caller, failing as unauthorized when nobody is signed in. */
 export const signedIn =

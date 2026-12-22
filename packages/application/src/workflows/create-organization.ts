@@ -2,7 +2,7 @@ import { Credits } from "@tx-agent-kit/credits";
 import { eventRow, Outbox } from "@tx-agent-kit/outbox";
 import { attempt, failure } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
-import { inTenant, placeTenant, type ApplicationContext, type SignedInContext } from "../context";
+import { inTenant, placeTenant, type ApplicationContext, type SignedInContext } from "../platform/context";
 
 /** Give an organization its tenant database and credit account. Safe to run again. */
 export const bootstrapOrganization = (c: ApplicationContext, tenantId: string) =>

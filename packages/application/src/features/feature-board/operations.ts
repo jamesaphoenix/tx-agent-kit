@@ -1,8 +1,8 @@
 import { FeatureBoard, FeatureListQuery } from "@tx-agent-kit/feature-board";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
-import { inTenant, type ApplicationContext } from "../../context";
-import { implement } from "../../operation";
+import { inTenant, type ApplicationContext } from "../../platform/context";
+import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
 import { listItems } from "../../platform/list";
 import * as contract from "./contract";

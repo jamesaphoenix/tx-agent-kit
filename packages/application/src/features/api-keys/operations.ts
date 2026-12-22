@@ -1,10 +1,10 @@
 import { AuthDirectory } from "@tx-agent-kit/auth";
 import { attempt, failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
-import { inControl, type ApplicationContext } from "../../context";
-import { implement } from "../../operation";
+import { inControl, type ApplicationContext } from "../../platform/context";
+import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
-import { canDelegate, normalizeGrants } from "../../policy";
+import { canDelegate, normalizeGrants } from "../../platform/policy";
 import * as contract from "./contract";
 
 const directory = <A>(

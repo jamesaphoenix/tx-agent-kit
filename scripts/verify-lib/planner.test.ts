@@ -513,7 +513,7 @@ describe("parseVerifyArgs & generated-artefacts", () => {
 
     const allChecks = selectGeneratedChecks([
       "packages/domains/credits/src/schema.ts",
-      "packages/application/src/protocols.ts",
+      "packages/application/src/platform/protocols.ts",
       "apps/api/package.json",
     ]);
     expect(allChecks.map((check) => check.id)).toEqual([

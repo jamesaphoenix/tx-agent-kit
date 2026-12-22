@@ -4,9 +4,9 @@ import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import type Stripe from "stripe";
 import { expect, it } from "vitest";
-import { createApplication } from "./application";
+import { createApplication } from "../application";
 import { applyStripeEvent, recordRecharge } from "./billing-events";
-import { stripeEvent } from "./testing";
+import { stripeEvent } from "../testing";
 /** Stripe stores metadata values as strings and drops null keys. */
 const receivedMetadata = (params: Stripe.PaymentIntentCreateParams): Stripe.Metadata =>
   Object.fromEntries(
@@ -470,8 +470,8 @@ it("avoids cross-shard polling, prevents processing double-claims, and unwedges 
   const { Billing, StripePayments } = await import("@tx-agent-kit/billing");
   const { vi } = await import("vitest");
   const { sweepRecharge } = await import("./billing-events");
-  const { inControl } = await import("./context");
-  const { billingLayer } = await import("./layers");
+  const { inControl } = await import("../platform/context");
+  const { billingLayer } = await import("../platform/layers");
 
   const canceledIntent: BillingPaymentIntent = {
     id: "pi_canceled_" + id,
@@ -576,8 +576,8 @@ it("enforces cross-cycle sliding cooldown, post-claim re-check, card-decline rec
   const { connect, DomainError } = await import("@tx-agent-kit/runtime");
   const { vi } = await import("vitest");
   const { sweepRecharge } = await import("./billing-events");
-  const { inControl, inTenant } = await import("./context");
-  const { billingLayer } = await import("./layers");
+  const { inControl, inTenant } = await import("../platform/context");
+  const { billingLayer } = await import("../platform/layers");
 
   const configured = {
     ...env,

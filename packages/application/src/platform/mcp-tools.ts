@@ -1,7 +1,7 @@
 import { isJsonObject, isReadonlyArray } from "@tx-agent-kit/query";
 import { Schema } from "effect";
 import { OpenApi, type HttpApi, type HttpApiGroup } from "effect/http-api";
-import { exposed, type Effects } from "../policy";
+import { exposed, type Effects } from "./policy";
 import type { OperationContract } from "./contract";
 
 export interface McpToolDefinition {

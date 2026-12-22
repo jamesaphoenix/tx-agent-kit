@@ -6,7 +6,7 @@ Every contract declares `access` and `effects`; neither has a default. Access is
 
 Operations are exposed by default. Exclude a surface with a reason, for example `surfaces: { sdk: "Internal CLI transport only" }`. Supported surfaces are `api`, `sdk`, `cli`, `mcp`. Excluding API also excludes dependent remote clients. Excluding SDK leaves CLI available through its full typed transport. The web's typed `EdgeApi` client (`makeEdgeClient` from `@tx-agent-kit/application/api`) remains available for internal transport. These exposure choices do not identify HTTP clients: anyone with an authorised credential can make a manual request to an exposed API route.
 
-Protocol routes are classified in `packages/application/src/protocols.ts` (exported as `protocolRoutes` from `@tx-agent-kit/application`). Authentication exchanges, signed webhooks, native bridge calls, health probes, identity/capability bootstrap and token-only unsubscribe retain their own authentication. They do not become business SDK/MCP commands.
+Protocol routes are classified in `packages/application/src/platform/protocols.ts` (exported as `protocolRoutes` from `@tx-agent-kit/application`). Authentication exchanges, signed webhooks, native bridge calls, health probes, identity/capability bootstrap and token-only unsubscribe retain their own authentication. They do not become business SDK/MCP commands.
 
 ## Grants and delegation
 

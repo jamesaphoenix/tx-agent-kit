@@ -1,6 +1,6 @@
 import { Audit, NotificationListQuery } from "@tx-agent-kit/audit";
-import { inTenant } from "../../context";
-import { implement } from "../../operation";
+import { inTenant } from "../../platform/context";
+import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
 import { listItems } from "../../platform/list";
 import * as contract from "./contract";

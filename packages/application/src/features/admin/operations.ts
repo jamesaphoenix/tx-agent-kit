@@ -1,12 +1,12 @@
 import { Organizations } from "@tx-agent-kit/organization";
-import { inControl } from "../../context";
+import { inControl } from "../../platform/context";
 import {
   getPrivateFeedbackRankings,
   getPrivateFeedbackSummary,
   listPrivateFeedbackItems,
   updatePrivateFeedbackTriage,
-} from "../../feedback-hub";
-import { implement } from "../../operation";
+} from "../../workflows/feedback-hub";
+import { implement } from "../../platform/operation";
 import { systemAdminOnly } from "../../platform/access";
 import * as contract from "./contract";
 

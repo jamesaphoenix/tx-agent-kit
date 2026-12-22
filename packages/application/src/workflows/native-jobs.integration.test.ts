@@ -5,8 +5,8 @@ import { Outbox } from "@tx-agent-kit/outbox";
 import { NativeJobs } from "@tx-agent-kit/native-jobs";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { nativeEventId, nativeResumeEventId, run } from "@tx-agent-kit/runtime";
-import { createApplication } from "./application";
-import { inTenant, resolveTenant } from "./context";
+import { createApplication } from "../application";
+import { inTenant, resolveTenant } from "../platform/context";
 import {
   expiredReservations,
   pruneTransientRecords,

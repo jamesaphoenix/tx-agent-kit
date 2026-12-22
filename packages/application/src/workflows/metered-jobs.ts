@@ -17,8 +17,8 @@ import {
   type NativeMessage,
 } from "@tx-agent-kit/runtime";
 import { Effect, Schema } from "effect";
-import { inTenant, withTenantLayer } from "./context";
-import { NativeTenantServices, meteringLayer } from "./layers";
+import { inTenant, withTenantLayer } from "../platform/context";
+import { NativeTenantServices, meteringLayer } from "../platform/layers";
 import { loadNativeDispatchScoped } from "./native-jobs";
 
 export { meteringLayer };

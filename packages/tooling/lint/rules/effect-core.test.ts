@@ -27,7 +27,7 @@ new RuleTester({ cwd: root }).run("effect-core", rule, {
       code: "const text = 'throw new Error(); Promise<any>; async; new Promise';",
     },
     {
-      filename: resolve(root, "packages/application/src/context.ts"),
+      filename: resolve(root, "packages/application/src/platform/context.ts"),
       code: "export { run } from '@tx-agent-kit/runtime';",
     },
     {
@@ -35,7 +35,7 @@ new RuleTester({ cwd: root }).run("effect-core", rule, {
       code: "const run = async () => { throw new Error('bad'); }; const p = new Promise((r) => r(1));",
     },
     {
-      filename: resolve(root, "packages/application/src/auth.ts"),
+      filename: resolve(root, "packages/application/src/platform/auth.ts"),
       code: "const run = async () => Effect.runPromise(program);",
     },
     {

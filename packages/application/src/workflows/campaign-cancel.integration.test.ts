@@ -3,8 +3,8 @@ import { connect, run, type DomainError } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import type { Effect } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
-import { createApplication } from "./application";
-import { inTenant } from "./context";
+import { createApplication } from "../application";
+import { inTenant } from "../platform/context";
 import { sweepCampaigns } from "./email-jobs";
 
 const db = env.SHARD_0;

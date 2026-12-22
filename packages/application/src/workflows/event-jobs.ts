@@ -15,7 +15,7 @@ import {
   type TraceCarrier,
 } from "@tx-agent-kit/runtime";
 import { Effect, Layer } from "effect";
-import { inControl, inTenant, withTenantLayer } from "./context";
+import { inControl, inTenant, withTenantLayer } from "../platform/context";
 import { sendPendingEmails } from "./email-jobs";
 import {
   captureDomainEvent,

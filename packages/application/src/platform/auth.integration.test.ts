@@ -3,7 +3,7 @@ import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Schema } from "effect";
 import { assert, expect, it } from "vitest";
-import { createApplication } from "./application";
+import { createApplication } from "../application";
 import { createAuth } from "./auth";
 const signup = async (app: ReturnType<typeof createApplication>) => {
   const login = await app.auth.api.signUpEmail({

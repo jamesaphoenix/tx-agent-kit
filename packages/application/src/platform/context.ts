@@ -106,7 +106,7 @@ export const inControl = <A, R>(
 export interface ApplicationContext {
   env: EdgeEnv;
   auth: Auth;
-  policyCatalog?: readonly import("./platform/contract").OperationContract[];
+  policyCatalog?: readonly import("./contract").OperationContract[];
   actor?: Actor;
 }
 
