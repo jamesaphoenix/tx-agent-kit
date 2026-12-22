@@ -35,7 +35,11 @@ import {
   type JsonValue,
 } from "@tx-agent-kit/runtime";
 import { RemoteTransportError } from "./errors";
-import { JsonInputRecordSchema, executeInternalRemoteOperation } from "./transport";
+import {
+  JsonInputRecordSchema,
+  decodeResult,
+  executeInternalRemoteOperation,
+} from "./transport";
 
 /** Operation input as the CLI builds it: JSON fields, absent ones left undefined. */
 type LocalOperationInput = Readonly<Record<string, JsonValue | undefined>>;
@@ -516,14 +520,6 @@ export const withLocal = <A, E, R>(
         headers: new Headers({ authorization: `Bearer ${token}` }),
       };
 
-      const decodeOutput = <S extends Schema.Top & { readonly DecodingServices: never }>(
-        output: S,
-        result: JsonValue,
-      ): Effect.Effect<S["Type"], DomainError> =>
-        Schema.decodeUnknownEffect(output)(result).pipe(
-          Effect.mapError(() => failure("unavailable", "Invalid API result")),
-        );
-
       const execute = <Id extends OperationId>(
         id: Id,
         input: LocalOperationInput,
@@ -543,7 +539,7 @@ export const withLocal = <A, E, R>(
             Effect.provideService(HttpClient.HttpClient, http),
             Effect.mapError((error) => failure("unavailable", error.message)),
           );
-          return yield* decodeOutput(operationsById[id].output, result);
+          return yield* decodeResult(operationsById[id].output, result);
         });
 
       const save = (): Effect.Effect<void, LocalRuntimeError> =>
