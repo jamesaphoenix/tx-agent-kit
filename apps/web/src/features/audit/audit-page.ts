@@ -4,8 +4,9 @@ import { Html } from "effect/ui/html";
 import { AdminGate } from "@/components/shared/admin-gate";
 import {
   FilterSortToolbar,
-  PaginationBar,
-  QueryView,
+  ListView,
+  SEARCH_PAUSE,
+  searchFilter,
 } from "@/components/shared/query-view";
 import { PageHeader, SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
@@ -20,27 +21,33 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatErrorMessage } from "@/lib/errors";
-import { AuditJobsListSpec, buildClientListPage } from "@/lib/list-query";
 import { AuditQuery, DrainJobsCommand } from "./queries";
 
-const AuditSortField = Schema.Literals(["createdAt", "type", "id"]);
+const StatusFilter = Schema.Literals(["all", "pending", "published"]);
+const SortField = Schema.Literals(["createdAt", "type", "id"]);
+
+const STATUS_LABELS: Record<typeof StatusFilter.Type, string> = {
+  all: "All events",
+  pending: "Pending",
+  published: "Published",
+};
+
+const SORT_LABELS: Record<typeof SortField.Type, string> = {
+  createdAt: "Sort: Created",
+  type: "Sort: Event type",
+  id: "Sort: ID",
+};
 
 const AuditMessage = UiSchema.TaggedEnum({
   UpdatedSearch: { value: Schema.String },
-  UpdatedSortBy: { value: AuditSortField },
+  PickedStatus: { value: StatusFilter },
+  PickedSort: { value: SortField },
   ToggledSortOrder: {},
-  ClickedNextPage: { cursor: Schema.String },
-  ClickedPrevPage: { cursor: Schema.String },
+  ChangedPage: { cursor: Schema.String },
   ClickedDrain: {},
   Drained: {},
   DrainFailed: { message: Schema.String },
 });
-
-const SORT_OPTIONS = [
-  { value: "createdAt", label: "Sort: Created" },
-  { value: "type", label: "Sort: Event type" },
-  { value: "id", label: "Sort: ID" },
-];
 
 export const AuditPage = Html.component({
   name: "AuditPage",
@@ -51,9 +58,10 @@ export const AuditPage = Html.component({
   }),
   model: Schema.Struct({
     search: Schema.String,
-    sortBy: AuditSortField,
+    status: StatusFilter,
+    sortBy: SortField,
     sortOrder: Schema.Literals(["asc", "desc"]),
-    cursor: Schema.NullOr(Schema.String),
+    cursor: Schema.optional(Schema.String),
     draining: Schema.Boolean,
   }),
   message: AuditMessage,
@@ -63,29 +71,49 @@ export const AuditPage = Html.component({
   queries: {
     jobs: {
       query: AuditQuery,
-      args: ({ props }) => (props.admin ? { tenantId: props.tenantId } : undefined),
+      debounce: SEARCH_PAUSE,
+      args: ({ props, model }) =>
+        props.admin
+          ? {
+              params: { tenantId: props.tenantId },
+              query: {
+                limit: props.pageSize ?? 10,
+                cursor: model.cursor,
+                sortBy: model.sortBy,
+                sortOrder: model.sortOrder,
+                filters: {
+                  type: searchFilter(model.search),
+                  publishedAt:
+                    model.status === "all"
+                      ? undefined
+                      : { isNull: model.status === "pending" },
+                },
+              },
+            }
+          : undefined,
     },
   },
 }).make({
   init: () => ({
     search: "",
+    status: "all" as const,
     sortBy: "createdAt" as const,
     sortOrder: "desc" as const,
-    cursor: null,
     draining: false,
   }),
   head: () => [Head.title("Audit & outbox events")],
   update: ($, message) =>
     AuditMessage.match(message, {
-      UpdatedSearch: ({ value }) => $.evolve({ search: value, cursor: null }),
-      UpdatedSortBy: ({ value }) => $.evolve({ sortBy: value, cursor: null }),
+      // A cursor belongs to one search, filter and order, so each change starts at the first page.
+      UpdatedSearch: ({ value }) => $.evolve({ search: value, cursor: undefined }),
+      PickedStatus: ({ value }) => $.evolve({ status: value, cursor: undefined }),
+      PickedSort: ({ value }) => $.evolve({ sortBy: value, cursor: undefined }),
       ToggledSortOrder: () =>
         $.evolve({
           sortOrder: $.model.sortOrder === "asc" ? "desc" : "asc",
-          cursor: null,
+          cursor: undefined,
         }),
-      ClickedNextPage: ({ cursor }) => $.evolve({ cursor }),
-      ClickedPrevPage: ({ cursor }) => $.evolve({ cursor }),
+      ChangedPage: ({ cursor }) => $.evolve({ cursor }),
       ClickedDrain: () =>
         $.evolve({ draining: true }).run(
           DrainJobsCommand.make({
@@ -117,18 +145,7 @@ export const AuditPage = Html.component({
         ).evolve({ draining: false }),
     }),
   view: (h, model) => {
-    const limit = h.props.pageSize ?? 10;
-    const searchParams = AuditJobsListSpec.toSearchParams({
-      limit,
-      sortBy: model.sortBy,
-      sortOrder: model.sortOrder,
-      ...(model.cursor !== null ? { cursor: model.cursor } : {}),
-      filters:
-        model.search.trim().length > 0
-          ? { type: { contains: model.search.trim() } }
-          : undefined,
-    });
-    const scopeKey = `audit:${model.sortBy}:${model.sortOrder}:${model.search.trim().toLowerCase()}`;
+    const filtered = model.search.trim() !== "" || model.status !== "all";
 
     return h.section.class("space-y-6 px-5 pb-8 md:px-7").children(
       PageHeader(h, {
@@ -156,107 +173,74 @@ export const AuditPage = Html.component({
           },
           h.div.class("space-y-4").children(
             FilterSortToolbar(h, {
-              searchValue: model.search,
-              searchLabel: "Filter event type",
-              searchPlaceholder: "Search by event type...",
-              onSearch: (value) => AuditMessage.UpdatedSearch({ value }),
-              sortBy: model.sortBy,
-              sortOptions: SORT_OPTIONS,
-              onSortBy: (value) =>
-                AuditMessage.UpdatedSortBy({
-                  value:
-                    value === "type" || value === "id" ? value : "createdAt",
-                }),
+              search: {
+                label: "Filter event type",
+                placeholder: "Search by event type...",
+                value: model.search,
+                onUpdate: (value) => AuditMessage.UpdatedSearch({ value }),
+              },
+              filter: {
+                label: "Filter event status",
+                labels: STATUS_LABELS,
+                value: model.status,
+                onPick: (value) => AuditMessage.PickedStatus({ value }),
+              },
+              sort: {
+                labels: SORT_LABELS,
+                value: model.sortBy,
+                onPick: (value) => AuditMessage.PickedSort({ value }),
+              },
               sortOrder: model.sortOrder,
               onToggleSortOrder: AuditMessage.ToggledSortOrder(),
             }),
             h.queries.jobs !== undefined
-              ? QueryView(h, h.queries.jobs, {
-                  isEmpty: (rows) => rows.length === 0,
-                  emptyTitle: "No domain events recorded",
-                  emptyDescription:
-                    "Durable tenant events appear here as workflows execute.",
-                  render: (rows) => {
-                    const filtered = rows.filter((row) => {
-                      const q = model.search.trim().toLowerCase();
-                      return (
-                        q.length === 0 ||
-                        row.type.toLowerCase().includes(q) ||
-                        row.id.toLowerCase().includes(q)
-                      );
-                    });
-                    const page = buildClientListPage({
-                      items: filtered,
-                      sortBy: model.sortBy,
-                      sortOrder: model.sortOrder,
-                      limit,
-                      cursor: model.cursor ?? undefined,
-                      encodeCursor: AuditJobsListSpec.encodeCursor,
-                      decodeCursor: AuditJobsListSpec.decodeCursor,
-                      getId: (item) => item.id,
-                      getSortValue: (item, field) => {
-                        switch (field) {
-                          case "type":
-                            return item.type;
-                          case "id":
-                            return item.id;
-                          case "createdAt":
-                            return item.createdAt;
-                        }
-                      },
-                      scopeKey,
-                      searchParams,
-                    });
-                    return h.div.class("space-y-4").children(
-                      Table(h).children(
-                        TableHeader(h).children(
-                          TableRow(h).children(
-                            TableHead(h).children("Event"),
-                            TableHead(h).children("Status"),
-                            TableHead(h).children("Created"),
-                            TableHead(h).children("Trace"),
-                          ),
-                        ),
-                        TableBody(h).children(
-                          page.items.map((ev) =>
-                            TableRow(h)
-                              .key(ev.id)
-                              .children(
-                                TableCell(h, {
-                                  class: "font-mono text-xs font-medium",
-                                }).children(ev.type),
-                                TableCell(h).children(
-                                  Badge(h, {
-                                    variant: ev.publishedAt
-                                      ? "secondary"
-                                      : "default",
-                                  }).children(
-                                    ev.publishedAt ? "Published" : "Pending",
-                                  ),
-                                ),
-                                TableCell(h).children(
-                                  new Date(ev.createdAt).toLocaleString(),
-                                ),
-                                TableCell(h, {
-                                  class: "font-mono text-[11px] text-muted-foreground",
-                                }).children(
-                                  ev.traceContext?.traceparent.slice(0, 24) ?? "-",
-                                ),
-                              ),
-                          ),
+              ? ListView(h, h.queries.jobs, {
+                  emptyTitle: filtered
+                    ? "No domain events match"
+                    : "No domain events recorded",
+                  emptyDescription: filtered
+                    ? "Try another event type or status."
+                    : "Durable tenant events appear here as workflows execute.",
+                  onPage: (cursor) => AuditMessage.ChangedPage({ cursor }),
+                  render: (events) =>
+                    Table(h).children(
+                      TableHeader(h).children(
+                        TableRow(h).children(
+                          TableHead(h).children("Event"),
+                          TableHead(h).children("Status"),
+                          TableHead(h).children("Created"),
+                          TableHead(h).children("Trace"),
                         ),
                       ),
-                      PaginationBar(h, {
-                        page,
-                        onPrevious: AuditMessage.ClickedPrevPage({
-                          cursor: page.prevCursor ?? "",
-                        }),
-                        onNext: AuditMessage.ClickedNextPage({
-                          cursor: page.nextCursor ?? "",
-                        }),
-                      }),
-                    );
-                  },
+                      TableBody(h).children(
+                        events.map((ev) =>
+                          TableRow(h)
+                            .key(ev.id)
+                            .children(
+                              TableCell(h, {
+                                class: "font-mono text-xs font-medium",
+                              }).children(ev.type),
+                              TableCell(h).children(
+                                Badge(h, {
+                                  variant: ev.publishedAt
+                                    ? "secondary"
+                                    : "default",
+                                }).children(
+                                  ev.publishedAt ? "Published" : "Pending",
+                                ),
+                              ),
+                              TableCell(h).children(
+                                new Date(ev.createdAt).toLocaleString(),
+                              ),
+                              TableCell(h, {
+                                class: "font-mono text-[11px] text-muted-foreground",
+                              }).children(
+                                ev.traceContext?.traceparent.slice(0, 24) ?? "-",
+                              ),
+                            ),
+                        ),
+                      ),
+                    ),
                 })
               : undefined,
           ),

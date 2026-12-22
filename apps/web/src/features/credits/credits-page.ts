@@ -1,27 +1,45 @@
+import { CreditLedgerListQuery } from "@tx-agent-kit/application/api";
 import { Schema } from "effect";
 import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import {
   FilterSortToolbar,
-  PaginationBar,
+  ListView,
   QueryView,
+  SEARCH_PAUSE,
+  searchFilter,
 } from "@/components/shared/query-view";
 import { PageHeader, SectionCard, StatCard } from "@/components/shared/section-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ToastProvider, toast } from "@/components/ui/sonner";
 import { formatErrorMessage } from "@/lib/errors";
 import { PieChartIcon, ShieldAlertIcon, TrendingUpIcon } from "@/lib/icons";
-import { buildClientListPage, CreditsLedgerListSpec } from "@/lib/list-query";
 import { LedgerTable } from "./components/ledger-table";
 import { SpendCapForm } from "./components/spend-cap-form";
 import {
   CreditsLedgerQuery,
   CreditsQuery,
-  CreditsUsageQuery,
   SetSpendCapCommand,
 } from "./queries";
 
-const LedgerSortField = Schema.Literals(["createdAt", "amount", "kind", "id"]);
+const kinds = CreditLedgerListQuery.filters.kind.values;
+const KindFilter = Schema.Literals(["all", ...kinds]);
+const SortField = Schema.Literals(["createdAt", "amount", "kind"]);
+
+const KIND_LABELS: Record<typeof KindFilter.Type, string> = {
+  all: "All kinds",
+  grant: "Grant",
+  reserve: "Reserve",
+  settle: "Settle",
+  release: "Release",
+  refund: "Refund",
+};
+
+const SORT_LABELS: Record<typeof SortField.Type, string> = {
+  createdAt: "Sort: Date",
+  amount: "Sort: Amount",
+  kind: "Sort: Kind",
+};
 
 const CreditsMessage = UiSchema.TaggedEnum({
   UpdatedCapInput: { value: Schema.String },
@@ -29,27 +47,11 @@ const CreditsMessage = UiSchema.TaggedEnum({
   SavedCap: {},
   CapFailed: { message: Schema.String },
   UpdatedSearch: { value: Schema.String },
-  UpdatedKindFilter: { value: Schema.String },
-  UpdatedSortBy: { value: LedgerSortField },
+  PickedKind: { value: KindFilter },
+  PickedSort: { value: SortField },
   ToggledSortOrder: {},
-  ClickedNextPage: { cursor: Schema.String },
-  ClickedPrevPage: { cursor: Schema.String },
+  ChangedPage: { cursor: Schema.String },
 });
-
-const KIND_OPTIONS = [
-  { value: "all", label: "All kinds" },
-  { value: "grant", label: "Grant" },
-  { value: "reserve", label: "Reserve" },
-  { value: "settle", label: "Settle" },
-  { value: "release", label: "Release" },
-  { value: "refund", label: "Refund" },
-];
-
-const SORT_OPTIONS = [
-  { value: "createdAt", label: "Sort: Date" },
-  { value: "amount", label: "Sort: Amount" },
-  { value: "kind", label: "Sort: Kind" },
-];
 
 export const CreditsPage = Html.component({
   name: "CreditsPage",
@@ -63,10 +65,10 @@ export const CreditsPage = Html.component({
     submittingCap: Schema.Boolean,
     capError: Schema.String,
     search: Schema.String,
-    kindFilter: Schema.String,
-    sortBy: LedgerSortField,
+    kind: KindFilter,
+    sortBy: SortField,
     sortOrder: Schema.Literals(["asc", "desc"]),
-    cursor: Schema.NullOr(Schema.String),
+    cursor: Schema.optional(Schema.String),
   }),
   message: CreditsMessage,
   reads: {
@@ -79,11 +81,20 @@ export const CreditsPage = Html.component({
     },
     ledger: {
       query: CreditsLedgerQuery,
-      args: ({ props }) => ({ tenantId: props.tenantId }),
-    },
-    usage: {
-      query: CreditsUsageQuery,
-      args: ({ props }) => ({ tenantId: props.tenantId }),
+      debounce: SEARCH_PAUSE,
+      args: ({ props, model }) => ({
+        params: { tenantId: props.tenantId },
+        query: {
+          limit: props.pageSize ?? 10,
+          cursor: model.cursor,
+          sortBy: model.sortBy,
+          sortOrder: model.sortOrder,
+          filters: {
+            kind: model.kind === "all" ? undefined : { eq: model.kind },
+            reference: searchFilter(model.search),
+          },
+        },
+      }),
     },
   },
 }).make({
@@ -92,10 +103,9 @@ export const CreditsPage = Html.component({
     submittingCap: false,
     capError: "",
     search: "",
-    kindFilter: "all",
+    kind: "all" as const,
     sortBy: "createdAt" as const,
     sortOrder: "desc" as const,
-    cursor: null,
   }),
   head: () => [Head.title("Credits & usage")],
   update: ($, message) =>
@@ -145,47 +155,19 @@ export const CreditsPage = Html.component({
             description: error,
           }),
         ).evolve({ submittingCap: false, capError: error }),
-      UpdatedSearch: ({ value }) => $.evolve({ search: value, cursor: null }),
-      UpdatedKindFilter: ({ value }) =>
-        $.evolve({ kindFilter: value, cursor: null }),
-      UpdatedSortBy: ({ value }) => $.evolve({ sortBy: value, cursor: null }),
+      // A cursor belongs to one search, filter and order, so each change starts at the first page.
+      UpdatedSearch: ({ value }) => $.evolve({ search: value, cursor: undefined }),
+      PickedKind: ({ value }) => $.evolve({ kind: value, cursor: undefined }),
+      PickedSort: ({ value }) => $.evolve({ sortBy: value, cursor: undefined }),
       ToggledSortOrder: () =>
         $.evolve({
           sortOrder: $.model.sortOrder === "asc" ? "desc" : "asc",
-          cursor: null,
+          cursor: undefined,
         }),
-      ClickedNextPage: ({ cursor }) => $.evolve({ cursor }),
-      ClickedPrevPage: ({ cursor }) => $.evolve({ cursor }),
+      ChangedPage: ({ cursor }) => $.evolve({ cursor }),
     }),
   view: (h, model) => {
-    const limit = h.props.pageSize ?? 10;
-    const kindValue =
-      model.kindFilter === "grant" ||
-      model.kindFilter === "reserve" ||
-      model.kindFilter === "settle" ||
-      model.kindFilter === "release" ||
-      model.kindFilter === "refund"
-        ? model.kindFilter
-        : undefined;
-
-    const searchParams = CreditsLedgerListSpec.toSearchParams({
-      limit,
-      sortBy: model.sortBy,
-      sortOrder: model.sortOrder,
-      ...(model.cursor !== null ? { cursor: model.cursor } : {}),
-      filters: {
-        ...(kindValue !== undefined ? { kind: { eq: kindValue } } : {}),
-        ...(model.search.trim().length > 0
-          ? { reference: { contains: model.search.trim() } }
-          : {}),
-      },
-    });
-    const scopeKey = `ledger:${model.sortBy}:${model.sortOrder}:${model.kindFilter}:${model.search.trim().toLowerCase()}`;
-
-    const totalUsage =
-      h.queries.usage._tag === "Success"
-        ? h.queries.usage.value.reduce((sum, row) => sum + row.amount, 0)
-        : 0;
+    const filtered = model.search.trim() !== "" || model.kind !== "all";
 
     return h.section.class("space-y-6 px-5 pb-8 md:px-7").children(
       PageHeader(h, {
@@ -229,7 +211,7 @@ export const CreditsPage = Html.component({
               }),
               StatCard(h, {
                 label: "Finalized usage",
-                value: totalUsage.toLocaleString(),
+                value: account.usedCredits.toLocaleString(),
                 detail: "Total settled credits",
                 icon: TrendingUpIcon,
               }),
@@ -255,78 +237,33 @@ export const CreditsPage = Html.component({
         },
         h.div.class("space-y-4").children(
           FilterSortToolbar(h, {
-            searchValue: model.search,
-            searchLabel: "Search ledger reference",
-            searchPlaceholder: "Filter by reference...",
-            onSearch: (value) => CreditsMessage.UpdatedSearch({ value }),
-            statusValue: model.kindFilter,
-            statusLabel: "Filter ledger kind",
-            statusOptions: KIND_OPTIONS,
-            onStatus: (value) => CreditsMessage.UpdatedKindFilter({ value }),
-            sortBy: model.sortBy,
-            sortOptions: SORT_OPTIONS,
-            onSortBy: (value) =>
-              CreditsMessage.UpdatedSortBy({
-                value:
-                  value === "amount" || value === "kind" || value === "id"
-                    ? value
-                    : "createdAt",
-              }),
+            search: {
+              label: "Search ledger reference",
+              placeholder: "Filter by reference...",
+              value: model.search,
+              onUpdate: (value) => CreditsMessage.UpdatedSearch({ value }),
+            },
+            filter: {
+              label: "Filter ledger kind",
+              labels: KIND_LABELS,
+              value: model.kind,
+              onPick: (value) => CreditsMessage.PickedKind({ value }),
+            },
+            sort: {
+              labels: SORT_LABELS,
+              value: model.sortBy,
+              onPick: (value) => CreditsMessage.PickedSort({ value }),
+            },
             sortOrder: model.sortOrder,
             onToggleSortOrder: CreditsMessage.ToggledSortOrder(),
           }),
-          QueryView(h, h.queries.ledger, {
-            isEmpty: (rows) => rows.length === 0,
-            emptyTitle: "No ledger entries yet",
-            emptyDescription: "Your credit history will appear here.",
-            render: (rows) => {
-              const filtered = rows.filter((row) => {
-                if (kindValue !== undefined && row.kind !== kindValue) {
-                  return false;
-                }
-                const q = model.search.trim().toLowerCase();
-                if (q.length > 0 && !row.reference.toLowerCase().includes(q)) {
-                  return false;
-                }
-                return true;
-              });
-              const page = buildClientListPage({
-                items: filtered,
-                sortBy: model.sortBy,
-                sortOrder: model.sortOrder,
-                limit,
-                cursor: model.cursor ?? undefined,
-                encodeCursor: CreditsLedgerListSpec.encodeCursor,
-                decodeCursor: CreditsLedgerListSpec.decodeCursor,
-                getId: (item) => item.id,
-                getSortValue: (item, field) => {
-                  switch (field) {
-                    case "amount":
-                      return item.amount;
-                    case "kind":
-                      return item.kind;
-                    case "id":
-                      return item.id;
-                    case "createdAt":
-                      return item.createdAt;
-                  }
-                },
-                scopeKey,
-                searchParams,
-              });
-              return h.div.class("space-y-4").children(
-                LedgerTable(h, page.items),
-                PaginationBar(h, {
-                  page,
-                  onPrevious: CreditsMessage.ClickedPrevPage({
-                    cursor: page.prevCursor ?? "",
-                  }),
-                  onNext: CreditsMessage.ClickedNextPage({
-                    cursor: page.nextCursor ?? "",
-                  }),
-                }),
-              );
-            },
+          ListView(h, h.queries.ledger, {
+            emptyTitle: filtered ? "No ledger entries match" : "No ledger entries yet",
+            emptyDescription: filtered
+              ? "Try another reference or kind."
+              : "Your credit history will appear here.",
+            onPage: (cursor) => CreditsMessage.ChangedPage({ cursor }),
+            render: (entries) => LedgerTable(h, entries),
           }),
         ),
       ),

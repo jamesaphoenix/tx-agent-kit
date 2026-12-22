@@ -1,4 +1,4 @@
-import { Cause } from "effect";
+import { Cause, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -17,7 +17,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatErrorMessage, type KnownClientError } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
 import { AlertCircleIcon, RefreshCcwIcon } from "@/lib/icons";
-import type { ClientListPage } from "@/lib/list-query";
 
 export interface QueryViewOptions<A, Msg, R = never> {
   readonly loading?: (() => View.Content<Msg, R>) | undefined;
@@ -62,6 +61,21 @@ export function isModuleDisabledFailure<A, E extends KnownClientError>(
   );
 }
 
+function EmptyView<A, Msg, R>(
+  h: Html.H<Msg>,
+  { emptyTitle, emptyDescription, emptyAction }: Partial<QueryViewOptions<A, Msg, R>>,
+) {
+  return Empty(h, { class: "border border-border p-6 md:p-8" }).children(
+    EmptyHeader(h).children(
+      EmptyTitle(h).children(emptyTitle ?? "Nothing here yet"),
+      emptyDescription !== undefined
+        ? EmptyDescription(h).children(emptyDescription)
+        : undefined,
+    ),
+    emptyAction !== undefined ? EmptyContent(h).children(emptyAction) : undefined,
+  );
+}
+
 /**
  * Unified AsyncResult presenter: loading skeleton, typed error alert with retry,
  * honest empty state, and settled data render.
@@ -102,146 +116,139 @@ export function QueryView<A, E extends KnownClientError, Msg, R = never>(
     );
   }
 
-  if (options.isEmpty && options.isEmpty(result.value)) {
-    return Empty(h, { class: "border border-border p-6 md:p-8" }).children(
-      EmptyHeader(h).children(
-        EmptyTitle(h).children(options.emptyTitle ?? "Nothing here yet"),
-        options.emptyDescription !== undefined
-          ? EmptyDescription(h).children(options.emptyDescription)
-          : undefined,
-      ),
-      options.emptyAction !== undefined
-        ? EmptyContent(h).children(options.emptyAction)
-        : undefined,
-    );
-  }
+  if (options.isEmpty?.(result.value)) return EmptyView(h, options);
 
   return options.render(result.value, result.waiting);
 }
 
-export interface SelectOptionItem {
-  readonly value: string;
-  readonly label: string;
+interface Page<Item> {
+  readonly items: ReadonlyArray<Item>;
+  readonly nextCursor: string | null;
+  readonly prevCursor: string | null;
 }
 
-export interface FilterSortToolbarOptions<Msg> {
-  readonly searchValue: string;
-  readonly searchLabel?: string | undefined;
-  readonly searchPlaceholder?: string | undefined;
-  readonly onSearch: (value: string) => Msg;
-  readonly statusValue?: string | undefined;
-  readonly statusLabel?: string | undefined;
-  readonly statusOptions?: ReadonlyArray<SelectOptionItem> | undefined;
-  readonly onStatus?: ((value: string) => Msg) | undefined;
-  readonly sortBy?: string | undefined;
-  readonly sortOptions?: ReadonlyArray<SelectOptionItem> | undefined;
-  readonly onSortBy?: ((value: string) => Msg) | undefined;
-  readonly sortOrder?: "asc" | "desc" | undefined;
-  readonly onToggleSortOrder?: Msg | undefined;
+export interface ListViewOptions<Item, Msg, R = never>
+  extends Omit<QueryViewOptions<Page<Item>, Msg, R>, "isEmpty" | "render"> {
+  /** Asks for the page behind a cursor. */
+  readonly onPage: (cursor: string) => Msg;
+  readonly render: (items: ReadonlyArray<Item>) => View.Content<Msg, R>;
 }
 
-export function FilterSortToolbar<Msg>(
+/** QueryView for one page of a list, with Previous and Next when there are more pages. */
+export function ListView<Item, E extends KnownClientError, Msg, R = never>(
   h: Html.H<Msg>,
-  options: FilterSortToolbarOptions<Msg>,
+  result: AsyncResult.AsyncResult<Page<Item>, E>,
+  { onPage, render, ...options }: ListViewOptions<Item, Msg, R>,
+): View.Content<Msg, R> {
+  return QueryView(h, result, {
+    ...options,
+    render: ({ items, nextCursor, prevCursor }) =>
+      h.div.class("space-y-4").children(
+        items.length === 0 ? EmptyView(h, options) : render(items),
+        PaginationBar(h, {
+          onPrevious: prevCursor === null ? undefined : onPage(prevCursor),
+          onNext: nextCursor === null ? undefined : onPage(nextCursor),
+        }),
+      ),
+  });
+}
+
+/** How long a list waits for typing to stop before it asks the server. */
+export const SEARCH_PAUSE = "250 millis";
+
+/** The list filter for a search box, or none while the box is empty. */
+export function searchFilter(text: string) {
+  const contains = text.trim();
+  return contains === "" ? undefined : { contains };
+}
+
+export interface ChoiceSelectOptions<Value extends string, Msg> {
+  readonly label: string;
+  /** The text of every value, in the order shown. */
+  readonly labels: Readonly<Record<Value, string>>;
+  readonly value: Value;
+  readonly onPick: (value: Value) => Msg;
+  readonly size?: "sm" | undefined;
+}
+
+/** A select over the keys of `labels`, so it only ever reports one of those values. */
+export function ChoiceSelect<Value extends string, Msg>(
+  h: Html.H<Msg>,
+  { label, labels, value, onPick, size }: ChoiceSelectOptions<Value, Msg>,
 ) {
-  const { statusOptions, statusValue, onStatus, sortOptions, sortBy, onSortBy } = options;
+  const values = Struct.keys(labels);
+  return NativeSelect(h, {
+    size,
+    value,
+    onChange: (event) => onPick(values.find((item) => item === event.value) ?? value),
+  })
+    .attr("aria-label", label)
+    .children(
+      values.map((item) =>
+        NativeSelectOption(h).key(item).attr("value", item).children(labels[item]),
+      ),
+    );
+}
+
+export interface FilterSortToolbarOptions<Filter extends string, SortKey extends string, Msg> {
+  readonly search: {
+    readonly label: string;
+    readonly placeholder: string;
+    readonly value: string;
+    readonly onUpdate: (value: string) => Msg;
+  };
+  readonly filter: ChoiceSelectOptions<Filter, Msg>;
+  readonly sort: Omit<ChoiceSelectOptions<SortKey, Msg>, "label">;
+  readonly sortOrder: "asc" | "desc";
+  readonly onToggleSortOrder: Msg;
+}
+
+export function FilterSortToolbar<Filter extends string, SortKey extends string, Msg>(
+  h: Html.H<Msg>,
+  { search, filter, sort, sortOrder, onToggleSortOrder }: FilterSortToolbarOptions<Filter, SortKey, Msg>,
+) {
   return h.div
     .class("flex flex-wrap items-center gap-3")
     .attr("data-slot", "filter-sort-toolbar")
     .children(
       h.div.class("min-w-[200px] flex-1 max-w-sm").children(
         Input(h, {
-          props: { value: options.searchValue },
-          onUpdate: ({ value }) => options.onSearch(value),
+          props: { value: search.value },
+          onUpdate: ({ value }) => search.onUpdate(value),
         }).attrs({
           type: "search",
-          "aria-label": options.searchLabel ?? "Filter items",
-          placeholder: options.searchPlaceholder ?? "Search...",
+          "aria-label": search.label,
+          placeholder: search.placeholder,
         }),
       ),
-      statusOptions !== undefined && statusValue !== undefined && onStatus !== undefined
-        ? NativeSelect(h, {
-            value: statusValue,
-            onChange: ({ value }) => onStatus(value),
-          })
-            .attr("aria-label", options.statusLabel ?? "Filter status")
-            .children(
-              statusOptions.map((item) =>
-                NativeSelectOption(h)
-                  .key(item.value)
-                  .attr("value", item.value)
-                  .children(item.label),
-              ),
-            )
-        : undefined,
-      sortOptions !== undefined && sortBy !== undefined && onSortBy !== undefined
-        ? NativeSelect(h, {
-            value: sortBy,
-            onChange: ({ value }) => onSortBy(value),
-          })
-            .attr("aria-label", "Sort field")
-            .children(
-              sortOptions.map((item) =>
-                NativeSelectOption(h)
-                  .key(item.value)
-                  .attr("value", item.value)
-                  .children(item.label),
-              ),
-            )
-        : undefined,
-      options.sortOrder !== undefined && options.onToggleSortOrder !== undefined
-        ? Button(h, {
-            variant: "outline",
-            size: "sm",
-            onPress: options.onToggleSortOrder,
-          })
-            .attr("aria-label", "Toggle sort order")
-            .children(options.sortOrder === "asc" ? "Order: Ascending" : "Order: Descending")
-        : undefined,
+      ChoiceSelect(h, filter),
+      ChoiceSelect(h, { ...sort, label: "Sort field" }),
+      Button(h, { variant: "outline", size: "sm", onPress: onToggleSortOrder })
+        .attr("aria-label", "Toggle sort order")
+        .children(sortOrder === "asc" ? "Order: Ascending" : "Order: Descending"),
     );
 }
 
-export interface PaginationBarOptions<Item, Msg> {
-  readonly page: ClientListPage<Item>;
-  readonly onPrevious: Msg;
-  readonly onNext: Msg;
+export interface PaginationBarOptions<Msg> {
+  /** Undefined when there is no page that way. */
+  readonly onPrevious: Msg | undefined;
+  readonly onNext: Msg | undefined;
 }
 
-export function PaginationBar<Item, Msg>(
+export function PaginationBar<Msg>(
   h: Html.H<Msg>,
-  options: PaginationBarOptions<Item, Msg>,
+  { onPrevious, onNext }: PaginationBarOptions<Msg>,
 ) {
-  const { page } = options;
-  const from = page.total === 0 ? 0 : page.offset + 1;
-  const to = Math.min(page.offset + page.items.length, page.total);
-
+  if (onPrevious === undefined && onNext === undefined) return undefined;
+  const button = (text: string, onPress: Msg | undefined) =>
+    Button(h, {
+      variant: "outline",
+      size: "sm",
+      props: { disabled: onPress === undefined },
+      onPress,
+    }).children(text);
   return h.div
-    .class(
-      "flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs text-muted-foreground",
-    )
-    .attrs({
-      "data-slot": "pagination-bar",
-      "data-query-params": page.queryString,
-    })
-    .children(
-      h.span.children(
-        page.total === 0
-          ? "Showing 0 results"
-          : `Showing ${from}-${to} of ${page.total}`,
-      ),
-      h.div.class("flex items-center gap-2").children(
-        Button(h, {
-          variant: "outline",
-          size: "sm",
-          props: { disabled: !page.hasPrevious },
-          onPress: options.onPrevious,
-        }).children("Previous"),
-        Button(h, {
-          variant: "outline",
-          size: "sm",
-          props: { disabled: !page.hasMore },
-          onPress: options.onNext,
-        }).children("Next"),
-      ),
-    );
+    .class("flex items-center justify-end gap-2 border-t border-border pt-4")
+    .attr("data-slot", "pagination-bar")
+    .children(button("Previous", onPrevious), button("Next", onNext));
 }

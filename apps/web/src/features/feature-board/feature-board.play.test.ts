@@ -1,13 +1,17 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { errorResponse, makeWebTestEnv } from "@/testing";
 import { FeaturesPage } from "./feature-board-page";
 
-describe("FeaturesPage query filtering, cursor pagination, and mutations", () => {
-  it.effect("filters, sorts, paginates with @tx-agent-kit/query, creates, votes, and transitions status", () =>
+/** Long enough for a page to stop waiting for more typing. */
+const pause = TestClock.adjust("1 second");
+
+describe("FeaturesPage", () => {
+  it.effect("pages, sorts, filters and searches on the server, and creates, votes and changes status", () =>
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/features",
@@ -60,40 +64,69 @@ describe("FeaturesPage query filtering, cursor pagination, and mutations", () =>
           pageSize: 2,
         });
 
-        // Default sort is createdAt desc -> page 1 shows Delta and Gamma.
+        const listRequests = () => env.listRequests("/features");
+        const newestFirst = { limit: "2", sortBy: "createdAt", sortOrder: "desc" };
+
+        // Newest first -> page 1 shows Delta and Gamma.
         yield* play.expect(Locator.text("Delta Dark Mode")).toExist();
         yield* play.expect(Locator.text("Gamma Audit Export")).toExist();
-        yield* play.expect(Locator.text("Showing 1-2 of 4")).toExist();
+        yield* play.expect(Locator.text("Beta Webhooks")).toBeAbsent();
+        expect(listRequests()).toEqual([newestFirst]);
 
-        // Advance cursor pagination to page 2 -> Beta and Alpha.
+        // Page 2 -> Beta and Alpha.
         yield* play.click(HtmlLocator.role("button", { name: "Next" }));
+        yield* pause;
         yield* play.expect(Locator.text("Beta Webhooks")).toExist();
         yield* play.expect(Locator.text("Alpha SSO login")).toExist();
-        yield* play.expect(Locator.text("Showing 3-4 of 4")).toExist();
+        yield* play.expect(Locator.text("Delta Dark Mode")).toBeAbsent();
+        expect(listRequests().at(-1)).toEqual({ ...newestFirst, cursor: "2" });
 
-        // Go back to page 1.
-        yield* play.click(HtmlLocator.role("button", { name: "Previous" }));
-        yield* play.expect(Locator.text("Delta Dark Mode")).toExist();
+        // Another order starts again at page 1.
+        yield* play.change(HtmlLocator.role("combobox", { name: "Sort field" }), "title");
+        yield* play.click(HtmlLocator.role("button", { name: "Toggle sort order" }));
+        yield* pause;
+        yield* play.expect(Locator.text("Alpha SSO login")).toExist();
+        yield* play.expect(Locator.text("Gamma Audit Export")).toBeAbsent();
+        expect(listRequests().at(-1)).toEqual({ limit: "2", sortBy: "title", sortOrder: "asc" });
 
         // Filter by status = planned.
         yield* play.change(
           HtmlLocator.role("combobox", { name: "Filter feature status" }),
           "planned",
         );
+        yield* pause;
         yield* play.expect(Locator.text("Beta Webhooks")).toExist();
-        yield* play.expect(Locator.text("Showing 1-1 of 1")).toExist();
+        yield* play.expect(Locator.text("Alpha SSO login")).toBeAbsent();
+        expect(listRequests().at(-1)).toMatchObject({ "filter.status.eq": "planned" });
 
-        // Clear status filter and search by text.
+        // Clear the status filter and search. Five keys make one request.
         yield* play.change(
           HtmlLocator.role("combobox", { name: "Filter feature status" }),
           "all",
         );
+        yield* pause;
+        const before = listRequests().length;
+        for (const typed of ["A", "Al", "Alp", "Alph", "Alpha"]) {
+          yield* play.type(HtmlLocator.role("searchbox", { name: "Search features" }), typed);
+        }
+        yield* pause;
+        expect(listRequests().slice(before)).toEqual([
+          { limit: "2", sortBy: "title", sortOrder: "asc", "filter.title.contains": "Alpha" },
+        ]);
+        yield* play.expect(Locator.text("Alpha SSO login")).toExist();
+        yield* play.expect(Locator.text("Beta Webhooks")).toBeAbsent();
+
+        yield* play.type(
+          HtmlLocator.role("searchbox", { name: "Search features" }),
+          "Nothing like this",
+        );
+        yield* pause;
+        yield* play.expect(Locator.text("No features match")).toExist();
         yield* play.type(
           HtmlLocator.role("searchbox", { name: "Search features" }),
           "Alpha",
         );
-        yield* play.expect(Locator.text("Alpha SSO login")).toExist();
-        yield* play.expect(Locator.text("Showing 1-1 of 1")).toExist();
+        yield* pause;
 
         // Vote on Alpha SSO login.
         yield* play.click(
@@ -116,11 +149,12 @@ describe("FeaturesPage query filtering, cursor pagination, and mutations", () =>
           env.state.features.find((f) => f.id === "feat-1")?.status,
         ).toBe("in_progress");
 
-        // Clear search and create a new feature request.
+        // A new feature that matches the search shows up at once.
         yield* play.type(
           HtmlLocator.role("searchbox", { name: "Search features" }),
-          "",
+          "Epsilon",
         );
+        yield* pause;
         yield* play.type(
           HtmlLocator.label("Feature title"),
           "Epsilon Usage Alerts",

@@ -25,22 +25,6 @@ export class CreditsLedgerQuery extends UiHttpApi.QueryService<CreditsLedgerQuer
     client: EdgeClient,
     group: "credits",
     endpoint: "getCreditLedger",
-    args: { tenantId: Schema.String },
-    request: ({ tenantId }) => ({ params: { tenantId }, query: {} }),
-    staleTime: "30 seconds",
-    tags: [CreditsTag],
-  },
-) {}
-
-export class CreditsUsageQuery extends UiHttpApi.QueryService<CreditsUsageQuery>()(
-  "credits/Usage",
-  {
-    api: EdgeApi,
-    client: EdgeClient,
-    group: "credits",
-    endpoint: "getUsage",
-    args: { tenantId: Schema.String },
-    request: ({ tenantId }) => ({ params: { tenantId }, query: {} }),
     staleTime: "30 seconds",
     tags: [CreditsTag],
   },
@@ -60,6 +44,5 @@ export class SetSpendCapCommand extends UiHttpApi.CommandService<SetSpendCapComm
 export const CreditsLayer = Layer.mergeAll(
   CreditsQuery.layer,
   CreditsLedgerQuery.layer,
-  CreditsUsageQuery.layer,
   SetSpendCapCommand.layer,
 );
