@@ -567,6 +567,9 @@ export function wireDomainIntoApi(
   ])
     if (!source.includes(marker))
       throw new Error(`Missing ${marker} in packages/application/src/api.ts`);
+  // Folders have the domain's name, but groups can differ: features/outbox serves the jobs group.
+  if (new RegExp(`\\b${id}Contracts\\b`).test(source))
+    throw new Error(`The API already has a group called ${id}; choose another domain name`);
   return source
     .replace(
       "// scaffold:api-imports",
