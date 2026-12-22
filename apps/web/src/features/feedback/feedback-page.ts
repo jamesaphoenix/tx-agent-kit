@@ -34,6 +34,7 @@ import {
 } from "./queries";
 
 const FeedbackStatusSchema = Schema.Literals(FeedbackListQuery.filters.status.values);
+const ROADMAP_STATUSES = ["planned", "in_progress", "done"] as const;
 
 const FEEDBACK_STATUS_LABELS: Record<typeof FeedbackStatusSchema.Type, string> = {
   open: "Open",
@@ -88,7 +89,7 @@ export const FeedbackPage = Html.component({
         query: {
           cursor: model.cursor,
           filters: {
-            status: props.roadmap ? { in: ["planned", "in_progress", "done"] } : undefined,
+            status: props.roadmap ? { in: ROADMAP_STATUSES } : undefined,
             title: searchFilter(model.search),
           },
         },

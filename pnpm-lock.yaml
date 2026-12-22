@@ -225,9 +225,6 @@ importers:
       '@tx-agent-kit/config':
         specifier: workspace:*
         version: link:../../packages/config
-      '@tx-agent-kit/query':
-        specifier: workspace:*
-        version: link:../../packages/query
       '@tx-agent-kit/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
