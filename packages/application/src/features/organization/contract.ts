@@ -93,7 +93,8 @@ export const transferOwnership = bodyContract("POST", {
   command: "org transfer",
   path: "/api/organizations/:tenantId/transfer",
   access: "owner",
-  effects: WRITE,
+  // The old owner cannot take it back.
+  effects: { ...WRITE, destructive: true },
   params: tenantParams,
   body: Schema.Struct({ id: ApiId }),
   output: ApiOkSchema,

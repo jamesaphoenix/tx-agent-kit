@@ -8,7 +8,7 @@ import {
   makeEdgeClient,
   operationCatalog,
 } from "./api";
-import { evaluateOperationAccess } from "./platform/authorization";
+import { evaluateOperationAccess } from "./platform/operation-access";
 import { operations, operationsById } from "./operations";
 
 describe("@tx-agent-kit/application/api", () => {

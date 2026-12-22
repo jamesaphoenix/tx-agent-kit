@@ -6,7 +6,8 @@ import { sweepAutomations } from "./workflows/automation-jobs";
 import { sendPendingEmails, sweepCampaigns } from "./workflows/email-jobs";
 import { enrollEventCampaigns } from "./workflows/event-jobs";
 const fixture = async () => {
-  const enabled = { ...env, ENABLED_MODULES: "campaigns,automations" },
+  // The space is on purpose: every reader of this setting has to accept it.
+  const enabled = { ...env, ENABLED_MODULES: "campaigns, automations" },
     app = createApplication(enabled);
   const signup = await app.auth.api.signUpEmail({
     body: {

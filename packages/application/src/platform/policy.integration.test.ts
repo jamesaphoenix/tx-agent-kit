@@ -77,6 +77,27 @@ it("discovers contextual rights and applies live presets and exact scopes to key
     run(app.execute("listWorkspaces", { tenantId: org.id }, explicit.actor)),
   ).rejects.toMatchObject({ code: "forbidden" });
 });
+it("keeps an API key in its own organization, even when its creator belongs to another", async () => {
+  const { app, actor, key } = await setup();
+  const other = await run(
+    app.execute(
+      "createOrganization",
+      { name: "Other", slug: crypto.randomUUID() },
+      actor,
+    ),
+  );
+  const { actor: principal } = await key(["api:read"]);
+  const refusal = {
+    code: "forbidden",
+    message: "This API key belongs to another organization.",
+  };
+  for (const operation of ["getCreditAccount", "getCapabilities"] as const) {
+    await run(app.execute(operation, { tenantId: other.id }, actor));
+    await expect(
+      run(app.execute(operation, { tenantId: other.id }, principal)),
+    ).rejects.toMatchObject(refusal);
+  }
+});
 it("permits scoped key management but prevents finite-to-live and cross-organization delegation", async () => {
   const { app, org, key } = await setup();
   const finite = await key(["op:createApiKey", "op:getCreditAccount"]);

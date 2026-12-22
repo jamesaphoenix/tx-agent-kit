@@ -82,7 +82,7 @@ export const WRITE: Effects = {
 export const WRITE_IDEMPOTENT: Effects = { ...WRITE, idempotent: true };
 /** Removes something for good; running it twice changes nothing more. */
 export const DELETE: Effects = { ...WRITE_IDEMPOTENT, destructive: true };
-/** Spends the customer's money or credits. */
+/** Spends the customer's money or credits, or opens the page where they pay. */
 export const BILLABLE: Effects = { ...WRITE, billable: true };
 /** Spends the customer's money or credits; safe to retry with the same id. */
 export const BILLABLE_IDEMPOTENT: Effects = {

@@ -16,6 +16,7 @@ import {
 } from "@tx-agent-kit/runtime";
 import { Effect, Layer } from "effect";
 import { inControl, inTenant, withTenantLayer } from "../platform/context";
+import { enabledModules } from "../platform/operation-access";
 import { sendPendingEmails } from "./email-jobs";
 import {
   captureDomainEvent,
@@ -170,7 +171,7 @@ export function enrollEventCampaigns(
           Campaigns.Live,
         )
       : 0;
-    if (!env.ENABLED_MODULES?.split(",").includes("campaigns"))
+    if (!enabledModules(env).has("campaigns"))
       return { enrolled: lifecycle };
     const enrolled = yield* inTenant(
       env,

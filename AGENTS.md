@@ -216,7 +216,7 @@ Lint enforces most of these. When a check fails, fix the code.
 ## The rules have an owner
 
 - The lint rules, TypeScript configs and `.github/` belong to the owner in `.github/CODEOWNERS`. Do not loosen them to pass a check, and never merge a change to them by bypassing review without the owner's explicit approval.
-- Never switch a check off: no `@ts-ignore`, `@ts-nocheck`, lint-disable comments or nested lint configuration. A test may use `@ts-expect-error` with a reason.
+- Never switch a check off: no `@ts-ignore`, `@ts-nocheck`, lint-disable or `Stryker disable` comments, and no nested lint configuration. A test may use `@ts-expect-error` with a reason.
 - The `legacy` lists in `.oxlintrc.json` name files that predate a rule. They may only shrink.
 
 ## Tests and checks
@@ -230,8 +230,11 @@ Write the failing test first. Run focused tests while you work, then lint and ty
 | `*.play.test.ts`, `*.story.test.ts` | Web pages and components, with no server or database | `pnpm test:frontend` |
 | `*.native.test.ts` | The worker and Temporal | `pnpm test:worker` |
 | `*.browser.test.ts` | A few critical journeys, against `pnpm dev` | `pnpm test:browser` |
+| Files in `mutation.floors.json` | Whether tests notice a changed money or permission rule | `pnpm test:mutation` |
 
 - Final gate: `pnpm lint`, `pnpm type-check`, `pnpm agents:check` and `pnpm db:check`.
+- `mutation.floors.json` lists the files that hold pure money and permission rules, each with the percentage of small deliberate changes its unit tests must catch. The run takes about half a minute. When it fails, add the missing test. When you write a new file of such rules, add it to the list. A pull request may not lower a number or drop a file.
+- Run Stryker only through `pnpm test:mutation`, which uses separate processes. In Stryker's default threads, a test that changes `HOME` still writes to your real home folder.
 - After changing an operation, run `pnpm exec tsx scripts/generate-agent-instructions.ts`. Never edit `docs/generated` by hand.
 - After changing setup, database scoping, native routing or worktree cleanup, also run `pnpm test:hermetic`.
 - Replace external providers with test Layers or recorded HTTP ([http-vcr](packages/tooling/http-vcr/README.md)). Ordinary tests need no `pnpm dev` and no credentials.

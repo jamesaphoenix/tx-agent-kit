@@ -29,7 +29,6 @@ import { CliConfigLayer, runCliWithArgs } from "./cli";
 import { CliCommandError } from "./errors";
 import { CliExecution, type CliExecutionService } from "./execution";
 import { CliOutputWriter } from "./output";
-import { parseEnabledModules } from "./jobs";
 import {
   consumeDisposeTimedOut,
   disposeWithTimeout,
@@ -778,11 +777,6 @@ describe("tx-kit Effect 4 CLI", () => {
       "admin",
     ]);
     expect(orderSeedPersonas(["admin"])).toEqual(["owner", "admin"]);
-    expect(parseEnabledModules(" campaigns , automations , ")).toEqual([
-      "campaigns",
-      "automations",
-    ]);
-    expect(parseEnabledModules(undefined)).toEqual([]);
 
     const repo = await makeTempGitRepo();
     tempDirs.push(repo);

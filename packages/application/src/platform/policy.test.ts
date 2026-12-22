@@ -52,6 +52,11 @@ describe("operation grants", () => {
     expect(grantAllows(["read"], read)).toBe(true);
     expect(grantAllows(["op:other"], read)).toBe(false);
   });
+  it("keeps both presets and stores each grant once", () => {
+    expect(
+      normalizeGrants(["api:write", "api:read", "read", "op:read"], [read, write]),
+    ).toEqual(["api:write", "api:read", "op:read"]);
+  });
   it("defaults to exposed, honours per-surface exclusions and HTTP dependency", () => {
     expect(exposed({}, "mcp")).toBe(true);
     expect(exposed({ surfaces: { sdk: "Internal client only" } }, "cli")).toBe(
@@ -65,5 +70,28 @@ describe("operation grants", () => {
     );
     expect(exposed({ protocol: "health" }, "api")).toBe(true);
     expect(exposed({ protocol: "health" }, "mcp")).toBe(false);
+  });
+});
+
+describe("creating an API key with another key", () => {
+  const catalog = [read, write];
+
+  it("refuses the new key when even one of its grants goes further than the old key", () => {
+    expect(canDelegate(["op:read"], ["op:read", "op:write"], catalog)).toBe(false);
+    expect(canDelegate(["op:read", "op:write"], ["op:read", "op:write"], catalog)).toBe(true);
+  });
+
+  it("passes on a preset only from a key that has that same preset", () => {
+    expect(canDelegate(["api:read"], ["api:read"], catalog)).toBe(true);
+    expect(canDelegate(["api:write"], ["api:read"], catalog)).toBe(false);
+  });
+
+  it("understands an old grant without its op: prefix", () => {
+    expect(canDelegate(["api:read"], ["read"], catalog)).toBe(true);
+    expect(canDelegate(["api:read"], ["write"], catalog)).toBe(false);
+  });
+
+  it("refuses a grant for an operation that does not exist", () => {
+    expect(canDelegate(["api:read", "api:write"], ["op:removed"], catalog)).toBe(false);
   });
 });

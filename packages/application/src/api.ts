@@ -76,8 +76,6 @@ export {
   SubmitEmailFeedbackInput,
   SubmitFeedbackReportInput,
   UpsertFeedbackRatingInput,
-  QueryBooleanSchema,
-  QueryLimitSchema,
 } from "@domains/feedback/api";
 export {
   NativeJobSchema,

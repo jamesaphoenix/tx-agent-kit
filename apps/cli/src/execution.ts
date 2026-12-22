@@ -113,13 +113,6 @@ const presentFields = (fields: RequestFields): Schema.JsonObject =>
     ),
   );
 
-const REMOTE_CONFIRM_OPERATION_IDS = new Set([
-  "checkout",
-  "portal",
-  "topup",
-  "transferOwnership",
-]);
-
 export class CliExecution extends Context.Service<
   CliExecution,
   CliExecutionService
@@ -194,20 +187,21 @@ export class CliExecution extends Context.Service<
         options,
       ) =>
         Effect.gen(function* () {
+          // Local credits and payments are test data, so only a remote profile can cost money.
+          const { destructive, billable } = operation.effects;
+          const costsMoney = billable && options.profile !== undefined;
+          if ((destructive || costsMoney) && !options.yes) {
+            return yield* new CliCommandError({
+              code: "CONFIRMATION_REQUIRED",
+              message: destructive
+                ? "This cannot be undone. Use --yes to confirm."
+                : "This can cost money. Use --yes to confirm.",
+            });
+          }
           if (options.profile !== undefined) {
             const profile = yield* readCliProfile(options.profile).pipe(
               Effect.provide(runtimeServices),
             );
-            if (
-              (operation.method === "DELETE" ||
-                REMOTE_CONFIRM_OPERATION_IDS.has(operation.id)) &&
-              !options.yes
-            ) {
-              return yield* new CliCommandError({
-                  code: "CONFIRMATION_REQUIRED",
-                  message: "This remote action requires --yes.",
-                });
-            }
             if (options.dryRun) {
               const target = yield* Effect.fromResult(
                 requestTarget(profile.url, operation, rawInput),
@@ -229,13 +223,6 @@ export class CliExecution extends Context.Service<
               operation,
               rawInput,
             ).pipe(Effect.provide(runtimeServices));
-          }
-
-          if (operation.method === "DELETE" && !options.yes) {
-            return yield* new CliCommandError({
-                code: "CONFIRMATION_REQUIRED",
-                message: "Use --yes to confirm deletion.",
-              });
           }
 
           const root = yield* state.repositoryRoot();

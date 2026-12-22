@@ -28,3 +28,16 @@ it("rejects ambiguous operation identities and unsafe effects", () => {
     ]),
   ).toHaveLength(4);
 });
+
+// The CLI asks for --yes, and MCP clients warn, only when an operation says it is destructive.
+it("requires a delete to say that it is destructive", () => {
+  const remove = {
+    ...operation,
+    method: "DELETE",
+    effects: { ...operation.effects, readOnly: false },
+  };
+  expect(checkOperationPolicies([remove])).toEqual(["Delete must be declared destructive: valid"]);
+  expect(
+    checkOperationPolicies([{ ...remove, effects: { ...remove.effects, destructive: true } }]),
+  ).toEqual([]);
+});
