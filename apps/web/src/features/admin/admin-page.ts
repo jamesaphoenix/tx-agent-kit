@@ -1,7 +1,7 @@
 import { Schema } from "effect";
-import { Head } from "effect/ui";
+import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { QueryView } from "@/components/shared/query-view";
+import { ListView } from "@/components/shared/query-view";
 import { PageHeader, SectionCard } from "@/components/shared/section-card";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -15,16 +15,26 @@ import {
 import { AppRoute } from "@/lib/routes";
 import { AdminOrganizationsQuery } from "./queries";
 
+const AdminMessage = UiSchema.TaggedEnum({
+  ChangedPage: { cursor: Schema.String },
+});
+
 export const AdminPage = Html.component({
   name: "AdminPage",
-  model: Schema.Struct({}),
-  message: Schema.Never,
+  model: Schema.Struct({ cursor: Schema.optional(Schema.String) }),
+  message: AdminMessage,
   queries: {
-    organizations: { query: AdminOrganizationsQuery, args: () => ({}) },
+    organizations: {
+      query: AdminOrganizationsQuery,
+      args: ({ model }) => ({ query: { cursor: model.cursor } }),
+    },
   },
 }).make({
   init: () => ({}),
-  update: ($) => $.model,
+  update: ($, message) =>
+    AdminMessage.match(message, {
+      ChangedPage: ({ cursor }) => $.evolve({ cursor }),
+    }),
   head: () => [Head.title("Product administration")],
   view: (h) =>
     h.section.class("space-y-6 px-5 pb-8 md:px-7").children(
@@ -43,9 +53,9 @@ export const AdminPage = Html.component({
           title: "Organizations",
           description: "All organizations registered on this deployment.",
         },
-        QueryView(h, h.queries.organizations, {
-          isEmpty: (rows) => rows.length === 0,
+        ListView(h, h.queries.organizations, {
           emptyTitle: "No organizations found",
+          onPage: (cursor) => AdminMessage.ChangedPage({ cursor }),
           render: (rows) =>
             Table(h).children(
               TableHeader(h).children(

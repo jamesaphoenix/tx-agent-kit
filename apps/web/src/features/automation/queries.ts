@@ -1,5 +1,5 @@
 import { EdgeApi } from "@tx-agent-kit/application/api";
-import { Layer, Schema } from "effect";
+import { Layer } from "effect";
 import { UiHttpApi } from "effect/ui";
 import { EdgeClient } from "@/lib/edge-client";
 import { AutomationsTag } from "@/lib/query-tags";
@@ -11,8 +11,6 @@ export class AutomationsQuery extends UiHttpApi.QueryService<AutomationsQuery>()
     client: EdgeClient,
     group: "automations",
     endpoint: "listAutomations",
-    args: { tenantId: Schema.String },
-    request: ({ tenantId }) => ({ params: { tenantId }, query: {} }),
     staleTime: "30 seconds",
     tags: [AutomationsTag],
   },
@@ -25,8 +23,6 @@ export class AutomationHistoryQuery extends UiHttpApi.QueryService<AutomationHis
     client: EdgeClient,
     group: "automations",
     endpoint: "automationHistory",
-    args: { tenantId: Schema.String, id: Schema.String },
-    request: ({ tenantId, id }) => ({ params: { tenantId, id }, query: {} }),
     staleTime: "15 seconds",
     tags: [AutomationsTag],
   },

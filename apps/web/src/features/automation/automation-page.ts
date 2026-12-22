@@ -3,7 +3,7 @@ import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AdminGate } from "@/components/shared/admin-gate";
 import { CommandFormView } from "@/components/shared/command-form";
-import { isModuleDisabledFailure, QueryView } from "@/components/shared/query-view";
+import { isModuleDisabledFailure, ListView } from "@/components/shared/query-view";
 import { PageHeader, SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,9 @@ const AutomationsMessage = UiSchema.TaggedEnum({
   UpdatedMinutes: { value: Schema.String },
   SubmittedCreate: {},
   ClickedToggle: { id: Schema.String, enabled: Schema.Boolean },
+  ChangedPage: { cursor: Schema.String },
   SelectedHistory: { id: Schema.String },
+  ChangedHistoryPage: { cursor: Schema.String },
   Succeeded: { text: Schema.String, resetForm: Schema.Boolean },
   Failed: { message: Schema.String },
 });
@@ -38,7 +40,9 @@ export const AutomationsPage = Html.component({
   model: Schema.Struct({
     name: Schema.String,
     minutes: Schema.String,
+    cursor: Schema.optional(Schema.String),
     selectedId: Schema.NullOr(Schema.String),
+    historyCursor: Schema.optional(Schema.String),
     submitting: Schema.Boolean,
     formError: Schema.String,
   }),
@@ -49,13 +53,19 @@ export const AutomationsPage = Html.component({
   queries: {
     automations: {
       query: AutomationsQuery,
-      args: ({ props }) => (props.admin ? { tenantId: props.tenantId } : undefined),
+      args: ({ props, model }) =>
+        props.admin
+          ? { params: { tenantId: props.tenantId }, query: { cursor: model.cursor } }
+          : undefined,
     },
     history: {
       query: AutomationHistoryQuery,
       args: ({ props, model }) =>
         props.admin && model.selectedId !== null
-          ? { tenantId: props.tenantId, id: model.selectedId }
+          ? {
+              params: { tenantId: props.tenantId, id: model.selectedId },
+              query: { cursor: model.historyCursor },
+            }
           : undefined,
     },
   },
@@ -118,10 +128,13 @@ export const AutomationsPage = Html.component({
             }),
           ),
         ),
+      ChangedPage: ({ cursor }) => $.evolve({ cursor }),
       SelectedHistory: ({ id }) =>
         $.evolve({
           selectedId: $.model.selectedId === id ? null : id,
+          historyCursor: undefined,
         }),
+      ChangedHistoryPage: ({ cursor }) => $.evolve({ historyCursor: cursor }),
       Succeeded: ({ text, resetForm }) =>
         $.send(
           ToastProvider,
@@ -129,7 +142,7 @@ export const AutomationsPage = Html.component({
         ).evolve({
           submitting: false,
           formError: "",
-          ...(resetForm ? { name: "", minutes: "60" } : {}),
+          ...(resetForm ? { name: "", minutes: "60", cursor: undefined } : {}),
         }),
       Failed: ({ message: error }) =>
         $.send(
@@ -209,11 +222,11 @@ export const AutomationsPage = Html.component({
                   ? "Automations is an optional module."
                   : "Pause, resume, or inspect recent execution runs.",
               },
-              QueryView(h, h.queries.automations, {
-                isEmpty: (rows) => rows.length === 0,
+              ListView(h, h.queries.automations, {
                 emptyTitle: "No automations scheduled",
                 emptyDescription:
                   "Create a scheduled notification automation above.",
+                onPage: (cursor) => AutomationsMessage.ChangedPage({ cursor }),
                 render: (rows) =>
                   h.div.class("space-y-3").children(
                     rows.map((item) =>
@@ -270,9 +283,10 @@ export const AutomationsPage = Html.component({
                             ? h.div
                                 .class("border-t border-border pt-3")
                                 .children(
-                                  QueryView(h, h.queries.history, {
-                                    isEmpty: (runs) => runs.length === 0,
+                                  ListView(h, h.queries.history, {
                                     emptyTitle: "No runs yet",
+                                    onPage: (cursor) =>
+                                      AutomationsMessage.ChangedHistoryPage({ cursor }),
                                     render: (runs) =>
                                       h.ul.class("space-y-1 text-xs").children(
                                         runs.map((run) =>

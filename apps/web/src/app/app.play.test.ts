@@ -8,7 +8,7 @@ import { Locator } from "effect/ui/testing";
 import { getActiveTenantId } from "@/lib/edge-client";
 import { UiError } from "@/lib/errors";
 import { AppRoute } from "@/lib/routes";
-import { defaultTestSession, makeWebTestEnv } from "@/testing";
+import { defaultTestSession, makeWebTestEnv, type EdgeTestState } from "@/testing";
 import { App } from "./app";
 
 const sessionUnavailable = new UiError({
@@ -25,7 +25,87 @@ const activeOrgName = Locator.text("Beta Labs").pipe(
   Locator.inside(Locator.attr("data-app-status", "true")),
 );
 
+const rows = <Row>(row: (index: number) => Row) => Array.from({ length: 30 }, (_, index) => row(index));
+
+const pagedLists: ReadonlyArray<{ readonly url: string; readonly edge: Partial<EdgeTestState> }> = [
+  {
+    url: "/campaigns",
+    edge: {
+      campaigns: rows((index) => ({
+        id: `campaign-${index}`,
+        tenantId: "org-1",
+        name: `Row ${index}`,
+        trigger: "user.signed_up",
+        steps: [{ delayMs: 0, subject: "Hi", body: "Welcome" }],
+        createdAt: 1_700_000_000_000 - index,
+        cancelledAt: null,
+      })),
+    },
+  },
+  {
+    url: "/automations",
+    edge: {
+      automations: rows((index) => ({
+        id: `automation-${index}`,
+        tenantId: "org-1",
+        name: `Row ${index}`,
+        action: "notification",
+        intervalMs: 60_000,
+        enabled: true,
+        nextRunAt: 1_700_000_000_000,
+        createdAt: 1_700_000_000_000 - index,
+      })),
+    },
+  },
+  {
+    url: "/email",
+    edge: {
+      emailPreviews: rows((index) => ({
+        id: `email-${index}`,
+        tenantId: "org-1",
+        recipient: `Row ${index}`,
+        subject: "Welcome",
+        body: "Hello",
+        status: "sent" as const,
+        providerId: null,
+        createdAt: 1_700_000_000_000 - index,
+        sentAt: null,
+      })),
+    },
+  },
+  {
+    url: "/admin",
+    edge: {
+      adminOrganizations: rows((index) => ({
+        id: `org-${index}`,
+        name: `Row ${index}`,
+        slug: `row-${index}`,
+        logo: null,
+        createdAt: "2026-10-01T10:00:00.000Z",
+        metadata: null,
+      })),
+    },
+  },
+];
+
 describe("App lists", () => {
+  it.effect.each(pagedLists)("$url has a next and a previous page", ({ url, edge }) =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({ url, edge });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(Locator.text("Row 0")).toExist();
+        yield* play.expect(Locator.text("Row 29")).toBeAbsent();
+        yield* play.click(HtmlLocator.role("button", { name: "Next" }));
+        yield* play.expect(Locator.text("Row 29")).toExist();
+        yield* play.expect(Locator.text("Row 0")).toBeAbsent();
+        yield* play.click(HtmlLocator.role("button", { name: "Previous" }));
+        yield* play.expect(Locator.text("Row 0")).toExist();
+      }).pipe(env.provide);
+    }),
+  );
+
   it.effect("opens the roadmap on its first page after paging through the feedback", () =>
     Effect.gen(function* () {
       const env = makeWebTestEnv({

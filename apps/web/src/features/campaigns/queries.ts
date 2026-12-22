@@ -1,5 +1,5 @@
 import { EdgeApi } from "@tx-agent-kit/application/api";
-import { Layer, Schema } from "effect";
+import { Layer } from "effect";
 import { UiHttpApi } from "effect/ui";
 import { EdgeClient } from "@/lib/edge-client";
 import { CampaignsTag } from "@/lib/query-tags";
@@ -11,8 +11,6 @@ export class CampaignsQuery extends UiHttpApi.QueryService<CampaignsQuery>()(
     client: EdgeClient,
     group: "campaigns",
     endpoint: "listCampaigns",
-    args: { tenantId: Schema.String },
-    request: ({ tenantId }) => ({ params: { tenantId }, query: {} }),
     staleTime: "30 seconds",
     tags: [CampaignsTag],
   },

@@ -142,7 +142,9 @@ export interface EdgeTestState {
     subject: string;
     body: string;
     status: "pending" | "sent" | "suppressed";
+    providerId: string | null;
     createdAt: number;
+    sentAt: number | null;
   }>;
   emailPreferences: Array<{
     id: string;
