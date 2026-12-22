@@ -73,7 +73,6 @@ export {
   meteringLayer,
 } from "./layers";
 export {
-  enqueuePendingEvents,
   expiredReservations,
   pruneTransientRecords,
   releaseExpiredReservation,

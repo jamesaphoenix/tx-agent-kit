@@ -1,17 +1,17 @@
 import { Campaigns } from "@tx-agent-kit/email";
-import {
-  run,
-  type DatabaseBinding,
-  type DomainError,
-} from "@tx-agent-kit/runtime";
+import { connect, run, type DomainError } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import type { Effect } from "effect";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createApplication } from "./application";
 import { inTenant } from "./context";
 import { sweepCampaigns } from "./email-jobs";
 
 const db = env.SHARD_0;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const steps = [
   { delayMs: 0, subject: "One", body: "First" },
@@ -62,24 +62,6 @@ const fixture = async () => {
   return { id, campaigns, enrollment, sends };
 };
 
-/** Runs `before` just ahead of each batch, as a concurrent request would. */
-const interleaved = (
-  database: DatabaseBinding,
-  before: () => Promise<void>,
-): DatabaseBinding => {
-  const batch: DatabaseBinding["batch"] = async (statements) => {
-    await before();
-    return database.batch(statements);
-  };
-  return new Proxy(database, {
-    get: (target, key) => {
-      if (key === "batch") return batch;
-      const value = Reflect.get(target, key);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-};
-
 it("stops enrolling recipients once a campaign is cancelled", async () => {
   const { id, campaigns, enrollment } = await fixture();
   await campaigns((s) => s.cancel(id));
@@ -101,14 +83,15 @@ it("does not resume or send for an enrollment cancelled while the sweep runs", a
   const { id, campaigns, enrollment, sends } = await fixture();
   await campaigns((s) => s.enroll(id, "reader@example.test"));
 
-  await run(
-    sweepCampaigns(
-      interleaved(db, async () => {
-        await campaigns((s) => s.cancel(id));
-      }),
-      env,
-    ),
-  );
+  // Cancel between the sweep's read and its write, as a concurrent request would.
+  const client = connect(db);
+  const batch = client.batch.bind(client);
+  vi.spyOn(client, "batch").mockImplementationOnce(async (queries) => {
+    await campaigns((s) => s.cancel(id));
+    return batch(queries);
+  });
+  await run(sweepCampaigns(db, env));
+  expect(client.batch).toHaveBeenCalledTimes(2);
 
   expect((await enrollment())?.completed_at).toEqual(expect.any(Number));
   expect(await sends()).toBe(0);
