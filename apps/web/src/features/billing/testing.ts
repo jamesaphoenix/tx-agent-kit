@@ -110,7 +110,7 @@ export function createBillingTestState(
       },
     ],
     billingCapabilities: {
-      checkoutAvailable: true,
+      checkoutAvailable: false,
       portalAvailable: true,
       topupAvailable: true,
       message: null,

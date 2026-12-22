@@ -1,4 +1,4 @@
-import { Billing } from "@domains/billing";
+import { Billing, canStillBill } from "@domains/billing";
 import { Organizations } from "@domains/organization";
 import { attempt, failure } from "@tx-agent-kit/runtime";
 import { Effect, Layer } from "effect";
@@ -21,7 +21,7 @@ export const deleteOrganization = (c: SignedInContext, tenantId: string) =>
     );
     if (!membership.role.split(",").includes("owner"))
       return yield* failure("forbidden", "Only an owner can delete an organization.");
-    if (subscription?.stripeSubscriptionId && subscription.status !== "canceled")
+    if (canStillBill(subscription))
       return yield* failure(
         "conflict",
         "Cancel the subscription before deleting the organization.",

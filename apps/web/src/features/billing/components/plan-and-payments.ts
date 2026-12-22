@@ -31,10 +31,13 @@ export function PlanAndPayments<Msg, R = never>(
         "Change your plan, manage payment details, or purchase credit top-ups.",
     },
     h.div.class("flex flex-wrap gap-3").children(
-      Button(h, {
-        props: { disabled: !capabilities?.checkoutAvailable || busy },
-        onPress: options.onCheckout,
-      }).children("Choose a plan"),
+      // Not offered while a plan is running: a second one would bill twice.
+      capabilities?.checkoutAvailable === false
+        ? undefined
+        : Button(h, {
+            props: { disabled: !capabilities || busy },
+            onPress: options.onCheckout,
+          }).children("Choose a plan"),
       Button(h, {
         variant: "outline",
         props: { disabled: !capabilities?.portalAvailable || busy },

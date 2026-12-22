@@ -100,7 +100,7 @@ describe("Billing service port and schema projections", () => {
         tenantId: "org-1",
         stripeCustomerId: "cus_123",
         stripeSubscriptionId: "sub_123",
-        status: "active",
+        status: "canceled",
         priceId: "price_1",
         updatedAt: 100,
       },

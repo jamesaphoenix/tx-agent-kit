@@ -5,7 +5,7 @@ import {
   required,
   type EdgeEnv,
 } from "@tx-agent-kit/runtime";
-import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
   billingCapabilities,
@@ -56,8 +56,25 @@ export const RECHARGE_COOLDOWN_MS = 15 * 60_000;
 
 export { billingCapabilities } from "./api";
 
+type SubscriptionState = Pick<
+  typeof subscriptions.$inferSelect,
+  "stripeSubscriptionId" | "status"
+>;
+
+const ENDED = ["canceled", "incomplete_expired"];
+/** An `incomplete` subscription never got its first payment, so the customer may start over. */
+const NOT_RUNNING = [...ENDED, "incomplete"];
+
+/** True until Stripe can never bill this subscription again. */
+export const canStillBill = (sub: SubscriptionState | undefined) =>
+  Boolean(sub?.stripeSubscriptionId) && !ENDED.includes(sub?.status ?? "");
+
+/** True while a second subscription would bill the organization twice. */
+const isRunning = (sub: SubscriptionState | undefined) =>
+  Boolean(sub?.stripeSubscriptionId) && !NOT_RUNNING.includes(sub?.status ?? "");
+
 export const noActiveSubscriptionSql = (tenantId: string) =>
-  sql`NOT EXISTS (SELECT 1 FROM ${subscriptions} WHERE tenant_id = ${tenantId} AND stripe_subscription_id IS NOT NULL AND status != 'canceled')`;
+  sql`NOT EXISTS (SELECT 1 FROM ${subscriptions} WHERE tenant_id = ${tenantId} AND stripe_subscription_id IS NOT NULL AND ${notInArray(subscriptions.status, ENDED)})`;
 
 export class BillingConfiguration extends Context.Service<
   BillingConfiguration,
@@ -101,7 +118,7 @@ export class Billing extends Context.Service<Billing>()(
                 topupAvailable: false,
                 message: "External payments are disabled in local mode.",
               };
-            return billingCapabilities(
+            const available = billingCapabilities(
               {
                 ...(config.STRIPE_SECRET_KEY !== undefined
                   ? { secret: config.STRIPE_SECRET_KEY }
@@ -118,6 +135,10 @@ export class Billing extends Context.Service<Billing>()(
               },
               sub?.stripeCustomerId,
             );
+            return {
+              ...available,
+              checkoutAvailable: available.checkoutAvailable && !isRunning(sub),
+            };
           }),
         checkout: (
           tenantId: string,
@@ -151,6 +172,11 @@ export class Billing extends Context.Service<Billing>()(
               return yield* failure(
                   "conflict",
                   "No billing customer exists yet. Choose a plan first.",
+                );
+            if (mode === "checkout" && isRunning(sub))
+              return yield* failure(
+                  "conflict",
+                  "This organization already has a subscription. Change it under Manage subscription.",
                 );
             if (!sub) {
               const customer = yield* payments.createCustomer(
@@ -371,6 +397,8 @@ export class Billing extends Context.Service<Billing>()(
               priceId: input.priceId,
               updatedAt: input.updatedAt,
             };
+            const newer = sql`(${subscriptions.updatedAt} < ${changed.updatedAt} OR (${subscriptions.updatedAt} = ${changed.updatedAt} AND ${changed.status} = 'canceled'))`;
+            const sameOrNoneRunning = sql`(${subscriptions.stripeSubscriptionId} IS NULL OR ${subscriptions.stripeSubscriptionId} = ${changed.stripeSubscriptionId} OR ${inArray(subscriptions.status, NOT_RUNNING)})`;
             return db
               .insert(subscriptions)
               .values({
@@ -381,7 +409,10 @@ export class Billing extends Context.Service<Billing>()(
               .onConflictDoUpdate({
                 target: subscriptions.tenantId,
                 set: changed,
-                setWhere: sql`${subscriptions.updatedAt} < ${changed.updatedAt} OR (${subscriptions.updatedAt} = ${changed.updatedAt} AND ${changed.status} = 'canceled')`,
+                // An abandoned Checkout expires a day later. It must not hide the one that runs.
+                setWhere: isRunning(changed)
+                  ? newer
+                  : sql`${newer} AND ${sameOrNoneRunning}`,
               })
               .returning({ tenantId: subscriptions.tenantId });
           }).pipe(Effect.map((rows) => rows.length > 0)),
