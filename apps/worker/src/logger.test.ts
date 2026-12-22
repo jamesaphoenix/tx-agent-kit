@@ -1,28 +1,5 @@
-import { Cause, Effect } from "effect";
-import { afterEach, expect, it, vi } from "vitest";
-import { nativeLogRecord, processLogger } from "./logger";
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-it("prints one line of JSON for a log of a deployed worker, and never the error", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const error = new Error("Could not mail person@example.test");
-  for (const reason of [error, Cause.fail(error)])
-    await Effect.runPromise(
-      Effect.logWarning("A background step failed", reason).pipe(
-        Effect.annotateLogs({ step: "sendPendingEmails", failures: 2 }),
-        Effect.provide(processLogger("prod")),
-      ),
-    );
-  const line = JSON.stringify({
-    severity: "WARN",
-    message: "A background step failed",
-    attributes: { step: "sendPendingEmails", failures: 2 },
-  });
-  expect(warn.mock.calls).toEqual([[line], [line]]);
-});
+import { expect, it } from "vitest";
+import { nativeLogRecord } from "./logger";
 
 it("retains bounded SDK identity and severity while removing arbitrary host-log messages, causes and inputs", () => {
   const secret = "private-sdk-log-sentinel";

@@ -10,9 +10,9 @@
   "scripts": {
     "dev": "tsx scripts/dev.ts",
     "build": "pnpm --filter @tx-agent-kit/web build",
-    "start:api": "tsx apps/api/src/index.ts",
-    "start:worker": "tsx apps/worker/src/index.ts",
-    "start:mcp": "tsx apps/mcp/src/index.ts",
+    "start:api": "node --import tsx apps/api/src/index.ts",
+    "start:worker": "node --import tsx apps/worker/src/index.ts",
+    "start:mcp": "node --import tsx apps/mcp/src/index.ts",
     "type-check": "tsc --noEmit",
     "lint": "pnpm lint:oxlint && pnpm lint:project && pnpm lint:effect",
     "lint:oxlint": "oxlint apps packages scripts --deny-warnings",

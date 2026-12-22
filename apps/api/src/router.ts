@@ -5,7 +5,7 @@ import { Context } from "effect";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { apiWebHandler } from "./api/handlers";
 import { RequestApp } from "./api/run-operation";
-import { maxBodyBytesForPath, readBoundedWebRequest } from "./middleware/body-limit";
+import { maxBodyBytesForPath, withBoundedBody } from "./middleware/body-limit";
 import { clientIpKey } from "./middleware/client-ip";
 import { localIdentity } from "./middleware/local-identity";
 import { rateLimit } from "./middleware/rate-limit";
@@ -46,7 +46,8 @@ async function route(
   const isMcp = url.pathname === "/mcp" || url.pathname.startsWith("/mcp/");
   if (!isMcp && isSiteRequest(url)) return handleSite(request, url, env);
   // An MCP tool call comes back through this router, already counted against its caller.
-  const caller = meta?.resolvedClientIp ?? clientIpKey(request, meta?.remoteAddress);
+  const caller =
+    meta?.resolvedClientIp ?? clientIpKey(request, env, meta?.remoteAddress);
   const limited =
     isMcp || !meta?.fromMcp ? await rateLimit(request, env, caller) : undefined;
   if (limited) return limited;
@@ -86,15 +87,12 @@ export function createApiFetchHandler(
   ): Promise<Response> => {
     const health = handleHealth(request, env);
     if (health) return localIdentity(health, env);
-    const url = new URL(request.url);
-    const bounded = await readBoundedWebRequest(
+    const bounded = await withBoundedBody(
       request,
-      maxBodyBytesForPath(url.pathname),
+      maxBodyBytesForPath(new URL(request.url).pathname),
     );
-    if (!bounded.ok) {
-      return localIdentity(bounded.response, env);
-    }
-    const response = await observeHttp(bounded.request, env, (tracedRequest) =>
+    if (bounded instanceof Response) return localIdentity(bounded, env);
+    const response = await observeHttp(bounded, env, (tracedRequest) =>
       route(tracedRequest, env, mcpHandler, meta),
     );
     return localIdentity(response, env);

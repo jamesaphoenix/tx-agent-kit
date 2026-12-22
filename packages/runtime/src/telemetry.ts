@@ -29,7 +29,6 @@ export interface TelemetryConfig {
   OTEL_SERVICE_NAME?: string;
   OTEL_SERVICE_VERSION?: string;
   OTEL_ALLOW_INSECURE_INTERNAL?: string;
-  allowInsecureInternal?: boolean;
   ENVIRONMENT?: string;
   RELEASE_COMMIT?: string;
   POSTHOG_API_KEY?: string;
@@ -231,17 +230,10 @@ export function resolveAllowedOtlpUrl(
   ) {
     return endpoint;
   }
-  const allowInsecureInternal =
-    config.allowInsecureInternal !== undefined
-      ? config.allowInsecureInternal
-      : config.OTEL_ALLOW_INSECURE_INTERNAL !== undefined
-        ? config.OTEL_ALLOW_INSECURE_INTERNAL === "true"
-        : typeof process !== "undefined" &&
-          process.env?.OTEL_ALLOW_INSECURE_INTERNAL === "true";
-  if (allowInsecureInternal && isInternalOtlpHostname(endpoint.hostname)) {
-    return endpoint;
-  }
-  return undefined;
+  return config.OTEL_ALLOW_INSECURE_INTERNAL === "true" &&
+    isInternalOtlpHostname(endpoint.hostname)
+    ? endpoint
+    : undefined;
 }
 
 /** Return Cloudflare Access service-token headers only when exporting over HTTPS with non-empty credentials. */
@@ -282,7 +274,7 @@ function runningExporters(config: TelemetryConfig) {
 
   const shared = {
     ...destination,
-    // The worker gives its last send 5 seconds before it exits.
+    // A process that stops waits this long for a collector that does not answer.
     shutdownTimeout: "3 seconds" as const,
     exportInterval: "5 seconds" as const,
     maxBatchSize: 128,

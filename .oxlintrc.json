@@ -68,14 +68,6 @@
   "overrides": [
     {
       "files": [
-        "apps/mcp/src/index.integration.test.ts"
-      ],
-      "rules": {
-        "agent-kit/workspace-escape": "off"
-      }
-    },
-    {
-      "files": [
         "packages/query/src/drizzle.ts"
       ],
       "rules": {

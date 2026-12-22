@@ -2,10 +2,9 @@ import { createApplication, operations } from "@tx-agent-kit/application";
 import { run, type JsonObject } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Schema } from "effect";
-import { afterAll, assert, beforeAll, expect, it } from "vitest";
-import { startApiServer, type ApiServerHandle } from "../../api/src/server";
-import { signIn } from "../../api/src/testing";
-import { startMcpHttpServer, type McpHttpServerHandle } from "./node-http";
+import { assert, expect, it } from "vitest";
+import { createApiFetchHandler } from "../router";
+import { signIn } from "../testing";
 
 const decodeRpc = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -32,23 +31,11 @@ const decodePage = Schema.decodeUnknownSync(
   ),
 );
 
-let apiServer: ApiServerHandle;
-let mcpServer: McpHttpServerHandle;
+const handle = createApiFetchHandler(env);
+const post = (query: string, init: RequestInit) =>
+  handle(new Request(`${env.APP_URL}/mcp${query}`, { method: "POST", ...init }));
 
-beforeAll(async () => {
-  apiServer = await startApiServer(env, { port: 0, host: "127.0.0.1" });
-  mcpServer = await startMcpHttpServer(
-    { APP_URL: apiServer.url },
-    { port: 0, host: "127.0.0.1" },
-  );
-});
-
-afterAll(async () => {
-  await mcpServer?.close();
-  await apiServer?.close();
-});
-
-it("uses the live Node API and MCP servers for scope, authentication and tenant isolation", async () => {
+it("offers a key only what it may do, in the organization it belongs to", async () => {
   const app = createApplication(env);
   const login = await app.auth.api.signUpEmail({
     body: {
@@ -87,8 +74,7 @@ it("uses the live Node API and MCP servers for scope, authentication and tenant 
     origin?: string,
     query = "",
   ) =>
-    fetch(`${mcpServer.url}/mcp${query}`, {
-      method: "POST",
+    post(query, {
       headers: {
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
@@ -164,8 +150,7 @@ it("returns a page from a list tool, and the next page for its cursor", async ()
       client.features.createFeature({ params: { tenantId }, payload: { title, description: "" } }),
     );
   const readPage = async (paging: JsonObject) => {
-    const response = await fetch(`${mcpServer.url}/mcp`, {
-      method: "POST",
+    const response = await post("", {
       headers: {
         ...headers,
         "content-type": "application/json",

@@ -6,6 +6,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.27.1",
     "@tx-agent-kit/application": "workspace:*",
+    "@tx-agent-kit/config": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
     "effect": "catalog:"
   },

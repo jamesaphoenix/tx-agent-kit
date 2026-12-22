@@ -2,12 +2,18 @@
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { createTenantScenario } from "@tx-agent-kit/application/testing";
 import { run } from "@tx-agent-kit/runtime";
-import { env } from "@tx-agent-kit/runtime/testing";
+import {
+  databaseVariables,
+  env,
+  startProcess,
+} from "@tx-agent-kit/runtime/testing";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { text } from "node:stream/consumers";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { databaseVariables, startWorker } from "./testing";
+
+const startWorker = (variables: Readonly<Record<string, string>>) =>
+  startProcess(new URL("./index.ts", import.meta.url), variables);
 
 let temporal: TestWorkflowEnvironment;
 let worker: ReturnType<typeof startWorker>;
@@ -160,9 +166,9 @@ it("tells Sentry and ends with an error when it cannot run its Temporal workers"
       TEMPORAL_QUEUE_PREFIX: "__temporal_",
     });
     expect(await broken.exitCode).toBe(1);
-    expect(broken.output()).toContain("The worker stopped with an error");
+    expect(broken.output()).toContain("The worker process stopped with an error");
     expect(reports).toHaveLength(1);
-    expect(reports[0]).toContain("NativeProcessFailed");
+    expect(reports[0]).toContain("ProcessFailed");
   } finally {
     sentry.close();
   }

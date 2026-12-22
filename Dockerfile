@@ -48,8 +48,8 @@ EXPOSE 4000
 HEALTHCHECK --interval=15s --timeout=5s --retries=5 --start-period=20s \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 4000) + '/health').then((r) => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))"
 
-CMD ["./node_modules/.bin/tsx", "apps/api/src/index.ts"]
+CMD ["node", "--import", "tsx", "apps/api/src/index.ts"]
 
 FROM runtime AS worker
 HEALTHCHECK NONE
-CMD ["./node_modules/.bin/tsx", "apps/worker/src/index.ts"]
+CMD ["node", "--import", "tsx", "apps/worker/src/index.ts"]

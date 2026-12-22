@@ -1,9 +1,18 @@
-// Test-only: people who are signed in to this API, inside the test process.
+// Test-only: this API and the people who use it, inside the test process.
 import { makeEdgeClient } from "@tx-agent-kit/application/api";
 import { createTenantScenario } from "@tx-agent-kit/application/testing";
 import type { AppEnv } from "@tx-agent-kit/runtime";
-import { Effect } from "effect";
+import { Effect, ManagedRuntime } from "effect";
+import { HttpServer } from "effect/http";
 import { createApiFetchHandler } from "./router";
+import { apiServer } from "./server";
+
+/** Starts the HTTP server of the API on a free port. */
+export const startServer = async (env: AppEnv) => {
+  const server = ManagedRuntime.make(apiServer(env, { port: 0, host: "127.0.0.1" }));
+  const url = await server.runPromise(HttpServer.addressFormattedWith(Effect.succeed));
+  return { url, close: () => server.dispose() };
+};
 
 /** Signs up a person with a new organization, and returns the typed client they use. */
 export const signIn = (env: AppEnv, email = `${crypto.randomUUID()}@example.test`) =>

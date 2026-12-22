@@ -1,11 +1,17 @@
+import type { Settings } from "@tx-agent-kit/runtime";
+
 export function normalizeIp(raw: string): string {
   const trimmed = raw.trim().toLowerCase();
   return trimmed.startsWith("::ffff:") ? trimmed.slice(7) : trimmed;
 }
 
-/** The address a caller is rate limited by. Proxy headers count only when TRUST_PROXY is set. */
-export function clientIpKey(request: Request, remoteAddress?: string): string {
-  if (process.env.TRUST_PROXY === "true") {
+/** The address a caller is rate limited by. Proxy headers count only when TRUST_PROXY is "true". */
+export function clientIpKey(
+  request: Request,
+  { TRUST_PROXY }: Pick<Settings, "TRUST_PROXY">,
+  remoteAddress?: string,
+): string {
+  if (TRUST_PROXY === "true") {
     const forwarded = request.headers.get("x-forwarded-for");
     if (forwarded) {
       const hops = forwarded

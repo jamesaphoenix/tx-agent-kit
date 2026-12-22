@@ -1,30 +1,5 @@
 import { DefaultLogger, type LogEntry } from "@temporalio/worker";
-import { redactTelemetry, type Settings } from "@tx-agent-kit/runtime";
-import { Logger } from "effect";
-
-/**
- * What the worker itself prints. A deployed one prints a line of JSON with only the text and the
- * annotations of a log, because an error may quote what a user typed.
- */
-export const processLogger = (environment: Settings["ENVIRONMENT"]) =>
-  Logger.layer([
-    environment === "local"
-      ? Logger.consolePretty()
-      : Logger.withLeveledConsole(
-          Logger.map(
-            Logger.formatStructured,
-            ({ level, message, annotations }) =>
-              JSON.stringify({
-                severity: level,
-                message: [message]
-                  .flat()
-                  .filter((part) => typeof part === "string")
-                  .join(" "),
-                attributes: annotations,
-              }),
-          ),
-        ),
-  ]);
+import { redactTelemetry } from "@tx-agent-kit/runtime";
 
 const messages = new Set([
   "Activity failed",

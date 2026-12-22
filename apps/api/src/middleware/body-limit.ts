@@ -14,86 +14,32 @@ export function maxBodyBytesForPath(pathname: string): number {
   return DEFAULT_MAX_BODY_BYTES;
 }
 
-/** Reads a request body up to a limit, so one caller cannot fill the memory. */
-export async function readBoundedWebRequest(
+/**
+ * The same request with its body in memory, or the refusal of a body over the limit. One caller can
+ * then not fill the memory.
+ */
+export async function withBoundedBody(
   request: Request,
   maxBytes: number,
-): Promise<
-  | { readonly ok: true; readonly request: Request }
-  | { readonly ok: false; readonly response: Response }
-> {
-  const method = request.method.toUpperCase();
-  if (method === "GET" || method === "HEAD") {
-    return { ok: true, request };
+): Promise<Request | Response> {
+  if (request.body === null) return request;
+  const tooLarge = () =>
+    Response.json({ error: "Payload Too Large" }, { status: 413 });
+  if (Number(request.headers.get("content-length")) > maxBytes) {
+    await request.body.cancel();
+    return tooLarge();
   }
-  const rawLength = request.headers.get("content-length")?.trim();
-  if (rawLength !== undefined) {
-    if (!/^\d+$/.test(rawLength)) {
-      await request.body?.cancel().catch(() => {});
-      return {
-        ok: false,
-        response: Response.json(
-          { error: "Invalid Content-Length header" },
-          { status: 400 },
-        ),
-      };
-    }
-    if (Number(rawLength) > maxBytes) {
-      await request.body?.cancel().catch(() => {});
-      return {
-        ok: false,
-        response: Response.json(
-          { error: "Payload Too Large" },
-          { status: 413 },
-        ),
-      };
-    }
-  }
-  if (request.body === null) {
-    return { ok: true, request };
-  }
-  const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-  let streamDone = false;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        streamDone = true;
-        break;
-      }
-      if (!value || value.byteLength === 0) continue;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
-        return {
-          ok: false,
-          response: Response.json(
-            { error: "Payload Too Large" },
-            { status: 413 },
-          ),
-        };
-      }
-      chunks.push(value);
-    }
-  } finally {
-    if (!streamDone) {
-      await reader.cancel().catch(() => {});
-    }
-    reader.releaseLock();
+  let size = 0;
+  // Returning from this loop cancels the rest of the body.
+  for await (const chunk of request.body) {
+    size += chunk.byteLength;
+    if (size > maxBytes) return tooLarge();
+    chunks.push(chunk);
   }
-  const body = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return {
-    ok: true,
-    request: new Request(request.url, {
-      method: request.method,
-      headers: request.headers,
-      ...(totalBytes > 0 ? { body } : {}),
-    }),
-  };
+  return new Request(request.url, {
+    method: request.method,
+    headers: request.headers,
+    ...(size > 0 ? { body: Buffer.concat(chunks) } : {}),
+  });
 }

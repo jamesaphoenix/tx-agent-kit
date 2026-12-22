@@ -1,15 +1,21 @@
 import { makeEdgeClient } from "@tx-agent-kit/application/api";
 import type { JsonValue } from "@tx-agent-kit/runtime";
-import { env } from "@tx-agent-kit/runtime/testing";
+import {
+  databaseVariables,
+  env,
+  startProcess,
+} from "@tx-agent-kit/runtime/testing";
 import { Effect, Schema } from "effect";
+import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, assert, beforeAll, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApiFetchHandler } from "./router";
-import { startApiServer, type ApiServerHandle } from "./server";
+import { startServer } from "./testing";
 
-let server: ApiServerHandle;
+let server: Awaited<ReturnType<typeof startServer>>;
 let assetsDir: string;
 
 beforeAll(async () => {
@@ -25,10 +31,7 @@ beforeAll(async () => {
   );
   await writeFile(join(assetsDir, "robots.txt"), "User-agent: *\nAllow: /\n");
 
-  server = await startApiServer(
-    { ...env, ASSETS_DIR: assetsDir },
-    { port: 0, host: "127.0.0.1" },
-  );
+  server = await startServer({ ...env, ASSETS_DIR: assetsDir });
 });
 
 afterAll(async () => {
@@ -341,4 +344,50 @@ it("accepts a mail client's one-click unsubscribe POST without a session", async
     .bind(token)
     .first<{ unsubscribed_at: number | null }>();
   expect(preference?.unsubscribed_at).not.toBeNull();
+});
+
+describe("the process", () => {
+  const startApi = (port: string) =>
+    startProcess(new URL("./index.ts", import.meta.url), {
+      ...databaseVariables,
+      HOST: "127.0.0.1",
+      PORT: port,
+    });
+
+  it("answers the open requests before it stops, which is not an error", async () => {
+    const api = startApi("0");
+    const address = await vi.waitFor(
+      () => {
+        const [url] = /http:\/\/127\.0\.0\.1:\d+/.exec(api.output()) ?? [];
+        assert(url, api.output());
+        return url;
+      },
+      { timeout: 20_000 },
+    );
+    const signIn = request(`${address}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", expect: "100-continue" },
+    });
+    signIn.flushHeaders();
+    // The API reads this request, and waits for the rest of it.
+    await once(signIn, "continue");
+
+    const exitCode = api.stop();
+    await vi.waitFor(() =>
+      expect(fetch(`${address}/health`)).rejects.toThrow(),
+    );
+    const response = new Promise<IncomingMessage>((resolve, reject) => {
+      signIn.once("response", resolve).once("error", reject);
+    });
+    signIn.end('{"email":"nobody@example.test","password":"wrong-password"}');
+    expect((await response).statusCode).toBe(401);
+    expect(await exitCode).toBe(0);
+    // A connection that stays open for another request would hold up the stop for longer than this.
+  }, 10_000);
+
+  it("ends with an error when its port is taken", async () => {
+    const api = startApi(new URL(server.url).port);
+    expect(await api.exitCode).toBe(1);
+    expect(api.output()).toContain("EADDRINUSE");
+  });
 });

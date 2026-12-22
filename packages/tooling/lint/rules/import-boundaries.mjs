@@ -13,6 +13,7 @@ const BROWSER_SAFE_SUBPATHS = new Set([
 ]);
 const PUBLIC_SERVER_SUBPATHS = new Set([
   "@tx-agent-kit/query/drizzle",
+  "@tx-agent-kit/runtime/process",
   "@tx-agent-kit/runtime/schema",
   // Barrel-free local-runtime modules. Scripts that vitest.integration.config.ts loads run under
   // Node's own ESM loader, which cannot resolve the runtime barrel's extensionless imports.

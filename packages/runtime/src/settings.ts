@@ -10,13 +10,15 @@ const optional = Schema.optionalKey(Schema.String);
 export const SettingsSchema = Schema.Struct({
   ENVIRONMENT: Schema.Literals(["local", "staging", "prod"]),
   /** The address people open. Links in emails and sign-in redirects start with it. */
-  APP_URL: Schema.String,
+  APP_URL: Schema.String.check(Schema.isPattern(/^https?:\/\/[^/]/)),
   AUTH_SECRET: Schema.String,
   /** The shard that new organizations are placed on. */
   DEFAULT_SHARD: Schema.String,
 
   /** The folder with the built web app. */
   ASSETS_DIR: optional,
+  /** "true" when every request comes through a proxy, which then says who the caller is. */
+  TRUST_PROXY: optional,
   RELEASE_COMMIT: optional,
   WORKTREE_ID: optional,
   /** The optional modules to switch on, separated by commas. */

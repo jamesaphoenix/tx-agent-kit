@@ -18,7 +18,6 @@
     "@tx-agent-kit/application": "workspace:*",
     "@tx-agent-kit/config": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
-    "@effect/platform-node": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

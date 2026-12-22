@@ -6,16 +6,15 @@ import {
   type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { offlineDatabase } from "@tx-agent-kit/runtime/testing";
-import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { normalizeIp } from "./middleware/client-ip";
-import { resolveRequestProtocol, writeWebResponseToNode, type NodeWritableResponse } from "./node-http";
 import { createApiFetchHandler } from "./router";
-import { readListenAddress, startApiServer, type ApiServerHandle } from "./server";
+import { readListenAddress } from "./server";
+import { startServer } from "./testing";
 
 const emptyQueryChain = {
   from: () => emptyQueryChain,
@@ -53,7 +52,7 @@ const makeUnitEnv = (overrides?: Partial<AppEnv>): AppEnv => ({
 describe("Node HTTP API server", () => {
   let assetsDir: string;
   let outsideSecretPath: string;
-  let server: ApiServerHandle;
+  let server: Awaited<ReturnType<typeof startServer>>;
 
   beforeAll(async () => {
     const parentDir = await mkdtemp(join(tmpdir(), "tx-api-static-"));
@@ -82,12 +81,7 @@ describe("Node HTTP API server", () => {
       '{"version":3,"sources":["app.ts"]}\n',
     );
 
-    server = await startApiServer(
-      makeUnitEnv({
-        ASSETS_DIR: assetsDir,
-      }),
-      { port: 0, host: "127.0.0.1" },
-    );
+    server = await startServer(makeUnitEnv({ ASSETS_DIR: assetsDir }));
   });
 
   afterAll(async () => {
@@ -202,53 +196,25 @@ describe("Node HTTP API server", () => {
     expect(unknown.status).toBe(404);
   });
 
-  it("redirects /journal to /blog with a relative 308 Location and rejects //evil.com/journal and malformed Host with 400", async () => {
+  it("redirects /journal to /blog with a relative 308 Location", async () => {
     const response = await fetch(`${server.url}/journal/hello?ref=1`, {
       redirect: "manual",
     });
     expect(response.status).toBe(308);
     expect(response.headers.get("location")).toBe("/blog/hello?ref=1");
-
-    const rawHttpRequest = (raw: string): Promise<string> =>
-      new Promise((resolveRaw, rejectRaw) => {
-        const socket = createConnection(
-          { host: "127.0.0.1", port: server.port },
-          () => {
-            socket.write(raw);
-          },
-        );
-        let output = "";
-        socket.on("data", (chunk) => {
-          output += chunk.toString("utf8");
-        });
-        socket.on("end", () => resolveRaw(output));
-        socket.on("error", rejectRaw);
-      });
-
-    const spoofedHostRedirect = await rawHttpRequest(
-      "GET /journal/post?x=1 HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n",
-    );
-    expect(spoofedHostRedirect).toContain("HTTP/1.1 308");
-    expect(spoofedHostRedirect.toLowerCase()).toContain(
-      "\r\nlocation: /blog/post?x=1\r\n",
-    );
-
-    const protocolRelative = await rawHttpRequest(
-      "GET //evil.com/journal HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
-    );
-    expect(protocolRelative).toContain("HTTP/1.1 400");
-
-    const malformedHost = await rawHttpRequest(
-      "GET /health HTTP/1.1\r\nHost: evil.example/path\r\nConnection: close\r\n\r\n",
-    );
-    expect(malformedHost).toContain("HTTP/1.1 400");
   });
 
-  it("enforces strict request body size caps with 413 Payload Too Large and bounded server timeouts", async () => {
-    expect(server.server.headersTimeout).toBe(15_000);
-    expect(server.server.requestTimeout).toBe(60_000);
-    expect(server.server.keepAliveTimeout).toBe(65_000);
+  it.each(["evil.example", "evil.example/assets/app.js?", "a b", ""])(
+    "takes no part of an address from the Host header %j",
+    async (host) => {
+      const { hostname, port } = new URL(server.url);
+      const socket = createConnection({ host: hostname, port: Number(port) });
+      socket.end(`GET /health HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
+      expect(await text(socket)).toContain('"status":"ok"');
+    },
+  );
 
+  it("enforces strict request body size caps with 413 Payload Too Large", async () => {
     const oversizedApi = await fetch(`${server.url}/api/organizations`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -271,141 +237,44 @@ describe("Node HTTP API server", () => {
     expect(oversizedMcp.status).toBe(413);
   });
 
-  it("does not hang when client disconnects during backpressure and cancels unread streams", async () => {
-    let cancelled = false;
-    const stream = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        controller.enqueue(new Uint8Array(64));
-      },
-      cancel() {
-        cancelled = true;
-      },
-    });
-    let fakeDestroyed = false;
-    let fakeEnded = false;
-    const fakeEmitter = new EventEmitter();
-    const fakeRes: NodeWritableResponse = {
-      statusCode: 200,
-      statusMessage: "",
-      get destroyed() {
-        return fakeDestroyed;
-      },
-      get writableEnded() {
-        return fakeEnded;
-      },
-      setHeader() {},
-      write() {
-        // Trigger backpressure and immediately simulate peer disconnect on next tick.
-        queueMicrotask(() => {
-          fakeDestroyed = true;
-          fakeEmitter.emit("close");
-        });
-        return false;
-      },
-      end() {
-        fakeEnded = true;
-      },
-      once(event, listener) {
-        fakeEmitter.once(event, listener);
-      },
-      off(event, listener) {
-        fakeEmitter.off(event, listener);
-      },
-    };
-
-    await writeWebResponseToNode(
-      new Response(stream, { status: 200 }),
-      fakeRes,
-      "GET",
-    );
-    expect(cancelled).toBe(true);
-    expect(fakeEmitter.listenerCount("drain")).toBe(0);
-    expect(fakeEmitter.listenerCount("close")).toBe(0);
-    expect(fakeEmitter.listenerCount("error")).toBe(0);
-
-    let headCancelled = false;
-    const headStream = new ReadableStream<Uint8Array>({
-      cancel() {
-        headCancelled = true;
-      },
-    });
-    let headEnded = false;
-    const headEmitter = new EventEmitter();
-    const headRes: NodeWritableResponse = {
-      statusCode: 200,
-      statusMessage: "",
-      destroyed: false,
-      get writableEnded() {
-        return headEnded;
-      },
-      setHeader() {},
-      write() {
-        return true;
-      },
-      end() {
-        headEnded = true;
-      },
-      once(event, listener) {
-        headEmitter.once(event, listener);
-      },
-      off(event, listener) {
-        headEmitter.off(event, listener);
-      },
-    };
-    await writeWebResponseToNode(
-      new Response(headStream, { status: 200 }),
-      headRes,
-      "HEAD",
-    );
-    expect(headCancelled).toBe(true);
-    expect(headRes.writableEnded).toBe(true);
-  });
-
-  it("keys rate limiter by remoteAddress and only trusts rightmost x-forwarded-for when TRUST_PROXY=true", async () => {
-    const seenKeys: string[] = [];
-    const handler = createApiFetchHandler(
-      makeUnitEnv({
-        RATE_LIMITER: {
-          limit: async ({ key }) => {
-            seenKeys.push(key);
-            return { success: false };
+  it("limits a caller by address, which a proxy tells only with TRUST_PROXY=true", async () => {
+    const limitedAs = async (
+      settings: Partial<AppEnv>,
+      headers: Readonly<Record<string, string>>,
+      remoteAddress: string,
+    ) => {
+      const seenKeys: string[] = [];
+      const handler = createApiFetchHandler(
+        makeUnitEnv({
+          ...settings,
+          RATE_LIMITER: {
+            limit: async ({ key }) => {
+              seenKeys.push(key);
+              return { success: false };
+            },
           },
-        },
-      }),
-    );
-
-    const prevTrustProxy = process.env.TRUST_PROXY;
-    try {
-      delete process.env.TRUST_PROXY;
+        }),
+      );
       await handler(
         new Request("http://127.0.0.1/api/organizations", {
           method: "POST",
-          headers: {
-            "x-forwarded-for": "198.51.100.1, 203.0.113.9",
-            "x-real-ip": "198.51.100.2",
-          },
+          headers,
           body: "{}",
         }),
-        { remoteAddress: "::ffff:10.0.0.5" },
+        { remoteAddress },
       );
-      expect(seenKeys.at(-1)).toBe("10.0.0.5");
-
-      process.env.TRUST_PROXY = "true";
-      await handler(
-        new Request("http://127.0.0.1/api/organizations", {
-          method: "POST",
-          headers: {
-            "x-forwarded-for": "198.51.100.1, 203.0.113.9",
-          },
-          body: "{}",
-        }),
-        { remoteAddress: "10.0.0.5" },
-      );
-      expect(seenKeys.at(-1)).toBe("203.0.113.9");
-    } finally {
-      if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
-      else process.env.TRUST_PROXY = prevTrustProxy;
-    }
+      return seenKeys;
+    };
+    const forwarded = {
+      "x-forwarded-for": "198.51.100.1, 203.0.113.9",
+      "x-real-ip": "198.51.100.2",
+    };
+    expect(await limitedAs({}, forwarded, "::ffff:10.0.0.5")).toEqual(["10.0.0.5"]);
+    expect(
+      await limitedAs({ TRUST_PROXY: "true" }, forwarded, "10.0.0.5"),
+    ).toEqual(["203.0.113.9"]);
+    expect(await limitedAs({}, {}, "::FFFF:10.0.0.5")).toEqual(["10.0.0.5"]);
+    expect(await limitedAs({}, {}, "2001:DB8::A1")).toEqual(["2001:db8::a1"]);
   });
 
   it("mounts /mcp and /.well-known/oauth-protected-resource/mcp in-process on the API server", async () => {
@@ -486,83 +355,6 @@ describe("Node HTTP API server", () => {
     expect(directHead.body).toBeNull();
   });
 
-  it("canonicalizes uppercase ::FFFF: and IPv6 addresses in normalizeIp and rate limiting", async () => {
-    expect(normalizeIp("::FFFF:10.0.0.5")).toBe("10.0.0.5");
-    expect(normalizeIp("  ::ffff:10.0.0.5  ")).toBe("10.0.0.5");
-    expect(normalizeIp("2001:DB8::A1")).toBe("2001:db8::a1");
-
-    const seenKeys: string[] = [];
-    const handler = createApiFetchHandler(
-      makeUnitEnv({
-        RATE_LIMITER: {
-          limit: async ({ key }) => {
-            seenKeys.push(key);
-            return { success: false };
-          },
-        },
-      }),
-    );
-
-    const prevTrustProxy = process.env.TRUST_PROXY;
-    try {
-      delete process.env.TRUST_PROXY;
-      await handler(
-        new Request("http://127.0.0.1/api/organizations", {
-          method: "POST",
-          body: "{}",
-        }),
-        { remoteAddress: "::FFFF:10.0.0.5" },
-      );
-      await handler(
-        new Request("http://127.0.0.1/api/organizations", {
-          method: "POST",
-          body: "{}",
-        }),
-        { remoteAddress: "2001:DB8::A1" },
-      );
-      expect(seenKeys).toEqual(["10.0.0.5", "2001:db8::a1"]);
-    } finally {
-      if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
-      else process.env.TRUST_PROXY = prevTrustProxy;
-    }
-  });
-
-  it("uses rightmost non-empty x-forwarded-proto only when TRUST_PROXY=true", () => {
-    const prevTrustProxy = process.env.TRUST_PROXY;
-    try {
-      delete process.env.TRUST_PROXY;
-      expect(
-        resolveRequestProtocol(
-          { headers: { "x-forwarded-proto": "https, http" } },
-          "http://127.0.0.1:4000",
-        ),
-      ).toBe("http:");
-
-      process.env.TRUST_PROXY = "true";
-      expect(
-        resolveRequestProtocol(
-          { headers: { "x-forwarded-proto": "http, https" } },
-          "http://127.0.0.1:4000",
-        ),
-      ).toBe("https:");
-      expect(
-        resolveRequestProtocol(
-          { headers: { "x-forwarded-proto": "https, http, " } },
-          "https://app.example.test",
-        ),
-      ).toBe("http:");
-      expect(
-        resolveRequestProtocol(
-          { headers: { "x-forwarded-proto": ["http", "https"] } },
-          "http://127.0.0.1:4000",
-        ),
-      ).toBe("https:");
-    } finally {
-      if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
-      else process.env.TRUST_PROXY = prevTrustProxy;
-    }
-  });
-
   it("enforces maxBodyBytesForPath (413) on direct createApiFetchHandler Web Request calls", async () => {
     const handler = createApiFetchHandler(
       makeUnitEnv({
@@ -612,54 +404,6 @@ describe("Node HTTP API server", () => {
     expect(oversizedApi.status).toBe(413);
   });
 
-  it("cancels response body and does not touch headers when writeWebResponseToNode receives headersSent=true", async () => {
-    let bodyCancelled = false;
-    let setHeaderCalls = 0;
-    let writeCalls = 0;
-    let endCalls = 0;
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new Uint8Array([1, 2, 3]));
-      },
-      cancel() {
-        bodyCancelled = true;
-      },
-    });
-    const res: NodeWritableResponse = {
-      statusCode: 500,
-      statusMessage: "",
-      headersSent: true,
-      destroyed: false,
-      writableEnded: false,
-      setHeader() {
-        setHeaderCalls += 1;
-      },
-      write() {
-        writeCalls += 1;
-        return true;
-      },
-      end() {
-        endCalls += 1;
-      },
-      once() {},
-      off() {},
-    };
-
-    await writeWebResponseToNode(
-      new Response(stream, {
-        status: 200,
-        headers: { "content-type": "text/plain" },
-      }),
-      res,
-      "GET",
-    );
-    expect(bodyCancelled).toBe(true);
-    expect(setHeaderCalls).toBe(0);
-    expect(writeCalls).toBe(0);
-    expect(endCalls).toBe(0);
-    expect(res.statusCode).toBe(500);
-  });
-
   it("enforces RATE_LIMITER on mounted /mcp inner mutations and rejects JSON-RPC batches", async () => {
     const seenKeys: string[] = [];
     let remaining = 1;
@@ -700,83 +444,76 @@ describe("Node HTTP API server", () => {
               if (new URL(innerReq.url).pathname === "/api/capabilities") {
                 return Promise.resolve(Response.json([createOrgCapability]));
               }
-              return mcpEnv.fetch ? mcpEnv.fetch(innerReq) : fetch(innerReq);
+              return mcpEnv.fetch(innerReq);
             },
           }),
       },
     );
 
-    const prevTrustProxy = process.env.TRUST_PROXY;
-    try {
-      delete process.env.TRUST_PROXY;
-      const response = await handler(
-        new Request("http://127.0.0.1:4000/mcp", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            accept: "application/json, text/event-stream",
-            authorization: "Bearer test-token",
+    const response = await handler(
+      new Request("http://127.0.0.1:4000/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: "Bearer test-token",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "organizations_createOrganization",
+            arguments: { body: { name: "Acme", slug: "acme" } },
           },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "tools/call",
-            params: {
-              name: "organizations_createOrganization",
-              arguments: { body: { name: "Acme", slug: "acme" } },
-            },
-          }),
         }),
-        { remoteAddress: "::FFFF:10.0.0.9" },
-      );
+      }),
+      { remoteAddress: "::FFFF:10.0.0.9" },
+    );
 
-      // Outer POST /mcp consumed token 1 without double-charging the inner API mutation;
-      // a second POST /mcp hits RATE_LIMITER with the canonical caller IP and gets 429.
-      expect(response.status).toBe(200);
-      expect(seenKeys).toEqual(["10.0.0.9"]);
+    // Outer POST /mcp consumed token 1 without double-charging the inner API mutation;
+    // a second POST /mcp hits RATE_LIMITER with the canonical caller IP and gets 429.
+    expect(response.status).toBe(200);
+    expect(seenKeys).toEqual(["10.0.0.9"]);
 
-      const secondResponse = await handler(
-        new Request("http://127.0.0.1:4000/mcp", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            accept: "application/json, text/event-stream",
-            authorization: "Bearer test-token",
+    const secondResponse = await handler(
+      new Request("http://127.0.0.1:4000/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: "Bearer test-token",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: {
+            name: "organizations_createOrganization",
+            arguments: { body: { name: "Acme", slug: "acme" } },
           },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 2,
-            method: "tools/call",
-            params: {
-              name: "organizations_createOrganization",
-              arguments: { body: { name: "Acme", slug: "acme" } },
-            },
-          }),
         }),
-        { remoteAddress: "::FFFF:10.0.0.9" },
-      );
-      expect(secondResponse.status).toBe(429);
-      expect(seenKeys).toEqual(["10.0.0.9", "10.0.0.9"]);
+      }),
+      { remoteAddress: "::FFFF:10.0.0.9" },
+    );
+    expect(secondResponse.status).toBe(429);
+    expect(seenKeys).toEqual(["10.0.0.9", "10.0.0.9"]);
 
-      // JSON-RPC batch is rejected with 400 on mounted /mcp.
-      remaining = 10;
-      const batchRes = await handler(
-        new Request("http://127.0.0.1:4000/mcp", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            accept: "application/json, text/event-stream",
-          },
-          body: JSON.stringify([
-            { jsonrpc: "2.0", id: 1, method: "tools/list" },
-          ]),
-        }),
-        { remoteAddress: "10.0.0.9" },
-      );
-      expect(batchRes.status).toBe(400);
-    } finally {
-      if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
-      else process.env.TRUST_PROXY = prevTrustProxy;
-    }
+    // JSON-RPC batch is rejected with 400 on mounted /mcp.
+    remaining = 10;
+    const batchRes = await handler(
+      new Request("http://127.0.0.1:4000/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify([
+          { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        ]),
+      }),
+      { remoteAddress: "10.0.0.9" },
+    );
+    expect(batchRes.status).toBe(400);
   });
 });

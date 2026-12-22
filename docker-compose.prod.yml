@@ -52,6 +52,8 @@ services:
   api:
     image: ${API_IMAGE:?API_IMAGE must be set to a pinned image reference}
     restart: unless-stopped
+    # It ends itself after a minute at most.
+    stop_grace_period: 70s
     env_file:
       - ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE must point to rendered env}
     environment:
@@ -83,6 +85,8 @@ services:
   worker:
     image: ${WORKER_IMAGE:?WORKER_IMAGE must be set to a pinned image reference}
     restart: unless-stopped
+    # It ends itself after a minute at most.
+    stop_grace_period: 70s
     env_file:
       - ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE must point to rendered env}
     environment:

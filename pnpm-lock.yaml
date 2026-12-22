@@ -192,6 +192,9 @@ importers:
       '@tx-agent-kit/application':
         specifier: workspace:*
         version: link:../../packages/application
+      '@tx-agent-kit/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       '@tx-agent-kit/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -271,9 +274,6 @@ importers:
 
   apps/worker:
     dependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.9.0))
       '@opentelemetry/api':
         specifier: 1.9.0
         version: 1.9.0
@@ -724,6 +724,12 @@ importers:
 
   packages/runtime:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.9.0))
+      '@tx-agent-kit/config':
+        specifier: workspace:*
+        version: link:../config
       '@tx-agent-kit/query':
         specifier: workspace:*
         version: link:../query

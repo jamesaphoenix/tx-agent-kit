@@ -9,10 +9,10 @@ export const ToolArguments = Schema.StructWithRest(
 
 /** The organization and workspace this MCP connection is held to. */
 export interface PinnedContext {
-  readonly tenantId?: string;
-  readonly workspaceId?: string;
-  /** Set by the server's environment, so the caller may not leave the organization at all. */
-  readonly operatorPinnedTenant?: boolean;
+  readonly tenantId: string | undefined;
+  readonly workspaceId: string | undefined;
+  /** Leaves out the tools that work outside an organization, such as creating another one. */
+  readonly onlyThisTenant?: boolean;
 }
 
 interface ToolInput {
@@ -29,7 +29,7 @@ const bodyAccepts = (tool: McpToolDefinition, field: string): boolean => {
 };
 
 export const isToolAllowed = (tool: McpToolDefinition, pinned: PinnedContext): boolean => {
-  if (pinned.operatorPinnedTenant && !accepts(tool, "tenantId")) return false;
+  if (pinned.onlyThisTenant && !accepts(tool, "tenantId")) return false;
   return !(pinned.workspaceId && tool.name === "workspace_createWorkspace");
 };
 

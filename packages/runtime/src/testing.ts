@@ -1,4 +1,6 @@
 // Test-only: an environment on the databases that vitest.integration.config.ts prepared.
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { openNodeAppEnv } from "./env";
 import { DatabaseBinding } from "./providers/postgres/driver";
@@ -18,6 +20,47 @@ const opened = openNodeAppEnv({
 export const env = opened.env;
 
 export const closeTestDatabases = opened.dispose;
+
+const url = ({ pool }: DatabaseBinding) => pool.options.connectionString ?? "";
+
+/** The settings with which a process uses the databases of the running tests. */
+export const databaseVariables = {
+  POSTGRES_CONTROL_DB_URL: url(env.CONTROL_DB),
+  POSTGRES_SHARD_0_URL: url(env.SHARD_0),
+  POSTGRES_SHARD_1_URL: url(env.SHARD_1),
+};
+
+/** Runs a file the way the Docker image does, as a process that sees no variables but these. */
+export const startProcess = (
+  file: URL,
+  variables: Readonly<Record<string, string>>,
+) => {
+  const child = spawn(
+    process.execPath,
+    ["--import", "tsx", fileURLToPath(file)],
+    {
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
+      env: { ...variables, PATH: process.env.PATH, HOME: process.env.HOME },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let output = "";
+  for (const stream of [child.stdout, child.stderr])
+    stream.setEncoding("utf8").on("data", (text: string) => {
+      output += text;
+    });
+  const exitCode = new Promise<number | null>((resolve) => {
+    child.once("close", resolve);
+  });
+  return {
+    exitCode,
+    output: () => output,
+    stop: (signal: "SIGINT" | "SIGTERM" = "SIGTERM") => {
+      child.kill(signal);
+      return exitCode;
+    },
+  };
+};
 
 /** A binding for tests that must not reach Postgres. */
 export const offlineDatabase = (): DatabaseBinding =>

@@ -1,12 +1,15 @@
+import { databaseVariables, startProcess } from "@tx-agent-kit/runtime/testing";
 import { expect, it, vi } from "vitest";
-import { databaseVariables, startWorker } from "./testing";
+
+const startWorker = (variables: Readonly<Record<string, string>>) =>
+  startProcess(new URL("./index.ts", import.meta.url), variables);
 
 it("runs until it is told to stop, which is not an error", async () => {
   await Promise.all(
     (["SIGTERM", "SIGINT"] as const).map(async (signal) => {
       const worker = startWorker(databaseVariables);
       await vi.waitFor(
-        () => expect(worker.output()).toContain("The worker has started"),
+        () => expect(worker.output()).toContain("The worker process has started"),
         { timeout: 20_000 },
       );
       expect(await worker.stop(signal)).toBe(0);
