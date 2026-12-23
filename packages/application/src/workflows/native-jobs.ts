@@ -168,30 +168,19 @@ export function settleNativeJob(
           );
       }
 
-      if (job.billingMode === "metered") {
+      const isMissing = (error: DomainError) => error.code === "not_found";
+      // A job that ended before it was funded holds nothing.
+      const release = credits
+        .releaseInternal(job.id)
+        .pipe(Effect.catchIf(isMissing, () => Effect.void));
+      if (job.billingMode === "metered")
+        // Without a budget it can still hold the credits that it was going to open one with.
         yield* meteringService
           .close(jobId)
-          .pipe(
-            Effect.catchTag("DomainError", (error) =>
-              error.code === "not_found"
-                ? Effect.succeed(null)
-                : Effect.fail(error),
-            ),
-          );
-        return job;
-      }
-
-      yield* (
-        job.status === "succeeded"
-          ? credits.commitInternal(job.id, job.credits)
-          : credits.releaseInternal(job.id)
-      ).pipe(
-        Effect.catchTag("DomainError", (error) =>
-          job.status !== "succeeded" && error.code === "not_found"
-            ? Effect.succeed(null)
-            : Effect.fail(error),
-        ),
-      );
+          .pipe(Effect.catchIf(isMissing, () => release));
+      else if (job.status === "succeeded")
+        yield* credits.commitInternal(job.id, job.credits);
+      else yield* release;
       return job;
     }),
   );

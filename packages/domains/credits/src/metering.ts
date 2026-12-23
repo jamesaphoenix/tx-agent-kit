@@ -259,6 +259,8 @@ export class Metering extends Context.Service<Metering>()(
                   );
               return existing[0];
             }
+            // An error below may only mean that the answer got lost, so the credits stay held. The next
+            // try uses them, and a job that ends without a budget gives them back when it is settled.
             yield* credits.reserveInternal(
               jobId,
               limitCredits,
@@ -289,10 +291,6 @@ export class Metering extends Context.Service<Metering>()(
                   })
                   .onConflictDoNothing(),
               ]),
-            ).pipe(
-              Effect.onError(() =>
-                credits.releaseInternal(jobId).pipe(Effect.ignore),
-              ),
             );
             const final = yield* get(jobId);
             if (
@@ -476,6 +474,7 @@ export class Metering extends Context.Service<Metering>()(
               return yield* failure("conflict", "Approval is stale, too small or expired");
             const reservationId = `${jobId}:budget:${id}`,
               amount = newBudgetCredits - budget.limitCredits;
+            // As in open(): these stay held after an error, and close() gives back what nothing used.
             yield* credits.reserveInternal(
               reservationId,
               amount,
@@ -523,16 +522,8 @@ export class Metering extends Context.Service<Metering>()(
                     reservationId,
                   ),
               ]),
-            ).pipe(
-              Effect.onError(() =>
-                credits.releaseInternal(reservationId).pipe(Effect.ignore),
-              ),
             );
-            const final = yield* request(id).pipe(
-              Effect.onError(() =>
-                credits.releaseInternal(reservationId).pipe(Effect.ignore),
-              ),
-            );
+            const final = yield* request(id);
             if (
               final.status !== "approved" ||
               final.approvedBudgetCredits !== newBudgetCredits

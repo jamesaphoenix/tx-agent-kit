@@ -213,6 +213,31 @@ it("reports a job no worker finished by its deadline once, and not one the user 
   ]);
 });
 
+it("gives back the credits of a metered job that ended before its budget was opened", async () => {
+  const { credits: budgetCredits, ...request } = input();
+  await run(
+    service((s) =>
+      s.request({
+        ...request,
+        billing: {
+          mode: "metered",
+          budgetCredits,
+          pricingPolicyId: "standard-v1",
+        },
+      }),
+    ),
+  );
+  // The worker holds the credits first, and stopped before it opened the budget.
+  await run(
+    credit((s) =>
+      s.reserveInternal(request.id, budgetCredits, "native:metered"),
+    ),
+  );
+  await run(service((s) => s.cancel(request.id)));
+
+  await run(settleNativeJob(testEnv, tenantId, request.id));
+  expect((await run(credit((s) => s.account()))).balance).toBe(50);
+});
 it("rejects racing incompatible completions and preserves the winning durable result", async () => {
   const request = input();
   await run(service((s) => s.request(request)));

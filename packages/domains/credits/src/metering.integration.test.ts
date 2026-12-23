@@ -1,11 +1,11 @@
 import { Credits } from "./service";
 import { Metering } from "./metering";
-import { dbLayer } from "@tx-agent-kit/runtime";
+import { Database, connect, dbLayer } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";
 import { assert,expect,it } from "vitest";
 const live=Metering.Live.pipe(Layer.provideMerge(Credits.Live));
-const execute=<A,E>(tenantId:string,program:Effect.Effect<A,E,Metering|Credits>)=>Effect.runPromise(program.pipe(Effect.provide(live.pipe(Layer.provide(dbLayer(env.CONTROL_DB,env.SHARD_0,tenantId))))));
+const execute=<A,E>(tenantId:string,program:Effect.Effect<A,E,Metering|Credits>,database=dbLayer(env.CONTROL_DB,env.SHARD_0,tenantId))=>Effect.runPromise(program.pipe(Effect.provide(live.pipe(Layer.provide(database)))));
 const policy={id:"test-v1",creditsPerUsd:"100",markupBasisPoints:10000};
 it("allocates atomically, records actual usage once and charges incurred usage on failed runs",async()=>{
  const tenant=crypto.randomUUID(),job=crypto.randomUUID();
@@ -66,54 +66,77 @@ it("applies markup once to exact aggregate provider cost and rounds only at job 
   expect((await execute(tenant,Metering.use(s=>s.close(job)))).spentCredits).toBe(2);
   expect((await execute(tenant,Credits.use(s=>s.account()))).balance).toBe(98);
 });
-it("releases the reserved increase credits if the approval batch fails", async () => {
-  const tenant = crypto.randomUUID(),
-    job = crypto.randomUUID();
-  await execute(tenant, Credits.use((s) => s.grant("seed", 100)));
-  await execute(
+/** Pays for one call out of the job's budget. */
+const spend = (tenant: string, job: string, credits: number, providerCostUsd: string) =>
+  execute(
     tenant,
-    Metering.use((s) => s.open(job, 10, policy, Date.now() + 60000)),
-  );
-  const req = await execute(
-    tenant,
-    Metering.use((s) => s.requestIncrease(job, 30)),
-  );
-  expect((await execute(tenant, Credits.use((s) => s.account()))).balance).toBe(90);
-
-  // Inject a tenant binding whose batch fails AFTER credits.reserve succeeds.
-  let batchCalls = 0;
-  const flakyTenant = new Proxy(env.SHARD_0, {
-    get: (shard, property) => {
-      const member = Reflect.get(shard, property);
-      if (typeof member !== "function") return member;
-      return property === "batch"
-        ? (statements: Parameters<typeof shard.batch>[0]) =>
-            ++batchCalls === 2
-              ? Promise.reject(new Error("simulated approval batch failure"))
-              : shard.batch(statements)
-        : member.bind(shard);
-    },
-  });
-  const flakyLayer = Metering.Live.pipe(
-    Layer.provideMerge(Credits.Live),
-    Layer.provide(dbLayer(env.CONTROL_DB, flakyTenant, tenant)),
-  );
-  await expect(
-    Effect.runPromise(
-      Metering.use((s) => s.approve(job, req.id, 0, 30, "admin")).pipe(
-        Effect.provide(flakyLayer),
-      ),
+    Metering.use((s) =>
+      Effect.gen(function* () {
+        yield* s.allocate(job, "call", "model", credits);
+        const { claimToken } = yield* s.claim(job, "call");
+        yield* s.record(job, "call", claimToken, {
+          credits,
+          providerCostUsd,
+          providerReference: "call",
+          result: {},
+        });
+      }),
     ),
-  ).rejects.toThrow();
+  );
+/** The database, except that its second batch loses the connection: before or after it is saved. */
+const interrupted = (tenantId: string, isSaved: boolean) => {
+  let batches = 0;
+  const watch = <Client extends object>(client: Client) =>
+    new Proxy(client, {
+      get: (target, property) => {
+        const member = Reflect.get(target, property);
+        if (typeof member !== "function") return member;
+        if (property !== "batch") return member.bind(target);
+        return async (...statements: never[]) => {
+          if (++batches !== 2) return member.call(target, ...statements);
+          if (isSaved) await member.call(target, ...statements);
+          throw new Error("Connection lost");
+        };
+      },
+    });
+  return Layer.succeed(Database, {
+    tenantId,
+    control: env.CONTROL_DB,
+    controlClient: connect(env.CONTROL_DB),
+    tenant: watch(env.SHARD_0),
+    tenantClient: watch(connect(env.SHARD_0)),
+  });
+};
+const interruptions = [
+  { name: "before the database saved it", isSaved: false },
+  { name: "after the database saved it", isSaved: true },
+];
+it.each(interruptions)("opens a budget again that was interrupted $name", async ({ isSaved }) => {
+  const tenant = crypto.randomUUID(), job = crypto.randomUUID();
+  const deadlineAt = Date.now() + 60000;
+  const open = Metering.use((s) => s.open(job, 40, policy, deadlineAt));
+  await execute(tenant, Credits.use((s) => s.grant("seed", 100)));
 
-  // Balance must be restored to 90 and the increase reservation must be released (not orphaned as held).
-  expect((await execute(tenant, Credits.use((s) => s.account()))).balance).toBe(90);
-  const held = await env.SHARD_0.prepare(
-    "SELECT id FROM credit_reservations WHERE tenant_id = ? AND state = 'held'",
-  )
-    .bind(tenant)
-    .all<{ id: string }>();
-  expect(held.results.map((r) => r.id)).toEqual([job]);
+  await expect(execute(tenant, open, interrupted(tenant, isSaved))).rejects.toThrow("Connection lost");
+  await execute(tenant, open);
+
+  await spend(tenant, job, 25, "0.25");
+  await execute(tenant, Metering.use((s) => s.close(job)));
+  expect((await execute(tenant, Credits.use((s) => s.account()))).balance).toBe(75);
+});
+it.each(interruptions)("approves an increase again that was interrupted $name", async ({ isSaved }) => {
+  const tenant = crypto.randomUUID(), job = crypto.randomUUID();
+  await execute(tenant, Credits.use((s) => s.grant("seed", 100)));
+  await execute(tenant, Metering.use((s) => s.open(job, 10, policy, Date.now() + 60000)));
+  const { id } = await execute(tenant, Metering.use((s) => s.requestIncrease(job, 40)));
+  const approve = Metering.use((s) => s.approve(job, id, 0, 40, "admin"));
+
+  await expect(execute(tenant, approve, interrupted(tenant, isSaved))).rejects.toThrow("Connection lost");
+  await execute(tenant, approve);
+
+  await spend(tenant, job, 25, "0.25");
+  await execute(tenant, Metering.use((s) => s.close(job)));
+  expect((await execute(tenant, Credits.use((s) => s.account()))).balance).toBe(75);
 });
 it("shows every action of a job, however many there are", async () => {
   const tenant = crypto.randomUUID();
