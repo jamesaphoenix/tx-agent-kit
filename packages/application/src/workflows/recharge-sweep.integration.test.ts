@@ -228,7 +228,7 @@ const balance = async (tenantId: string) =>
 const notices = async (tenantId: string) =>
   (
     await env.SHARD_0.prepare(
-      "SELECT type FROM domain_events WHERE tenant_id = ? AND type LIKE 'billing.%' AND type <> 'billing.credits_purchased'",
+      "SELECT type FROM domain_events WHERE tenant_id = ? AND type LIKE 'billing.%' AND type <> 'billing.credits_purchased' ORDER BY created_at",
     )
       .bind(tenantId)
       .all<{ type: string }>()
