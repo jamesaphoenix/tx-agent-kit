@@ -1,12 +1,7 @@
 import type { EventEmitter } from "node:events";
 import { Client, Pool } from "pg";
 import { describe, expect, it, vi } from "vitest";
-import {
-  DatabaseBinding,
-  normalizeDatabaseUrlKey,
-  openDatabaseBindings,
-  parseNumeric,
-} from "./driver";
+import { DatabaseBinding, openDatabaseBindings, parseNumeric } from "./driver";
 
 function makeFakePool(
   query: (sql: string) => Promise<{ rows: never[]; rowCount: number }>,
@@ -169,48 +164,14 @@ describe("Postgres DatabaseBinding.transaction", () => {
     expect(parseNumeric("99999999999999999999")).toBe("99999999999999999999");
   });
 
-  it("normalizes Postgres URLs so equivalent physical databases reuse one pool", async () => {
-    expect(
-      normalizeDatabaseUrlKey("postgres://postgres:postgres@127.0.0.1/app"),
-    ).toBe(
-      normalizeDatabaseUrlKey(
-        "postgresql://postgres:postgres@127.0.0.1:5432/app",
-      ),
-    );
-    expect(
-      normalizeDatabaseUrlKey(
-        "postgres://postgres:postgres@127.0.0.1:5432/app?b=2&a=1",
-      ),
-    ).toBe(
-      normalizeDatabaseUrlKey(
-        "postgres://postgres:postgres@127.0.0.1/app?a=1&b=2",
-      ),
-    );
-
-    const opened = openDatabaseBindings({
-      CONTROL_DB: "postgres://postgres:postgres@127.0.0.1/app",
-      SHARD_0: "postgres://postgres:postgres@127.0.0.1:5432/app",
-      SHARD_1: "postgresql://postgres:postgres@127.0.0.1/app",
+  it("shares one pool between the shards that have the same address", async () => {
+    const { env, dispose } = openDatabaseBindings({
+      CONTROL_DB: "postgres://postgres@127.0.0.1/control",
+      SHARD_0: "postgres://postgres@127.0.0.1/app",
+      SHARD_1: "postgres://postgres@127.0.0.1/app",
     });
-    try {
-      expect(opened.env.CONTROL_DB).toBe(opened.env.SHARD_0);
-      expect(opened.env.SHARD_0).toBe(opened.env.SHARD_1);
-    } finally {
-      await opened.dispose();
-    }
-
-    const distinct = openDatabaseBindings({
-      CONTROL_DB:
-        "postgres://postgres:postgres@127.0.0.1:5432/app?options=-c%20search_path%3Ds0",
-      SHARD_0:
-        "postgres://postgres:postgres@127.0.0.1:5432/app?options=-c%20search_path%3Ds1",
-      SHARD_1: "postgres://postgres:postgres@127.0.0.1:5433/app",
-    });
-    try {
-      expect(distinct.env.CONTROL_DB).not.toBe(distinct.env.SHARD_0);
-      expect(distinct.env.SHARD_0).not.toBe(distinct.env.SHARD_1);
-    } finally {
-      await distinct.dispose();
-    }
+    expect(env.SHARD_0).toBe(env.SHARD_1);
+    expect(env.SHARD_0).not.toBe(env.CONTROL_DB);
+    await dispose();
   });
 });

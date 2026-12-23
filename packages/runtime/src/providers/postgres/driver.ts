@@ -199,40 +199,10 @@ export class DatabaseBinding {
 export const connect = (binding: DatabaseBinding): DatabaseClient =>
   binding.client;
 
-export function normalizeDatabaseUrlKey(raw: string): string {
-  try {
-    const parsed = new URL(raw);
-    const protocol =
-      parsed.protocol === "postgresql:" ? "postgres:" : parsed.protocol;
-    const port = parsed.port || (protocol === "postgres:" ? "5432" : "");
-    const sortedParams = [...parsed.searchParams.entries()].sort(
-      ([aKey, aVal], [bKey, bVal]) =>
-        aKey < bKey
-          ? -1
-          : aKey > bKey
-            ? 1
-            : aVal < bVal
-              ? -1
-              : aVal > bVal
-                ? 1
-                : 0,
-    );
-    const canonicalSearch = new URLSearchParams(sortedParams).toString();
-    const auth =
-      parsed.username || parsed.password
-        ? `${parsed.username}:${parsed.password}@`
-        : "";
-    return `${protocol}//${auth}${parsed.hostname.toLowerCase()}${port ? `:${port}` : ""}${parsed.pathname}${canonicalSearch ? `?${canonicalSearch}` : ""}`;
-  } catch {
-    return raw;
-  }
-}
-
 export function openDatabaseBindings(urls: DatabaseUrls, log?: WriteLog) {
   const bindings = new Map<string, DatabaseBinding>();
   const database = (url: string) => {
-    const key = normalizeDatabaseUrlKey(url);
-    let existing = bindings.get(key);
+    let existing = bindings.get(url);
     if (!existing) {
       existing = new DatabaseBinding(
         new Pool({
@@ -243,7 +213,7 @@ export function openDatabaseBindings(urls: DatabaseUrls, log?: WriteLog) {
         }),
         log,
       );
-      bindings.set(key, existing);
+      bindings.set(url, existing);
     }
     return existing;
   };
