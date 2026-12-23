@@ -1,3 +1,8 @@
+x-settings: &settings
+  - path: ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE must point to rendered env}
+    # Takes each value as it is, also with a # or a $ in it. Needs Docker Compose 2.30.
+    format: raw
+
 services:
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.146.1
@@ -8,8 +13,7 @@ services:
     # root so docker_stats can read /var/run/docker.sock and hostmetrics can
     # read /hostfs. All host mounts are read-only; the collector only emits.
     user: "0:0"
-    env_file:
-      - ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE must point to rendered env}
+    env_file: *settings
     environment:
       ENVIRONMENT: staging
       # docker_stats sees every container on the host (Colima VM). The
@@ -54,8 +58,7 @@ services:
     restart: unless-stopped
     # It ends itself after a minute at most.
     stop_grace_period: 70s
-    env_file:
-      - ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE must point to rendered env}
+    env_file: *settings
     environment:
       ENVIRONMENT: staging
       PORT: '4000'
@@ -86,8 +89,7 @@ services:
     restart: unless-stopped
     # It ends itself after a minute at most.
     stop_grace_period: 70s
-    env_file:
-      - ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE must point to rendered env}
+    env_file: *settings
     environment:
       ENVIRONMENT: staging
       RELEASE_COMMIT: ${RELEASE_COMMIT:-dev}

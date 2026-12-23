@@ -165,7 +165,9 @@ source_env() {
 
   local op_err=""
   local op_status=0
-  op_err="$(HOME="$isolated_home" op inject -i "$env_file" -o "$resolved" -f 2>&1 >/dev/null)" || op_status=$?
+  # The quotes let __load_env_file_safely tell a value's own quotes from those of the file.
+  op_err="$(sed -E 's/=(op:[^[:space:]]+)/="\1"/' "$env_file" |
+    HOME="$isolated_home" op inject -o "$resolved" -f 2>&1 >/dev/null)" || op_status=$?
   rm -rf "$isolated_home" >/dev/null 2>&1 || true
 
   if [[ "$op_status" -ne 0 ]]; then

@@ -191,6 +191,43 @@ printf 'POSTGRES_CONTROL_DB_URL=postgres://u:pw@db:5432/%s?sslmode=require&optio
     expect(readFileSync(countFile, "utf8").trim()).toBe("2");
   });
 
+  it.each([
+    `first # $HOME \${HOME} "double" 'single' \`back\` C:\\new = %24 last `,
+    `"quoted"`,
+    `'quoted'`,
+    `" starts with a quote`,
+  ])("hands on the secret %s as it is, also from its cache", (secret) => {
+    const work = makeTempDir("tx-source-env-exact-");
+    const envFile = join(work, ".env.template");
+    writeFileSync(envFile, "AUTH_SECRET=op://vault/staging/AUTH_SECRET\n");
+    writeFileSync(
+      join(work, "op"),
+      `#!/usr/bin/env node
+const { readFileSync, writeFileSync } = require("node:fs");
+const option = (name) => process.argv[process.argv.indexOf(name) + 1];
+const template = readFileSync(process.argv.includes("-i") ? option("-i") : 0, "utf8");
+writeFileSync(option("-o"), template.replace(/op:[\\w/]+/, () => process.env.SECRET));
+`,
+      { mode: 0o755 },
+    );
+    const load = `source_env "${envFile}" && printf '%s\\n' "$AUTH_SECRET"`;
+    const out = execFileSync(
+      "bash",
+      ["-c", `source "${sourceEnvScript}" && ${load} && SECRET=changed && ${load}`],
+      {
+        env: {
+          ...process.env,
+          PATH: `${work}:${process.env.PATH ?? ""}`,
+          OP_SERVICE_ACCOUNT_TOKEN: "test-token",
+          SECRET: secret,
+          TX_SOURCE_ENV_CACHE_DIR: join(work, "cache"),
+        },
+        encoding: "utf8",
+      },
+    );
+    expect(out).toBe(`${secret}\n${secret}\n`);
+  });
+
   it("can parse deploy/env/staging.env.template and prod.env.template with literal fallback without syntax errors", () => {
     for (const file of [
       join(repoRoot, "deploy/env/staging.env.template"),

@@ -53,6 +53,7 @@ Both workflows run on GitHub-hosted `ubuntu-latest` runners with explicit job ti
 
 - Store secret templates with `op://` references only; never commit plaintext `.env` files.
 - `deploy/env/staging.env.template` and `prod.env.template` list every variable. Inject the secrets at deploy time with `op run`, or with `scripts/lib/source-env.sh`, which keeps the result for 8 hours in a file only you can read.
+- The compose files give each value to the containers as it is, so a secret may contain any character but a line break. This needs Docker Compose 2.30 or newer.
 - No workflow migrates a database. Do it before you roll out a new image, from a checkout:
 
 ```sh

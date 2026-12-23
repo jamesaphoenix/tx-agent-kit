@@ -246,7 +246,7 @@ Write the failing test first. While you work, run single files of any kind with 
 - `mutation.floors.json` lists the files that hold pure money and permission rules, each with the percentage of small deliberate changes its unit tests must catch. The run takes about half a minute. When it fails, add the missing test. When you write a new file of such rules, add it to the list. A pull request may not lower a number or drop a file.
 - Run Stryker only through `pnpm test:mutation`, which uses separate processes. In Stryker's default threads, a test that changes `HOME` still writes to your real home folder.
 - After changing an operation, run `pnpm exec tsx scripts/generate-agent-instructions.ts`. Never edit `docs/generated` by hand.
-- After changing setup, database scoping, native routing or worktree cleanup, also run `pnpm test:hermetic`.
+- After changing setup, database scoping, native routing, worktree cleanup or a compose file, also run `pnpm test:hermetic`.
 - After changing a scaffolder or its templates, also run `pnpm test:scaffold`. It adds three domains to a fresh clone and runs every check on the result.
 - Replace external providers with test Layers or recorded HTTP ([http-vcr](packages/tooling/http-vcr/README.md)). Ordinary tests need no `pnpm dev` and no credentials.
 
