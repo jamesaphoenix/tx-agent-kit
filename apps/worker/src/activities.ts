@@ -40,6 +40,11 @@ export function activities(env: AppEnv, target: NativeTarget) {
   ) => {
     linkNativeSpan(approvalTrace);
     const { job } = await load(message);
+    // An earlier try paused the job, but its answer got lost.
+    if (job.status === "awaiting_approval") {
+      nativeActivityOutcome("awaiting_approval");
+      return { status: "paused" as const };
+    }
     if (
       job.target !== target ||
       job.status !== "ready" ||

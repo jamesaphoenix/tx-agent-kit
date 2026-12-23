@@ -1,4 +1,7 @@
-import { TestWorkflowEnvironment } from "@temporalio/testing";
+import {
+  MockActivityEnvironment,
+  TestWorkflowEnvironment,
+} from "@temporalio/testing";
 import { Worker } from "@temporalio/worker";
 import {
   loadNativeDispatch,
@@ -31,7 +34,52 @@ beforeAll(async () => {
 afterAll(() => temporal.teardown());
 afterEach(() => {
   delete registrations.rendering.broken;
+  delete registrations.rendering.film;
 });
+
+/** A job that is ready for this worker, in an organization with ten credits. */
+const readyJob = async (
+  kind: string,
+  price:
+    | { credits: number }
+    | {
+        billing: {
+          mode: "metered";
+          budgetCredits: number;
+          pricingPolicyId: string;
+        };
+      },
+) => {
+  const { organization } = await run(
+    createTenantScenario(testEnv, {
+      email: `${crypto.randomUUID()}@example.test`,
+      credits: 10,
+    }),
+  );
+  const tenantId = organization.id;
+  const { id } = await run(
+    nativeJob(testEnv, tenantId, (jobs) =>
+      jobs.request({
+        id: `${kind}-job`,
+        target: "rendering",
+        kind,
+        input: {},
+        deadlineAt: Date.now() + 60_000,
+        ...price,
+      }),
+    ),
+  );
+  await run(prepareNativeJob(testEnv, tenantId, id));
+  return {
+    stored: () => run(nativeJob(testEnv, tenantId, (jobs) => jobs.get(id))),
+    workflowId: temporalWorkflowId(config, tenantId, id),
+    message: {
+      tenantId,
+      databaseId: testEnv.DEFAULT_SHARD,
+      eventId: nativeEventId("requested", tenantId, id),
+    },
+  };
+};
 
 it("reports a failed job once, after its last retry", async () => {
   const fetch = vi
@@ -42,26 +90,9 @@ it("reports a failed job once, after its last retry", async () => {
     attempts++;
     throw new Error("Could not render the video of person@example.test");
   };
-  const { organization } = await run(
-    createTenantScenario(testEnv, {
-      email: `${crypto.randomUUID()}@example.test`,
-      credits: 10,
-    }),
-  );
-  const tenantId = organization.id;
-  const job = await run(
-    nativeJob(testEnv, tenantId, (jobs) =>
-      jobs.request({
-        id: "broken-job",
-        target: "rendering",
-        kind: "broken",
-        input: {},
-        credits: 2,
-        deadlineAt: Date.now() + 60_000,
-      }),
-    ),
-  );
-  await run(prepareNativeJob(testEnv, tenantId, job.id));
+  const { message, stored, workflowId } = await readyJob("broken", {
+    credits: 2,
+  });
 
   const worker = await Worker.create({
     connection: temporal.nativeConnection,
@@ -69,11 +100,6 @@ it("reports a failed job once, after its last retry", async () => {
     workflowsPath: fileURLToPath(new URL("./workflows.ts", import.meta.url)),
     activities: activities(testEnv, "rendering"),
   });
-  const message = {
-    tenantId,
-    databaseId: testEnv.DEFAULT_SHARD,
-    eventId: nativeEventId("requested", tenantId, job.id),
-  };
   await dispatchNative(
     temporal.client,
     config,
@@ -82,16 +108,12 @@ it("reports a failed job once, after its last retry", async () => {
   );
   await worker.runUntil(
     expect(
-      temporal.client.workflow
-        .getHandle(temporalWorkflowId(config, tenantId, job.id))
-        .result(),
+      temporal.client.workflow.getHandle(workflowId).result(),
     ).rejects.toThrow(),
   );
 
   expect(attempts).toBe(3);
-  expect(
-    await run(nativeJob(testEnv, tenantId, (jobs) => jobs.get(job.id))),
-  ).toMatchObject({ status: "failed" });
+  expect(await stored()).toMatchObject({ status: "failed" });
   expect(sentryReports(fetch.mock.calls)).toEqual([
     {
       type: "NativeJobFailed",
@@ -101,4 +123,29 @@ it("reports a failed job once, after its last retry", async () => {
     },
   ]);
   expect(JSON.stringify(fetch.mock.calls)).not.toContain("person@");
+});
+
+it("keeps waiting for an approval when the answer to its pause was lost", async () => {
+  registrations.rendering.film = ({ paid }) =>
+    paid({
+      actionId: "scene",
+      operation: "render",
+      maxCredits: 5,
+      execute: () => Promise.reject(new Error("Nobody approved this yet")),
+    }).catch(() => Promise.reject(new Error("Connection lost")));
+  const { message, stored } = await readyJob("film", {
+    billing: {
+      mode: "metered",
+      budgetCredits: 1,
+      pricingPolicyId: "standard-v1",
+    },
+  });
+  const { executeNative } = activities(testEnv, "rendering");
+  const attempt = () =>
+    new MockActivityEnvironment().run(executeNative, message);
+
+  await expect(attempt()).rejects.toThrow("Connection lost");
+  expect(await stored()).toMatchObject({ status: "awaiting_approval" });
+
+  expect(await attempt()).toEqual({ status: "paused" });
 });
