@@ -382,12 +382,13 @@ export function changedFiles(root, base = "origin/main") {
       files: sorted([...tracked, ...untracked]),
       fallback: null,
     };
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     return {
       base,
       mergeBase: null,
       files: sorted(untracked),
-      fallback: `No usable merge base for ${base}; failing closed to full suite`,
+      fallback: `No usable merge base for ${base} (${message.trim().split("\n").at(-1)}); failing closed to full suite`,
     };
   }
 }

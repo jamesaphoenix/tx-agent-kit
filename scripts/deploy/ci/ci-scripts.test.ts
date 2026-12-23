@@ -211,6 +211,23 @@ describe("choose-verification-tier", () => {
       ),
     ).toBe(false);
   });
+
+  it("says why it could not tell whether a pull request is a promotion", () => {
+    const output = execFileSync(
+      process.execPath,
+      [join(repoRoot, "scripts/deploy/ci/choose-verification-tier.mjs")],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_EVENT_NAME: "pull_request",
+          GITHUB_EVENT_PATH: "/missing/event.json",
+        },
+      },
+    );
+    expect(output).toMatch(/^::warning::.*ENOENT.*\/missing\/event\.json/);
+    expect(output).toContain("evidence_reused=false");
+  });
 });
 
 describe("find-tree-evidence", () => {

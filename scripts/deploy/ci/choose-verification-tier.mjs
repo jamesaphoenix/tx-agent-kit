@@ -10,7 +10,7 @@
  *   full   schedule, workflow_dispatch, workflow_call: complete matrix including
  *          real Node Postgres integration suite
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -281,6 +281,14 @@ export function resolveTierDecision({
   };
 }
 
+/**
+ * Whether git answers yes to a question. What it says about a failure goes to the log.
+ * @param {readonly string[]} args
+ */
+const gitAgrees = (args) =>
+  spawnSync("git", args, { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
+    .status === 0;
+
 function readTrustedPromotion() {
   if (process.env.GITHUB_EVENT_NAME !== "pull_request") return false;
   if (!process.env.GITHUB_EVENT_PATH) return false;
@@ -297,19 +305,14 @@ function readTrustedPromotion() {
       process.env.GITHUB_REPOSITORY,
       process.env.GITHUB_SHA,
       checkoutSha,
-      (ancestor, head) => {
-        try {
-          execFileSync("git", ["merge-base", "--is-ancestor", ancestor, head], {
-            cwd: root,
-            stdio: "ignore",
-          });
-          return true;
-        } catch {
-          return false;
-        }
-      },
+      (ancestor, head) =>
+        gitAgrees(["merge-base", "--is-ancestor", ancestor, head]),
     );
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stdout.write(
+      `::warning::Promotion check failed (${message}); running the usual checks\n`,
+    );
     return false;
   }
 }
@@ -343,18 +346,10 @@ function main() {
     }
   }
 
-  let beforeShaReachable = false;
-  if (baseTier === "merge" && usableSha(beforeSha)) {
-    try {
-      execFileSync("git", ["cat-file", "-e", `${beforeSha}^{commit}`], {
-        cwd: root,
-        stdio: "ignore",
-      });
-      beforeShaReachable = true;
-    } catch {
-      beforeShaReachable = false;
-    }
-  }
+  const beforeShaReachable =
+    baseTier === "merge" &&
+    usableSha(beforeSha) &&
+    gitAgrees(["cat-file", "-e", `${beforeSha}^{commit}`]);
 
   /** @type {import("../../verify-lib/planner.mjs").VerificationPlan | null} */
   let plan = null;

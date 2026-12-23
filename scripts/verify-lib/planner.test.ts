@@ -463,11 +463,14 @@ describe("git integration: renames, deletions, staged, unstaged, untracked", () 
     expect(plan.packages.every((pkg) => pkg.testOnly)).toBe(true);
   });
 
-  it("fails closed to full when given an unknown base ref", () => {
+  it("fails closed to full when given an unknown base ref, and says why in one line", () => {
     const repo = initFixtureRepo();
     const plan = createPlan(repo, "origin/does-not-exist");
     expect(plan.selection).toBe("full");
     expect(plan.mergeBase).toBeNull();
+    expect(plan.fallbackReasons).toEqual([
+      "No usable merge base for origin/does-not-exist (fatal: Not a valid object name origin/does-not-exist); failing closed to full suite",
+    ]);
   });
 });
 
