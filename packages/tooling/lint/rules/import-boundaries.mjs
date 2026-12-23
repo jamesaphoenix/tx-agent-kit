@@ -8,8 +8,6 @@ const INTERNAL_SCHEMA_SUBPATH =
 const PUBLIC_API_SUBPATH = /^@(?:tx-agent-kit|domains)\/[^/]+\/api$/;
 const BROWSER_SAFE_SUBPATHS = new Set([
   "@tx-agent-kit/runtime/errors",
-  "@tx-agent-kit/runtime/json",
-  "@tx-agent-kit/runtime/url",
 ]);
 const PUBLIC_SERVER_SUBPATHS = new Set([
   "@tx-agent-kit/query/drizzle",

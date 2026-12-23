@@ -66,7 +66,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     },
     {
       filename: browser,
-      code: "import { AppHttpErrors } from '@tx-agent-kit/runtime/errors'; import { canonicalJson } from '@tx-agent-kit/runtime/json'; import { isLocalhostUrl } from '@tx-agent-kit/runtime/url';",
+      code: "import { AppHttpErrors } from '@tx-agent-kit/runtime/errors';",
     },
     {
       filename: browser,

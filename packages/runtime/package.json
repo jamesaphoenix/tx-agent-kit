@@ -7,9 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./errors": "./src/errors.ts",
-    "./json": "./src/json.ts",
     "./process": "./src/process.ts",
-    "./url": "./src/url.ts",
     "./schema": "./src/schema.ts",
     "./testing": "./src/testing.ts"
   },
