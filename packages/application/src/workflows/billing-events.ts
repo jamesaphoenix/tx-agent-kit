@@ -75,7 +75,7 @@ export const applyStripeEvent = (
           tenantId = sub.metadata.tenantId;
         if (!tenantId)
           return yield* failure("invalid", "Subscription organization metadata missing");
-        const accepted = yield* billing.upsertSubscription({
+        yield* billing.upsertSubscription({
           tenantId,
           stripeCustomerId: typeof sub.customer === "string" ? sub.customer : sub.customer.id,
           stripeSubscriptionId: sub.id,
@@ -83,6 +83,10 @@ export const applyStripeEvent = (
           priceId: sub.items.data[0]?.price.id ?? null,
           updatedAt: event.created * 1000,
         });
+        // Stripe repeats an event whose first try stopped halfway, so ask what is saved, not what changed.
+        const [saved] = yield* billing.subscription(tenantId);
+        const isCurrent =
+          saved?.stripeSubscriptionId === sub.id && saved.status === sub.status;
         const details = sub.cancellation_details;
         const hasCancellationDetails = Boolean(
           details &&
@@ -113,7 +117,7 @@ export const applyStripeEvent = (
         // Keyed by subscription, so status flaps and renewals never repeat it.
         // The age limit keeps long-standing subscribers from being thanked on their next webhook.
         if (
-          accepted &&
+          isCurrent &&
           (sub.status === "active" || sub.status === "trialing") &&
           event.created - sub.created < NEW_SUBSCRIPTION_SECONDS
         )
@@ -123,11 +127,11 @@ export const applyStripeEvent = (
             `${sub.id}:started`,
             "billing.subscription_started",
           );
-        if (accepted && sub.status === "canceled")
+        if (isCurrent && sub.status === "canceled")
           yield* notify(
             env,
             tenantId,
-            event.id,
+            `${sub.id}:cancelled`,
             "billing.subscription_cancelled",
           );
       } else if (

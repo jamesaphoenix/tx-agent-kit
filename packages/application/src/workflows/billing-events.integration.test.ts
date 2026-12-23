@@ -167,6 +167,47 @@ it("ignores older subscription deliveries and retains canceled state for timesta
     )?.status,
   ).toBe("canceled");
 });
+it("tells about a new subscription when the first try of its event stopped halfway", async () => {
+  const { id } = await fixture();
+  // The first try got as far as saving the subscription. Stripe sends the same event again.
+  await run(
+    inControl(
+      env,
+      Billing.use((billing) =>
+        billing.upsertSubscription({
+          tenantId: id,
+          stripeCustomerId: "cus_" + id,
+          stripeSubscriptionId: "sub_" + id,
+          status: "active",
+          priceId: "price_test",
+          updatedAt: 100_000,
+        }),
+      ),
+      billingLayer(env),
+    ),
+  );
+  await run(
+    applyStripeEvent(
+      env,
+      await event("customer.subscription.updated", {
+        object: "subscription",
+        id: "sub_" + id,
+        customer: "cus_" + id,
+        created: 100,
+        status: "active",
+        metadata: { tenantId: id },
+        items: { data: [{ price: { id: "price_test" } }] },
+      }),
+    ),
+  );
+  expect(
+    await env.SHARD_0.prepare(
+      "SELECT type FROM domain_events WHERE tenant_id = ? AND type LIKE 'billing.%'",
+    )
+      .bind(id)
+      .first(),
+  ).toEqual({ type: "billing.subscription_started" });
+});
 it("grants a paid purchase once, reverses partial refunds cumulatively and ignores stale refunds", async () => {
   const { id, app, actor } = await fixture(),
     pi = "pi_" + id;
