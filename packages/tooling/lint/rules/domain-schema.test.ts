@@ -24,6 +24,10 @@ new RuleTester({ cwd: root }).run("domain-schema", rule, {
     },
     {
       filename: schema,
+      code: "import { tenantTable } from '@tx-agent-kit/runtime/schema'; export const notes = tenantTable('notes', {});",
+    },
+    {
+      filename: schema,
       code: "import * as sqlite from 'drizzle-orm/sqlite-core'; export const notes = sqlite.sqliteTable('notes', {});",
     },
     {
@@ -33,6 +37,10 @@ new RuleTester({ cwd: root }).run("domain-schema", rule, {
     {
       filename: schema,
       code: "const fake = { sqliteTable() {} }; fake.sqliteTable();",
+    },
+    {
+      filename: resolve(root, "packages/runtime/src/schema.ts"),
+      code: "import { pgTable } from 'drizzle-orm/pg-core'; export const tenantTable = (name, columns) => pgTable(name, columns);",
     },
   ],
   invalid: [
@@ -44,6 +52,16 @@ new RuleTester({ cwd: root }).run("domain-schema", rule, {
     {
       filename: resolve(root, "packages/domains/notes/src/service.ts"),
       code: "import { sqliteTable as table } from 'drizzle-orm/sqlite-core'; table('rogue', {});",
+      errors: 1,
+    },
+    {
+      filename: resolve(root, "packages/runtime/src/settings.ts"),
+      code: "import { pgTable } from 'drizzle-orm/pg-core'; pgTable('rogue', {});",
+      errors: 1,
+    },
+    {
+      filename: resolve(root, "packages/domains/notes/src/service.ts"),
+      code: "import { tenantTable } from '@tx-agent-kit/runtime/schema'; tenantTable('rogue', {});",
       errors: 1,
     },
     {

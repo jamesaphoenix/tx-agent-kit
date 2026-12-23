@@ -3,12 +3,12 @@ import {
   index,
   integer,
   json,
-  table,
+  tenantTable,
   text,
   uniqueIndex,
 } from "@tx-agent-kit/runtime/schema";
 
-export const emailSends = table(
+export const emailSends = tenantTable(
   "email_sends",
   {
     id: text("id").primaryKey(),
@@ -33,7 +33,7 @@ export const emailSends = table(
   ],
 );
 
-export const emailPreferences = table(
+export const emailPreferences = tenantTable(
   "email_preferences",
   {
     id: text("id").primaryKey(),
@@ -47,7 +47,7 @@ export const emailPreferences = table(
   ],
 );
 
-export const campaigns = table(
+export const campaigns = tenantTable(
   "email_campaigns",
   {
     id: text("id").primaryKey(),

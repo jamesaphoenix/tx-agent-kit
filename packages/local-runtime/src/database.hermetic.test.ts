@@ -131,6 +131,9 @@ it("removes one worktree's schema and login and leaves the other alone", async (
     expect(existing).toContainEqual({ name: kept.schema });
     expect(existing).not.toContainEqual({ name: removed.schema });
   }
+  expect(
+    await query(kept, "SELECT rolname AS name FROM pg_roles WHERE rolname LIKE '%_tenant'"),
+  ).toEqual([{ name: `${kept.schema}_tenant` }]);
   expect(await owners(kept)).toEqual(["beta"]);
 });
 

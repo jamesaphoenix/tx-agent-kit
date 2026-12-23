@@ -2,11 +2,11 @@ import {
   boolean,
   index,
   integer,
-  table,
+  tenantTable,
   text,
 } from "@tx-agent-kit/runtime/schema";
 
-export const automations = table(
+export const automations = tenantTable(
   "automations",
   {
     id: text("id").primaryKey(),
@@ -24,7 +24,7 @@ export const automations = table(
   ],
 );
 
-export const automationRuns = table(
+export const automationRuns = tenantTable(
   "automation_runs",
   {
     id: text("id").primaryKey(),

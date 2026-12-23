@@ -64,13 +64,13 @@ it("detects missing factories and scaffolds makeTableFactory entries with --fix 
 
     await writeFile(
       join(fixture, "packages/domains/notes/src/schema.ts"),
-      `import { table, text } from "@tx-agent-kit/runtime/schema";
+      `import { table, tenantTable, text } from "@tx-agent-kit/runtime/schema";
 export const notes = table("notes", {
   id: text("id").primaryKey(),
   tenantId: text("tenant_id").notNull(),
   title: text("title").notNull(),
 });
-export const noteComments = table("note_comments", {
+export const noteComments = tenantTable("note_comments", {
   id: text("id").primaryKey(),
   tenantId: text("tenant_id").notNull(),
   noteId: text("note_id").notNull(),

@@ -1135,28 +1135,21 @@ it("does not emit billing.payment_failed or flip preferences to failed on transi
     .bind(dbFailTenant.id)
     .run();
 
-  let batchSpy: ReturnType<typeof vi.spyOn> | undefined;
   const card = payingCard();
   const postChargeDbFailPayments = stripePaymentsTest({
     ...card,
     confirmIntent: (id) =>
       Effect.suspend(() => {
-        batchSpy = vi
-          .spyOn(env.SHARD_0.client, "batch")
-          .mockRejectedValueOnce(new Error("transient shard DB error"));
+        vi.spyOn(env.SHARD_0, "transaction").mockRejectedValueOnce(
+          new Error("transient shard DB error"),
+        );
         return card.confirmIntent(id);
       }),
   });
 
-  try {
-    await expect(
-      run(
-        sweepRecharge(env.SHARD_0, configured, postChargeDbFailPayments),
-      ),
-    ).resolves.toEqual({ attempted: 0 });
-  } finally {
-    batchSpy?.mockRestore();
-  }
+  await expect(
+    run(sweepRecharge(env.SHARD_0, configured, postChargeDbFailPayments)),
+  ).resolves.toEqual({ attempted: 0 });
 
   expect(
     await env.CONTROL_DB.prepare(

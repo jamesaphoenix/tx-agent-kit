@@ -4,10 +4,10 @@ import {
   integer,
   json,
   primaryKey,
-  table,
+  tenantTable,
   text,
 } from "@tx-agent-kit/runtime/schema";
-export const nativeJobs = table(
+export const nativeJobs = tenantTable(
   "native_jobs",
   {
     id: text("id").notNull(),

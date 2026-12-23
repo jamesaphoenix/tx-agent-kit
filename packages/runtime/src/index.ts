@@ -1,5 +1,6 @@
 import {
   connect,
+  forTenant,
   type DatabaseBinding,
   type DatabaseClient,
 } from "./providers/postgres/driver";
@@ -9,6 +10,7 @@ import { printing } from "./logger";
 export {
   DatabaseBinding,
   connect,
+  forTenant,
   authDatabaseProvider,
   shardBindings,
   sqlLeastFunction,
@@ -54,16 +56,18 @@ export class Database extends Context.Service<
 
 export const dbLayer = (
   control: DatabaseBinding,
-  tenant: DatabaseBinding,
+  shard: DatabaseBinding,
   tenantId: string,
-) =>
-  Layer.succeed(Database, {
+) => {
+  const tenant = forTenant(shard, tenantId);
+  return Layer.succeed(Database, {
     control,
     tenant,
     tenantId,
     controlClient: connect(control),
     tenantClient: connect(tenant),
   });
+};
 
 /** Run an Effect within an explicit scoped Layer boundary (invocation-local DB/tenant/request layers). */
 export const provideScoped = <A, E, R, LE>(

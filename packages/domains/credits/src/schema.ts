@@ -6,12 +6,12 @@ import {
   integer,
   json,
   primaryKey,
-  table,
+  tenantTable,
   text,
   uniqueIndex,
 } from "@tx-agent-kit/runtime/schema";
 
-export const creditAccounts = table(
+export const creditAccounts = tenantTable(
   "credit_accounts",
   {
     tenantId: text("tenant_id").primaryKey(),
@@ -23,7 +23,7 @@ export const creditAccounts = table(
   (t) => [check("credit_balance_nonnegative", sql`${t.balance} >= 0`)],
 );
 
-export const creditLedger = table(
+export const creditLedger = tenantTable(
   "credit_ledger",
   {
     id: text("id").primaryKey(),
@@ -43,7 +43,7 @@ export const creditLedger = table(
   ],
 );
 
-export const creditReservations = table(
+export const creditReservations = tenantTable(
   "credit_reservations",
   {
     id: text("id").notNull(),
@@ -66,7 +66,7 @@ export const creditReservations = table(
   ],
 );
 
-export const usageRecords = table(
+export const usageRecords = tenantTable(
   "usage_records",
   {
     id: text("id").primaryKey(),
@@ -83,7 +83,7 @@ export const usageRecords = table(
   ],
 );
 
-export const jobBudgets = table(
+export const jobBudgets = tenantTable(
   "job_budgets",
   {
     tenantId: text("tenant_id").notNull(),
@@ -112,7 +112,7 @@ export const jobBudgets = table(
   ],
 );
 
-export const budgetRequests = table(
+export const budgetRequests = tenantTable(
   "budget_requests",
   {
     tenantId: text("tenant_id").notNull(),
@@ -134,7 +134,7 @@ export const budgetRequests = table(
   ],
 );
 
-export const meteredActions = table(
+export const meteredActions = tenantTable(
   "metered_actions",
   {
     tenantId: text("tenant_id").notNull(),

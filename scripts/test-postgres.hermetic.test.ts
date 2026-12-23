@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { forTenant, openNodeAppEnv } from "@tx-agent-kit/runtime";
+import { Client } from "pg";
 import { expect, it, vi } from "vitest";
 import { migratePostgres, migrationsFolder } from "./postgres-migrations";
 import { createDatabases } from "./test-postgres";
@@ -41,6 +43,45 @@ it("says why a migration failed when the server ends its connection", async () =
     );
   } finally {
     await rm(root, { recursive: true });
+    await dispose();
+  }
+});
+
+it("gives a login that is no superuser the role for one organization, however often it migrates", async () => {
+  vi.stubEnv("TEST_POSTGRES_ADMIN_URL", undefined);
+  const { urls, dispose } = await createDatabases();
+  const admin = new Client({ connectionString: urls.CONTROL_DB });
+  const urlOf = (login: string) =>
+    Object.assign(new URL(urls.SHARD_0), { username: login, pathname: login }).href;
+  try {
+    await admin.connect();
+    for (const statement of [
+      "CREATE ROLE app LOGIN CREATEROLE",
+      "CREATE DATABASE app OWNER app",
+      "CREATE ROLE weak LOGIN",
+      "CREATE DATABASE weak OWNER weak",
+    ])
+      await admin.query(statement);
+
+    await migratePostgres(urlOf("app"), "tenant");
+    await migratePostgres(urlOf("app"), "tenant");
+    const app = openNodeAppEnv({ urls: { ...urls, SHARD_0: urlOf("app") } });
+    expect(
+      await forTenant(app.env.SHARD_0, "first")
+        .prepare("SELECT current_user AS role, count(*) AS rows FROM audit_log")
+        .first(),
+    ).toEqual({ role: "app_tenant", rows: 0 });
+    await app.dispose();
+
+    await expect(migratePostgres(urlOf("weak"), "tenant")).rejects.toThrow(
+      "permission denied to create role",
+    );
+    // An administrator can make it instead.
+    await admin.query("CREATE ROLE weak_tenant");
+    await admin.query("GRANT weak_tenant TO weak");
+    await migratePostgres(urlOf("weak"), "tenant");
+  } finally {
+    await admin.end();
     await dispose();
   }
 });
