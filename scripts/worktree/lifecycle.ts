@@ -198,7 +198,8 @@ export async function stopWorktree(root: string, branch?: string) {
     throw new Error("Runtime ownership could not be proven; stop it manually");
   process.kill(runtime.pid, "SIGTERM");
   const deadline = Date.now() + 30_000;
-  while (await activeRuntime(path)) {
+  // It takes back its own note first, and its servers close after that.
+  while (await isWorktreeInUse(path)) {
     if (Date.now() > deadline)
       throw new Error("Runtime is still shutting down; worktree retained");
     await new Promise((done) => setTimeout(done, 100));

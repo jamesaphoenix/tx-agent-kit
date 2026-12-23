@@ -1,10 +1,13 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import {
   mkdtemp,
   mkdir,
   writeFile,
   readFile,
+  realpath,
   rm,
   access,
 } from "node:fs/promises";
@@ -18,6 +21,7 @@ import {
   listWorktrees,
   managedWorktree,
   removeWorktree,
+  stopWorktree,
   verifyWorktree,
 } from "./lifecycle";
 const exec = promisify(execFile);
@@ -71,6 +75,47 @@ it("protects dirty/unmerged/live worktrees, archives evidence and removes only t
     await expect(removeWorktree(root, "main", { yes: true })).rejects.toThrow(
       "Only registered",
     );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("reports a worktree as stopped only when nothing uses it any more", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "kit-stop-"))),
+    path = join(root, ".worktrees/feature");
+  try {
+    await git(root, ["init", "-b", "main"]);
+    await git(root, ["config", "user.email", "test@example.test"]);
+    await git(root, ["config", "user.name", "Test"]);
+    await writeFile(join(root, ".gitignore"), "state/\n.worktrees/\nscripts/\n");
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "init"]);
+    await git(root, ["worktree", "add", "-b", "feature", path]);
+    await mkdir(join(path, "scripts"));
+    await writeFile(join(path, "scripts/dev.ts"), "setInterval(() => {}, 1000);");
+    const dev = spawn(process.execPath, ["scripts/dev.ts"], { cwd: path });
+    await mkdir(join(path, "state"));
+    await writeFile(
+      join(path, "state/runtime.json"),
+      JSON.stringify({
+        root: path,
+        pid: dev.pid,
+        startedAt: "2026-12-23T09:00:00.000Z",
+        services: ["api"],
+      }),
+    );
+    // The servers of `pnpm dev` need a moment to close, and it keeps the lock until then.
+    const release = await lock(join(path, "state"), { realpath: false });
+    const stopping = stopWorktree(root, "feature");
+    await once(dev, "exit");
+    expect(await Promise.race([stopping, sleep(500, "still stopping")])).toBe(
+      "still stopping",
+    );
+    await release();
+    expect(await stopping).toEqual({ path, stopped: [dev.pid] });
+    expect(await removeWorktree(root, "feature", { yes: true })).toMatchObject({
+      removed: true,
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
