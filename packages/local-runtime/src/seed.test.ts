@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Layer } from "effect";
+import { lock } from "proper-lockfile";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   LocalDatabase,
@@ -106,8 +107,9 @@ describe("LocalSeed.resetLocalState", () => {
     expect(hasLogin()).toBe(true);
   });
 
-  it("refuses while this checkout's dev stack runs", async () => {
+  it("refuses while this checkout's dev stack runs, but not for what a killed one left", async () => {
     const { root, hasLogin } = await seededCheckout();
+    // Another program can have the process id of one that was killed.
     await writeFile(
       join(root, "state/runtime.json"),
       JSON.stringify({
@@ -117,9 +119,18 @@ describe("LocalSeed.resetLocalState", () => {
         services: ["api"],
       }),
     );
+    const release = await lock(join(root, "state/dev"), { realpath: false, update: 1_000 });
     await expect(
       reset(root, Effect.die("the database must not be touched")),
     ).rejects.toMatchObject({ code: "RUNTIME_ACTIVE" });
     expect(hasLogin()).toBe(true);
+
+    await release();
+    const left = join(root, "state/dev.lock");
+    const nineSecondsAgo = Date.now() / 1_000 - 9;
+    await mkdir(left);
+    await utimes(left, nineSecondsAgo, nineSecondsAgo);
+    await reset(root, Effect.void);
+    expect(hasLogin()).toBe(false);
   });
 });

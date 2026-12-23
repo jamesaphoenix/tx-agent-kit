@@ -29,6 +29,9 @@ export const activeRuntime = (root: string) =>
     state.readActiveRuntime(root).pipe(Effect.map(Option.getOrUndefined)),
   );
 
+export const isWorktreeInUse = (root: string) =>
+  runState((state) => state.isWorktreeInUse(root));
+
 export const readWorktreeContext = (root: string) =>
   runState((state) =>
     state.readWorktreeContext(root).pipe(Effect.map(Option.getOrUndefined)),

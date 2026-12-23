@@ -1,8 +1,7 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { check } from "proper-lockfile";
 import {
-  activeRuntime,
+  isWorktreeInUse,
   readWorktreeContext,
   registeredContexts,
   repositoryIdentity,
@@ -10,16 +9,6 @@ import {
   withSharedLock,
   type WorktreeContext,
 } from "@tx-agent-kit/local-runtime";
-
-/** Whether `pnpm dev` runs in this checkout, or a command works on its data. */
-export const isWorktreeInUse = async (root: string) => {
-  const isLocked = (path: string) => check(join(root, path), { realpath: false });
-  return (
-    (await activeRuntime(root)) !== undefined ||
-    (await isLocked("state/dev")) ||
-    (await isLocked("state"))
-  );
-};
 
 /** Explicit host operation, never called by worktree stop/remove. */
 export async function stopSharedInfrastructure(root: string) {

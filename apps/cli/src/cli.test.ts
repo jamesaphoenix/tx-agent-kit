@@ -19,6 +19,7 @@ import {
   LocalRuntimeLive,
   WorktreeState,
   ensureWorktreeContext,
+  withFileLock,
   type LocalPersona,
 } from "@tx-agent-kit/local-runtime";
 import type {
@@ -322,7 +323,13 @@ describe("tx-kit Effect 4 CLI", () => {
       }),
     );
     const harness = makeTestHarness(repo);
-    await harness.run(["dev", "status", "--human"]);
+    // `pnpm dev` renews this lock for as long as it runs.
+    await Effect.runPromise(
+      withFileLock(join(repo, "state/dev"), { staleMs: 2_000 }).pipe(
+        Effect.andThen(Effect.promise(() => harness.run(["dev", "status", "--human"]))),
+        Effect.scoped,
+      ),
+    );
     expect(harness.stdout()).toBe(
       [
         "Status:          running",

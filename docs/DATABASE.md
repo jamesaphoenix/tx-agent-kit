@@ -33,7 +33,7 @@ A new project starts with one `init` migration for each plane. If local data was
 pnpm infra:ensure          # start shared Postgres, provision worktree schemas, apply migrations
 pnpm db:generate           # generate Postgres migrations via drizzle-kit
 pnpm db:migrate:local      # apply migrations to this worktree's isolated Postgres schemas
-pnpm cli dev reset --yes   # drop & recreate this worktree's isolated Postgres schemas + personas
+pnpm cli dev reset --yes   # drop this worktree's isolated Postgres schemas + personas; pnpm dev recreates them
 ```
 
 ## Deployed environments

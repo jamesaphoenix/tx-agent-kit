@@ -7,13 +7,14 @@ import { basename, dirname, join, resolve } from "node:path";
 import {
   activeRuntime,
   causeCode,
+  isWorktreeInUse,
   publicWorktreeContext,
   readWorktreeContext,
   removeWorktreeDatabase,
   withSharedLock,
   worktreeSuffix,
 } from "@tx-agent-kit/local-runtime";
-import { isWorktreeInUse, unregisterWorktree } from "./infra";
+import { unregisterWorktree } from "./infra";
 const exec = promisify(execFile);
 export const git = async (root: string, args: readonly string[]) =>
   (await exec("git", ["-C", root, ...args])).stdout.trim();

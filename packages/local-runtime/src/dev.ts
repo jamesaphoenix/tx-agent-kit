@@ -50,14 +50,17 @@ export class DevRuntime extends Context.Service<
         Effect.scoped(
           Effect.gen(function* () {
             const root = options.root ?? (yield* state.repositoryRoot());
+            // First, because a paused one loses its lock as soon as somebody else asks for it.
+            yield* failWhenRunning(root);
             const context = yield* infra.ensureWorktreeContext(root);
             const { temporal } = yield* choices.read(root);
 
             // Held for as long as this runs. The CLI and the seeding below use the `state` lock.
+            // The lock of one that was killed counts for another ten seconds.
             yield* processes
-              .acquireDirectoryLock(path.join(root, "state/dev"), { timeoutMs: 1_000 })
+              .acquireDirectoryLock(path.join(root, "state/dev"), { timeoutMs: 15_000 })
               .pipe(Effect.tapError(() => failWhenRunning(root)));
-            yield* failWhenRunning(root);
+            yield* state.removeActiveRuntime(root);
 
             const authSecret = yield* seed.ensureAuthSecret(root);
 

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { Effect } from "effect";
+import { lock } from "proper-lockfile";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   LocalDoctor,
@@ -16,11 +17,16 @@ import {
 } from "./index";
 
 let root = "";
+let stopDevStack: (() => Promise<void>) | undefined;
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "local-runtime-doctor-")));
   await promisify(execFile)("git", ["init", "-b", "main", root]);
 });
-afterEach(() => rm(root, { recursive: true, force: true }));
+afterEach(async () => {
+  await stopDevStack?.();
+  stopDevStack = undefined;
+  await rm(root, { recursive: true, force: true });
+});
 
 const status = () =>
   Effect.runPromise(
@@ -36,14 +42,16 @@ const doctor = () =>
   );
 const save = (name: string, content: object) =>
   writeFile(join(root, "state", name), JSON.stringify(content));
-/** What `pnpm dev` saves once the API answers. Nothing in these tests listens on its ports. */
-const runDevStack = () =>
-  save("runtime.json", {
+/** What `pnpm dev` holds, and saves once the API answers. Nothing listens on its ports here. */
+const runDevStack = async () => {
+  stopDevStack = await lock(join(root, "state/dev"), { realpath: false, update: 1_000 });
+  await save("runtime.json", {
     root,
     pid: process.pid,
     startedAt: "2026-12-22T09:00:00.000Z",
     services: ["api", "worker", "web"],
   });
+};
 
 describe("the status of a checkout", () => {
   it("is empty before it has been set up, and reading it creates nothing", async () => {

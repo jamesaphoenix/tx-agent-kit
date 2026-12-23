@@ -10,6 +10,8 @@ import {
   Schema,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { assertLocalEndpoint } from "@tx-agent-kit/runtime";
+import { check } from "proper-lockfile";
 import {
   LocalRuntimeError,
   WorktreeOwnershipError,
@@ -67,7 +69,7 @@ export const worktreeSettings = (context: WorktreeContext, authSecret: string) =
   SYSTEM_ADMIN_EMAILS: process.env.SYSTEM_ADMIN_EMAILS ?? "",
 });
 
-/** state/runtime.json: exists while `pnpm dev` runs in this checkout. */
+/** state/runtime.json: exists while `pnpm dev` runs in this checkout, or after it was killed. */
 export const DevelopmentRuntimeSchema = Schema.Struct({
   root: Schema.String,
   pid: Schema.Int,
@@ -213,9 +215,12 @@ export interface WorktreeStateService {
   readonly repositoryIdentity: (
     root: string,
   ) => Effect.Effect<RepositoryIdentity, LocalRuntimeFailure>;
+  /** The `pnpm dev` that runs in this checkout, also while it is paused. */
   readonly readActiveRuntime: (
     root: string,
   ) => Effect.Effect<Option.Option<DevelopmentRuntime>>;
+  /** Whether `pnpm dev` runs in this checkout, or a command works on its data. */
+  readonly isWorktreeInUse: (root: string) => Effect.Effect<boolean>;
   readonly writeActiveRuntime: (
     root: string,
     runtime: DevelopmentRuntime,
@@ -293,6 +298,29 @@ export class WorktreeState extends Context.Service<
           };
         });
 
+      /** Whether a process holds a lock. One that was killed leaves it, but renews it no more. */
+      const isLockHeld = (target: string) =>
+        Effect.gen(function* () {
+          const renewedAt = fs.stat(`${target}.lock`).pipe(
+            Effect.map(({ mtime }) => Option.getOrUndefined(mtime)?.getTime()),
+            Effect.orElseSucceed(() => undefined),
+          );
+          const first = yield* renewedAt;
+          while (yield* Effect.promise(() => check(target, { realpath: false }))) {
+            if ((yield* renewedAt) !== first) return true;
+            yield* Effect.sleep("100 millis");
+          }
+          return false;
+        });
+
+      /** A paused `pnpm dev` loses its lock, but its API answers. One whose API hangs keeps it. */
+      const isDevRunning = (root: string) =>
+        Effect.gen(function* () {
+          const { id, ports } = yield* Effect.fromOption(yield* readWorktreeContext(root));
+          yield* Effect.tryPromise(() => assertLocalEndpoint(worktreeUrls(ports).apiUrl, id));
+          return true;
+        }).pipe(Effect.catch(() => isLockHeld(path.join(root, "state/dev"))));
+
       const readActiveRuntime = (root: string) =>
         Effect.gen(function* () {
           const filePath = path.join(root, "state/runtime.json");
@@ -303,12 +331,24 @@ export class WorktreeState extends Context.Service<
             raw.value,
             "state/runtime.json",
           );
-          return runtime.root === root && isProcessAlive(runtime.pid)
+          // After a kill or a restart, another program can have the same process id.
+          return runtime.root === root &&
+            isProcessAlive(runtime.pid) &&
+            (yield* isDevRunning(root))
             ? Option.some(runtime)
             : Option.none<DevelopmentRuntime>();
         }).pipe(
           Effect.catch(() => Effect.succeed(Option.none<DevelopmentRuntime>())),
         );
+
+      const isWorktreeInUse = (root: string) =>
+        Effect.gen(function* () {
+          return (
+            Option.isSome(yield* readActiveRuntime(root)) ||
+            (yield* isLockHeld(path.join(root, "state/dev"))) ||
+            (yield* isLockHeld(path.join(root, "state")))
+          );
+        });
 
       const writeActiveRuntime = (root: string, runtime: DevelopmentRuntime) =>
         atomicWriteJson(
@@ -370,6 +410,7 @@ export class WorktreeState extends Context.Service<
         repositoryRoot,
         repositoryIdentity,
         readActiveRuntime,
+        isWorktreeInUse,
         writeActiveRuntime,
         removeActiveRuntime,
         assertWorktreeAvailable,

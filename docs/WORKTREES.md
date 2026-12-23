@@ -46,4 +46,4 @@ pnpm infra:stop --yes
 
 Removal archives diagnostic artifacts (`state/commands`, `state/http-vcr`, `state/evidence`) without local credentials, drops the worktree's Postgres schemas and role, unregisters its identity, and removes the worktree and merged branch. Removal writes `state/removing.json` so no new CLI or dev process starts while Git deletes the directory.
 
-Shared Postgres stops only through the explicit `pnpm infra:stop --yes` command. It refuses while `pnpm dev`, a CLI command or setup is running in any registered worktree. Database data is retained. It never stops the externally managed Temporal service or another repository's containers.
+Shared Postgres stops only through the explicit `pnpm infra:stop --yes` command. It refuses while `pnpm dev`, a CLI command or setup is running in any registered worktree. Database data is retained. The next command that needs Postgres starts it again, also after a restart of the computer. `infra:stop` never stops the externally managed Temporal service or another repository's containers.

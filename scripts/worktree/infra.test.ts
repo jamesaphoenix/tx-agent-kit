@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lock } from "proper-lockfile";
@@ -36,15 +36,21 @@ it("stops shared infrastructure only when no worktree uses it", async () => {
     }),
   );
   const inUse = `in use by ${context.root}`;
-  await expect(stopSharedInfrastructure(root)).rejects.toThrow(inUse);
+  for (const target of ["state/dev", "state"]) {
+    const release = await lock(join(other, target), { realpath: false, update: 1_000 });
+    await expect(stopSharedInfrastructure(root)).rejects.toThrow(inUse);
+    await release();
+  }
+
+  // After a restart of the computer, another program can have the process id that was saved.
+  const stopped = { stopped: true, dataRetained: true };
+  expect(await stopSharedInfrastructure(root)).toEqual(stopped);
+
+  // Right after a kill the lock still counts, but nobody renews it any more.
   await rm(runtime);
-
-  const release = await lock(join(other, "state"), { realpath: false });
-  await expect(stopSharedInfrastructure(root)).rejects.toThrow(inUse);
-  await release();
-
-  expect(await stopSharedInfrastructure(root)).toEqual({
-    stopped: true,
-    dataRetained: true,
-  });
+  const left = join(other, "state/dev.lock");
+  const nineSecondsAgo = Date.now() / 1_000 - 9;
+  await mkdir(left);
+  await utimes(left, nineSecondsAgo, nineSecondsAgo);
+  expect(await stopSharedInfrastructure(root)).toEqual(stopped);
 });

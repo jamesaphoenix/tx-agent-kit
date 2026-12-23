@@ -7,6 +7,7 @@ import {
   LocalRuntimeLive,
   LocalSeed,
   ensureWorktreeContext,
+  withFileLock,
   type LocalPersonaContext,
 } from "@tx-agent-kit/local-runtime";
 import { Effect } from "effect";
@@ -64,9 +65,16 @@ const runDevStack = async (worktreeId?: string) => {
 };
 const listWorkspaces = () =>
   Effect.runPromise(
-    withLocal(root, "owner", ({ execute, login: { tenantId } }) =>
-      execute("listWorkspaces", { tenantId }),
-    ).pipe(Effect.provide(LocalRuntimeLive)),
+    // `pnpm dev` renews this lock for as long as it runs.
+    withFileLock(join(root, "state/dev"), { staleMs: 2_000 }).pipe(
+      Effect.andThen(
+        withLocal(root, "owner", ({ execute, login: { tenantId } }) =>
+          execute("listWorkspaces", { tenantId }),
+        ),
+      ),
+      Effect.scoped,
+      Effect.provide(LocalRuntimeLive),
+    ),
   );
 const saveLogin = () =>
   Effect.runPromise(
@@ -92,6 +100,7 @@ it("works through the API of a running pnpm dev", async () => {
   expect(await listWorkspaces()).toMatchObject([{ id: "ws_1", name: "First" }]);
   expect(requests).toEqual([
     "GET /api/health",
+    "GET /api/health",
     "POST /api/auth/sign-in/email",
     "GET /api/organizations/org_1/workspaces Bearer session-token",
   ]);
@@ -114,11 +123,11 @@ it("sends no password to the API of another worktree", async () => {
   await runDevStack("another-worktree");
   await saveLogin();
   await expect(listWorkspaces()).rejects.toMatchObject({ code: "LOCAL_ENDPOINT_MISMATCH" });
-  expect(requests).toEqual(["GET /api/health"]);
+  expect(new Set(requests)).toEqual(new Set(["GET /api/health"]));
 });
 
 it("says how to create a persona that does not exist yet", async () => {
   await runDevStack();
   await expect(listWorkspaces()).rejects.toMatchObject({ code: "PERSONA_NOT_SEEDED" });
-  expect(requests).toEqual([]);
+  expect(requests).toEqual(["GET /api/health"]);
 });

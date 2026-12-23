@@ -10,6 +10,7 @@ import {
   LocalServicesLive,
   ensureWorktreeContext,
   repositoryIdentity,
+  runSql,
   sharedPostgresContainerName,
   type LocalDatabaseService,
 } from "./index";
@@ -53,16 +54,16 @@ const worktree = async () => {
   const ownFile = join(root, "state/worktree-postgres.json");
   await writeJson(sharedFile, { container, root: primary, project, base: address("postgres") });
   await writeJson(ownFile, own);
-  return { root, own, ownFile, sharedFile, label: `${project}:${primary}` };
+  return { root, own, ownFile, sharedFile };
 };
 
-/** Puts a `docker` first in PATH that prints this label and records how it was called. */
-const fakeDocker = async (root: string, label: string) => {
+/** Puts a `docker` first in PATH that runs this command and records how it was called. */
+const fakeDocker = async (root: string, command: string) => {
   const bin = join(root, "bin");
   await mkdir(bin);
   await writeFile(
     join(bin, "docker"),
-    `#!/bin/sh\necho "$1" >> "${bin}/calls"\necho "${label}"\n`,
+    `#!/bin/sh\necho "$1" >> "${bin}/calls"\n${command}\n`,
     { mode: 0o755 },
   );
   vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
@@ -129,7 +130,7 @@ describe("the shared server", () => {
     "is left alone by %s when its container belongs to something else",
     async (name) => {
       const { root } = await worktree();
-      const calls = await fakeDocker(root, "another-project");
+      const calls = await fakeDocker(root, "echo another-project");
       await expect(changes[name](root)).rejects.toThrow(
         "Shared Postgres ownership mismatch",
       );
@@ -147,20 +148,19 @@ describe("the shared server", () => {
       );
   });
 
-  it("must be set up before a reset, but not before a stop", async () => {
+  it("needs no stop when its container or its descriptor is gone", async () => {
     const { root, sharedFile } = await worktree();
-    await rm(sharedFile);
-    await expect(changes.reset(root)).rejects.toThrow(
-      "Shared Postgres descriptor is missing; run pnpm infra:ensure first.",
-    );
+    const calls = await fakeDocker(root, 'echo "Error: No such object: x" >&2; exit 1');
     await changes.stop(root);
+    expect(await calls()).toBe("inspect\n");
+    await rm(sharedFile);
+    await changes.stop(root);
+    expect(await calls()).toBe("inspect\n");
   });
 
   it("keeps its password out of errors", async () => {
-    const { root, label } = await worktree();
-    await fakeDocker(root, label);
-    const error = await run((database) =>
-      Effect.flip(database.resetWorktreeDatabase(root)),
+    const error = await Effect.runPromise(
+      Effect.flip(runSql(address("postgres"), ["SELECT 1"])),
     );
     expect(error).toMatchObject({ details: "ECONNREFUSED" });
     expect(inspect(error, { depth: 10 })).not.toContain(password);

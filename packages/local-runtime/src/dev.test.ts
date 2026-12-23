@@ -33,7 +33,8 @@ const startDev = async (options: {
   /** How a process ends by itself. The others keep running. */
   readonly exits?: Readonly<Record<string, Effect.Effect<number>>>;
   readonly apiReady?: Effect.Effect<void>;
-  readonly alreadyRunning?: boolean;
+  /** What another one in this checkout holds: its lock, and once it is ready its record. */
+  readonly other?: "starting" | "ready";
 }) => {
   const events: string[] = [];
   const environments: Record<string, Readonly<Record<string, string>>> = {};
@@ -45,7 +46,12 @@ const startDev = async (options: {
       read: () => Effect.succeed({ temporal: true, telemetry: {} }),
     }),
     Layer.mock(WorktreeState, {
-      readActiveRuntime: () => Effect.succeed(Option.none()),
+      readActiveRuntime: () =>
+        Effect.succeed(
+          options.other === "ready"
+            ? Option.some({ root, pid: 1, startedAt: "", services: [] })
+            : Option.none(),
+        ),
       writeActiveRuntime: (_root, runtime) =>
         Effect.andThen(
           happens("save runtime.json"),
@@ -74,7 +80,7 @@ const startDev = async (options: {
     }),
     Layer.mock(ProcessSupervisor, {
       acquireDirectoryLock: (directory) =>
-        options.alreadyRunning
+        options.other === "starting"
           ? Effect.fail(
               new LockError({ target: directory, code: "ELOCKED", message: "It is held" }),
             )
@@ -109,6 +115,7 @@ describe("pnpm dev", () => {
     expect(printed).toContain("Sign in with the email and password in state/postgres/owner-context.json");
     expect(events).toEqual([
       "lock state/dev",
+      "remove runtime.json",
       "run pnpm --silent cli dev seed --all",
       "read the database addresses",
       "run pnpm build",
@@ -146,10 +153,14 @@ describe("pnpm dev", () => {
     });
   });
 
-  it("does nothing while another one runs in this checkout", async () => {
-    const { events, failure } = await startDev({ alreadyRunning: true });
-    expect(failure).toMatchObject({ _tag: "LockError", code: "ELOCKED" });
-    expect(events).toEqual([]);
+  // Asking for the lock takes it away from one that is paused, which then has to stop.
+  it("does nothing while another one runs in this checkout, and leaves its lock alone", async () => {
+    const starting = await startDev({ other: "starting" });
+    expect(starting.failure).toMatchObject({ _tag: "LockError", code: "ELOCKED" });
+    expect(starting.events).toEqual([]);
+    const ready = await startDev({ other: "ready" });
+    expect(ready.failure).toMatchObject({ code: "ALREADY_RUNNING" });
+    expect(ready.events).toEqual([]);
   });
 
   it.each(["api", "worker", "web"])(

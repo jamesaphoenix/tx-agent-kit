@@ -56,7 +56,7 @@ it("protects dirty/unmerged/live worktrees, archives evidence and removes only t
       "retained-evidence",
     );
     for (const locked of ["state", "state/dev"]) {
-      const release = await lock(join(path, locked), { realpath: false });
+      const release = await lock(join(path, locked), { realpath: false, update: 1_000 });
       await expect(
         removeWorktree(root, "feature", { yes: true }),
       ).rejects.toThrow("Stop pnpm dev");
@@ -93,19 +93,25 @@ it("reports a worktree as stopped only when nothing uses it any more", async () 
     await git(root, ["worktree", "add", "-b", "feature", path]);
     await mkdir(join(path, "scripts"));
     await writeFile(join(path, "scripts/dev.ts"), "setInterval(() => {}, 1000);");
-    const dev = spawn(process.execPath, ["scripts/dev.ts"], { cwd: path });
     await mkdir(join(path, "state"));
-    await writeFile(
-      join(path, "state/runtime.json"),
-      JSON.stringify({
-        root: path,
-        pid: dev.pid,
-        startedAt: "2026-12-23T09:00:00.000Z",
-        services: ["api"],
-      }),
-    );
+    const record = (pid?: number) =>
+      writeFile(
+        join(path, "state/runtime.json"),
+        JSON.stringify({
+          root: path,
+          pid,
+          startedAt: "2026-12-23T09:00:00.000Z",
+          services: ["api"],
+        }),
+      );
+    // After a restart of the computer, another program can have the process id that was saved.
+    await record(process.pid);
+    expect(await stopWorktree(root, "feature")).toEqual({ path, stopped: [] });
+
+    const dev = spawn(process.execPath, ["scripts/dev.ts"], { cwd: path });
+    await record(dev.pid);
     // The servers of `pnpm dev` need a moment to close, and it keeps the lock until then.
-    const release = await lock(join(path, "state"), { realpath: false });
+    const release = await lock(join(path, "state/dev"), { realpath: false, update: 1_000 });
     const stopping = stopWorktree(root, "feature");
     await once(dev, "exit");
     expect(await Promise.race([stopping, sleep(500, "still stopping")])).toBe(

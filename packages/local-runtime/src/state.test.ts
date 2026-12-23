@@ -1,12 +1,16 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, realpath, rm, utimes, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Option } from "effect";
+import { lock } from "proper-lockfile";
 import { describe, expect, it } from "vitest";
 import {
   LocalRuntimeLive,
   WorktreeState,
   availablePort,
+  ensureWorktreeContext,
   redactDatabaseUrl,
   redactDatabaseUrlsInText,
   worktreeSuffix,
@@ -47,28 +51,55 @@ describe("WorktreeState", () => {
     );
   });
 
-  it("knows a running dev stack by the process and the checkout it was started in", async () => {
-    const root = await mkdtemp(join(tmpdir(), "local-runtime-active-"));
+  it("knows a running dev stack by its lock, or by its API while it is paused", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "local-runtime-active-")));
     const runtime = {
       root,
       pid: process.pid,
       startedAt: "2026-12-22T09:00:00.000Z",
       services: ["api"],
     };
-    const active = async (content: string) => {
+    const active = async (content = JSON.stringify(runtime)) => {
       await writeFile(join(root, "state/runtime.json"), content);
       return runLocal(WorktreeState.use((state) => state.readActiveRuntime(root)));
     };
+    let answersAs = "another-worktree";
+    const api = createServer((_request, response) => {
+      response.setHeader("x-tx-worktree", answersAs);
+      response.end();
+    });
     try {
-      await mkdir(join(root, "state"));
-      expect(await active(JSON.stringify(runtime))).toEqual(Option.some(runtime));
+      execFileSync("git", ["init", "-q"], { cwd: root });
+      await new Promise<void>((done) => api.listen(0, "127.0.0.1", done));
+      const address = api.address();
+      if (!address || typeof address === "string") throw new Error("Expected a port");
+      const context = await ensureWorktreeContext(root);
+      await writeFile(
+        join(root, "state/worktree.json"),
+        JSON.stringify({ ...context, ports: { ...context.ports, api: address.port } }),
+      );
+
+      const release = await lock(join(root, "state/dev"), { realpath: false, update: 1_000 });
+      expect(await active()).toEqual(Option.some(runtime));
       for (const stale of [
         JSON.stringify({ ...runtime, pid: 999_999 }),
         JSON.stringify({ ...runtime, root: "/another/checkout" }),
         "{",
       ])
         expect(await active(stale)).toEqual(Option.none());
+      await release();
+
+      // One that was killed leaves its lock behind, and any program can get its process id.
+      const left = join(root, "state/dev.lock");
+      const nineSecondsAgo = Date.now() / 1_000 - 9;
+      await mkdir(left);
+      await utimes(left, nineSecondsAgo, nineSecondsAgo);
+      expect(await active()).toEqual(Option.none());
+
+      answersAs = context.id;
+      expect(await active()).toEqual(Option.some(runtime));
     } finally {
+      api.close();
       await rm(root, { recursive: true, force: true });
     }
   });

@@ -118,16 +118,6 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
           context,
         );
 
-      const assertRuntimeStopped = (root: string) =>
-        Effect.gen(function* () {
-          if (Option.isSome(yield* state.readActiveRuntime(root)))
-            return yield* new LocalRuntimeError({
-              code: "RUNTIME_ACTIVE",
-              message:
-                "Stop this worktree's active development runtime before resetting local data.",
-            });
-        });
-
       const resetLocalState = (root: string, confirmed: boolean) =>
         Effect.gen(function* () {
           if (!confirmed) {
@@ -136,7 +126,12 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
               message: "Use --yes to reset this worktree's local data.",
             });
           }
-          yield* assertRuntimeStopped(root);
+          if (Option.isSome(yield* state.readActiveRuntime(root)))
+            return yield* new LocalRuntimeError({
+              code: "RUNTIME_ACTIVE",
+              message:
+                "Stop this worktree's active development runtime before resetting local data.",
+            });
 
           yield* Effect.scoped(
             Effect.gen(function* () {
@@ -147,7 +142,6 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
               yield* processes.acquireDirectoryLock(path.join(root, "state"), {
                 timeoutMs: 15_000,
               });
-              yield* assertRuntimeStopped(root);
 
               yield* database.resetWorktreeDatabase(root);
 

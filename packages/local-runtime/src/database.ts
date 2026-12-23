@@ -156,7 +156,16 @@ const createOnce = (connectionString: string, statement: string) =>
     ),
   );
 
-const dropSchema = (schema: string) => `DROP SCHEMA IF EXISTS "${schema}" CASCADE`;
+const dropSchemas = (server: SharedServer, schema: string) =>
+  Effect.forEach(
+    BINDINGS,
+    (binding) =>
+      runSql(databaseUrl(server, databaseOf(binding)), [
+        `DROP SCHEMA IF EXISTS "${schema}" CASCADE`,
+      ]),
+    { discard: true },
+  );
+
 /** The role owns this schema, finds its tables without a prefix and can use no other schema. */
 const createSchema = (schema: string, database: string) => [
   "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
@@ -402,53 +411,27 @@ export class LocalDatabase extends Context.Service<
           );
         });
 
-      /** Runs an action once the descriptor and the container's label both say the server is ours. */
-      const withOwnServer = <A, E>(
-        root: string,
-        action: (server: SharedServer) => Effect.Effect<A, E>,
-      ) =>
-        infra.withSharedLock(root, "postgres", (identity) =>
-          Effect.gen(function* () {
-            const server = yield* readServer(identity);
-            if (Option.isNone(server))
-              return yield* new LocalRuntimeError({
-                code: "SHARED_POSTGRES_MISSING",
-                message:
-                  "Shared Postgres descriptor is missing; run pnpm infra:ensure first.",
-              });
-            if (!(yield* hasContainer(identity)))
-              return yield* notOurs(identity.primary, "Shared Postgres ownership mismatch");
-            return yield* action(server.value);
-          }),
-        );
-
-      /** Runs an action on this worktree's own schema, if it has one. */
-      const withOwnSchema = <E>(
+      /** Runs an action on this worktree's own schemas, if it has them. Starts the server first. */
+      const withOwnSchemas = <E>(
         root: string,
         action: (server: SharedServer, schema: string) => Effect.Effect<void, E>,
       ) =>
         Effect.gen(function* () {
           const owned = yield* readWorktreeDatabase(root);
           if (Option.isSome(owned))
-            yield* withOwnServer(root, (server) => action(server, owned.value.schema));
+            yield* infra.withSharedLock(root, "postgres", (identity) =>
+              startServer(identity).pipe(
+                Effect.flatMap((server) => action(server, owned.value.schema)),
+              ),
+            );
         });
 
-      const resetWorktreeDatabase = (root: string) =>
-        withOwnSchema(root, (server, schema) =>
-          Effect.gen(function* () {
-            for (const database of BINDINGS.map(databaseOf))
-              yield* runSql(databaseUrl(server, database), [
-                dropSchema(schema),
-                ...createSchema(schema, database),
-              ]);
-          }),
-        );
+      const resetWorktreeDatabase = (root: string) => withOwnSchemas(root, dropSchemas);
 
       const removeWorktreeDatabase = (root: string) =>
-        withOwnSchema(root, (server, schema) =>
+        withOwnSchemas(root, (server, schema) =>
           Effect.gen(function* () {
-            for (const database of BINDINGS.map(databaseOf))
-              yield* runSql(databaseUrl(server, database), [dropSchema(schema)]);
+            yield* dropSchemas(server, schema);
             yield* runSql(databaseUrl(server, "postgres"), [
               `DROP ROLE IF EXISTS "${schema}"`,
             ]);
@@ -457,11 +440,13 @@ export class LocalDatabase extends Context.Service<
         );
 
       const stopSharedDatabase = (root: string) =>
-        Effect.gen(function* () {
-          const identity = yield* state.repositoryIdentity(root);
-          if (Option.isSome(yield* readServer(identity)))
-            yield* withOwnServer(root, ({ container }) => docker("stop", container));
-        });
+        infra.withSharedLock(root, "postgres", (identity) =>
+          Effect.gen(function* () {
+            const server = yield* readServer(identity);
+            if (Option.isSome(server) && (yield* hasContainer(identity)))
+              yield* docker("stop", server.value.container);
+          }),
+        );
 
       const databaseUrls = (root: string) =>
         readWorktreeDatabase(root).pipe(

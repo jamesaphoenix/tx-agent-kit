@@ -105,6 +105,8 @@ it("finds its data again after a descriptor was lost", async () => {
 });
 
 it("resets one worktree and leaves the other alone", async () => {
+  // As after a restart of the computer.
+  await run((database) => database.stopSharedDatabase(alpha));
   await run((database) => database.resetWorktreeDatabase(alpha));
   const reset = await ensure(alpha);
   await expect(owners(reset)).rejects.toThrow('relation "notes" does not exist');
@@ -115,14 +117,28 @@ it("resets one worktree and leaves the other alone", async () => {
 
 it("removes one worktree's schema and login and leaves the other alone", async () => {
   const removed = await ensure(alpha);
-  const kept = await ensure(beta);
+  await run((database) => database.stopSharedDatabase(alpha));
   await run((database) => database.removeWorktreeDatabase(alpha));
   expect(await run((database) => database.readWorktreeDatabase(alpha))).toEqual(
     Option.none(),
   );
-  await expect(owners(removed)).rejects.toThrow("password authentication failed");
-  const schemas = await query(kept, "SELECT nspname FROM pg_namespace");
-  expect(schemas).toContainEqual({ nspname: kept.schema });
-  expect(schemas).not.toContainEqual({ nspname: removed.schema });
+  const kept = await ensure(beta);
+  for (const names of [
+    "SELECT nspname AS name FROM pg_namespace",
+    "SELECT rolname AS name FROM pg_roles",
+  ]) {
+    const existing = await query(kept, names);
+    expect(existing).toContainEqual({ name: kept.schema });
+    expect(existing).not.toContainEqual({ name: removed.schema });
+  }
   expect(await owners(kept)).toEqual(["beta"]);
+});
+
+it("can still be reset when its container was deleted", async () => {
+  const { container } = await ensure(beta);
+  await exec("docker", ["rm", "-fv", container]);
+  await run((database) => database.resetWorktreeDatabase(beta));
+  await expect(owners(await ensure(beta))).rejects.toThrow(
+    'relation "notes" does not exist',
+  );
 });
