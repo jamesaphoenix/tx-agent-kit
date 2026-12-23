@@ -153,6 +153,10 @@ export const createAuth = (config: AuthConfig) => {
     ...(config.cookiePrefix ? { advanced: { cookiePrefix: config.cookiePrefix } } : {}),
     baseURL: config.baseURL,
     basePath: "/api/auth",
+    // The library's log quotes a failed query with its session token or email address. The API
+    // reports the failure instead.
+    logger: { disabled: true },
+    onAPIError: { throw: true },
     database: drizzleAdapter(config.schemaOnly ? {} : connect(config.control), {
       provider: config.schemaOnly ?? authDatabaseProvider,
       schema: {

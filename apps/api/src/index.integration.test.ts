@@ -243,7 +243,10 @@ it("immediately signs in a newly registered account and permits a subsequent ema
   expect((await call("/api/organizations", undefined, cookie)).status).toBe(
     200,
   );
-  await call("/api/auth/sign-out", {}, cookie);
+  // Only a POST signs out.
+  expect((await call("/api/auth/sign-out", undefined, cookie)).status).toBe(404);
+  expect((await call("/api/auth/sign-out", {}, cookie)).status).toBe(200);
+  expect((await call("/api/organizations", undefined, cookie)).status).toBe(401);
   const signin = await call("/api/auth/sign-in/email", { email, password });
   expect(signin.status).toBe(200);
   expect(signin.headers.get("set-cookie")).toBeTruthy();

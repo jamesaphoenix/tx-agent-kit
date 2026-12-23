@@ -1,5 +1,6 @@
 import {
   attempt,
+  failure,
   type Actor,
   type DomainError,
   type EdgeEnv,
@@ -34,6 +35,10 @@ export const authenticationLayer = (
               body: { key: token, configId: "organization" },
             }),
           );
+          // The library also calls a key wrong when it could not look it up. The message is then an
+          // object, and otherwise a text.
+          if (typeof verified.error?.message === "object")
+            return yield* failure("unavailable", "The API key could not be checked.");
           if (
             !verified.valid ||
             !verified.key ||

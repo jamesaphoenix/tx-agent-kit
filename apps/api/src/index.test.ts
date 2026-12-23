@@ -13,7 +13,8 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { inspect } from "node:util";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApiFetchHandler } from "./router";
 import { readListenAddress } from "./server";
 import { startServer } from "./testing";
@@ -355,6 +356,52 @@ describe("Node HTTP API server", () => {
     );
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ code: "unavailable" });
+  });
+
+  const signedIn = { authorization: "Bearer session-of-somebody" };
+  it.each([
+    [
+      "/api/auth/sign-in/email",
+      { email: "somebody@example.test", password: "a-strong-test-password-123" },
+      {},
+    ],
+    ["/api/auth/get-session", undefined, signedIn],
+    // The library takes these for a success, for somebody who is not signed in and for a wrong key.
+    ["/api/auth/sign-out", {}, signedIn],
+    ["/api/auth/list-sessions", undefined, signedIn],
+    ["/api/organizations", undefined, { "x-api-key": "org_key-of-somebody" }],
+  ])("answers 503 when the database fails during %s, and quotes nothing", async (path, body, headers) => {
+    const report = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+    const prints = (["log", "warn", "error"] as const).map((level) =>
+      vi.spyOn(console, level).mockReturnValue(undefined),
+    );
+    const handler = createApiFetchHandler(
+      makeUnitEnv({
+        CONTROL_DB: offlineDatabase(),
+        SENTRY_DSN: "https://public@sentry.test/1",
+      }),
+    );
+    const response = await handler(
+      new Request(`http://127.0.0.1:4000${path}`, {
+        method: body ? "POST" : "GET",
+        headers: {
+          ...headers,
+          origin: "http://127.0.0.1:4000",
+          "content-type": "application/json",
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      _tag: "UnavailableError",
+      code: "unavailable",
+      message: "The service is temporarily unavailable. Please try again.",
+    });
+    expect(report).toHaveBeenCalledTimes(1);
+    const written = inspect([report, ...prints].map((spy) => spy.mock.calls), { depth: null });
+    expect(written).toContain("HTTP 503 on");
+    expect(written).not.toMatch(/somebody|Failed query|Better Auth/);
   });
 
   it("supports HEAD /health with 200 and empty body", async () => {
