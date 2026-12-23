@@ -29,3 +29,30 @@ it("names a field it does not know, instead of ignoring it", async () => {
     message: expect.stringContaining('"tenant"'),
   });
 });
+
+it("names a query field that is sent to an operation without any", async () => {
+  const { callApi, headers, tenantId } = await run(signIn(env));
+  const organization = `http://localhost:3310/api/organizations/${tenantId}`;
+  const answers = [
+    await callApi(`${organization}/credits?workspaceId=other`, { headers }),
+    await callApi(`${organization}/features?workspaceId=other`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ title: "Dark mode", description: "" }),
+    }),
+    await callApi("http://localhost:3310/api/modules?workspaceId=other"),
+  ];
+  for (const answer of answers) {
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toEqual({
+      _tag: "ValidationError",
+      code: "invalid",
+      message: expect.stringContaining('"workspaceId"'),
+    });
+  }
+  const features = await callApi(`${organization}/features`, { headers });
+  expect(await features.json()).toMatchObject({ items: [] });
+
+  // A stranger is asked to sign in, whatever else is wrong.
+  expect((await callApi(`${organization}/credits?workspaceId=other`)).status).toBe(401);
+});

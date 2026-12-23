@@ -152,6 +152,18 @@ it.each(["not-an-object", [1, 2], null, 42])(
   },
 );
 
+it.each([
+  ["features_createFeature", "descripton", { tenantId: "org-1", descripton: "Typo", body: { title: "New" } }],
+  ["features_listFeatures", "filters", { tenantId: "org-1", filters: { status: "done" } }],
+  ["features_listFeatures", "body", { tenantId: "org-1", body: { "filter.status.eq": "done" } }],
+])("refuses a call of %s that names %s, which the tool does not list", async (tool, name, args) => {
+  const api = fakeApi("createFeature", "listFeatures");
+  const reply = await callTool(api, tool, args);
+  expect(reply.failed).toBe(true);
+  expect(reply.text).toContain(name);
+  expect(api.calls).toEqual([]);
+});
+
 describe("an organization and workspace in the URL", () => {
   const query = "?tenantId=org-1&workspaceId=ws-1";
 

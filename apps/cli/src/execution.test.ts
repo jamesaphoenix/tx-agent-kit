@@ -33,7 +33,7 @@ const services = CliExecution.Live.pipe(
   Layer.provideMerge(Layer.mergeAll(localRuntime, files, Path.layer, FetchHttpClient.layer)),
 );
 
-/** Whether the CLI goes ahead with an operation or first asks for --yes. Nothing is ever sent. */
+/** Whether the CLI goes ahead with an operation, up to checking its input, or first asks for --yes. */
 const run = (
   id: keyof typeof operationsById,
   options: { readonly yes: boolean; readonly profile?: string },
@@ -50,7 +50,7 @@ const run = (
         onSuccess: () => "runs",
         onFailure: (error) => {
           const { code } = formatErrorDetails(error);
-          return { STARTED: "runs", CONFIRMATION_REQUIRED: "asks" }[code] ?? code;
+          return { STARTED: "runs", invalid: "runs", CONFIRMATION_REQUIRED: "asks" }[code] ?? code;
         },
       }),
       Effect.provide(services),
@@ -77,4 +77,26 @@ describe("asking for --yes", () => {
     expect(await run(id, { yes: true })).toBe("runs");
     expect(await run(id, { yes: true, profile: "staging" })).toBe("runs");
   });
+});
+
+it.each([
+  { problem: "a missing name", input: { tenantId: "org_1" } },
+  { problem: "a name that is empty", input: { tenantId: "org_1", name: "" } },
+  { problem: "an unknown field", input: { tenantId: "org_1", name: "Design", nmae: "Design" } },
+  { problem: "an id that leaves its place in the URL", input: { tenantId: "..", name: "Design" } },
+])("refuses $problem in a remote dry run, exactly like the real call", async ({ input }) => {
+  const refusal = (dryRun: boolean) =>
+    Effect.runPromise(
+      CliExecution.use((cli) =>
+        cli.executeOperation(operationsById.createWorkspace, input, {
+          persona: "owner",
+          profile: "staging",
+          yes: false,
+          dryRun,
+        }),
+      ).pipe(Effect.flip, Effect.provide(services)),
+    );
+  const real = await refusal(false);
+  expect(real).toMatchObject({ code: "invalid" });
+  expect(await refusal(true)).toEqual(real);
 });

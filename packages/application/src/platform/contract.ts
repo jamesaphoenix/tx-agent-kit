@@ -28,6 +28,11 @@ export const ApiOkSchema = Schema.Struct({ ok: Schema.Boolean });
 /** An unknown field fails every request. A misspelt filter that is ignored would find every row. */
 export const refuseUnknownFields = { onExcessProperty: "error" } as const;
 
+/** Refuses every field, which a struct without fields does not do, whatever its options say. */
+export const NoFields = Schema.Struct({}).check(
+  Schema.isPropertyNames(Schema.Never.annotate({ message: "Expected no excess property" })),
+);
+
 /** Path parameters shared by most operations. */
 export const idParams = { id: ApiId };
 export const tenantParams = { tenantId: ApiId };
@@ -202,7 +207,7 @@ export const rootContract = <
   ...definition,
   method,
   params: {},
-  input: Schema.Struct({}),
+  input: NoFields,
   endpoint: HttpApiEndpoint.make(method)(definition.id, definition.path, {
     success: definition.output,
     error: AppHttpErrors,
@@ -307,11 +312,11 @@ export const publicGroup = <
   group: Group,
   contracts: Contracts,
 ) =>
-  HttpApiGroup.make(group).add(
-    ...Array.map(contracts, (item): Contracts[number]["endpoint"] => item.endpoint),
-  );
+  HttpApiGroup.make(group)
+    .add(...Array.map(contracts, (item): Contracts[number]["endpoint"] => item.endpoint))
+    .middleware(RequestValidation);
 
-/** The HTTP API group for contracts that need a signed-in caller. */
+/** The HTTP API group for contracts that need a signed-in caller, who is asked to sign in first. */
 export const signedInGroup = <
   const Group extends string,
   const Contracts extends Array.NonEmptyReadonlyArray<EndpointContract<Group>>,

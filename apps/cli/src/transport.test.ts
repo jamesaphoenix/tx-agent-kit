@@ -155,6 +155,33 @@ describe("CLI remote Effect HttpClient transport", () => {
     expect(spy).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    {
+      field: "nmae",
+      operation: operationsById.createWorkspace,
+      input: { tenantId: "org", name: "Design", nmae: "Design" },
+    },
+    {
+      field: "statsu",
+      operation: operationsById.listFeatures,
+      input: { tenantId: "org", filters: { statsu: { eq: "done" } } },
+    },
+    { field: "tenantId", operation: operationsById.getModules, input: { tenantId: "org" } },
+  ])("names the unknown field $field of $operation.id, and sends nothing", async ({ field, operation, input }) => {
+    const { spy, layer } = mockHttpClient(() => Response.json({}));
+    const refusal = await Effect.runPromise(
+      executeRemoteOperation("https://api.example.test", "credential", operation, input).pipe(
+        Effect.flip,
+        Effect.provide(layer),
+      ),
+    );
+    expect(refusal).toMatchObject({
+      code: "invalid",
+      message: expect.stringContaining(`"${field}"`),
+    });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it("allows CLI-only operations and rejects CLI-excluded operations before transport", async () => {
     const { spy, layer } = mockHttpClient(() =>
       Response.json({ id: "workspace", name: "Prototype" }),

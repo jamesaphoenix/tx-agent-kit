@@ -1,6 +1,7 @@
 import {
   Capability,
   exposed,
+  refuseUnknownFields,
   requestTarget,
   type Exposure,
   type RequestFields,
@@ -41,16 +42,17 @@ const RemoteErrorBodySchema = Schema.Struct({
   message: Schema.optional(Schema.String),
 });
 
-export const executeInternalRemoteOperation = (
+/** Checks the input of an operation, and says where to send it. */
+export const remoteTarget = (
   baseUrl: string,
-  token: string,
   operation: RemoteOperation,
   rawInput: RequestFields,
-): Effect.Effect<JsonValue, RemoteTransportError, HttpClient.HttpClient> =>
+) =>
   Effect.gen(function* () {
-    const validatedRecord = yield* Schema.decodeUnknownEffect(operation.input)(
-      rawInput,
-    ).pipe(
+    const validatedRecord = yield* Schema.decodeUnknownEffect(
+      operation.input,
+      refuseUnknownFields,
+    )(rawInput).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(JsonInputRecordSchema)),
       Effect.mapError(
         (error) =>
@@ -61,7 +63,7 @@ export const executeInternalRemoteOperation = (
           }),
       ),
     );
-    const target = yield* Effect.fromResult(
+    return yield* Effect.fromResult(
       requestTarget(baseUrl, operation, validatedRecord),
     ).pipe(
       Effect.mapError(
@@ -69,7 +71,16 @@ export const executeInternalRemoteOperation = (
           new RemoteTransportError({ code: "invalid", status: 400, message }),
       ),
     );
+  });
 
+export const executeInternalRemoteOperation = (
+  baseUrl: string,
+  token: string,
+  operation: RemoteOperation,
+  rawInput: RequestFields,
+): Effect.Effect<JsonValue, RemoteTransportError, HttpClient.HttpClient> =>
+  Effect.gen(function* () {
+    const target = yield* remoteTarget(baseUrl, operation, rawInput);
     let request = HttpClientRequest.make(operation.method)(target.url).pipe(
       HttpClientRequest.bearerToken(token),
       HttpClientRequest.setHeader("accept", "application/json"),

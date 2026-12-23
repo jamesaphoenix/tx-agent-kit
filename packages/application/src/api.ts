@@ -45,7 +45,6 @@ import { jobsContracts, jobsGroup } from "./features/outbox/contract";
 // scaffold:api-imports
 import {
   refuseUnknownFields,
-  RequestValidation,
   signedInGroup,
   type OperationContract,
 } from "./platform/contract";
@@ -99,6 +98,7 @@ export {
   ApiId,
   ApiOkSchema,
   Authentication,
+  NoFields,
   Principal,
   RequestValidation,
   type ApiPrincipal,
@@ -140,7 +140,6 @@ export const EdgeApi = HttpApi.make("edge-api")
     automationsGroup,
     // scaffold:api-groups
   )
-  .middleware(RequestValidation)
   .annotate(HttpApi.QueryParseOptions, refuseUnknownFields)
   .annotate(HttpApi.PayloadParseOptions, refuseUnknownFields);
 

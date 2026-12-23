@@ -1,8 +1,7 @@
-import {
-  requestTarget,
-  type Capability,
-  type Operation,
-  type RequestFields,
+import type {
+  Capability,
+  Operation,
+  RequestFields,
 } from "@tx-agent-kit/application";
 import {
   LocalSeed,
@@ -32,7 +31,11 @@ import {
   loginProfileWithTokenEnv,
 } from "./login";
 import { deleteCliProfile, readCliProfile } from "./profiles";
-import { executeRemoteOperation, fetchRemoteCapabilities } from "./transport";
+import {
+  executeRemoteOperation,
+  fetchRemoteCapabilities,
+  remoteTarget,
+} from "./transport";
 
 export interface SeededPersona {
   readonly persona: LocalPersona;
@@ -183,13 +186,7 @@ export class CliExecution extends Context.Service<
               Effect.provide(services),
             );
             if (options.dryRun) {
-              const target = yield* Effect.fromResult(
-                requestTarget(profile.url, operation, rawInput),
-              ).pipe(
-                Effect.mapError(
-                  ({ message }) => new CliCommandError({ code: "INVALID_PARAMETER", message }),
-                ),
-              );
+              const target = yield* remoteTarget(profile.url, operation, rawInput);
               return {
                 mode: "remote",
                 operation: operation.id,

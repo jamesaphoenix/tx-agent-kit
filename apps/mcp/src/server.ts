@@ -95,6 +95,11 @@ async function callTool(
   if (!tool) throw new Error("Unknown tool");
   if (Option.isNone(toolArguments))
     return mcpError("Tool argument body must be a plain JSON object.");
+  const unknown = Object.keys(toolArguments.value).filter(
+    (name) => !Object.hasOwn(tool.inputSchema.properties, name),
+  );
+  if (unknown.length > 0)
+    return mcpError(`This tool has no argument ${unknown.join(", ")}.`);
   const input = applySelection(tool, toolArguments.value, pinned);
   if (!input) return mcpError("Arguments do not match the selected MCP context.");
   const target = requestTarget(origin, tool, input.args);

@@ -2470,6 +2470,9 @@
     "inputSchema": {
       "not": {
         "type": "null"
+      },
+      "propertyNames": {
+        "not": {}
       }
     },
     "example": {},
@@ -2496,6 +2499,9 @@
     "inputSchema": {
       "not": {
         "type": "null"
+      },
+      "propertyNames": {
+        "not": {}
       }
     },
     "example": {},
