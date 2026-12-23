@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+import { TestConsole } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { SettingsApiKeysPage } from "@/features/api-keys/api-keys-page";
 import { AppRoute } from "@/lib/routes";
 import { makeWebTestEnv } from "@/testing";
+import { vi } from "vitest";
 import { App } from "./app";
 
 describe("Settings routes", () => {
@@ -153,4 +155,31 @@ describe("Settings routes", () => {
         }).pipe(env.provide);
       }),
   );
+
+  it.effect("copies the command line examples, or says that the browser did not", () => {
+    const env = makeWebTestEnv({ url: "/settings/cli" });
+    const clipboard = vi.spyOn(navigator, "clipboard", "get");
+    const writeText = vi.fn<Clipboard["writeText"]>();
+    return Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+      const copy = play.click(HtmlLocator.role("button", { name: "Copy" }));
+      const copied = play.expect(Locator.text("Copied to clipboard."));
+      const refused = play.expect(Locator.text("Your browser did not copy the text"));
+
+      // A page without https has no clipboard at all.
+      clipboard.mockImplementationOnce(() => {
+        throw new TypeError("no clipboard");
+      });
+      yield* copy;
+      yield* refused.toExist();
+      yield* copied.toBeAbsent();
+      expect(String(yield* TestConsole.logLines)).toContain("no clipboard");
+
+      clipboard.mockReturnValue(Object.assign(navigator.clipboard, { writeText }));
+      writeText.mockResolvedValue();
+      yield* copy;
+      yield* copied.toExist();
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining("pnpm cli org list"));
+    }).pipe(env.provide);
+  });
 });
