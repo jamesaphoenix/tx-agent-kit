@@ -1,6 +1,5 @@
 import { Data, Effect, Metric, Result } from "effect";
 import {
-  captureServerException,
   currentTrace,
   failureResponse,
   fromCause,
@@ -194,17 +193,6 @@ const measure = (
     yield* Effect.logError("HTTP request failed", failed).pipe(
       Effect.annotateLogs(attributes),
     );
-    // In the background, so that a slow Sentry never delays the answer.
-    yield* Effect.promise(() =>
-      captureServerException(config, {
-        errorType: failed.cause?._tag ?? "HttpServerError",
-        message: failed.cause?.message ?? failed.message,
-        route,
-        method,
-        statusCode: status,
-        trace: carrier,
-      }),
-    ).pipe(Effect.forkDetach({ startImmediately: true }));
     return yield* failed;
   });
   return Effect.runPromise(

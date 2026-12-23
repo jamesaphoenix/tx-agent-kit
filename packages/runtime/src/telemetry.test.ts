@@ -2,7 +2,7 @@ import { assert, describe, it, expect } from "vitest";
 import { DrizzleQueryError } from "drizzle-orm";
 import { Effect } from "effect";
 import { createServer } from "node:http";
-import { failure, fromCause, openNodeAppEnv } from "./index";
+import { failure, fromCause } from "./index";
 import {
   closeTelemetry,
   traceCarrier,
@@ -158,16 +158,13 @@ it("neither fails nor delays an operation when the collector cannot be reached",
     ),
   ).toBe(43);
 }, 10_000);
-it("answers before its telemetry is sent, and sends the rest when the app closes", async () => {
+it("answers before its telemetry is sent, and sends the rest when the process ends", async () => {
   const signals = await captureSignals(async (endpoint, received) => {
-    const app = openNodeAppEnv({
-      urls: { CONTROL_DB: "", SHARD_0: "", SHARD_1: "" },
-      overrides: { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint },
-    });
     const work = Effect.as(Effect.logInfo("Working"), 42);
-    expect(await Effect.runPromise(observe(work, "test.background", app.env))).toBe(42);
+    const config = { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint };
+    expect(await Effect.runPromise(observe(work, "test.background", config))).toBe(42);
     expect(received).toEqual({});
-    await app.dispose();
+    await closeTelemetry();
     expect(Object.keys(received).sort()).toEqual(["/v1/logs", "/v1/metrics", "/v1/traces"]);
   });
   for (const signal of Object.values(signals)) expect(signal).toContain("test.background");

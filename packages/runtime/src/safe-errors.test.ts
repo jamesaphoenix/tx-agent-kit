@@ -63,6 +63,20 @@ describe("an error in the log and in Sentry", () => {
     expect(safeError(thrown).message).toBe(message);
   });
 
+  it("names the reason when an address was tried in more than one way", () => {
+    // What Node throws when nothing listens on `localhost`, neither for IPv6 nor for IPv4.
+    const refused = Object.assign(
+      new AggregateError([
+        Object.assign(new Error("connect ECONNREFUSED ::1:5432"), { code: "ECONNREFUSED" }),
+        Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" }),
+      ]),
+      { code: "ECONNREFUSED" },
+    );
+    expect(Cause.pretty(safeCause(Cause.fail(refused)))).toContain(
+      "[cause]: Error ECONNREFUSED: connect ECONNREFUSED ::1:5432",
+    );
+  });
+
   it("ends for an error that causes itself", () => {
     const error = new Error("Round and round");
     error.cause = error;

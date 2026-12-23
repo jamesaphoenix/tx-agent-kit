@@ -7,7 +7,6 @@ import {
   type NativeMeterCommand,
 } from "@tx-agent-kit/application";
 import {
-  captureServerException,
   observe,
   observedCallback,
   run,
@@ -19,7 +18,7 @@ import {
   type NativeTarget,
   type TraceCarrier,
 } from "@tx-agent-kit/runtime";
-import type { Effect } from "effect";
+import { Effect } from "effect";
 import { BudgetPaused, paidActions } from "./metered";
 import { registeredHandler } from "./registry";
 import {
@@ -114,26 +113,28 @@ export function activities(env: AppEnv, target: NativeTarget) {
     result: JsonObject,
   ) => {
     const { id } = (await load(message)).job;
-    const job = await step(
+    return step(
       "native.complete",
       nativeJob(env, message.tenantId, (jobs) =>
         jobs.complete(id, status, result),
+      ).pipe(
+        Effect.tap((job) =>
+          // The workflow only sends "failed" after the last retry. A cancelled job stays cancelled.
+          // Why it failed is in the log of each try.
+          job.status === "failed"
+            ? Effect.logError("A native job failed after its last retry").pipe(
+                Effect.annotateLogs({
+                  target,
+                  // Callers can ask for any kind, so only name the ones this worker knows.
+                  kind: registeredHandler(target, job.kind) ? job.kind : "unknown",
+                  jobId: id,
+                  tenantId: message.tenantId,
+                }),
+              )
+            : Effect.void,
+        ),
       ),
     );
-    // The workflow only sends "failed" after the last retry. A cancelled job stays cancelled.
-    if (job.status === "failed")
-      await captureServerException(env, {
-        errorType: "NativeJobFailed",
-        // Fixed text: the job's own error may quote what the user typed.
-        message: "A native job failed after its last retry",
-        // Callers can ask for any kind, so only name the ones this worker knows.
-        tags: {
-          target,
-          kind: registeredHandler(target, job.kind) ? job.kind : "unknown",
-        },
-        trace: nativeTrace() ?? null,
-      });
-    return job;
   };
 
   return {

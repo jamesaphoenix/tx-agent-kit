@@ -2,7 +2,6 @@
 // one organization. Every type of event has one consumer: the worker itself, or Temporal.
 import { deliverEvents, type OutboxEvent } from "@domains/outbox";
 import {
-  captureServerException,
   failure,
   observe,
   type DatabaseBinding,
@@ -49,28 +48,18 @@ const handleEvent = (env: AppEnv, event: OutboxEvent) => {
   }
 };
 
-const reportFailure =
-  (env: AppEnv) => (event: OutboxEvent, error: DomainError, gaveUp: boolean) =>
-    Effect.gen(function* () {
-      yield* Effect.logWarning("An outbox event failed", error).pipe(
-        Effect.annotateLogs({
-          eventId: event.id,
-          eventType: event.type,
-          tenantId: event.tenantId,
-          attempts: event.attempts,
-          gaveUp,
-        }),
-      );
-      if (gaveUp)
-        yield* Effect.promise(() =>
-          captureServerException(env, {
-            errorType: "EventDeliveryFailed",
-            message:
-              "An outbox event failed for five days and will not be tried again",
-            tags: { event: event.type, code: error.code },
-          }),
-        );
-    });
+const logFailure = (event: OutboxEvent, error: DomainError, gaveUp: boolean) =>
+  (gaveUp
+    ? Effect.logError("An outbox event failed for five days and will not be tried again", error)
+    : Effect.logWarning("An outbox event failed", error)
+  ).pipe(
+    Effect.annotateLogs({
+      eventId: event.id,
+      eventType: event.type,
+      tenantId: event.tenantId,
+      attempts: event.attempts,
+    }),
+  );
 
 /** Handles the events waiting for the worker, one at a time and the oldest first. */
 export const deliverWorkerEvents = (
@@ -90,7 +79,7 @@ export const deliverWorkerEvents = (
         env,
         event.traceContext,
       ),
-    onFailure: reportFailure(env),
+    onFailure: logFailure,
   });
 
 /** Hands waiting job events to Temporal: `dispatch` starts, resumes or cancels the workflow. */
@@ -129,5 +118,5 @@ export const deliverTemporalEvents = (
             );
           }),
       ),
-    onFailure: reportFailure(env),
+    onFailure: logFailure,
   });

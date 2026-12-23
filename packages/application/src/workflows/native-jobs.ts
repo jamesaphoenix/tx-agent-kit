@@ -7,7 +7,6 @@ import {
 } from "@domains/native-jobs";
 import { Outbox, type OutboxEvent } from "@domains/outbox";
 import {
-  captureServerException,
   failure,
   type DatabaseBinding,
   type DatabaseEnv,
@@ -160,12 +159,8 @@ export function settleNativeJob(
         job = yield* nativeJobs.expire(jobId, now);
         // A ready job belongs to a Temporal worker. Ending here means none of them finished it.
         if (wasReady && job.status === "cancelled")
-          yield* Effect.promise(() =>
-            captureServerException(env, {
-              errorType: "NativeJobUnfinished",
-              message: "No worker finished a native job before its deadline",
-              tags: { target: job.target },
-            }),
+          yield* Effect.logError("No worker finished a native job before its deadline").pipe(
+            Effect.annotateLogs({ target: job.target, jobId, tenantId }),
           );
       }
 

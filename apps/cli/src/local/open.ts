@@ -6,7 +6,7 @@ import {
   ProcessSupervisor,
   worktreeSettings,
 } from "@tx-agent-kit/local-runtime";
-import { openNodeAppEnv } from "@tx-agent-kit/runtime";
+import { closeTelemetry, openNodeAppEnv } from "@tx-agent-kit/runtime";
 import { Effect, Path, type Duration } from "effect";
 
 /** Stops waiting after this long: a command that has its answer must not hang while closing. */
@@ -36,6 +36,8 @@ export const openLocalApplication = (root: string) =>
       cwd: root,
       stderrOnly: true,
     });
+    // Runs after the databases have closed.
+    yield* Effect.addFinalizer(() => closeWithin("10 seconds")({ dispose: closeTelemetry }));
     // Migrating can start Postgres on another port, so the addresses are read afterwards.
     const urls = yield* database.databaseUrls(root);
     const { env } = yield* Effect.acquireRelease(

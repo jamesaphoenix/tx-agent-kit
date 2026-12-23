@@ -1,63 +1,54 @@
 import { expect, it } from "@effect/vitest";
 import { failure } from "@tx-agent-kit/runtime";
-import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
-import { Effect, Latch, Queue } from "effect";
+import { Effect, Latch, Logger, Queue, References } from "effect";
 import { TestClock } from "effect/testing";
-import { vi } from "vitest";
 import { every, onWakeOrEvery, repeatedSteps } from "./loops";
 
 /** Lets the loops run until all of them wait. */
 const settle = TestClock.adjust(0);
 
-it.effect("tells Sentry once that a step has failed five times in a row, and again only after it has worked", () =>
+/** Runs `program`, and returns the level and the step of everything that it logged. */
+const logOf = (program: Effect.Effect<void>) =>
   Effect.gen(function* () {
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async () => new Response());
-    const step = repeatedSteps(
-      { ENVIRONMENT: "staging", SENTRY_DSN: TEST_SENTRY_DSN },
-      "shard-0",
-    );
-    const fail = step("sweepCampaigns", () =>
-      Effect.fail(failure("unavailable", "person@example.test is unknown")),
-    );
+    const entries: [level: string, step: string][] = [];
+    const logger = Logger.make(({ logLevel, fiber }) => {
+      entries.push([logLevel, String(fiber.getRef(References.CurrentLogAnnotations).step)]);
+    });
+    yield* Effect.provideService(program, Logger.CurrentLoggers, new Set([logger]));
+    return entries;
+  });
+
+it.effect("logs an error when a step has failed five times in a row, and again only after it has worked", () =>
+  Effect.gen(function* () {
+    const step = repeatedSteps("shard-0");
+    const fail = step("sweepCampaigns", () => Effect.fail(failure("unavailable", "No answer")));
     const work = step("sweepCampaigns", () => Effect.void);
-    const reportsAfter = (runs: number) =>
-      Effect.replicateEffect(fail, runs, { discard: true }).pipe(
-        Effect.map(() => sentryReports(fetch.mock.calls)),
+    const levelsOf = (runs: number) =>
+      Effect.map(logOf(Effect.replicateEffect(fail, runs, { discard: true })), (entries) =>
+        entries.map(([level]) => level),
       );
 
-    expect(yield* reportsAfter(4)).toEqual([]);
+    expect(yield* levelsOf(4)).toEqual(["Warn", "Warn", "Warn", "Warn"]);
     yield* work;
-    expect(yield* reportsAfter(4)).toEqual([]);
-    const report = {
-      type: "WorkerStepFailed",
-      value: "sweepCampaigns failed five times in a row",
-      environment: "staging",
-      tags: { step: "sweepCampaigns", code: "unavailable" },
-    };
-    expect(yield* reportsAfter(1)).toEqual([report]);
-    expect(yield* reportsAfter(10)).toEqual([report]);
+    expect(yield* levelsOf(5)).toEqual(["Warn", "Warn", "Warn", "Warn", "Error"]);
+    expect(new Set(yield* levelsOf(10))).toEqual(new Set(["Warn"]));
     yield* work;
-    expect(yield* reportsAfter(5)).toEqual([report, report]);
-    expect(JSON.stringify(fetch.mock.calls)).not.toContain("person@");
+    expect(yield* levelsOf(5)).toEqual(["Warn", "Warn", "Warn", "Warn", "Error"]);
   }),
 );
 
 it.effect("counts the failures of each step on its own, and survives a bug in one", () =>
   Effect.gen(function* () {
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async () => new Response());
-    const step = repeatedSteps({ SENTRY_DSN: TEST_SENTRY_DSN }, "shard-0");
+    const step = repeatedSteps("shard-0");
     const broken = step("broken", () => {
       throw new Error("A bug");
     });
     const healthy = step("healthy", () => Effect.void);
-    yield* Effect.replicateEffect(Effect.andThen(broken, healthy), 5);
-    expect(
-      sentryReports(fetch.mock.calls).map(({ tags }) => tags),
-    ).toEqual([{ step: "broken", code: "unavailable" }]);
+    const entries = yield* logOf(
+      Effect.replicateEffect(Effect.andThen(broken, healthy), 5, { discard: true }),
+    );
+    expect(entries).toHaveLength(5);
+    expect(entries.at(-1)).toEqual(["Error", "broken"]);
   }),
 );
 

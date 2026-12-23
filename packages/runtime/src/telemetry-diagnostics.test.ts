@@ -1,16 +1,23 @@
 import { expect, it, vi } from "vitest";
-import { exportDiagnostics } from "./telemetry-diagnostics";
-it("bounds outage diagnostics per signal and never accepts exception text or credentials", () => {
-  const warn = vi.fn();
-  let now = 0;
-  const report = exportDiagnostics(warn, () => now);
-  for (let index = 0; index < 100; index++) report("traces", "unauthorized");
-  report("metrics", "rate_limited");
-  expect(warn.mock.calls).toEqual([
-    ["Telemetry export failed", { signal: "traces", reason: "unauthorized" }],
-    ["Telemetry export failed", { signal: "metrics", reason: "rate_limited" }],
+import { onceAMinute, reportTelemetryExport } from "./telemetry-diagnostics";
+
+it("lets each thing through once a minute", () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: 0 });
+  const isDue = onceAMinute();
+  expect([isDue("a"), isDue("a"), isDue("b")]).toEqual([true, false, true]);
+  vi.setSystemTime(59_999);
+  expect(isDue("a")).toBe(false);
+  vi.setSystemTime(60_000);
+  expect([isDue("a"), isDue("a")]).toEqual([true, false]);
+  vi.useRealTimers();
+});
+
+it("prints why telemetry got lost, once a minute for each signal", () => {
+  const print = vi.spyOn(console, "warn").mockReturnValue(undefined);
+  for (let count = 0; count < 100; count++) reportTelemetryExport("traces", "HTTP 401");
+  reportTelemetryExport("metrics", "HTTP 429");
+  expect(print.mock.calls.map(([line]) => JSON.parse(String(line)))).toMatchObject([
+    { message: "Telemetry could not be sent", attributes: { signal: "traces", reason: "HTTP 401" } },
+    { message: "Telemetry could not be sent", attributes: { signal: "metrics", reason: "HTTP 429" } },
   ]);
-  now = 60000;
-  report("traces", "network");
-  expect(warn).toHaveBeenCalledTimes(3);
 });

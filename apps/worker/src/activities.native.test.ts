@@ -12,7 +12,7 @@ import {
 import { createTenantScenario } from "@tx-agent-kit/application/testing";
 import { nativeEventId, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
+import { testSentry } from "@tx-agent-kit/testing";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { activities } from "./activities";
@@ -21,10 +21,11 @@ import { dispatchNative } from "./dispatch";
 import { registrations } from "./registry";
 
 const config = { prefix: "native-activity" };
+const sentry = testSentry();
 const testEnv = {
   ...env,
   TEMPORAL_ENABLED: "true",
-  SENTRY_DSN: TEST_SENTRY_DSN,
+  SENTRY_DSN: sentry.dsn,
 };
 let temporal: TestWorkflowEnvironment;
 
@@ -112,12 +113,10 @@ it("reports a failed job once, after its last retry", async () => {
 
   expect(attempts).toBe(3);
   expect(await stored()).toMatchObject({ status: "failed" });
-  expect(sentryReports(fetch.mock.calls)).toEqual([
+  expect(sentry.alerts(fetch.mock.calls)).toMatchObject([
     {
-      type: "NativeJobFailed",
-      value: "A native job failed after its last retry",
-      environment: "local",
-      tags: { target: "rendering", kind: "broken" },
+      title: "A native job failed after its last retry",
+      tags: { target: "rendering", kind: "broken", jobId: "broken-job" },
     },
   ]);
   expect(JSON.stringify(fetch.mock.calls)).not.toContain("person@");

@@ -6,6 +6,7 @@ import {
   type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { offlineDatabase } from "@tx-agent-kit/runtime/testing";
+import { testSentry } from "@tx-agent-kit/testing";
 import { Effect } from "effect";
 import Stripe from "stripe";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -364,8 +365,9 @@ describe("Node HTTP API server", () => {
     ["/api/auth/list-sessions", undefined, signedIn],
     ["/api/organizations", undefined, { "x-api-key": "org_key-of-somebody" }],
     ["/v1/private/feedback/summary", undefined, { authorization: "Bearer feedback-token" }],
-  ])("answers 503 when the database fails during %s, and only the log says why", async (path, body, headers) => {
-    const report = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+  ])("answers 503 when the database fails during %s, and only the log and Sentry say why", async (path, body, headers) => {
+    const sentry = testSentry();
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
     const prints = (["log", "warn", "error"] as const).map((level) =>
       vi.spyOn(console, level).mockReturnValue(undefined),
     );
@@ -374,7 +376,7 @@ describe("Node HTTP API server", () => {
         CONTROL_DB: offlineDatabase(),
         ENVIRONMENT: "staging",
         FEEDBACK_API_TOKEN: "feedback-token",
-        SENTRY_DSN: "https://public@sentry.test/1",
+        SENTRY_DSN: sentry.dsn,
       }),
     );
     const response = await handler(
@@ -394,10 +396,13 @@ describe("Node HTTP API server", () => {
       code: "unavailable",
       message: "The service is temporarily unavailable. Please try again.",
     });
-    expect(report).toHaveBeenCalledTimes(1);
-    const written = inspect([report, ...prints].map((spy) => spy.mock.calls), { depth: null });
+    const alerts = sentry.alerts(fetch.mock.calls);
+    expect(alerts.map(({ message }) => message)).toContain("HTTP request failed");
+    expect(alerts.map(({ title }) => title)).toContain(
+      "Error ECONNREFUSED: connect ECONNREFUSED 127.0.0.1:1",
+    );
+    const written = inspect([fetch, ...prints].map((spy) => spy.mock.calls), { depth: null });
     expect(written).toContain("HTTP 503 on");
-    expect(written).toContain("connect ECONNREFUSED 127.0.0.1:1");
     expect(written).not.toContain("somebody");
   });
 

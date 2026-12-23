@@ -1,4 +1,5 @@
 import { failure } from "@tx-agent-kit/runtime";
+import { testSentry } from "@tx-agent-kit/testing";
 import { DrizzleQueryError } from "drizzle-orm";
 import { expect, it, vi } from "vitest";
 import { httpRoute, observeHttp } from "./telemetry";
@@ -44,21 +45,26 @@ it("creates safe context for malformed parents and keeps raw IDs out of route la
     /^00-[a-f0-9]{32}-[a-f0-9]{16}-01$/,
   );
 });
-it("answers a failed request without waiting for its Sentry report", async () => {
-  const report = vi
+it("tells Sentry why a request failed, and answers without waiting for it", async () => {
+  const sentry = testSentry();
+  const fetch = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(() => new Promise<Response>(() => {}));
-  try {
-    const response = await observeHttp(
-      new Request("https://test/api/modules"),
-      { SENTRY_DSN: "https://public@sentry.test/1" },
-      async () => new Response(null, { status: 500 }),
-    );
-    expect(response.status).toBe(500);
-    expect(report).toHaveBeenCalledTimes(1);
-  } finally {
-    report.mockRestore();
-  }
+  const response = await observeHttp(
+    new Request("https://test/api/modules"),
+    { SENTRY_DSN: sentry.dsn },
+    async () => {
+      throw new Error("Stripe has no such price");
+    },
+  );
+  expect(response.status).toBe(503);
+  expect(sentry.alerts(fetch.mock.calls)).toMatchObject([
+    {
+      title: "Error: Stripe has no such price",
+      message: "HTTP request failed",
+      tags: { "http.route": "/api/modules", "http.response.status_code": "503" },
+    },
+  ]);
 }, 1_000);
 it.each(["/v1/email/feedback", "/.well-known/openid-configuration", "/mcp"])(
   "keeps the details of a failure of %s to itself",

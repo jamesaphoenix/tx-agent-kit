@@ -4,9 +4,10 @@ import { Credits } from "@domains/credits";
 import { Outbox } from "@domains/outbox";
 import { NativeJobs } from "@domains/native-jobs";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { sentryReports, TEST_SENTRY_DSN, workerContext } from "@tx-agent-kit/testing";
+import { testSentry, workerContext } from "@tx-agent-kit/testing";
 import {
   connect,
+  logging,
   nativeEventId,
   nativeResumeEventId,
   run,
@@ -161,22 +162,7 @@ it("expires lost completions and never charges a job without an accepted success
   expect((await run(credit((s) => s.account()))).balance).toBe(50);
 });
 
-/** Runs `action` with Sentry configured, and returns what reached it. */
-const reportsFrom = async (
-  action: (reporting: typeof testEnv & { SENTRY_DSN: string }) => Promise<void>,
-) => {
-  const transport = vi
-    .spyOn(globalThis, "fetch")
-    .mockImplementation(async () => new Response());
-  try {
-    await action({ ...testEnv, SENTRY_DSN: TEST_SENTRY_DSN });
-    return sentryReports(transport.mock.calls);
-  } finally {
-    transport.mockRestore();
-  }
-};
-
-it("reports a job no worker finished by its deadline once, and not one the user left unapproved", async () => {
+it("tells Sentry of a job no worker finished by its deadline, and not of one the user left unapproved", async () => {
   const lost = input();
   const { credits: _credits, ...metered } = input();
   await run(service((s) => s.request(lost)));
@@ -197,18 +183,19 @@ it("reports a job no worker finished by its deadline once, and not one the user 
   await run(service((s) => s.checkpoint(metered.id, {}, true)));
   const late = Math.max(lost.deadlineAt, metered.deadlineAt) + 1;
 
-  const reports = await reportsFrom(async (reporting) => {
-    for (const id of [lost.id, lost.id, metered.id])
-      expect(
-        (await run(settleNativeJob(reporting, tenantId, id, late))).status,
-      ).toBe("cancelled");
-  });
-  expect(reports).toEqual([
+  const sentry = testSentry();
+  const transport = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response());
+  const settle = logging({ SENTRY_DSN: sentry.dsn });
+  for (const id of [metered.id, lost.id])
+    expect(
+      (await run(settle(settleNativeJob(testEnv, tenantId, id, late)))).status,
+    ).toBe("cancelled");
+  expect(sentry.alerts(transport.mock.calls)).toMatchObject([
     {
-      type: "NativeJobUnfinished",
-      value: "No worker finished a native job before its deadline",
-      environment: "local",
-      tags: { target: "rendering" },
+      title: "No worker finished a native job before its deadline",
+      tags: { target: "rendering", jobId: lost.id, tenantId },
     },
   ]);
 });

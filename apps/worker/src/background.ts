@@ -45,7 +45,7 @@ const runDatabase = (
     const temporalEvents = yield* wakeUps;
     const emails = yield* wakeUps;
     const wakeEmails = Queue.offer(emails, undefined);
-    const step = repeatedSteps(env, shards.join(","));
+    const step = repeatedSteps(shards.join(","));
 
     const listen = listenForEvents(database, () => {
       Queue.offerUnsafe(events, undefined);
@@ -116,7 +116,7 @@ export const runBackground = (
   dispatch?: Effect.Effect<Dispatch>,
 ): Effect.Effect<never> => {
   const databases = shardsByDatabase(env);
-  const step = repeatedSteps(env, "all");
+  const step = repeatedSteps("all");
   // An alert fires when this stops, so it must not wait for any other step.
   const recordProgress = every(
     "1 minute",

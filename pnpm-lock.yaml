@@ -733,6 +733,10 @@ importers:
       pg:
         specifier: 'catalog:'
         version: 8.23.1
+    devDependencies:
+      '@tx-agent-kit/testing':
+        specifier: workspace:*
+        version: link:../testing
 
   packages/testing:
     dependencies:

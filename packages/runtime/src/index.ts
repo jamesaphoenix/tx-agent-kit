@@ -120,6 +120,7 @@ export { isLocalhostUrl } from "./url";
 
 export {
   observe,
+  logging,
   writeLog,
   continueTrace,
   currentTrace,
@@ -134,8 +135,5 @@ export { observedCallback } from "./telemetry-boundary";
 export { reportTelemetryExport } from "./telemetry-diagnostics";
 
 export { captureServerEvent, resolvePostHogHost } from "./product-analytics";
-
-export { captureServerException } from "./sentry";
-export type { SentryConfig } from "./sentry";
 
 export { assertLocalEndpoint } from "./local-endpoint";

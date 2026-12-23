@@ -1,5 +1,5 @@
 import type { SpanExporter, ReadableSpan } from "@opentelemetry/sdk-trace-base";
-import { redactTelemetry, reportTelemetryExport } from "@tx-agent-kit/runtime";
+import { errorText, redactTelemetry, reportTelemetryExport } from "@tx-agent-kit/runtime";
 const allowed = new Set([
   "temporal.activity.outcome",
   "temporalWorkflowId",
@@ -49,7 +49,7 @@ export function safeTraceExporter(delegate: SpanExporter): SpanExporter {
           .map((link) => ({ ...link, attributes: {} })),
       }));
       delegate.export(safe, (outcome) => {
-        if (outcome.code !== 0) reportTelemetryExport("traces", "failed");
+        if (outcome.code !== 0) reportTelemetryExport("traces", errorText(outcome.error));
         result(outcome);
       });
     },

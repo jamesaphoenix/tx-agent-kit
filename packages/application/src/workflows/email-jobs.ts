@@ -14,7 +14,6 @@ import {
 } from "@domains/email";
 import {
   attempt,
-  captureServerException,
   failure,
   type DatabaseBinding,
   type AppEnv,
@@ -162,22 +161,11 @@ export const sendPendingEmails = (
     let sent = 0;
     let dropped = 0;
     let skipped = 0;
-    let reportedExpiry = false;
     for (const email of yield* pendingSends(database, tenantId)) {
       const outcome = yield* sendEmail(database, env, email);
       if (outcome === "sent") sent++;
       if (["suppressed", "expired", "failed"].includes(outcome)) dropped++;
       if (outcome === "held") skipped++;
-      // Reported at the first one, so an error later in this sweep cannot hide the loss.
-      if (outcome === "expired" && !reportedExpiry) {
-        reportedExpiry = true;
-        yield* Effect.promise(() =>
-          captureServerException(env, {
-            errorType: "EmailExpired",
-            message: "Unsent email was dropped after 23 hours",
-          }),
-        );
-      }
     }
     if (skipped > 0)
       yield* Effect.logWarning(

@@ -5,13 +5,15 @@ import { createDomainEventsFactory } from "@domains/outbox/testing";
 import {
   connect,
   failure,
+  logging,
   nativeEventId,
   run,
   type DatabaseBinding,
   type DomainError,
+  type TelemetryConfig,
 } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { sentryReports, TEST_SENTRY_DSN, workerContext } from "@tx-agent-kit/testing";
+import { testSentry, workerContext } from "@tx-agent-kit/testing";
 import { eq } from "drizzle-orm";
 import { Effect, type Layer } from "effect";
 import { expect, it, vi } from "vitest";
@@ -76,13 +78,13 @@ const temporal = (
   answer: Effect.Effect<void, DomainError> = Effect.void,
 ) => {
   const dispatched: NativeDispatch[] = [];
-  const deliver = (database = env.SHARD_0, target = testEnv) =>
+  const deliver = (database = env.SHARD_0, config: TelemetryConfig = {}) =>
     run(
-      deliverTemporalEvents(target, database, (message, dispatch) => {
+      deliverTemporalEvents(testEnv, database, (message, dispatch) => {
         if (message.tenantId !== tenantId) return Effect.void;
         dispatched.push(dispatch);
         return answer;
-      }),
+      }).pipe(logging(config)),
     );
   return { dispatched, deliver };
 };
@@ -177,26 +179,32 @@ it("starts nothing for an organization that lives in another database", async ()
   expect(dispatched).toEqual([]);
 });
 
-it("tells Sentry about an event it gave up on, and not about one it will try again", async () => {
+it.each([
+  {
+    eventType: "native.job.created",
+    deliver: (tenantId: string, config: TelemetryConfig) =>
+      run(logging(config)(deliverWorkerEvents(testEnv, env.SHARD_0, tenantId))),
+  },
+  {
+    eventType: "native.requested",
+    deliver: (tenantId: string, config: TelemetryConfig) =>
+      temporal(tenantId).deliver(env.SHARD_0, config),
+  },
+])("tells Sentry of a $eventType event it gave up on, and not of one it will try again", async ({ eventType, deliver }) => {
   const tenantId = `missing-${crypto.randomUUID()}`;
-  for (const type of ["native.job.created", "native.requested"])
-    for (const age of [6 * DAY_MS, DAY_MS])
-      await addEvent(env.SHARD_0, { tenantId, type, jobId: "missing", age });
+  for (const age of [6 * DAY_MS, DAY_MS])
+    await addEvent(env.SHARD_0, { tenantId, type: eventType, jobId: "missing", age });
+  const sentry = testSentry();
   const transport = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async () => new Response());
-  const reporting = { ...testEnv, SENTRY_DSN: TEST_SENTRY_DSN };
 
-  for (let round = 0; round < 2; round++) {
-    await run(deliverWorkerEvents(reporting, env.SHARD_0, tenantId));
-    await temporal(tenantId).deliver(env.SHARD_0, reporting);
-  }
-  expect(sentryReports(transport.mock.calls)).toEqual(
-    ["native.job.created", "native.requested"].map((event) => ({
-      type: "EventDeliveryFailed",
-      value: "An outbox event failed for five days and will not be tried again",
-      environment: "local",
-      tags: { event, code: "unavailable" },
-    })),
-  );
+  await deliver(tenantId, { SENTRY_DSN: sentry.dsn });
+  expect(sentry.alerts(transport.mock.calls)).toMatchObject([
+    {
+      title: "DomainError unavailable: Tenant placement is missing or inactive",
+      message: "An outbox event failed for five days and will not be tried again",
+      tags: { eventType, tenantId },
+    },
+  ]);
 });

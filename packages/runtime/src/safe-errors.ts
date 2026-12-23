@@ -1,5 +1,6 @@
 // What the log, Sentry and Temporal get to see of an error: what failed, where and why, but none of
 // the data that it quotes. A failed query, for example, quotes the session token it looked for.
+import { isReadonlyArray } from "@tx-agent-kit/query";
 import { Cause, Predicate } from "effect";
 
 /** Masks keys, passwords, tokens and email addresses in a text, and what a failed query looked for. */
@@ -30,6 +31,14 @@ const messageOf = <Thrown>(thrown: Thrown): string => {
   return redactTelemetry(quotesInput ? message.replace(/".*"/s, '"…"') : message);
 };
 
+/** An `AggregateError` has several causes, such as one for each address of a host. One is enough. */
+const causeOf = <Thrown>(thrown: Thrown) => {
+  if (Predicate.hasProperty(thrown, "cause") && thrown.cause !== undefined) return thrown.cause;
+  return Predicate.hasProperty(thrown, "errors") && isReadonlyArray(thrown.errors)
+    ? thrown.errors[0]
+    : undefined;
+};
+
 const copyOf = <Thrown>(thrown: Thrown, causes: number): Error => {
   const message = messageOf(thrown);
   const copy = new Error(message);
@@ -38,8 +47,8 @@ const copyOf = <Thrown>(thrown: Thrown, causes: number): Error => {
     .join(" ");
   const frames = textOf(thrown, "stack")?.match(/^\s+at .*$/gm) ?? [];
   copy.stack = [`${copy.name}: ${message}`, ...frames].join("\n");
-  if (causes > 0 && Predicate.hasProperty(thrown, "cause") && thrown.cause !== undefined)
-    copy.cause = copyOf(thrown.cause, causes - 1);
+  const cause = causeOf(thrown);
+  if (causes > 0 && cause !== undefined) copy.cause = copyOf(cause, causes - 1);
   return copy;
 };
 

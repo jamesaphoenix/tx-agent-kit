@@ -185,7 +185,8 @@ it("tells Sentry and ends with an error when it cannot run its Temporal workers"
     expect(await broken.exitCode).toBe(1);
     expect(broken.output()).toContain("The worker process stopped with an error");
     expect(reports).toHaveLength(1);
-    expect(reports[0]).toContain("ProcessFailed");
+    expect(reports[0]).toContain("The worker process stopped with an error");
+    expect(reports[0]).toContain("Cannot use task queue name");
   } finally {
     sentry.close();
   }

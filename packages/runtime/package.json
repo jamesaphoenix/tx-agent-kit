@@ -19,6 +19,9 @@
     "pg": "catalog:",
     "@tx-agent-kit/query": "workspace:*"
   },
+  "devDependencies": {
+    "@tx-agent-kit/testing": "workspace:*"
+  },
   "scripts": {
     "cli": "pnpm -w cli"
   }

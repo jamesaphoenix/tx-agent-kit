@@ -16,7 +16,7 @@ import {
   type BuildSchema,
 } from "drizzle-orm/effect-schema";
 
-export { TEST_SENTRY_DSN, sentryReports } from "./sentry";
+export { testSentry } from "./sentry";
 
 /** Numbers the rows of a test. Two contexts with different namespaces never make the same id. */
 export interface FactoryContext {

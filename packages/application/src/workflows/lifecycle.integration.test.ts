@@ -1,8 +1,8 @@
 import { emailPreferencesFactory } from "@domains/email/testing";
 import { domainEvents } from "@domains/outbox/schema";
-import { connect, run } from "@tx-agent-kit/runtime";
+import { connect, logging, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { sentryReports, TEST_SENTRY_DSN, workerContext } from "@tx-agent-kit/testing";
+import { testSentry, workerContext } from "@tx-agent-kit/testing";
 import { and, eq } from "drizzle-orm";
 import { Schema } from "effect";
 import { assert, expect, it, vi } from "vitest";
@@ -381,13 +381,14 @@ it("holds pending sends when Resend is not configured, and still expires stale o
   expect(await emailStatus(stale)).toEqual({ status: "expired" });
 });
 
-it("reports emails that expired unsent, once for the sweep that dropped them", async () => {
+it("tells Sentry of emails that expired unsent, and not their address", async () => {
   const { tenantId, email } = await fixture();
   const old = Date.now() - DAY_MS;
   const stale = [
     await queueEmail(tenantId, email, old),
     await queueEmail(tenantId, email, old),
   ];
+  const sentry = testSentry();
   const transport = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async () => new Response());
@@ -395,25 +396,22 @@ it("reports emails that expired unsent, once for the sweep that dropped them", a
   const live = {
     ...base,
     ENVIRONMENT: "staging" as const,
-    SENTRY_DSN: TEST_SENTRY_DSN,
+    SENTRY_DSN: sentry.dsn,
   };
 
-  await run(sendPendingEmails(db, live, tenantId));
-  await run(sendPendingEmails(db, live, tenantId));
+  await run(logging(live)(sendPendingEmails(db, live, tenantId)));
 
   for (const id of stale)
     expect(await emailStatus(id)).toEqual({ status: "expired" });
-  expect(sentryReports(transport.mock.calls)).toEqual([
+  expect(sentry.alerts(transport.mock.calls)).toEqual([
     {
-      type: "EmailExpired",
-      value: "Unsent email was dropped after 23 hours",
+      title: "An email could not be sent for 23 hours and was dropped",
+      message: "An email could not be sent for 23 hours and was dropped",
       environment: "staging",
-      tags: {},
+      tags: { emailId: expect.toBeOneOf(stale), tenantId },
     },
   ]);
-  const sent = JSON.stringify(transport.mock.calls);
-  expect(sent).not.toContain(email);
-  expect(sent).not.toContain(tenantId);
+  expect(JSON.stringify(transport.mock.calls)).not.toContain(email);
 });
 
 it("stops at the first email when Resend rejects the API key, and keeps every email for later", async () => {

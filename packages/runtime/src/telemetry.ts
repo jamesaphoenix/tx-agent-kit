@@ -1,5 +1,7 @@
 import { DomainErrorCode } from "./errors";
 import { printing, safeLogger } from "./logger";
+import { errorText } from "./safe-errors";
+import { sentryLogger, type SentryConfig } from "./sentry";
 import { safeOtlpSerialization } from "./telemetry-serialization";
 import { reportTelemetryExport } from "./telemetry-diagnostics";
 import { isLocalhostUrl } from "./url";
@@ -26,18 +28,13 @@ export interface TraceCarrier {
   tracestate?: string;
 }
 
-export interface TelemetryConfig {
+export interface TelemetryConfig extends SentryConfig {
   OTEL_EXPORTER_OTLP_ENDPOINT?: string;
   OTEL_ACCESS_CLIENT_ID?: string;
   OTEL_ACCESS_CLIENT_SECRET?: string;
-  OTEL_SERVICE_NAME?: string;
   OTEL_ALLOW_INSECURE_INTERNAL?: string;
-  ENVIRONMENT?: string;
-  RELEASE_COMMIT?: string;
   POSTHOG_API_KEY?: string;
   POSTHOG_HOST?: string;
-  SENTRY_DSN?: string;
-  SENTRY_SPOTLIGHT?: string;
 }
 
 export const TraceState = Context.Reference<string>(
@@ -115,15 +112,15 @@ export function failureCategory<E>(cause: Cause.Cause<E>) {
 }
 
 /**
- * The running exporters, one set for each place telemetry goes to. They live as long as the process
- * and send in the background, so no operation waits for them.
+ * What prints and sends the signals, once for each configuration. It lives as long as the process
+ * and sends in the background, so no operation waits for it.
  */
-const exporters = new Map<string, ManagedRuntime.ManagedRuntime<never, never>>();
+const outlets = new Map<string, ManagedRuntime.ManagedRuntime<never, never>>();
 
-/** Send what is still waiting, then stop the exporters. Call it before the process ends. */
+/** Sends what is still waiting. Call it before the process ends. */
 export async function closeTelemetry(): Promise<void> {
-  const open = [...exporters.values()];
-  exporters.clear();
+  const open = [...outlets.values()];
+  outlets.clear();
   await Promise.all(open.map((running) => running.dispose()));
 }
 
@@ -144,19 +141,11 @@ const telemetryHttpClientLayer = Layer.effect(
                 : path.endsWith("/v1/metrics")
                   ? "metrics"
                   : "logs";
-              const reason =
-                response.status === 401 || response.status === 403
-                  ? "unauthorized"
-                  : response.status === 429
-                    ? "rate_limited"
-                    : response.status >= 500
-                      ? "unavailable"
-                      : "rejected";
-              reportTelemetryExport(signal, reason);
+              reportTelemetryExport(signal, `HTTP ${response.status}`);
             }),
           ),
-          Effect.tapError(() =>
-            Effect.sync(() => reportTelemetryExport("transport", "network")),
+          Effect.tapError((error) =>
+            Effect.sync(() => reportTelemetryExport("all", errorText(error))),
           ),
         ),
       ),
@@ -241,75 +230,73 @@ export function resolveOtlpHeaders(
   };
 }
 
-/** The exporters for this configuration, started at first use, or undefined when telemetry is off. */
-function runningExporters(config: TelemetryConfig) {
-  const endpoint = resolveAllowedOtlpUrl(config);
-  if (!endpoint) return undefined;
-
-  const baseUrl = endpoint.toString().replace(/\/$/, "");
-  const destination = {
-    resource: {
+/** Where the signals of a program go: the output, Sentry and, when there is one, a collector. */
+const outletsOf = (config: TelemetryConfig) =>
+  Effect.suspend(() => {
+    const endpoint = resolveAllowedOtlpUrl(config);
+    if (config.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() && !endpoint)
+      reportTelemetryExport("all", "OTEL_EXPORTER_OTLP_ENDPOINT is not allowed");
+    const headers = (endpoint && resolveOtlpHeaders(endpoint, config)) ?? {};
+    const { SENTRY_DSN, SENTRY_SPOTLIGHT } = config;
+    const resource = {
       serviceName: config.OTEL_SERVICE_NAME ?? "tx-agent-kit",
       serviceVersion: config.RELEASE_COMMIT ?? "development",
       attributes: {
         "deployment.environment.name": config.ENVIRONMENT ?? "local",
         "service.instance.id": (instanceId ??= crypto.randomUUID()),
       },
-    },
-    headers: resolveOtlpHeaders(endpoint, config) ?? {},
-  };
-  const key = JSON.stringify([baseUrl, destination]);
-  const running = exporters.get(key);
-  if (running) return running;
+    };
+    const key = JSON.stringify([endpoint, headers, resource, SENTRY_DSN, SENTRY_SPOTLIGHT]);
+    const open = outlets.get(key);
+    if (open) return open.contextEffect;
 
-  const shared = {
-    ...destination,
-    // A process that stops waits this long for a collector that does not answer.
-    shutdownTimeout: "3 seconds" as const,
-    exportInterval: "5 seconds" as const,
-    maxBatchSize: 128,
-  };
-
-  const collectorLogger = OtlpLogger.make({
-    ...shared,
-    url: `${baseUrl}/v1/logs`,
-  }).pipe(Effect.map(safeLogger));
-
-  // Side by side, so that closing them takes one shutdown timeout and not one after the other.
-  const signals = Layer.mergeAll(
-    Logger.layer([collectorLogger], { mergeWithExisting: true }).pipe(
+    const shared = {
+      resource,
+      headers,
+      // A process that stops waits this long for a collector that does not answer.
+      shutdownTimeout: "3 seconds" as const,
+      exportInterval: "5 seconds" as const,
+      maxBatchSize: 128,
+    };
+    const baseUrl = endpoint?.toString().replace(/\/$/, "");
+    const collector = baseUrl && {
+      logger: OtlpLogger.make({ ...shared, url: `${baseUrl}/v1/logs` }).pipe(
+        Effect.map(safeLogger),
+      ),
+      metrics: OtlpMetrics.layer({
+        ...shared,
+        url: `${baseUrl}/v1/metrics`,
+        exportInterval: "30 seconds",
+        temporality: "cumulative",
+      }),
+      traces: OtlpTracer.layer({ ...shared, url: `${baseUrl}/v1/traces` }),
+    };
+    const log = Logger.layer(
+      [sentryLogger(config), ...(collector ? [collector.logger] : [])],
+      { mergeWithExisting: true },
+    ).pipe(
       Layer.provideMerge(Layer.succeedContext(printing(config.ENVIRONMENT))),
       Layer.provide(OtlpExporter.layerFlusher),
-    ),
-    OtlpMetrics.layer({
-      ...shared,
-      url: `${baseUrl}/v1/metrics`,
-      exportInterval: "30 seconds",
-      temporality: "cumulative",
-    }),
-    OtlpTracer.layer({ ...shared, url: `${baseUrl}/v1/traces` }),
-  );
+    );
+    // Side by side, so that closing them takes one shutdown timeout and not one after the other.
+    const signals = collector ? Layer.mergeAll(log, collector.metrics, collector.traces) : log;
 
-  const started = ManagedRuntime.make(
-    signals.pipe(
-      Layer.provideMerge(Layer.succeed(Metric.MetricRegistry, new Map())),
-      Layer.provide(safeOtlpSerialization),
-      Layer.provide(telemetryHttpClientLayer),
-    ),
-  );
-  exporters.set(key, started);
-  return started;
-}
-
-/** What prints the logs of a program and, when there is a collector, sends them and its trace there. */
-const outlets = (config: TelemetryConfig) =>
-  runningExporters(config)?.contextEffect ?? Effect.succeed(printing(config.ENVIRONMENT));
+    const opened = ManagedRuntime.make(
+      signals.pipe(
+        Layer.provideMerge(Layer.succeed(Metric.MetricRegistry, new Map())),
+        Layer.provide(safeOtlpSerialization),
+        Layer.provide(telemetryHttpClientLayer),
+      ),
+    );
+    outlets.set(key, opened);
+    return opened.contextEffect;
+  });
 
 /** Makes a whole process log to the same places as the operations in it. */
 export const logging =
   (config: TelemetryConfig) =>
   <A, E, R>(program: Effect.Effect<A, E, R>) =>
-    Effect.flatMap(outlets(config), (services) =>
+    Effect.flatMap(outletsOf(config), (services) =>
       Effect.provide(
         program,
         Context.pick(Logger.CurrentLoggers, References.MinimumLogLevel)(services),
@@ -368,5 +355,5 @@ export function observe<A, E, R>(
     Effect.annotateLogs({ operation: name }),
   );
   const traced = continueTrace(instrumented, carrier);
-  return Effect.flatMap(outlets(config), (services) => Effect.provide(traced, services));
+  return Effect.flatMap(outletsOf(config), (services) => Effect.provide(traced, services));
 }

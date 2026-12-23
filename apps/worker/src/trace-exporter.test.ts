@@ -1,10 +1,22 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   BasicTracerProvider,
   SimpleSpanProcessor,
   type ReadableSpan,
 } from "@opentelemetry/sdk-trace-base";
 import { safeTraceExporter } from "./trace-exporter";
+it("prints why the collector did not take the traces", () => {
+  const print = vi.spyOn(console, "warn").mockReturnValue(undefined);
+  const exporter = safeTraceExporter({
+    export: (_spans, result) => result({ code: 1, error: new Error("connect ECONNREFUSED") }),
+    shutdown: async () => {},
+  });
+  exporter.export([], () => {});
+  expect(JSON.parse(String(print.mock.calls[0]))).toMatchObject({
+    message: "Telemetry could not be sent",
+    attributes: { signal: "traces", reason: "connect ECONNREFUSED" },
+  });
+});
 it("retains Temporal identity and approval references while dropping input, exception text and link attributes", async () => {
   const exported: ReadableSpan[] = [];
   const provider = new BasicTracerProvider();

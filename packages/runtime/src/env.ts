@@ -4,7 +4,6 @@ import {
   type DatabaseUrls,
 } from "./providers/postgres/driver";
 import { localSettings, type Settings } from "./settings";
-import { closeTelemetry } from "./telemetry";
 
 export interface KeyValueStore {
   readonly get: (key: string) => Promise<string | null>;
@@ -235,6 +234,7 @@ export interface OpenNodeAppEnvOptions {
 
 export interface OpenedNodeAppEnv {
   readonly env: AppEnv;
+  /** Closes the databases. */
   readonly dispose: () => Promise<void>;
 }
 
@@ -253,9 +253,6 @@ export function openNodeAppEnv({
       ...localSettings,
       ...overrides,
     },
-    dispose: async () => {
-      await closeTelemetry();
-      await database.dispose();
-    },
+    dispose: database.dispose,
   };
 }

@@ -3,9 +3,8 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import { project } from "@tx-agent-kit/config";
 import { Cause, Effect, Exit } from "effect";
 import { openNodeAppEnv, type AppEnv } from "./env";
-import { captureServerException } from "./sentry";
 import { readDatabaseUrls, readSettings } from "./settings";
-import { logging } from "./telemetry";
+import { closeTelemetry, logging } from "./telemetry";
 
 /**
  * Runs the parts of a process side by side until one fails, or until the process gets SIGINT or
@@ -27,23 +26,14 @@ export const runProcess = <E>(
     overrides: settings,
   });
 
-  const reportFailure = <F>(cause: Cause.Cause<F>) =>
-    Effect.logError(`The ${name} process stopped with an error`, cause).pipe(
-      Effect.andThen(
-        Effect.promise(() =>
-          captureServerException(settings, {
-            errorType: "ProcessFailed",
-            message: `The ${name} process stopped with an error`,
-            tags: { process: name },
-          }),
-        ),
-      ),
-    );
+  const logFailure = <F>(cause: Cause.Cause<F>) =>
+    Effect.logError(`The ${name} process stopped with an error`, cause);
 
   /** Never wins its race. When the process stops, for any reason, this ends it a minute later. */
   const stopDeadline = Effect.never.pipe(
     Effect.onInterrupt(() =>
       Effect.logError(`The ${name} process did not stop within a minute`).pipe(
+        Effect.andThen(Effect.promise(closeTelemetry)),
         Effect.andThen(Effect.sync((): void => process.exit(1))),
         Effect.delay("1 minute"),
         Effect.forkDetach,
@@ -51,15 +41,15 @@ export const runProcess = <E>(
     ),
   );
 
-  // Each part reports its own failure, so that a report never waits for the other parts to stop.
-  const running = parts(env).map(Effect.tapCause(reportFailure));
+  // Each part logs its own failure, so that nobody has to wait for the other parts to stop.
+  const running = parts(env).map(Effect.tapCause(logFailure));
 
   Effect.logInfo(`The ${name} process has started`).pipe(
     Effect.andThen(Effect.raceAllFirst([...running, stopDeadline])),
-    Effect.ensuring(
-      Effect.promise(dispose).pipe(Effect.tapCause(reportFailure)),
-    ),
+    Effect.ensuring(Effect.promise(dispose).pipe(Effect.tapCause(logFailure))),
     logging(settings),
+    // Last, because everything before can still fail.
+    Effect.ensuring(Effect.promise(closeTelemetry)),
     NodeRuntime.runMain({
       disableErrorReporting: true,
       // Being told to stop is not a failure.

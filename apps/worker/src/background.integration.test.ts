@@ -2,9 +2,9 @@ import { emailSendsFactory } from "@domains/email/testing";
 import { domainEventsFactory } from "@domains/outbox/testing";
 import { expect, it } from "@effect/vitest";
 import { createTenantScenario } from "@tx-agent-kit/application/testing";
-import { closeTelemetry, connect, type AppEnv } from "@tx-agent-kit/runtime";
+import { closeTelemetry, connect, logging, type AppEnv } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { sentryReports, TEST_SENTRY_DSN, workerContext } from "@tx-agent-kit/testing";
+import { testSentry, workerContext } from "@tx-agent-kit/testing";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { createServer } from "node:http";
@@ -22,13 +22,10 @@ const settings = {
 } as const;
 
 /** Runs it on one database during the test. The clock stands still, so no interval ever passes by itself. */
-const startBackground = (overrides: Partial<AppEnv> = {}) =>
-  runBackground({
-    ...env,
-    SHARD_1: env.SHARD_0,
-    ...settings,
-    ...overrides,
-  }).pipe(Effect.forkScoped);
+const startBackground = (overrides: Partial<AppEnv> = {}) => {
+  const running = { ...env, SHARD_1: env.SHARD_0, ...settings, ...overrides };
+  return runBackground(running).pipe(logging(running), Effect.forkScoped);
+};
 
 const query = <A>(action: () => PromiseLike<A>) => Effect.promise(action);
 const eventually = (check: () => void | Promise<void>) =>
@@ -49,7 +46,7 @@ const answerFetch = (
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (url) => answer(String(url)));
   return {
-    reports: () => sentryReports(fetch.mock.calls),
+    requests: fetch.mock.calls,
     recipients: () =>
       fetch.mock.calls
         .filter(([url]) => String(url).startsWith("https://api.resend.com/"))
@@ -99,7 +96,8 @@ it.effect("sends the email about a new event as soon as it is committed", () =>
 
 it.effect("sends waiting emails although another step fails, and tells Sentry when that one goes on failing", () =>
   Effect.gen(function* () {
-    const { recipients, reports } = answerFetch((url) =>
+    const sentry = testSentry();
+    const { recipients, requests } = answerFetch((url) =>
       url.startsWith("https://api.stripe.com/")
         ? Response.json(
             { error: { type: "invalid_request_error", message: "Refused" } },
@@ -118,20 +116,20 @@ it.effect("sends waiting emails although another step fails, and tells Sentry wh
       STRIPE_SECRET_KEY: "test-stripe-key",
       STRIPE_TOPUP_PRICE_ID: "price_test",
       STRIPE_TOPUP_CREDITS: "100",
-      SENTRY_DSN: TEST_SENTRY_DSN,
+      SENTRY_DSN: sentry.dsn,
     });
     yield* eventually(() => {
       expect(recipients()).toContain("person@example.test");
     });
-    expect(reports()).toEqual([]);
+    expect(sentry.alerts(requests)).toEqual([]);
 
-    yield* minutesLater(() => reports().length > 0);
-    expect(reports()).toEqual([
+    yield* minutesLater(() => sentry.alerts(requests).length > 0);
+    expect(sentry.alerts(requests)).toMatchObject([
       {
-        type: "WorkerStepFailed",
-        value: "sweepRecharge failed five times in a row",
+        title: "Error: Refused",
+        message: "A background step failed five times in a row",
         environment: "staging",
-        tags: { step: "sweepRecharge", code: "unavailable" },
+        tags: { step: "sweepRecharge" },
       },
     ]);
   }),

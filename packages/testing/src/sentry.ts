@@ -1,28 +1,42 @@
 import { Schema } from "effect";
 
-/** A made-up Sentry project. Nothing answers there, so mock `fetch` before using it. */
-export const TEST_SENTRY_DSN = "https://public@sentry.example.test/1";
-
 const decodeEvent = Schema.decodeSync(
   Schema.fromJsonString(
     Schema.Struct({
+      message: Schema.String,
       environment: Schema.String,
-      exception: Schema.Struct({
-        values: Schema.Tuple([
-          Schema.Struct({ type: Schema.String, value: Schema.String }),
-        ]),
-      }),
       tags: Schema.Record(Schema.String, Schema.String),
+      exception: Schema.optional(
+        Schema.Struct({
+          values: Schema.Tuple([Schema.Struct({ type: Schema.String, value: Schema.String })]),
+        }),
+      ),
     }),
   ),
 );
 
-/** The reports for `TEST_SENTRY_DSN` among the calls a mocked `fetch` received. */
-export const sentryReports = (calls: readonly Parameters<typeof fetch>[]) =>
-  calls
-    .filter(([url]) => String(url).startsWith("https://sentry.example.test/"))
-    .map(([, init]) => {
-      const [, , event = ""] = String(init?.body).split("\n");
-      const { environment, exception, tags } = decodeEvent(event);
-      return { ...exception.values[0], environment, tags };
-    });
+/**
+ * A Sentry project for one test. Nothing answers there, so mock `fetch` before using it. Tests that
+ * share a project could miss an alert, because a failure is sent once a minute.
+ */
+export const testSentry = () => {
+  const host = `${crypto.randomUUID()}.sentry.test`;
+  return {
+    dsn: `https://public@${host}/1`,
+    /** The alerts among the calls that a mocked `fetch` received, with the title Sentry gives them. */
+    alerts: (calls: readonly Parameters<typeof fetch>[]) =>
+      calls
+        .filter(([url]) => String(url).startsWith(`https://${host}/`))
+        .map(([, init]) => {
+          const [, , event = ""] = String(init?.body).split("\n");
+          const { message, environment, tags, exception } = decodeEvent(event);
+          const [cause] = exception?.values ?? [];
+          return {
+            title: cause ? `${cause.type}: ${cause.value}` : message,
+            message,
+            environment,
+            tags,
+          };
+        }),
+  };
+};
