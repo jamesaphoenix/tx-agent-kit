@@ -30,12 +30,11 @@ export const UpdateFeatureStatus = Schema.Struct({
 });
 
 export const FeatureListQuery = defineListQuery({
-  name: "feature-board.features",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "title", "status", "id"],
   filters: {
     status: Filter.enum(features.status.enumValues),
-    title: Filter.text(),
-    userId: Filter.text(),
+    title: Filter.text,
+    userId: Filter.text,
   },
 });

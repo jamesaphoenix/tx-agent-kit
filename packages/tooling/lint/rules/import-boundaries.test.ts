@@ -45,10 +45,6 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       code: "import { internalTables } from '@domains/auth/schema.internal';",
     },
     {
-      filename: service,
-      code: "import { compileListQuery } from '@tx-agent-kit/query/drizzle';",
-    },
-    {
       filename: resolve(root, "scripts/worktree/context.ts"),
       code: "import { causeCode, worktreeUrls } from '@tx-agent-kit/local-runtime';",
     },
@@ -188,7 +184,6 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       "import { eq } from 'drizzle-orm';",
       "const db = import('drizzle-orm/node-postgres');",
       "import { run } from '../../../packages/application/src/index';",
-      "import { compileListQuery } from '@tx-agent-kit/query/drizzle';",
     ].map((code) => ({ filename: browser, code, errors: 1 })),
   ],
 });

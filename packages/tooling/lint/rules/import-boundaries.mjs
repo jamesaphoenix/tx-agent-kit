@@ -10,7 +10,6 @@ const BROWSER_SAFE_SUBPATHS = new Set([
   "@tx-agent-kit/runtime/errors",
 ]);
 const PUBLIC_SERVER_SUBPATHS = new Set([
-  "@tx-agent-kit/query/drizzle",
   "@tx-agent-kit/runtime/process",
   "@tx-agent-kit/runtime/schema",
 ]);
@@ -155,7 +154,6 @@ const rule = {
         !isBrowserSafe &&
         (specifier === "drizzle-orm" ||
           specifier.startsWith("drizzle-orm/") ||
-          specifier === "@tx-agent-kit/query/drizzle" ||
           (packageName && serverPackages.has(packageName)))
       )
         messageId = "client";

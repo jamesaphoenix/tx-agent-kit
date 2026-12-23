@@ -1,13 +1,11 @@
 import {
   Database,
   attempt,
-  authDatabaseProvider,
   failure,
-  listFailure,
   required,
+  runListQuery,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { CampaignListQuery } from "./api";
@@ -74,13 +72,7 @@ export class Campaigns extends Context.Service<Campaigns>()(
         listPage: (
           input: ListQueryInput<typeof CampaignListQuery> = {},
         ) =>
-          runListQuery(db, campaigns, CampaignListQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(campaigns.tenantId, tenantId)],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError(listFailure),
-          ),
+          runListQuery(db, campaigns, CampaignListQuery, input, eq(campaigns.tenantId, tenantId)),
         create: (input: {
           name: string;
           trigger: string;

@@ -7,12 +7,6 @@ export interface DomainField {
 
 export type DomainScope = "organization" | "workspace";
 
-function filterFactoryFor(type: DomainField["type"]): string {
-  if (type === "text") return "Filter.text()";
-  if (type === "boolean") return "Filter.boolean()";
-  return "Filter.number()";
-}
-
 export function domainPackageJson(name: string): string {
   return JSON.stringify(
     {
@@ -112,7 +106,7 @@ export function domainApiSource(
     )
     .join("\n");
   const filterDefs = fields
-    .map((field) => `    ${field.key}: ${filterFactoryFor(field.type)},`)
+    .map((field) => `    ${field.key}: Filter.${field.type},`)
     .join("\n");
 
   return `import { createSelectSchema } from "drizzle-orm/effect-schema";
@@ -136,7 +130,6 @@ ${updateFields}
 }).pipe(Schema.check(Schema.isMinProperties(1)));
 
 export const ${typeName}ListQuery = defineListQuery({
-  name: ${JSON.stringify(`${name}.${id}`)},
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "id"],
   filters: {
@@ -157,22 +150,17 @@ export function domainServiceSource(
   const whereClause = workspace
     ? `, eq(${id}.workspaceId, workspaceId)`
     : "";
-  const scopeKeyExpr = workspace
-    ? "`tenant:${tenantId}:workspace:${workspaceId}`"
-    : "`tenant:${tenantId}`";
 
   return `import { Context, Effect, Layer, Schema } from "effect";
 import { and, eq } from "drizzle-orm";
 import {
   Database,
   attempt,
-  authDatabaseProvider,
   failure,
-  listFailure,
   required,
+  runListQuery,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { ${id} } from "./schema";
 import {
   ${typeName}ListQuery,
@@ -189,12 +177,12 @@ export class ${typeName}Service extends Context.Service<${typeName}Service>()(
         list: (
           ${scopeArg}input: ListQueryInput<typeof ${typeName}ListQuery> = {},
         ) =>
-          runListQuery(db, ${id}, ${typeName}ListQuery, input, {
-            scopeKey: ${scopeKeyExpr},
-            where: [eq(${id}.tenantId, tenantId)${whereClause}],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError(listFailure),
+          runListQuery(
+            db,
+            ${id},
+            ${typeName}ListQuery,
+            input,
+            and(eq(${id}.tenantId, tenantId)${whereClause}),
           ),
         get: (${scopeArg}resourceId: string) =>
           attempt(() =>

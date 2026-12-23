@@ -50,33 +50,30 @@ export const OrganizationSummary = Schema.Struct({
 });
 
 export const OrganizationListQuery = defineListQuery({
-  name: "organization.organizations",
   defaultSort: { field: "name", order: "asc" },
   sortable: ["name", "id"],
   filters: {
-    id: Filter.text(),
-    name: Filter.text(),
-    role: Filter.text(),
+    id: Filter.text,
+    name: Filter.text,
+    role: Filter.text,
   },
 });
 
 /** Every organization there is, for system administrators. */
 export const AllOrganizationsListQuery = defineListQuery({
-  name: "organization.all",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "name", "id"],
   filters: {
-    name: Filter.text(),
-    slug: Filter.text(),
+    name: Filter.text,
+    slug: Filter.text,
   },
 });
 
 export const MemberListQuery = defineListQuery({
-  name: "organization.members",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "role", "id"],
   filters: {
-    role: Filter.text(),
-    userId: Filter.text(),
+    role: Filter.text,
+    userId: Filter.text,
   },
 });

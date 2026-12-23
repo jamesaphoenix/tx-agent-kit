@@ -1,4 +1,4 @@
-import { CreditLedgerListQuery } from "@tx-agent-kit/application/api";
+import { LedgerEntrySchema } from "@tx-agent-kit/application/api";
 import { Schema } from "effect";
 import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -22,8 +22,7 @@ import {
   SetSpendCapCommand,
 } from "./queries";
 
-const kinds = CreditLedgerListQuery.filters.kind.values;
-const KindFilter = Schema.Literals(["all", ...kinds]);
+const KindFilter = Schema.Literals(["all", ...LedgerEntrySchema.fields.kind.literals]);
 const SortField = Schema.Literals(["createdAt", "amount", "kind"]);
 
 const KIND_LABELS: Record<typeof KindFilter.Type, string> = {

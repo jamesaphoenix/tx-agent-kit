@@ -99,15 +99,8 @@ export function measureCodeLines(text, maxLines) {
 /**
  * Resolve the line budget and tier label for a repo-relative POSIX path.
  * @param {string} path
- * @param {{ maxLines?: number; tier?: string } | undefined} option
  */
-function resolveLimit(path, option) {
-  if (typeof option?.maxLines === "number" && option.maxLines > 0) {
-    return {
-      maxLines: option.maxLines,
-      tier: option.tier ?? "configured",
-    };
-  }
+function resolveLimit(path) {
   if (COMPOSITION_ROOT_PATTERNS.some((pattern) => pattern.test(path))) {
     return { maxLines: COMPOSITION_OR_TEST_LIMIT, tier: "composition root" };
   }
@@ -121,16 +114,7 @@ function resolveLimit(path, option) {
 const rule = {
   meta: {
     type: "suggestion",
-    schema: [
-      {
-        type: "object",
-        properties: {
-          maxLines: { type: "number" },
-          tier: { type: "string" },
-        },
-        additionalProperties: false,
-      },
-    ],
+    schema: [],
     docs: {
       description:
         "Enforce tiered maximum code-line budgets per file to prevent monolithic AI slop and enforce SOLID, DRY, KISS modularity.",
@@ -146,11 +130,7 @@ const rule = {
       return {};
     }
 
-    const option =
-      /** @type {{ maxLines?: number; tier?: string } | undefined} */ (
-        context.options?.[0]
-      );
-    const { maxLines, tier } = resolveLimit(path, option);
+    const { maxLines, tier } = resolveLimit(path);
 
     return {
       Program() {

@@ -74,9 +74,9 @@ describe("domain-templates", () => {
     expect(ext.api).toContain("title: FixtureNotesSchema.fields.title,");
     expect(ext.api).not.toMatch(/Schema\.(String|Int|Boolean)\b/);
     expect(ext.api).toContain("defineListQuery");
-    expect(ext.api).toContain("Filter.text()");
-    expect(ext.api).toContain("Filter.number()");
-    expect(ext.api).toContain("Filter.boolean()");
+    expect(ext.api).toContain("Filter.text,");
+    expect(ext.api).toContain("Filter.integer,");
+    expect(ext.api).toContain("Filter.boolean,");
     expect(ext.api).not.toContain("@tx-agent-kit/runtime");
     expect(ext.api).not.toContain("schema.internal");
 
@@ -85,9 +85,8 @@ describe("domain-templates", () => {
       '"@domains/fixture-notes/service/FixtureNotesService"',
     );
     expect(ext.service).toContain(
-      "runListQuery(db, fixture_notes, FixtureNotesListQuery, input, {",
+      "and(eq(fixture_notes.tenantId, tenantId), eq(fixture_notes.workspaceId, workspaceId))",
     );
-    expect(ext.service).toContain('from "@tx-agent-kit/query/drizzle"');
     expect(ext.service).not.toContain("Filter.");
     expect(ext.service).not.toContain("Parity");
 

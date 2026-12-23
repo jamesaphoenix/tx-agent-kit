@@ -1,11 +1,5 @@
-import {
-  Database,
-  attempt,
-  authDatabaseProvider,
-  listFailure,
-} from "@tx-agent-kit/runtime";
+import { Database, attempt, runListQuery } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { AuditLogListQuery, NotificationListQuery } from "./api";
@@ -45,13 +39,7 @@ export class Audit extends Context.Service<Audit>()("@domains/audit/service/Audi
       auditLogPage: (
         input: ListQueryInput<typeof AuditLogListQuery> = {},
       ) =>
-        runListQuery(db, auditLog, AuditLogListQuery, input, {
-          scopeKey: `tenant:${tenantId}`,
-          where: [eq(auditLog.tenantId, tenantId)],
-          dialect: authDatabaseProvider,
-        }).pipe(
-          Effect.mapError(listFailure),
-        ),
+        runListQuery(db, auditLog, AuditLogListQuery, input, eq(auditLog.tenantId, tenantId)),
       notify: (eventId: string, userId: string, title: string) =>
         attempt(() =>
           db
@@ -69,15 +57,12 @@ export class Audit extends Context.Service<Audit>()("@domains/audit/service/Audi
         userId: string,
         input: ListQueryInput<typeof NotificationListQuery> = {},
       ) =>
-        runListQuery(db, notifications, NotificationListQuery, input, {
-          scopeKey: `tenant:${tenantId}:user:${userId}`,
-          where: [
-            eq(notifications.tenantId, tenantId),
-            eq(notifications.userId, userId),
-          ],
-          dialect: authDatabaseProvider,
-        }).pipe(
-          Effect.mapError(listFailure),
+        runListQuery(
+          db,
+          notifications,
+          NotificationListQuery,
+          input,
+          and(eq(notifications.tenantId, tenantId), eq(notifications.userId, userId)),
         ),
     };
   }),

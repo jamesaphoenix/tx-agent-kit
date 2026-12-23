@@ -36,21 +36,19 @@ export const FeedbackCommentSchema = publicRecord(
 );
 
 export const FeedbackListQuery = defineListQuery({
-  name: "feedback.requests",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "title", "status", "id"],
   filters: {
     status: Filter.enum(feedbackRequests.status.enumValues),
-    title: Filter.text(),
-    userId: Filter.text(),
+    title: Filter.text,
+    userId: Filter.text,
   },
 });
 
 export const FeedbackCommentListQuery = defineListQuery({
-  name: "feedback.comments",
   defaultSort: { field: "createdAt", order: "asc" },
   sortable: ["createdAt", "id"],
-  filters: { userId: Filter.text() },
+  filters: { userId: Filter.text },
 });
 
 // ---------------------------------------------------------------------------

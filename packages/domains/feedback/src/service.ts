@@ -1,12 +1,11 @@
 import {
   ControlDatabase,
   attempt,
-  authDatabaseProvider,
-  listFailure,
   required,
+  runListQuery,
+  runListQueryFrom,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQuery, runListQueryFrom } from "@tx-agent-kit/query/drizzle";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
@@ -34,10 +33,9 @@ export class FeedbackService extends Context.Service<FeedbackService>()(
         listPage: (
           input: ListQueryInput<typeof FeedbackListQuery> = {},
         ) =>
-          runListQueryFrom(db, feedbackRequests, FeedbackListQuery, input, {
-            scopeKey: "public:feedback",
-            where: [],
-            dialect: authDatabaseProvider,
+          runListQueryFrom(db, FeedbackListQuery, input, {
+            columns: getTableColumns(feedbackRequests),
+            where: undefined,
             from: () =>
               db
                 .select({
@@ -48,9 +46,7 @@ export class FeedbackService extends Context.Service<FeedbackService>()(
                     ),
                 })
                 .from(feedbackRequests),
-          }).pipe(
-            Effect.mapError(listFailure),
-          ),
+          }),
         create: (userId: string, input: typeof CreateFeedback.Type) =>
           Effect.gen(function* () {
             const [row] = yield* attempt(() =>
@@ -140,13 +136,7 @@ export class FeedbackService extends Context.Service<FeedbackService>()(
               feedbackComments,
               FeedbackCommentListQuery,
               input,
-              {
-                scopeKey: `request:${id}`,
-                where: [eq(feedbackComments.requestId, id)],
-                dialect: authDatabaseProvider,
-              },
-            ).pipe(
-              Effect.mapError(listFailure),
+              eq(feedbackComments.requestId, id),
             );
           }),
       };

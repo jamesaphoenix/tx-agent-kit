@@ -19,6 +19,7 @@ const platformContract = resolve(
 );
 const domainService = resolve(root, "packages/domains/credits/src/service.ts");
 const domainRecords = resolve(root, "packages/domains/credits/src/records.ts");
+const listDefinitions = resolve(root, "packages/query/src/list.ts");
 
 new RuleTester({ cwd: root }).run("api-surface", rule, {
   valid: [
@@ -135,8 +136,13 @@ new RuleTester({ cwd: root }).run("api-surface", rule, {
       errors: [{ messageId: "serverModule" }],
     },
     {
-      filename: domainApi,
-      code: "import { compileListQuery } from '@tx-agent-kit/query/drizzle';",
+      filename: listDefinitions,
+      code: "import { runListQuery } from '@tx-agent-kit/runtime';",
+      errors: [{ messageId: "serverModule" }],
+    },
+    {
+      filename: listDefinitions,
+      code: "import { Buffer } from 'node:buffer';",
       errors: [{ messageId: "serverModule" }],
     },
     {

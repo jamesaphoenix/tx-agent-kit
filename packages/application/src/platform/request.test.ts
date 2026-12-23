@@ -26,19 +26,11 @@ describe("requestTarget", () => {
     expect(urlOf("POST", "/api/:id", input)).toBe("/api/ws");
   });
 
-  it("writes list filters and sorts the way the API reads them", () => {
-    const query = "/api/ws?filter.status.in=open&filter.status.in=done&sorts=title%3Aasc%2Cid%3Adesc";
+  it("writes list filters the way the API reads them", () => {
+    const query = "/api/ws?sortBy=title&filter.status.in=open&filter.status.in=done";
     // The CLI holds a list's input as the operation declares it, an MCP client as the query names it.
-    const cli = {
-      id: "ws",
-      sorts: [{ field: "title", order: "asc" }, { field: "id", order: "desc" }],
-      filters: { status: { in: ["open", "done"] } },
-    };
-    const mcp = {
-      id: "ws",
-      sorts: "title:asc,id:desc",
-      "filter.status.in": ["open", "done"],
-    };
+    const cli = { id: "ws", sortBy: "title", filters: { status: { in: ["open", "done"] } } };
+    const mcp = { id: "ws", sortBy: "title", "filter.status.in": ["open", "done"] };
     expect(urlOf("GET", "/api/:id", cli)).toBe(query);
     expect(urlOf("GET", "/api/:id", mcp)).toBe(query);
   });

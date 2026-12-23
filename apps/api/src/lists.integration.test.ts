@@ -56,15 +56,10 @@ it("reads a list input from the query string and names the parameter it does not
   const list = (query: string, init: RequestInit = { headers }) =>
     callApi(`http://localhost:3310/api/organizations/${tenantId}/features?${query}`, init);
 
-  const accepted = await list("filter.status.in=open&filter.status.in=done&sorts=status:asc,id:desc");
+  const accepted = await list("filter.status.in=open&filter.status.in=done&sortBy=status");
   expect(accepted.status).toBe(200);
-  expect(await accepted.json()).toEqual({
-    items: [],
-    nextCursor: null,
-    prevCursor: null,
-    hasMore: false,
-    limit: 25,
-  });
+  expect(await accepted.json()).toEqual({ items: [], nextCursor: null, prevCursor: null });
+  expect((await list("filter.status.in=open")).status).toBe(200);
 
   for (const [query, reason] of [
     ["limit=0", "limit"],
@@ -72,7 +67,7 @@ it("reads a list input from the query string and names the parameter it does not
     ["limit=1.5", "limit"],
     ["limit=many", "limit"],
     ["limit=", "limit"],
-    ["offset=-1", "offset"],
+    ["offset=10", "offset"],
     ["sortOrder=up", "sortOrder"],
     ["sortBy=password", "sortBy"],
     ["filter.status.eq=missing", "filter.status.eq"],
@@ -80,8 +75,6 @@ it("reads a list input from the query string and names the parameter it does not
     ["filter.password.eq=x", "filter.password.eq"],
     ["filter.constructor.eq=x", "filter.constructor.eq"],
     ["status=open", "status"],
-    ["sorts=title", "sorts"],
-    ["sorts=password:asc", "sorts"],
     ["cursor=invalid", "Cursor"],
   ]) {
     const response = await list(query);
@@ -111,12 +104,11 @@ it("returns the page a caller asked for from every list, by each field it sorts 
       .replace(":workspaceId", workspaceId)
       .replace(":id", id);
     for (const sortBy of input.fields.sortBy.schema.members[0].literals) {
-      const request = `${url}?limit=7&sortBy=${sortBy}`;
+      const request = `${url}?includeTotal=true&sortBy=${sortBy}`;
       const response = await callApi(`http://localhost:3310${request}`, { headers });
       expect(await response.json(), request).toMatchObject({
         items: expect.any(Array),
-        hasMore: expect.any(Boolean),
-        limit: 7,
+        total: expect.any(Number),
       });
     }
   }

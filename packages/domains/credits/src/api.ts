@@ -156,24 +156,22 @@ export const CommitCredits = Schema.Struct({
 });
 
 export const CreditLedgerListQuery = defineListQuery({
-  name: "credits.ledger",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "amount", "kind", "id"],
   filters: {
     kind: Filter.enum(creditLedger.kind.enumValues),
-    reference: Filter.text(),
-    amount: Filter.number(),
-    createdAt: Filter.number(),
+    reference: Filter.text,
+    amount: Filter.integer,
+    createdAt: Filter.integer,
   },
 });
 
 export const UsageRecordListQuery = defineListQuery({
-  name: "credits.usage",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "amount", "operation", "id"],
   filters: {
-    operation: Filter.text(),
-    amount: Filter.number(),
-    createdAt: Filter.number(),
+    operation: Filter.text,
+    amount: Filter.integer,
+    createdAt: Filter.integer,
   },
 });

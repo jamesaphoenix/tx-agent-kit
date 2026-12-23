@@ -1,4 +1,4 @@
-import { FeatureListQuery } from "@tx-agent-kit/application/api";
+import { FeatureSchema } from "@tx-agent-kit/application/api";
 import { Schema } from "effect";
 import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -28,9 +28,8 @@ import {
   VoteFeatureCommand,
 } from "./queries";
 
-const statuses = FeatureListQuery.filters.status.values;
-const FeatureStatus = Schema.Literals(statuses);
-const StatusFilter = Schema.Literals(["all", ...statuses]);
+const FeatureStatus = FeatureSchema.fields.status;
+const StatusFilter = Schema.Literals(["all", ...FeatureStatus.literals]);
 const SortField = Schema.Literals(["createdAt", "title", "status"]);
 
 const STATUS_LABELS: Record<typeof FeatureStatus.Type, string> = {

@@ -6,13 +6,11 @@ import {
   nativeResumeEventId,
   Database,
   attempt,
-  authDatabaseProvider,
   failure,
-  listFailure,
   required,
+  runListQuery,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
 import {
@@ -139,12 +137,12 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
         listPage: (
           input: ListQueryInput<typeof NativeJobListQuery> = {},
         ) =>
-          runListQuery(db, nativeJobs, NativeJobListQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(nativeJobs.tenantId, tenantId)],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError(listFailure),
+          runListQuery(
+            db,
+            nativeJobs,
+            NativeJobListQuery,
+            input,
+            eq(nativeJobs.tenantId, tenantId),
           ),
         request: (raw: typeof RequestNativeJob.Type) =>
           Effect.gen(function* () {

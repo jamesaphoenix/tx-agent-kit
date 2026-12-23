@@ -26,7 +26,6 @@ const decodePage = Schema.decodeUnknownSync(
     Schema.Struct({
       items: Schema.Array(Schema.Struct({ title: Schema.String })),
       nextCursor: Schema.NullOr(Schema.String),
-      limit: Schema.Int,
     }),
   ),
 );
@@ -165,7 +164,8 @@ it("returns a page from a list tool, and the next page for its cursor", async ()
           arguments: {
             tenantId,
             limit: 2,
-            sorts: "title:asc,id:asc",
+            sortBy: "title",
+            sortOrder: "asc",
             "filter.title.contains": "Tag",
             ...paging,
           },
@@ -179,11 +179,9 @@ it("returns a page from a list tool, and the next page for its cursor", async ()
   expect(first).toEqual({
     items: [{ title: "Tag 1" }, { title: "Tag 2" }],
     nextCursor: expect.any(String),
-    limit: 2,
   });
   expect(await readPage({ cursor: first.nextCursor })).toEqual({
     items: [{ title: "Tag 3" }],
     nextCursor: null,
-    limit: 2,
   });
 });

@@ -1,12 +1,5 @@
-import {
-  Database,
-  attempt,
-  authDatabaseProvider,
-  listFailure,
-  required,
-} from "@tx-agent-kit/runtime";
+import { Database, attempt, required, runListQuery } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { AutomationListQuery, AutomationRunListQuery } from "./api";
@@ -21,12 +14,12 @@ export class Automations extends Context.Service<Automations>()(
         listPage: (
           input: ListQueryInput<typeof AutomationListQuery> = {},
         ) =>
-          runListQuery(db, automations, AutomationListQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(automations.tenantId, tenantId)],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError(listFailure),
+          runListQuery(
+            db,
+            automations,
+            AutomationListQuery,
+            input,
+            eq(automations.tenantId, tenantId),
           ),
         create: (
           input: Pick<
@@ -70,15 +63,12 @@ export class Automations extends Context.Service<Automations>()(
           id: string,
           input: ListQueryInput<typeof AutomationRunListQuery> = {},
         ) =>
-          runListQuery(db, automationRuns, AutomationRunListQuery, input, {
-            scopeKey: `tenant:${tenantId}:automation:${id}`,
-            where: [
-              eq(automationRuns.tenantId, tenantId),
-              eq(automationRuns.automationId, id),
-            ],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError(listFailure),
+          runListQuery(
+            db,
+            automationRuns,
+            AutomationRunListQuery,
+            input,
+            and(eq(automationRuns.tenantId, tenantId), eq(automationRuns.automationId, id)),
           ),
       };
     }),

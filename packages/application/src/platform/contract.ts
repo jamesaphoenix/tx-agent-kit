@@ -1,6 +1,6 @@
 import {
   makePageSchema,
-  type FilterSpecRecord,
+  type ListFilters,
   type ListQueryDefinition,
 } from "@tx-agent-kit/query";
 import { AppHttpErrors, ValidationError } from "@tx-agent-kit/runtime/errors";
@@ -97,7 +97,7 @@ interface Definition<Id, Group, Path, Params, Output> extends RootDefinition<
   readonly params: Params;
 }
 
-interface RootListDefinition<Id, Group, Path, SortKey extends string, Filters extends FilterSpecRecord, Item>
+interface RootListDefinition<Id, Group, Path, SortKey extends string, Filters extends ListFilters, Item>
   extends Omit<RootDefinition<Id, Group, Path, Item>, "output"> {
   /** The domain's list query, which says what a caller may sort and filter by. */
   readonly query: ListQueryDefinition<SortKey, Filters>;
@@ -136,7 +136,7 @@ export const listContract = <
   const Path extends HttpRouter.PathInput,
   Params extends Schema.Struct.Fields,
   SortKey extends string,
-  Filters extends FilterSpecRecord,
+  Filters extends ListFilters,
   Item extends Schema.Top,
 >(
   definition: RootListDefinition<Id, Group, Path, SortKey, Filters, Item> & {
@@ -214,7 +214,7 @@ export const rootListContract = <
   const Group extends string,
   const Path extends HttpRouter.PathInput,
   SortKey extends string,
-  Filters extends FilterSpecRecord,
+  Filters extends ListFilters,
   Item extends Schema.Top,
 >(
   definition: RootListDefinition<Id, Group, Path, SortKey, Filters, Item>,

@@ -1,4 +1,3 @@
-import type { QueryError, QueryExecutionError } from "@tx-agent-kit/query";
 import { Effect, Schema } from "effect";
 import type {} from "effect/http-api";
 
@@ -43,15 +42,6 @@ const isDomainError = Schema.is(DomainError);
 
 export const failure = (code: DomainErrorCode, message: string): DomainError =>
   new DomainError({ code, message });
-
-/** A filter or cursor that makes no sense is the caller's mistake, a failed query is ours. */
-export const listFailure = (
-  error: QueryError | QueryExecutionError,
-): DomainError =>
-  failure(
-    error._tag === "QueryError" ? "invalid" : "unavailable",
-    error.message,
-  );
 
 // What the API answers: one class for each code above.
 

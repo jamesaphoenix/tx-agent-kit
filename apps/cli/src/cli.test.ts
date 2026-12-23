@@ -521,8 +521,6 @@ describe("tx-kit Effect 4 CLI", () => {
       items: [{ id: "feature_1" }],
       nextCursor: "eyJwYWdlIjoyfQ",
       prevCursor: null,
-      hasMore: true,
-      limit: 1,
     };
     const print = async (executeResult: JsonValue, ...args: string[]) => {
       const harness = makeTestHarness(repo, { executeResult });

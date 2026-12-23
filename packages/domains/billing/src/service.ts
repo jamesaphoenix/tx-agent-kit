@@ -4,8 +4,8 @@ import {
   failure,
   required,
   type EdgeEnv,
+  recordColumns,
 } from "@tx-agent-kit/runtime";
-import { recordColumns } from "@tx-agent-kit/query/drizzle";
 import { and, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {

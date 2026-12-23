@@ -12,21 +12,16 @@ const domainSubService = resolve(
   "packages/domains/email/src/campaigns.ts",
 );
 const domainTest = resolve(root, "packages/domains/notes/src/service.test.ts");
-const queryDrizzle = resolve(root, "packages/query/src/drizzle.ts");
 
 new RuleTester({ cwd: root }).run("enforce-drizzle-list-query", rule, {
   valid: [
     {
       filename: domainService,
-      code: "const page = runListQuery(db, notes, NotesListQuery, input, { scopeKey: 't1', where: [] });",
+      code: "const page = runListQuery(db, notes, NotesListQuery, input, eq(notes.tenantId, tenantId));",
     },
     {
       filename: domainService,
       code: "const rows = db.select().from(notes).where(eq(notes.tenantId, tenantId)).limit(100);",
-    },
-    {
-      filename: queryDrizzle,
-      code: "const rows = selectFrom.where(where).orderBy(...orderBy).limit(limit).offset(offset);",
     },
     {
       filename: domainTest,

@@ -85,7 +85,7 @@ describe("credits on the selected database", () => {
       await run(id, (s) => s.reserve(action, 3, "test"));
       await run(id, (s) => s.commit(action, 2));
     }
-    expect((await run(id, (s) => s.usagePage())).hasMore).toBe(true);
+    expect((await run(id, (s) => s.usagePage())).nextCursor).not.toBeNull();
     expect(await run(id, (s) => s.usedCredits())).toBe(60);
   });
   it("never reads or settles another tenant reservation on the same shard", async () => {

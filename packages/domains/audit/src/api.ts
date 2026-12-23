@@ -16,24 +16,22 @@ export const NotificationSchema = publicRecord(
 );
 
 export const AuditLogListQuery = defineListQuery({
-  name: "audit.logs",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "action", "id"],
   filters: {
-    actorId: Filter.text(),
-    action: Filter.text(),
-    resourceId: Filter.text(),
-    createdAt: Filter.number(),
+    actorId: Filter.text,
+    action: Filter.text,
+    resourceId: Filter.text,
+    createdAt: Filter.integer,
   },
 });
 
 export const NotificationListQuery = defineListQuery({
-  name: "audit.notifications",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "id"],
   filters: {
-    title: Filter.text(),
-    readAt: Filter.nullable(),
-    createdAt: Filter.number(),
+    title: Filter.text,
+    readAt: Filter.nullable,
+    createdAt: Filter.integer,
   },
 });

@@ -51,8 +51,6 @@ export function pageResponse(rows: ReadonlyArray<object>, params: URLSearchParam
     items: found.slice(start, end),
     nextCursor: end < found.length ? String(end) : null,
     prevCursor: start > 0 ? String(Math.max(0, start - limit)) : null,
-    hasMore: end < found.length,
-    limit,
     ...(params.get("includeTotal") === "true" ? { total: found.length } : {}),
   });
 }

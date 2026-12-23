@@ -50,13 +50,12 @@ export const RequestNativeJob = Schema.Struct({
 });
 
 export const NativeJobListQuery = defineListQuery({
-  name: "native-jobs.jobs",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "deadlineAt", "status", "credits", "id"],
   filters: {
     status: Filter.enum(nativeJobs.status.enumValues),
     target: Filter.enum(nativeJobs.target.enumValues),
     billingMode: Filter.enum(nativeJobs.billingMode.enumValues),
-    kind: Filter.text(),
+    kind: Filter.text,
   },
 });

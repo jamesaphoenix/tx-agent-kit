@@ -4,7 +4,6 @@ import {
   type DatabaseClient,
 } from "./providers/postgres/driver";
 import { Context, Effect, Layer, Result } from "effect";
-import { fromCause } from "./errors";
 
 export {
   DatabaseBinding,
@@ -25,16 +24,10 @@ export {
   failure,
   failureResponse,
   fromCause,
-  listFailure,
   required,
 } from "./errors";
-
-/** Wrap an asynchronous vendor API exactly where it enters the Effect program. */
-export const attempt = <A>(operation: () => A | PromiseLike<A>) =>
-  Effect.tryPromise({
-    try: () => Promise.resolve(operation()),
-    catch: fromCause,
-  }).pipe(Effect.withSpan("infrastructure.call"));
+export { attempt } from "./attempt";
+export { recordColumns, runListQuery, runListQueryFrom } from "./lists";
 
 export class ControlDatabase extends Context.Service<
   ControlDatabase,

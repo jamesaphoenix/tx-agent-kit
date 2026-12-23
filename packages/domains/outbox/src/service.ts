@@ -3,18 +3,14 @@ import {
   currentTrace,
   Database,
   attempt,
-  authDatabaseProvider,
   failure,
-  listFailure,
   required,
-} from "@tx-agent-kit/runtime";
-import type { ListQueryInput } from "@tx-agent-kit/query";
-import {
   recordColumns,
   runListQuery,
   runListQueryFrom,
-} from "@tx-agent-kit/query/drizzle";
-import { and, eq } from "drizzle-orm";
+} from "@tx-agent-kit/runtime";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { and, eq, getTableColumns } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
   DomainEventListQuery,
@@ -69,12 +65,12 @@ export class Outbox extends Context.Service<Outbox>()("@domains/outbox/service/O
             .limit(1),
         ),
       eventsPage: (input: ListQueryInput<typeof DomainEventListQuery> = {}) =>
-        runListQuery(db, domainEvents, DomainEventListQuery, input, {
-          scopeKey: `tenant:${tenantId}`,
-          where: [eq(domainEvents.tenantId, tenantId)],
-          dialect: authDatabaseProvider,
-        }).pipe(
-          Effect.mapError(listFailure),
+        runListQuery(
+          db,
+          domainEvents,
+          DomainEventListQuery,
+          input,
+          eq(domainEvents.tenantId, tenantId),
         ),
       recordEvent: (row: typeof domainEvents.$inferInsert) =>
         attempt(() =>
@@ -86,18 +82,15 @@ export class Outbox extends Context.Service<Outbox>()("@domains/outbox/service/O
       deliveriesPage: (
         input: ListQueryInput<typeof EventDeliveryListQuery> = {},
       ) =>
-        runListQueryFrom(db, eventDeliveries, EventDeliveryListQuery, input, {
-          scopeKey: `tenant:${tenantId}:consumer:temporal`,
-          where: [
+        runListQueryFrom(db, EventDeliveryListQuery, input, {
+          columns: getTableColumns(eventDeliveries),
+          where: and(
             eq(eventDeliveries.tenantId, tenantId),
             eq(eventDeliveries.consumer, "temporal"),
-          ],
-          dialect: authDatabaseProvider,
+          ),
           from: () =>
             db.select(publicDeliveryColumns).from(eventDeliveries),
-        }).pipe(
-          Effect.mapError(listFailure),
-        ),
+        }),
       replay: (eventId: string) =>
         Effect.gen(function* () {
           const [row] = yield* attempt(() =>

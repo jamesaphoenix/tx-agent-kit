@@ -28,10 +28,9 @@ export const DomainEventSchema = publicRecord(
 );
 
 export const DomainEventListQuery = defineListQuery({
-  name: "outbox.events",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "type", "id"],
-  filters: { type: Filter.text(), publishedAt: Filter.nullable() },
+  filters: { type: Filter.text, publishedAt: Filter.nullable },
 });
 
 export const EventDeliveryPublicSchema = publicRecord(
@@ -53,12 +52,11 @@ export const EventDeliveryPublicSchema = publicRecord(
 );
 
 export const EventDeliveryListQuery = defineListQuery({
-  name: "outbox.deliveries",
   defaultSort: { field: "nextAttemptAt", order: "asc" },
   sortable: ["nextAttemptAt", "attempts", "status", "id"],
   filters: {
     status: Filter.enum(eventDeliveries.status.enumValues),
-    consumer: Filter.text(),
-    eventId: Filter.text(),
+    consumer: Filter.text,
+    eventId: Filter.text,
   },
 });

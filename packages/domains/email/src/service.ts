@@ -1,14 +1,13 @@
 import {
   attempt,
-  authDatabaseProvider,
   Database,
   failure,
-  listFailure,
   type DomainError,
   type EdgeEnv,
+  recordColumns,
+  runListQuery,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { recordColumns, runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, eq } from "drizzle-orm";
 import { Console, Context, Effect, Layer } from "effect";
 import { EmailPreferencePublicSchema, EmailSendListQuery } from "./api";
@@ -48,13 +47,7 @@ export class Email extends Context.Service<Email>()("@domains/email/service/Emai
       previewsPage: (
         input: ListQueryInput<typeof EmailSendListQuery> = {},
       ) =>
-        runListQuery(db, emailSends, EmailSendListQuery, input, {
-          scopeKey: `tenant:${tenantId}`,
-          where: [eq(emailSends.tenantId, tenantId)],
-          dialect: authDatabaseProvider,
-        }).pipe(
-          Effect.mapError(listFailure),
-        ),
+        runListQuery(db, emailSends, EmailSendListQuery, input, eq(emailSends.tenantId, tenantId)),
       preferences: (recipient: string) =>
         attempt(() =>
           db

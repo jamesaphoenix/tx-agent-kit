@@ -1,4 +1,4 @@
-import { FeedbackListQuery } from "@tx-agent-kit/application/api";
+import { FeedbackSchema } from "@tx-agent-kit/application/api";
 import { Schema } from "effect";
 import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -33,7 +33,7 @@ import {
   VoteFeedbackCommand,
 } from "./queries";
 
-const FeedbackStatusSchema = Schema.Literals(FeedbackListQuery.filters.status.values);
+const FeedbackStatusSchema = FeedbackSchema.fields.status;
 const ROADMAP_STATUSES = ["planned", "in_progress", "done"] as const;
 
 const FEEDBACK_STATUS_LABELS: Record<typeof FeedbackStatusSchema.Type, string> = {

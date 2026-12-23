@@ -38,21 +38,19 @@ export const CreateAutomationInput = Schema.Struct({
 });
 
 export const AutomationListQuery = defineListQuery({
-  name: "automation.automations",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "nextRunAt", "name", "id"],
   filters: {
-    enabled: Filter.boolean(),
+    enabled: Filter.boolean,
     action: Filter.enum(automations.action.enumValues),
-    name: Filter.text(),
+    name: Filter.text,
   },
 });
 
 export const AutomationRunListQuery = defineListQuery({
-  name: "automation.runs",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "id"],
   filters: {
-    status: Filter.text(),
+    status: Filter.text,
   },
 });

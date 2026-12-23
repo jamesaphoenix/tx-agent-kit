@@ -62,38 +62,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -123,36 +91,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "name",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -179,6 +121,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -193,20 +155,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -236,6 +184,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -255,20 +223,6 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": true
@@ -280,16 +234,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -470,38 +414,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -530,35 +442,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -585,6 +472,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -604,20 +511,6 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": true
@@ -629,16 +522,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -1637,38 +1520,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -1698,36 +1549,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "status",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -1765,6 +1590,19 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "pending",
+                                    "sent",
+                                    "suppressed",
+                                    "failed",
+                                    "expired"
+                                  ]
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
                                 "type": "string",
                                 "enum": [
@@ -1805,6 +1643,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -1824,20 +1682,6 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": true
@@ -1849,16 +1693,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -2193,38 +2027,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -2255,37 +2057,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "amount",
-                      "kind",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -2323,6 +2098,19 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "grant",
+                                    "reserve",
+                                    "settle",
+                                    "release",
+                                    "refund"
+                                  ]
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
                                 "type": "string",
                                 "enum": [
@@ -2363,6 +2151,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -2377,20 +2185,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -2413,47 +2207,9 @@
                         "eq": {
                           "anyOf": [
                             {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "gt": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "gte": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lt": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lte": {
-                          "anyOf": [
-                            {
-                              "type": "number"
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             {
                               "type": "null"
@@ -2464,10 +2220,68 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
-                                "type": "number"
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
                               },
                               "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gte": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lte": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             {
                               "type": "null"
@@ -2490,47 +2304,9 @@
                         "eq": {
                           "anyOf": [
                             {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "gt": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "gte": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lt": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lte": {
-                          "anyOf": [
-                            {
-                              "type": "number"
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             {
                               "type": "null"
@@ -2541,10 +2317,68 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
-                                "type": "number"
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
                               },
                               "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gte": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lte": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             {
                               "type": "null"
@@ -2561,16 +2395,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -2917,38 +2741,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -2979,37 +2771,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "amount",
-                      "operation",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -3036,6 +2801,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -3050,20 +2835,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -3086,47 +2857,9 @@
                         "eq": {
                           "anyOf": [
                             {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "gt": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "gte": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lt": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lte": {
-                          "anyOf": [
-                            {
-                              "type": "number"
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             {
                               "type": "null"
@@ -3137,10 +2870,68 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
-                                "type": "number"
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
                               },
                               "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gte": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lte": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             {
                               "type": "null"
@@ -3163,47 +2954,9 @@
                         "eq": {
                           "anyOf": [
                             {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "gt": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "gte": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lt": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lte": {
-                          "anyOf": [
-                            {
-                              "type": "number"
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             {
                               "type": "null"
@@ -3214,10 +2967,68 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
-                                "type": "number"
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
                               },
                               "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gte": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lte": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             {
                               "type": "null"
@@ -3234,16 +3045,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -3524,38 +3325,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -3585,36 +3354,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "action",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -3641,6 +3384,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -3655,20 +3418,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -3698,6 +3447,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -3712,20 +3481,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -3755,6 +3510,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -3769,20 +3544,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -3805,47 +3566,9 @@
                         "eq": {
                           "anyOf": [
                             {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "gt": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "gte": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lt": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lte": {
-                          "anyOf": [
-                            {
-                              "type": "number"
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             {
                               "type": "null"
@@ -3856,10 +3579,68 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
-                                "type": "number"
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
                               },
                               "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gte": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lte": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             {
                               "type": "null"
@@ -3876,16 +3657,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -3951,38 +3722,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -4013,37 +3752,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "nextRunAt",
-                      "name",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -4100,6 +3812,19 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "notification"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
                                 "anyOf": [
                                   {
@@ -4140,6 +3865,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -4159,20 +3904,6 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": true
@@ -4184,16 +3915,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -4260,38 +3981,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -4322,37 +4011,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "name",
-                      "trigger",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -4379,6 +4041,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -4393,20 +4075,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -4436,6 +4104,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -4455,20 +4143,6 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": true
@@ -4480,16 +4154,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -4556,38 +4220,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -4618,37 +4250,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "title",
-                      "status",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -4685,6 +4290,18 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "planned",
+                                    "in_progress",
+                                    "done",
+                                    "open"
+                                  ]
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
                                 "type": "string",
                                 "enum": [
@@ -4724,6 +4341,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -4738,20 +4375,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -4781,6 +4404,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -4800,20 +4443,6 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": true
@@ -4825,16 +4454,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -4895,38 +4514,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -4957,37 +4544,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "title",
-                      "status",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -5025,6 +4585,19 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "open",
+                                    "planned",
+                                    "in_progress",
+                                    "done",
+                                    "declined"
+                                  ]
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
                                 "type": "string",
                                 "enum": [
@@ -5065,6 +4638,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -5079,20 +4672,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -5122,6 +4701,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -5141,20 +4740,6 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": true
@@ -5166,16 +4751,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -5236,38 +4811,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -5296,35 +4839,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -5351,6 +4869,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -5370,20 +4908,6 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": true
@@ -5395,16 +4919,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -5507,38 +5021,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -5568,36 +5050,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "type",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -5624,6 +5080,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -5638,20 +5114,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -5691,16 +5153,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -5766,38 +5218,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -5827,36 +5247,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "role",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -5883,6 +5277,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -5897,20 +5311,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -5940,6 +5340,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -5959,20 +5379,6 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": true
@@ -5984,16 +5390,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -6059,38 +5455,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -6122,38 +5486,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "deadlineAt",
-                      "status",
-                      "credits",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -6192,6 +5528,20 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "requested",
+                                    "ready",
+                                    "awaiting_approval",
+                                    "succeeded",
+                                    "failed",
+                                    "cancelled"
+                                  ]
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
                                 "type": "string",
                                 "enum": [
@@ -6241,6 +5591,16 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "rendering",
+                                    "agent-runtime"
+                                  ]
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
                                 "type": "string",
                                 "enum": [
@@ -6286,6 +5646,16 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "fixed",
+                                    "metered"
+                                  ]
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
                                 "type": "string",
                                 "enum": [
@@ -6323,6 +5693,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -6342,20 +5732,6 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": true
@@ -6367,16 +5743,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -6442,38 +5808,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -6502,35 +5836,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "createdAt",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -6557,6 +5866,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -6571,20 +5900,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -6630,47 +5945,9 @@
                         "eq": {
                           "anyOf": [
                             {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "gt": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "gte": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lt": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lte": {
-                          "anyOf": [
-                            {
-                              "type": "number"
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             {
                               "type": "null"
@@ -6681,10 +5958,68 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
-                                "type": "number"
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
                               },
                               "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gte": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lte": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             {
                               "type": "null"
@@ -6701,16 +6036,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -6771,38 +6096,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -6831,35 +6124,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "name",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -6886,6 +6154,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -6900,20 +6188,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -6943,6 +6217,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -6957,20 +6251,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -7000,6 +6280,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -7019,20 +6319,6 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": true
@@ -7044,16 +6330,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"
@@ -7239,38 +6515,6 @@
             }
           ]
         },
-        "afterId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "beforeId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "offset": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "sortBy": {
           "anyOf": [
             {
@@ -7301,37 +6545,10 @@
             }
           ]
         },
-        "sorts": {
+        "includeTotal": {
           "anyOf": [
             {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string",
-                    "enum": [
-                      "nextAttemptAt",
-                      "attempts",
-                      "status",
-                      "id"
-                    ]
-                  },
-                  "order": {
-                    "type": "string",
-                    "enum": [
-                      "asc",
-                      "desc"
-                    ]
-                  }
-                },
-                "required": [
-                  "field",
-                  "order"
-                ],
-                "additionalProperties": true
-              },
-              "maxItems": 4
+              "type": "boolean"
             },
             {
               "type": "null"
@@ -7367,6 +6584,17 @@
                           "anyOf": [
                             {
                               "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "pending",
+                                    "accepted",
+                                    "dead"
+                                  ]
+                                }
+                              ],
+                              "minItems": 1,
                               "items": {
                                 "type": "string",
                                 "enum": [
@@ -7405,6 +6633,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -7419,20 +6667,6 @@
                           "anyOf": [
                             {
                               "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
                             },
                             {
                               "type": "null"
@@ -7462,6 +6696,26 @@
                             }
                           ]
                         },
+                        "in": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "minItems": 1,
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contains": {
                           "anyOf": [
                             {
@@ -7481,20 +6735,6 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "in": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              },
-                              "maxItems": 100
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": true
@@ -7506,16 +6746,6 @@
                 }
               },
               "additionalProperties": true
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "includeTotal": {
-          "anyOf": [
-            {
-              "type": "boolean"
             },
             {
               "type": "null"

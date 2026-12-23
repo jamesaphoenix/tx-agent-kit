@@ -26,7 +26,6 @@ const SERVER_DRIVERS_AND_RUNTIMES = new Set([
   "@tx-agent-kit/runtime",
   "@tx-agent-kit/local-runtime",
   "@tx-agent-kit/testing",
-  "@tx-agent-kit/query/drizzle",
   "@tx-agent-kit/application",
 ]);
 
@@ -79,7 +78,7 @@ const rule = {
     schema: [],
     docs: {
       description:
-        "Keep domain and application /api surfaces browser-safe without internal schemas, services, or server runtimes, and make them say which table columns are public.",
+        "Keep list definitions and domain and application /api surfaces browser-safe without internal schemas, services, or server runtimes, and make them say which table columns are public.",
     },
     messages: {
       internalSchema:
@@ -97,7 +96,8 @@ const rule = {
       /^packages\/application\/src\/(?:features\/[^/]+|platform)\/contract\.ts$/.test(
         path,
       ) ||
-      /^packages\/domains\/[^/]+\/src\/api\.ts$/.test(path);
+      /^packages\/domains\/[^/]+\/src\/api\.ts$/.test(path) ||
+      /^packages\/query\/src\/[^/]+(?<!\.test)\.ts$/.test(path);
     const domainFile = /^packages\/domains\/[^/]+\/src\/(.+)$/.exec(path)?.[1];
     const apiMayImport =
       domainFile !== undefined &&

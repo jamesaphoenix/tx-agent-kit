@@ -58,18 +58,18 @@ export {
   type BillingPreferenceAdmin,
 } from "@domains/billing/api";
 export {
-  CreditLedgerListQuery,
+  LedgerEntrySchema,
   MeteredActionPublicSchema,
   type LedgerEntryRecord,
 } from "@domains/credits/api";
 export { EmailPreferencePublicSchema } from "@domains/email/api";
-export { FeatureListQuery } from "@domains/feature-board/api";
+export { FeatureSchema } from "@domains/feature-board/api";
 export {
   EmailFeedbackSessionResponseSchema,
   FeedbackHubSourceSchema,
-  FeedbackListQuery,
   FeedbackRatingSchema,
   FeedbackReportSchema,
+  FeedbackSchema,
   FeedbackSentimentSchema,
   FeedbackSinceWindowSchema,
   FeedbackTriageStatusSchema,

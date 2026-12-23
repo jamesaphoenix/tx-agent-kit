@@ -7,8 +7,8 @@ import {
   failure,
   required,
   type JsonObject,
+  recordColumns,
 } from "@tx-agent-kit/runtime";
-import { recordColumns } from "@tx-agent-kit/query/drizzle";
 import { MeteredActionPublicSchema } from "./api";
 import { Credits } from "./service";
 import { budgetRequests, jobBudgets, meteredActions } from "./schema";

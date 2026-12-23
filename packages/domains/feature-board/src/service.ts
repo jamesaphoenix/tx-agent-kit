@@ -1,14 +1,7 @@
 import { auditLog, auditRow } from "@domains/audit";
 import { eventRow, insertEventQuery } from "@domains/outbox";
-import {
-  Database,
-  attempt,
-  authDatabaseProvider,
-  listFailure,
-  required,
-} from "@tx-agent-kit/runtime";
+import { Database, attempt, required, runListQuery } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { FeatureListQuery, type CreateFeature } from "./api";
@@ -33,13 +26,7 @@ export class FeatureBoard extends Context.Service<FeatureBoard>()(
         listPage: (
           input: ListQueryInput<typeof FeatureListQuery> = {},
         ) =>
-          runListQuery(db, features, FeatureListQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(features.tenantId, tenantId)],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError(listFailure),
-          ),
+          runListQuery(db, features, FeatureListQuery, input, eq(features.tenantId, tenantId)),
         /** Every voter, without a limit, so nobody misses news about the feature. */
         voters: (featureId: string) =>
           attempt(() =>

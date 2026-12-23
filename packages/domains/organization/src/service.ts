@@ -2,12 +2,11 @@ import { user } from "@domains/auth";
 import {
   ControlDatabase,
   attempt,
-  authDatabaseProvider,
   failure,
-  listFailure,
+  runListQuery,
+  runListQueryFrom,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQuery, runListQueryFrom } from "@tx-agent-kit/query/drizzle";
 import { and, eq, getTableColumns, or, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
@@ -121,11 +120,9 @@ export class Organizations extends Context.Service<Organizations>()(
           userId: string,
           input: ListQueryInput<typeof OrganizationListQuery> = {},
         ) =>
-          runListQueryFrom(db, organization, OrganizationListQuery, input, {
-            scopeKey: `user:${userId}`,
-            where: [eq(member.userId, userId)],
-            columns: { role: member.role },
-            dialect: authDatabaseProvider,
+          runListQueryFrom(db, OrganizationListQuery, input, {
+            columns: { ...getTableColumns(organization), role: member.role },
+            where: eq(member.userId, userId),
             from: () =>
               db
                 .select({
@@ -138,44 +135,20 @@ export class Organizations extends Context.Service<Organizations>()(
                   organization,
                   eq(member.organizationId, organization.id),
                 ),
-            countFrom: () =>
-              db
-                .select({ count: sql<number>`count(*)`.mapWith(Number) })
-                .from(member)
-                .innerJoin(
-                  organization,
-                  eq(member.organizationId, organization.id),
-                ),
-          }).pipe(
-            Effect.mapError(listFailure),
-          ),
+          }),
         membersPage: (
           tenantId: string,
           input: ListQueryInput<typeof MemberListQuery> = {},
         ) =>
-          runListQueryFrom(db, member, MemberListQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(member.organizationId, tenantId)],
-            dialect: authDatabaseProvider,
+          runListQueryFrom(db, MemberListQuery, input, {
+            columns: getTableColumns(member),
+            where: eq(member.organizationId, tenantId),
             from: membersWithUsers,
-            countFrom: () =>
-              db
-                .select({ count: sql<number>`count(*)`.mapWith(Number) })
-                .from(member)
-                .innerJoin(user, eq(user.id, member.userId)),
-          }).pipe(
-            Effect.mapError(listFailure),
-          ),
+          }),
         allOrganizationsPage: (
           input: ListQueryInput<typeof AllOrganizationsListQuery> = {},
         ) =>
-          runListQuery(db, organization, AllOrganizationsListQuery, input, {
-            scopeKey: "all",
-            where: [],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError(listFailure),
-          ),
+          runListQuery(db, organization, AllOrganizationsListQuery, input, undefined),
         listMembers: (tenantId: string) =>
           attempt(() =>
             db.select().from(member).where(eq(member.organizationId, tenantId)),

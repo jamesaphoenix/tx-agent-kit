@@ -4,14 +4,12 @@ import {
   sqlGreatestFunction,
   Database,
   attempt,
-  authDatabaseProvider,
   failure,
-  listFailure,
   required,
   type DomainError,
+  runListQuery,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
-import { runListQuery } from "@tx-agent-kit/query/drizzle";
 import { and, eq, sum } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
@@ -463,22 +461,22 @@ export class Credits extends Context.Service<Credits>()(
         ledgerPage: (
           input: ListQueryInput<typeof CreditLedgerListQuery> = {},
         ) =>
-          runListQuery(db, creditLedger, CreditLedgerListQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(creditLedger.tenantId, tenantId)],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError(listFailure),
+          runListQuery(
+            db,
+            creditLedger,
+            CreditLedgerListQuery,
+            input,
+            eq(creditLedger.tenantId, tenantId),
           ),
         usagePage: (
           input: ListQueryInput<typeof UsageRecordListQuery> = {},
         ) =>
-          runListQuery(db, usageRecords, UsageRecordListQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(usageRecords.tenantId, tenantId)],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError(listFailure),
+          runListQuery(
+            db,
+            usageRecords,
+            UsageRecordListQuery,
+            input,
+            eq(usageRecords.tenantId, tenantId),
           ),
         /** All credits this organization ever used. */
         usedCredits: () =>

@@ -53,20 +53,6 @@
   "overrides": [
     {
       "files": [
-        "packages/query/src/drizzle.ts"
-      ],
-      "rules": {
-        "agent-kit/max-file-lines": [
-          "error",
-          {
-            "maxLines": 1200,
-            "tier": "legacy framework module"
-          }
-        ]
-      }
-    },
-    {
-      "files": [
         "**/*.test.ts",
         "**/*.mjs",
         "**/*.cjs",

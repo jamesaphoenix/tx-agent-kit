@@ -57,21 +57,19 @@ export const EmailDeliveryStatusSchema = Schema.Struct({
 });
 
 export const CampaignListQuery = defineListQuery({
-  name: "email.campaigns",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "name", "trigger", "id"],
   filters: {
-    name: Filter.text(),
-    trigger: Filter.text(),
+    name: Filter.text,
+    trigger: Filter.text,
   },
 });
 
 export const EmailSendListQuery = defineListQuery({
-  name: "email.sends",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "status", "id"],
   filters: {
     status: Filter.enum(emailSends.status.enumValues),
-    recipient: Filter.text(),
+    recipient: Filter.text,
   },
 });
