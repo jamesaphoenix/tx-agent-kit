@@ -140,7 +140,7 @@ describe("a list", () => {
     });
   });
 
-  it("refuses a cursor from another list, order or filter, and one that somebody changed", async () => {
+  it("refuses a cursor from another owner, list, order or filter, and one that somebody changed", async () => {
     const input = { limit: 5, sortBy: "score", filters: { pinned: { eq: true } } } as const;
     const cursor = (await list(input)).nextCursor ?? "";
     expect((await list({ ...input, cursor })).items).toHaveLength(5);
@@ -148,11 +148,12 @@ describe("a list", () => {
     const others = runListQueryFrom(db, NoteListQuery, { ...input, cursor }, {
       columns: { ...getTableColumns(notes), id: getTableColumns(other).id },
       from: () => db.select().from(notes),
-      where: undefined,
+      where: eq(notes.owner, "me"),
     });
     const text = Schema.StringFromBase64Url;
     const changed = Schema.decodeSync(text)(cursor).replace('"n', '"m');
     for (const attempt of [
+      list({ ...input, cursor }, "somebody else"),
       list({ ...input, cursor, sortBy: "id" }),
       list({ ...input, cursor, sortOrder: "asc" }),
       list({ ...input, cursor, filters: { pinned: { eq: false } } }),
@@ -168,20 +169,24 @@ describe("a list", () => {
     }
   });
 
-  it("leads back from a page whose rows are gone", async () => {
-    const mine = { limit: 1, sortBy: "id", sortOrder: "asc" } as const;
-    const row = { ...rows[0], owner: "forgetful" };
-    await db.insert(notes).values([{ ...row, id: "f1" }, { ...row, id: "f2" }, { ...row, id: "f3" }]);
-    const second = await list({ ...mine, cursor: (await list(mine, "forgetful")).nextCursor ?? "" }, "forgetful");
-    expect(second.items.map(({ id }) => id)).toEqual(["f2"]);
+  it.each(["id", "dueAt"] as const)("leads back from a page whose rows are gone, by %s", async (sortBy) => {
+    const owner = `forgetful ${sortBy}`;
+    const [a, b, c] = ["a", "b", "c"].map((letter) => `${sortBy} ${letter}`);
+    await db.insert(notes).values([a, b, c].map((id) => ({ ...rows[0], id, owner, dueAt: null })));
+    const read = (cursor: string | null) =>
+      list({ limit: 1, sortBy, sortOrder: "asc", cursor: cursor ?? undefined }, owner);
+    const second = await read((await read(null)).nextCursor);
+    expect(second.items).toMatchObject([{ id: b }]);
 
-    await db.delete(notes).where(eq(notes.id, "f3"));
-    const empty = await list({ ...mine, cursor: second.nextCursor ?? "" }, "forgetful");
-    expect(empty).toMatchObject({ items: [], nextCursor: null });
-    const back = await list({ ...mine, cursor: empty.prevCursor ?? "" }, "forgetful");
-    expect(back.items.map(({ id }) => id)).toEqual(["f1"]);
-    const again = await list({ ...mine, cursor: back.nextCursor ?? "" }, "forgetful");
-    expect(again.items.map(({ id }) => id)).toEqual(["f2"]);
+    await db.delete(notes).where(eq(notes.id, c));
+    const pastTheEnd = await read(second.nextCursor);
+    expect(pastTheEnd).toEqual({ items: [], nextCursor: null, prevCursor: expect.any(String) });
+    expect((await read(pastTheEnd.prevCursor)).items).toMatchObject([{ id: b }]);
+
+    await db.delete(notes).where(eq(notes.id, a));
+    const beforeTheStart = await read(second.prevCursor);
+    expect(beforeTheStart).toEqual({ items: [], nextCursor: expect.any(String), prevCursor: null });
+    expect((await read(beforeTheStart.nextCursor)).items).toMatchObject([{ id: b }]);
   });
 
   it("does not compile with a name that is no column, or without saying who may see what", () => {

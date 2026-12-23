@@ -57,7 +57,7 @@ To read a list, here 50 open rows by title:
 | MCP | The HTTP names as arguments: `{ "limit": 50, "sortBy": "title", "sortOrder": "asc", "filter.status.eq": "open" }` |
 
 - Send the same input with `cursor` set to `nextCursor` for the next page, or to `prevCursor` for the one before. Each is null when there is no such page.
-- A cursor belongs to one list, sort and set of filters. After changing any of them, start again without a cursor. Otherwise the API answers 400.
+- A cursor belongs to one list of one organization (or of one parent, such as the comments on a request), one sort and one set of filters. After changing any of them, start again without a cursor. Otherwise the API answers 400.
 - Rows without a value come last in both directions, and a text search ignores case.
 - Like in every other request, an unknown field is a 400. A misspelled filter never returns unfiltered rows.
 - One request takes at most 50 filter values, all its filters together.

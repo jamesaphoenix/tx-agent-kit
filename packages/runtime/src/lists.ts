@@ -56,17 +56,22 @@ const SortValue = Schema.Union([
   ),
 ]);
 
-/** A page starts after the row with this id and value, or ends before it when read backwards. */
+/**
+ * A page starts after the row with this id and value, or ends before it when read backwards. With
+ * `including`, the row itself is part of the page.
+ */
 const Place = Schema.Struct({
   value: SortValue,
   id: Schema.String,
   backward: Schema.Boolean,
+  including: Schema.Boolean,
 });
 
 const Cursor = Schema.StringFromBase64Url.pipe(
   Schema.decodeTo(
     Schema.fromJsonString(
-      // The seal tells whether a cursor belongs to this list, in this order, with these filters.
+      // The seal tells whether a cursor belongs to this list, of this organization or parent, in
+      // this order, with these filters.
       Schema.Struct({ ...Place.fields, seal: Schema.Int }),
     ),
   ),
@@ -172,8 +177,10 @@ export const runListQueryFrom = <
     const byName: Readonly<Record<string, AnyColumn>> = columns;
     const column = columns[sortBy];
 
+    // `where` names the organization or parent. As text and values it is the same in every request.
+    const scope = where?.toQuery({ escapeName: String, escapeParam: String, escapeString: String });
     const sealOf = (place: typeof Place.Type) =>
-      Hash.hash([getTableName(getColumnTable(columns.id)), sortBy, sortOrder, filters, place]);
+      Hash.hash([getTableName(getColumnTable(columns.id)), scope, sortBy, sortOrder, filters, place]);
     const start =
       input.cursor === undefined
         ? undefined
@@ -195,9 +202,9 @@ export const runListQueryFrom = <
       if (by.notNull) return direction;
       return backward ? sql`${direction} nulls first` : sql`${direction} nulls last`;
     };
-    const beyond = ({ value, id }: typeof Place.Type) => {
+    const beyond = ({ value, id, including }: typeof Place.Type) => {
       const [past, upTo] = falling ? [lt, lte] : [gt, gte];
-      const laterId = past(columns.id, id);
+      const laterId = (including ? upTo : past)(columns.id, id);
       if (value === null) {
         return backward ? or(isNotNull(column), laterId) : and(isNull(column), laterId);
       }
@@ -230,11 +237,12 @@ export const runListQueryFrom = <
     const items = rows.slice(0, limit);
     if (backward) items.reverse();
 
-    /** An empty page leads back to where it started. */
+    /** An empty page leads back to the row that it started from. */
     const cursorAt = (row: Row | undefined, towardsStart: boolean) => {
-      const at = row === undefined ? start : { value: row[sortBy], id: row.id };
+      const including = row === undefined;
+      const at = including ? start : { value: row[sortBy], id: row.id };
       if (at === undefined) return null;
-      const place = { value: at.value, id: at.id, backward: towardsStart };
+      const place = { value: at.value, id: at.id, backward: towardsStart, including };
       return Schema.encodeSync(Cursor)({ ...place, seal: sealOf(place) });
     };
     return {
