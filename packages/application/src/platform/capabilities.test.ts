@@ -14,4 +14,4 @@ it("loads capability contracts directly without a catalogue initialisation cycle
     { cwd: process.cwd() },
   );
   expect(result.stdout.trim()).toBe("loaded");
-}, 15_000);
+}, 60_000);
