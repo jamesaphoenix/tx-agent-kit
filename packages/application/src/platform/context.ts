@@ -15,6 +15,7 @@ import {
 import { Tenancy, type TenantPlacement } from "@domains/tenancy";
 import { Effect, Layer } from "effect";
 import type { Auth } from "./auth";
+import type { OperationContract } from "./contract";
 import { makeApplicationLayer } from "./layers";
 
 export { run } from "@tx-agent-kit/runtime";
@@ -106,7 +107,7 @@ export const inControl = <A, R>(
 export interface ApplicationContext {
   env: EdgeEnv;
   auth: Auth;
-  policyCatalog?: readonly import("./contract").OperationContract[];
+  policyCatalog: readonly OperationContract[];
   actor?: Actor;
 }
 

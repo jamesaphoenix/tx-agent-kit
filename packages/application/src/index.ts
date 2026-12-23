@@ -8,6 +8,7 @@ export { sweepAutomations } from "./workflows/automation-jobs";
 export { applyStripeEvent, sweepRecharge } from "./workflows/billing-events";
 export { Capability } from "./platform/capabilities";
 export { resolveTenant, run, type Actor } from "./platform/context";
+export type { Implementation } from "./platform/operation";
 export { sendPendingEmails, sweepCampaigns } from "./workflows/email-jobs";
 export { sweepUntilDone } from "./workflows/sweep-jobs";
 export {

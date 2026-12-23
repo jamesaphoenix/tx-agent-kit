@@ -388,9 +388,11 @@ describe("the process", () => {
     });
     signIn.end('{"email":"nobody@example.test","password":"wrong-password"}');
     expect((await response).statusCode).toBe(401);
+    const answered = performance.now();
     expect(await exitCode).toBe(0);
-    // A connection that stays open for another request would hold up the stop for longer than this.
-  }, 10_000);
+    // A connection that stays open for another request would hold up the stop for ten seconds.
+    expect(performance.now() - answered).toBeLessThan(5_000);
+  }, 60_000);
 
   it("ends with an error when its port is taken", async () => {
     const api = startApi(new URL(server.url).port);

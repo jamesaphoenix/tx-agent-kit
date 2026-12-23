@@ -12,7 +12,7 @@
     "agent-kit/effect-core": "error",
     "agent-kit/domain-schema": "error",
     "agent-kit/domain-layout": "error",
-    "agent-kit/validated-input": "error",
+    "agent-kit/no-unknown": "error",
     "agent-kit/financial-writes": "error",
     "agent-kit/observed-callback": "error",
     "agent-kit/operation-policy": "error",

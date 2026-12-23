@@ -58,7 +58,3 @@ export type OperationId = keyof OperationById;
 export type Operation = OperationById[OperationId];
 
 export const operations: readonly Operation[] = Object.values(operationsById);
-
-export type OperationResult<Id extends string> = Id extends OperationId
-  ? OperationById[Id]["output"]["Type"]
-  : Operation["output"]["Type"];

@@ -18,7 +18,7 @@ export const keysOperations = {
     contract.createApiKey,
     signedIn((c, i) =>
       Effect.gen(function* () {
-        const eligible = (c.policyCatalog ?? []).filter(
+        const eligible = c.policyCatalog.filter(
           (operation) => operation.path.includes(":tenantId") && !operation.protocol,
         );
         const grants = [...new Set(i.operations)];

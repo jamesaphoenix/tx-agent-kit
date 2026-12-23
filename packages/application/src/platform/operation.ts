@@ -1,32 +1,41 @@
 import { failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect, Schema } from "effect";
+import type { Selection } from "./authorization";
 import type { ApplicationContext } from "./context";
 import type { OperationContract } from "./contract";
+import type { RequestFields } from "./request";
 
-export interface DecodedScope {
-  readonly tenantId?: string;
-  readonly workspaceId?: string;
+/** An operation with its input: which organization and workspace it is about, and how to run it. */
+export interface Call<Output> {
+  readonly selection: Selection;
+  readonly run: (context: ApplicationContext) => Effect.Effect<Output, DomainError>;
 }
 
-const extractScope = (value: object): DecodedScope => {
-  const tenantId =
-    "tenantId" in value && typeof value.tenantId === "string" ? value.tenantId : undefined;
-  const workspaceId =
-    "workspaceId" in value && typeof value.workspaceId === "string" ? value.workspaceId : undefined;
-  return {
-    ...(tenantId !== undefined ? { tenantId } : {}),
-    ...(workspaceId !== undefined ? { workspaceId } : {}),
-  };
-};
+/** An operation with its server code. */
+export interface Implementation<Input, Output> extends OperationContract {
+  /** Takes input that the HTTP API has already decoded. */
+  readonly prepare: (input: Input) => Call<Output>;
+  /** Takes input as it was sent, and checks it. */
+  readonly decode: (fields: RequestFields) => Effect.Effect<Call<Output>, DomainError>;
+}
+
+const selectionOf = (input: object): Selection => ({
+  ...("tenantId" in input && typeof input.tenantId === "string"
+    ? { tenantId: input.tenantId }
+    : {}),
+  ...("workspaceId" in input && typeof input.workspaceId === "string"
+    ? { workspaceId: input.workspaceId }
+    : {}),
+});
 
 /**
- * Attach the server code to an operation declared in a feature's contract. The handler's input and
- * result are typed by the contract; input from outside and every result are also checked at runtime.
+ * Attach the server code to an operation declared in a feature's contract. The contract types the
+ * handler's input and result, and every result is also checked at runtime.
  */
 export const implement = <const Id extends string, Fields extends Schema.Struct.Fields, O, OE>(
   contract: OperationContract & {
     readonly id: Id;
-    readonly input: Schema.Struct<Fields>;
+    readonly input: Schema.Struct<Fields> & { readonly DecodingServices: never };
     readonly output: Schema.Codec<O, OE>;
   },
   handler: (
@@ -35,21 +44,19 @@ export const implement = <const Id extends string, Fields extends Schema.Struct.
   ) => Effect.Effect<NoInfer<O>, DomainError>,
 ) => {
   const { input, output } = contract;
+  const checkResult = Schema.decodeUnknownEffect(Schema.toType(output));
 
-  const runDecoded = (
-    context: ApplicationContext,
-    value: Schema.Struct<Fields>["Type"],
-  ): Effect.Effect<O, DomainError> =>
-    Effect.gen(function* () {
-      if (contract.access !== "public" && !context.actor)
-        return yield* failure("unauthorized", "Please sign in.");
-      const result = yield* handler(context, value);
-      return yield* Schema.decodeUnknownEffect(Schema.toType(output))(result).pipe(
-        Effect.mapError(() => failure("unavailable", "Operation returned an invalid result")),
-      );
-    });
-
-  const isInput = Schema.is(Schema.toType(input));
+  const prepare = (value: Schema.Struct<Fields>["Type"]): Call<O> => ({
+    selection: selectionOf(value),
+    run: (context) =>
+      handler(context, value).pipe(
+        Effect.flatMap((result) =>
+          checkResult(result).pipe(
+            Effect.mapError(() => failure("unavailable", "Operation returned an invalid result")),
+          ),
+        ),
+      ),
+  });
 
   return {
     id: contract.id,
@@ -64,38 +71,13 @@ export const implement = <const Id extends string, Fields extends Schema.Struct.
     ...(contract.surfaces !== undefined ? { surfaces: contract.surfaces } : {}),
     input,
     output,
-    runDecoded,
-    /**
-     * Run with input an outer typed boundary already decoded. Callers holding the operation union
-     * cannot name its input type, so the value is narrowed with the schema's guard, not cast.
-     */
-    runChecked: (context: ApplicationContext, value: object): Effect.Effect<O, DomainError> =>
-      isInput(value)
-        ? runDecoded(context, value)
-        : Effect.fail(failure("invalid", "Operation input does not match its schema")),
-    // unknown-input: raw user/API input is decoded once before invoking the typed handler.
-    execute: (context: ApplicationContext, raw: unknown) =>
-      Effect.gen(function* () {
-        if (contract.access !== "public" && !context.actor)
-          return yield* failure("unauthorized", "Please sign in.");
-        const value = yield* Schema.decodeUnknownEffect(input)(raw).pipe(
-          Effect.mapError((error) => failure("invalid", error.message)),
-        );
-        return yield* runDecoded(context, value);
-      }),
-    // unknown-input: raw transport input is decoded once before authorization and execution.
-    executeWith: (
-      raw: unknown,
-      run: (
-        scope: DecodedScope,
-        exec: (context: ApplicationContext) => Effect.Effect<O, DomainError>,
-      ) => Effect.Effect<O, DomainError>,
-    ) =>
-      Effect.gen(function* () {
-        const value = yield* Schema.decodeUnknownEffect(input)(raw).pipe(
-          Effect.mapError((error) => failure("invalid", error.message)),
-        );
-        return yield* run(extractScope(value), (context) => runDecoded(context, value));
-      }),
+    prepare,
+    decode: (fields: RequestFields): Effect.Effect<Call<O>, DomainError> =>
+      Schema.decodeUnknownEffect(input)(fields).pipe(
+        Effect.mapBoth({
+          onFailure: ({ message }) => failure("invalid", message),
+          onSuccess: prepare,
+        }),
+      ),
   };
 };

@@ -102,11 +102,11 @@ Worker Postgres activities receive the narrow `DatabaseEnv` capability, resolve 
 
 ## Concrete internal types
 
-`unknown` is restricted to reviewed incoming user/API declarations that decode data with an Effect Schema immediately. Do not assert types (`as T`, `!`, `any`) or check fields by hand: a schema, a narrowing check or a better declaration proves the type. Operation handlers, services, results, persisted JSON, activity contracts and test fixtures carry concrete types. Dynamic JSON uses `JsonValue` or `JsonObject`, which reject functions, undefined values and non-JSON objects at validation. Project handlers should refine those JSON inputs into their own job contracts.
+The type `unknown` is banned everywhere, and so are `any`, `!` and assertions such as `as T`. Data from outside is `Schema.Json` until an Effect Schema has decoded it. Do not check fields by hand: a schema, a narrowing check or a better declaration proves the type. Operation handlers, services, results, persisted JSON, activity contracts and test fixtures carry concrete types. Dynamic JSON uses `JsonValue` or `JsonObject`, which reject functions, undefined values and non-JSON objects at validation. Project handlers should refine those JSON inputs into their own job contracts.
 
-The operation catalog preserves each definition's input/output schema and derives the union of actual results for dynamic command lookup. Generic UI helpers retain their caller's result type instead of erasing it. Provider errors become typed `DomainError` failures with JSON-compatible causes. Native completion API requests decode status and result before calling services.
+The operation catalog keeps each operation's own input and output type, also when a caller only has an id. Generic UI helpers retain their caller's result type instead of erasing it. Provider errors become typed `DomainError` failures with JSON-compatible causes. Native completion API requests decode status and result before calling services.
 
-`agent-kit/validated-input` rejects explicit `unknown` declarations, arrays, aliases, returns, assertions and `Schema.Unknown` in all source and tests. Its reviewed decoder list, declaration position, explanatory comment and decoder check limit exceptions to raw input slots. This is an AST rule, not general data-flow analysis: decoder changes still require boundary tests. Vendor libraries keep their own generic schema/database constraints; the starter does not redefine those constraints as internal payload types.
+Libraries keep their own generic constraints; the starter does not repeat those as types for its own data.
 
 ## Strict TypeScript and Effect 4 editor/CI diagnostics
 

@@ -22,7 +22,7 @@ The root `.oxlintrc.json` loads `plugin.mjs`. Custom rules visit the AST already
 | `agent-kit/effect-core`                 | `error`                         | Typed failures rather than throws, no `new Promise(...)`, Effect orchestration rather than async functions, and Effect/runtime `run` only at platform boundaries       |
 | `agent-kit/domain-schema`               | `error`                         | Literal-named Drizzle tables declared only in their domain's `src/schema.ts` or `src/schema.internal.ts`                                                               |
 | `agent-kit/domain-layout`               | `error`                         | Flat domain layout under `packages/domains/<owner>/src/`; no speculative ports/adapters/repositories/application/use-cases/infrastructure/controllers/dtos folders     |
-| `agent-kit/validated-input`             | `error`                         | `unknown` only in registered user/API decoder input declarations verified by AST; bans internal `unknown`, `Schema.Unknown` and `Schema.Any`                           |
+| `agent-kit/no-unknown`                  | `error`                         | The type `unknown`, `Schema.Unknown` and `Schema.Any` are banned in all source and tests. Data from outside is `Schema.Json` until a schema has decoded it                  |
 | `agent-kit/financial-writes`            | `error`                         | Credits domain write ownership and immutability across all 7 financial/metering tables, including interpolated SQL template literals                                   |
 | `agent-kit/observed-callback`           | `error`                         | Preserve Effect trace context by never nesting Effect runners inside `observedCallback`                                                                                |
 | `agent-kit/operation-policy`            | `error`                         | Require explicit literal policy booleans and non-empty surface exclusion reasons on every operation; in a feature `contract.ts` the types require the policy                                                                  |
@@ -57,8 +57,6 @@ Use `pnpm exec tsx packages/tooling/lint/sync-factories.ts --fix` to automatical
 Domain directories are discovered at invocation time and memoized per repo root. Newly scaffolded domains receive the same rules and ownership checks without editing a domain-name allowlist. Root configuration and tooling are copied into newly scaffolded projects.
 
 The `legacy` lists in `.oxlintrc.json` name files that predate a rule. `legacy-lists.test.ts` lets them shrink but not grow, and fails when a listed file no longer needs its entry.
-
-Input decoder exceptions live in `rules/validated-input.mjs`. Each requires a direct raw-input parameter or local JSON variable, an immediate leading `unknown-input:` comment, and an AST-verified schema decode in its enclosing function. They never exempt a whole file or its outputs. Add positive and negative regressions when introducing a decoder.
 
 ## Protecting the rules
 

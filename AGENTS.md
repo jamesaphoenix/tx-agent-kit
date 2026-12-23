@@ -188,7 +188,7 @@ Lint enforces most of these. When a check fails, fix the code.
 
 - No type assertions, `!` or `any`, tests included. `as const` is fine. Decode with a schema, narrow with a check, or fix the declaration the value came from.
 - No quieter versions of the same thing: written type predicates, function overloads, `declare`, Effect's `cast` and `hole`, the `Function` type, method-style signatures, or a hidden `any` from a library.
-- `unknown` is only for incoming user or API input that a schema decodes straight away. Register a new decoder in `packages/tooling/lint/rules/validated-input.mjs` with a test. Use `JsonValue` or `JsonObject` for genuinely dynamic JSON.
+- The type `unknown` is banned, in tests too. Data from outside is `Schema.Json` until a schema has decoded it.
 - Never write a decoder by hand. Request bodies, files, provider responses and environment JSON go through an Effect Schema.
 
 **Effect**

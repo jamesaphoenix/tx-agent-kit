@@ -1,4 +1,4 @@
-import type { createApplication, Operation } from "@tx-agent-kit/application";
+import type { createApplication, Implementation } from "@tx-agent-kit/application";
 import { Principal } from "@tx-agent-kit/application/api";
 import { UnavailableError, toHttpError } from "@tx-agent-kit/runtime/errors";
 import { Context, Effect } from "effect";
@@ -15,17 +15,17 @@ export const requestApp = Effect.flatMap(RequestApp, (app) =>
       ),
 );
 
-export const runPublic = <Op extends Operation>(
-  operation: Op,
-  input: Op["input"]["Type"],
+export const runPublic = <Input, Output>(
+  operation: Implementation<Input, Output>,
+  input: NoInfer<Input>,
 ) =>
   Effect.flatMap(requestApp, (app) =>
     app.invoke(operation, input).pipe(Effect.mapError(toHttpError)),
   );
 
-export const runAuthed = <Op extends Operation>(
-  operation: Op,
-  input: Op["input"]["Type"],
+export const runAuthed = <Input, Output>(
+  operation: Implementation<Input, Output>,
+  input: NoInfer<Input>,
 ) =>
   Effect.flatMap(requestApp, (app) =>
     Effect.flatMap(Principal, (actor) =>
@@ -37,6 +37,6 @@ export const runAuthed = <Op extends Operation>(
 
 /** Handler for an operation whose input is entirely in the path. */
 export const fromPath =
-  <Op extends Operation>(operation: Op) =>
-  (request: { readonly params: Op["input"]["Type"] }) =>
+  <Input, Output>(operation: Implementation<Input, Output>) =>
+  (request: { readonly params: Input }) =>
     runAuthed(operation, request.params);

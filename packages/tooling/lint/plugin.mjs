@@ -15,10 +15,10 @@ import noPerRequestRouterBuild from "./rules/no-per-request-router-build.mjs";
 import noRawDbOutsideDomains from "./rules/no-raw-db-outside-domains.mjs";
 import noRawSql from "./rules/no-raw-sql.mjs";
 import noTypeEscapes from "./rules/no-type-escapes.mjs";
+import noUnknown from "./rules/no-unknown.mjs";
 import observedCallback from "./rules/observed-callback.mjs";
 import operationPolicy from "./rules/operation-policy.mjs";
 import schemaDecoders from "./rules/schema-decoders.mjs";
-import validatedInput from "./rules/validated-input.mjs";
 import workspaceEscape from "./rules/workspace-escape.mjs";
 
 export default {
@@ -40,10 +40,10 @@ export default {
     "no-raw-db-outside-domains": noRawDbOutsideDomains,
     "no-raw-sql": noRawSql,
     "no-type-escapes": noTypeEscapes,
+    "no-unknown": noUnknown,
     "observed-callback": observedCallback,
     "operation-policy": operationPolicy,
     "schema-decoders": schemaDecoders,
-    "validated-input": validatedInput,
     "workspace-escape": workspaceEscape,
   },
 };
