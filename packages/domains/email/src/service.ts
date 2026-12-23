@@ -56,18 +56,16 @@ export class Email extends Context.Service<Email>()("@domains/email/service/Emai
               ),
             ),
         ),
-      enqueue: (id: string, recipient: string, subject: string, body: string) =>
+      enqueue: (
+        email: Pick<
+          typeof emailSends.$inferSelect,
+          "id" | "recipient" | "subject" | "body" | "transactional"
+        >,
+      ) =>
         attempt(() =>
           db
             .insert(emailSends)
-            .values({
-              id,
-              tenantId,
-              recipient,
-              subject,
-              body,
-              createdAt: Date.now(),
-            })
+            .values({ ...email, tenantId, createdAt: Date.now() })
             .onConflictDoNothing(),
         ),
       setPreference: (recipient: string, subscribed: boolean) =>

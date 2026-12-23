@@ -15,7 +15,7 @@ export const EmailSendSchema = publicRecord(createSelectSchema(emailSends), {
     "createdAt",
     "sentAt",
   ],
-  private: [],
+  private: ["transactional"],
 });
 
 /** `token` stays private: anyone who has it can unsubscribe the recipient. */

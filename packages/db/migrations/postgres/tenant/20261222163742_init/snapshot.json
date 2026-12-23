@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "9ef9b454-ec77-44c8-b87d-aada73c26881",
+  "id": "b5391cb8-5254-4988-9561-0fa9c34eb120",
   "prevIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
@@ -2058,6 +2058,19 @@
       "generated": null,
       "identity": null,
       "name": "status",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "email_sends"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "transactional",
       "entityType": "columns",
       "schema": "public",
       "table": "email_sends"

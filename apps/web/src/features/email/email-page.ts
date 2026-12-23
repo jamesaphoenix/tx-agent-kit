@@ -132,7 +132,7 @@ export const EmailPage = Html.component({
         {
           title: "Email preferences",
           description:
-            "Manage product email subscriptions for recipients in this organization.",
+            "Manage product email subscriptions for recipients in this organization. Owners and administrators always get emails about billing.",
         },
         h.div.class("space-y-4").children(
           Field(h, { orientation: "horizontal" }).children(

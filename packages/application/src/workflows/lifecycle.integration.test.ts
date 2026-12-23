@@ -1,3 +1,4 @@
+import { emailPreferencesFactory } from "@domains/email/testing";
 import { domainEvents } from "@domains/outbox/schema";
 import { connect, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
@@ -8,7 +9,7 @@ import { assert, expect, it, vi } from "vitest";
 import { createApplication } from "../application";
 import { applyStripeEvent } from "./billing-events";
 import { sendPendingEmails, sweepCampaigns } from "./email-jobs";
-import { announceEvent } from "./event-jobs";
+import { announceEvent, notifyEventRecipient } from "./event-jobs";
 import { captureDomainEvent } from "./lifecycle-jobs";
 import { stripeEvent } from "../testing";
 
@@ -87,6 +88,22 @@ const ResendRequest = Schema.Struct({
   headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 });
 const decodeRequest = Schema.decodeSync(Schema.fromJsonString(ResendRequest));
+
+/** Settings that send email, and the emails that Resend was asked to send with them. */
+const resend = () => {
+  const requests: Array<typeof ResendRequest.Type> = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+    requests.push(decodeRequest(String(init?.body)));
+    return Promise.resolve(Response.json({ id: "email-fixture" }));
+  });
+  const live = {
+    ...env,
+    ENVIRONMENT: "staging" as const,
+    RESEND_API_KEY: "test-unused",
+    EMAIL_FROM: "sender@example.test",
+  };
+  return { live, requests };
+};
 
 const stripeSubscription = async (
   tenantId: string,
@@ -248,17 +265,7 @@ it("adds opt-out links to the outgoing message only, and honours them", async ()
   const { app, tenantId, email } = await fixture();
   await deliver(tenantId, "organization.created");
   await sweep();
-  const requests: Array<typeof ResendRequest.Type> = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
-    requests.push(decodeRequest(String(init?.body)));
-    return Promise.resolve(Response.json({ id: "email-fixture" }));
-  });
-  const live = {
-    ...env,
-    ENVIRONMENT: "staging" as const,
-    RESEND_API_KEY: "test-unused",
-    EMAIL_FROM: "sender@example.test",
-  };
+  const { live, requests } = resend();
   await run(sendPendingEmails(db, live));
   const request = requests.find((entry) => entry.to === email);
   const stored = await db
@@ -283,6 +290,33 @@ it("adds opt-out links to the outgoing message only, and honours them", async ()
   requests.length = 0;
   await run(sendPendingEmails(db, live));
   expect(requests.some((entry) => entry.to === email)).toBe(false);
+});
+
+it("still tells someone who unsubscribed about billing, with a link to it and none to opt out", async () => {
+  const { actor, tenantId, email } = await fixture();
+  await emailPreferencesFactory.insert(connect(db), {
+    tenantId,
+    recipient: email,
+    unsubscribedAt: Date.now(),
+  });
+  for (const type of ["billing.payment_failed", "feature.created"])
+    await run(
+      notifyEventRecipient(
+        env,
+        tenantId,
+        { id: `${type}:${tenantId}`, type },
+        { id: actor.userId, email },
+      ),
+    );
+  const { live, requests } = resend();
+  await run(sendPendingEmails(db, live, tenantId));
+
+  expect(requests).toEqual([
+    {
+      to: email,
+      text: `Your organization has an update: billing: payment failed.\n\n${new URL(`/billing?org=${tenantId}`, env.APP_URL).toString()}`,
+    },
+  ]);
 });
 
 it("forwards domain events to PostHog under the organization, attributed to its owner", async () => {

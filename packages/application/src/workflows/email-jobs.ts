@@ -62,11 +62,9 @@ const sendEmail = (
   email: PendingSend,
 ) =>
   Effect.gen(function* () {
-    const preference = yield* recipientPreference(
-      database,
-      email.tenantId,
-      email.recipient,
-    );
+    const preference = email.transactional
+      ? undefined
+      : yield* recipientPreference(database, email.tenantId, email.recipient);
     if (preference && preference.unsubscribedAt !== null) {
       yield* settleSend(database, email, { status: "suppressed" });
       return "suppressed" as const;

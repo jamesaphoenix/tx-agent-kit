@@ -43,6 +43,9 @@ export const supportedEvents: readonly string[] = [
   "lifecycle.churned",
 ];
 
+/** Billing news is for the people who can act on it, and none of them may miss it. */
+const isBillingNews = (type: string) => type.startsWith("billing.");
+
 export function eventRecipients(
   env: EdgeEnv,
   tenantId: string,
@@ -52,8 +55,7 @@ export function eventRecipients(
     const memberRows = yield* inControl(
       env,
       Organizations.use((s) =>
-        // Billing news is for the people who can act on it, and none of them may miss it.
-        event.type.startsWith("billing.")
+        isBillingNews(event.type)
           ? s.listAdministratorsWithUsers(tenantId)
           : s.listMembersWithUsers(tenantId),
       ),
@@ -104,16 +106,21 @@ export function notifyEventRecipient(
     tenantId,
     Effect.gen(function* () {
       const title = event.type.replaceAll(".", ": ").replaceAll("_", " ");
+      const news = `Your organization has an update: ${title}.`;
+      const billing = isBillingNews(event.type);
       const audit = yield* Audit;
       const email = yield* Email;
       yield* audit.notify(event.id, recipient.id, title);
       if (hasLifecycleEmail) return;
-      yield* email.enqueue(
-        `${event.id}:${recipient.id}`,
-        recipient.email,
-        title,
-        `Your organization has an update: ${title}.`,
-      );
+      yield* email.enqueue({
+        id: `${event.id}:${recipient.id}`,
+        recipient: recipient.email,
+        subject: title,
+        body: billing
+          ? `${news}\n\n${new URL(`/billing?org=${encodeURIComponent(tenantId)}`, env.APP_URL).toString()}`
+          : news,
+        transactional: billing,
+      });
     }),
     Layer.mergeAll(Audit.Live, Email.Live),
   );

@@ -1,4 +1,5 @@
 import {
+  boolean,
   index,
   integer,
   json,
@@ -20,6 +21,8 @@ export const emailSends = table(
     })
       .notNull()
       .default("pending"),
+    /** Goes out even if its recipient has unsubscribed. */
+    transactional: boolean("transactional").notNull().default(false),
     providerId: text("provider_id"),
     createdAt: integer("created_at").notNull(),
     sentAt: integer("sent_at"),

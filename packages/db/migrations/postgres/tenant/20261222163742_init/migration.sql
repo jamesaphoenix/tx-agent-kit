@@ -219,6 +219,7 @@ CREATE TABLE "email_sends" (
 	"subject" text NOT NULL,
 	"body" text NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
+	"transactional" boolean DEFAULT false NOT NULL,
 	"provider_id" text,
 	"created_at" bigint NOT NULL,
 	"sent_at" bigint

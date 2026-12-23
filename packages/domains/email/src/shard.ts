@@ -220,10 +220,7 @@ export const queueEnrollmentStep = (
               recipient: enrollments.recipient,
               subject: sql<string>`${email.subject}`.as("subject"),
               body: sql<string>`${email.body}`.as("body"),
-              status: sql<"pending">`'pending'`.as("status"),
-              providerId: sql<null>`NULL`.as("provider_id"),
               createdAt: sql<number>`${now}`.as("created_at"),
-              sentAt: sql<null>`NULL`.as("sent_at"),
             })
             .from(enrollments)
             .where(openAtStep(row)),
