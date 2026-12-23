@@ -51,8 +51,6 @@ concurrency:
 env:
   CI: "true"
   NODE_ENV: test
-  OTEL_EXPORT_ENABLED: "false"
-  LANGFUSE_ENABLED: "false"
   PNPM_STORE_DIR: ~/.cache/tx-agent-kit-ci/pnpm-store
 
 jobs:
@@ -321,10 +319,18 @@ jobs:
       - name: Configure store and install dependencies
         run: bash scripts/deploy/ci/setup-pnpm-store.sh
 
-      - name: Run Node Postgres integration tests
+      - name: Run integration tests
         env:
           TEST_POSTGRES_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
         run: pnpm test:integration
+
+      - name: Run worker tests against a local Temporal server
+        env:
+          TEST_POSTGRES_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+        run: pnpm test:worker
+
+      - name: Run hermetic tests of the worktree databases
+        run: pnpm test:hermetic
 
   quality-gate:
     name: Quality Gate
