@@ -1,3 +1,4 @@
+import type { WebSettings } from "@tx-agent-kit/application/api";
 import { project } from "@tx-agent-kit/config";
 import type { PostHog, PostHogConfig } from "posthog-js";
 import { withoutQuery } from "./address";
@@ -7,9 +8,7 @@ import {
   type AppRouteTag,
   type AppRouteValue,
 } from "./routes";
-import { firstText, readWebEnv } from "./web-env";
-
-export const DEFAULT_POSTHOG_HOST = "https://eu.i.posthog.com";
+import { webSettings } from "./web-settings";
 
 export type ProductEventProperties = Readonly<
   Record<string, string | number | boolean | null | undefined>
@@ -19,12 +18,6 @@ export interface AnalyticsUser {
   readonly userId: string;
   readonly email: string;
   readonly organizationId?: string | null;
-}
-
-export interface WebPostHogEnv {
-  readonly key?: string;
-  readonly host?: string;
-  readonly environment: string;
 }
 
 interface PostHogClient extends Pick<
@@ -64,22 +57,8 @@ const PAGE_PARAMETERS = Object.values(AppRoute.routes).flatMap((route) =>
   Object.keys(route.search),
 );
 
-let envOverride: WebPostHogEnv | null = null;
+let settingsOverride: WebSettings | null = null;
 let loaderOverride: PostHogLoader | null = null;
-
-function readWebPostHogEnv(): WebPostHogEnv {
-  if (envOverride !== null) {
-    return envOverride;
-  }
-  const env = readWebEnv();
-  const key = firstText(env.VITE_POSTHOG_KEY);
-  const host = firstText(env.VITE_POSTHOG_HOST);
-  return {
-    ...(key ? { key } : {}),
-    ...(host ? { host } : {}),
-    environment: firstText(env.VITE_ENVIRONMENT, env.MODE) ?? "development",
-  };
-}
 
 let client: PostHogClient | null = null;
 let loading: Promise<PostHogClient | null> | null = null;
@@ -120,13 +99,9 @@ function syncSessionRecording(instance: PostHogClient): void {
   replayAllowed = shouldRecord;
 }
 
-export function isProductAnalyticsConfigured(): boolean {
-  return typeof readWebPostHogEnv().key === "string";
-}
-
 async function loadClient(): Promise<PostHogClient | null> {
-  const env = readWebPostHogEnv();
-  if (!env.key || typeof window === "undefined") {
+  const settings = settingsOverride ?? (await webSettings);
+  if (!settings.posthog || typeof window === "undefined") {
     return null;
   }
 
@@ -139,8 +114,8 @@ async function loadClient(): Promise<PostHogClient | null> {
   replayEverEnabled = initialShouldRecord;
   replayPausedByUs = false;
 
-  posthog.init(env.key, {
-    api_host: env.host ?? DEFAULT_POSTHOG_HOST,
+  posthog.init(settings.posthog.key, {
+    api_host: settings.posthog.host,
     capture_pageview: false,
     capture_pageleave: true,
     disable_session_recording: !initialShouldRecord,
@@ -161,7 +136,7 @@ async function loadClient(): Promise<PostHogClient | null> {
     },
     loaded: (instance) => {
       instance.register({
-        environment: env.environment,
+        environment: settings.environment,
         app: `${project.slug}-web`,
       });
     },
@@ -226,9 +201,6 @@ function applyProductAnalyticsIdentity(instance: PostHogClient): void {
 }
 
 function withClient(operation: (instance: PostHogClient) => void): void {
-  if (!isProductAnalyticsConfigured()) {
-    return;
-  }
   const generation = identityGeneration;
   void (async () => {
     const instance = await initializeProductAnalytics();
@@ -299,11 +271,11 @@ export function getSessionReplayUrl(): string | null {
 }
 
 export function _setProductAnalyticsTestOverrides(options: {
-  readonly env?: WebPostHogEnv | null;
+  readonly settings?: WebSettings | null;
   readonly loader?: PostHogLoader | null;
 }): void {
-  if (options.env !== undefined) {
-    envOverride = options.env;
+  if (options.settings !== undefined) {
+    settingsOverride = options.settings;
   }
   if (options.loader !== undefined) {
     loaderOverride = options.loader;
@@ -321,6 +293,6 @@ export function _resetProductAnalyticsForTest(): void {
   replayAllowed = null;
   replayEverEnabled = false;
   replayPausedByUs = false;
-  envOverride = null;
+  settingsOverride = null;
   loaderOverride = null;
 }

@@ -11,10 +11,12 @@ import { EdgeClientLive } from "@/lib/edge-client";
 import { initializeWebSentry } from "@/lib/sentry";
 import { AppServicesLayer } from "@/app/layers";
 import { AppRoute } from "@/lib/routes";
+import { loadWebSettings } from "@/lib/web-settings";
 
 const rootElement = document.getElementById("root");
 
 if (rootElement) {
+  void loadWebSettings();
   void initializeWebSentry();
   const ServicesLive = AppServicesLayer.pipe(
     Layer.provide(EdgeClientLive),

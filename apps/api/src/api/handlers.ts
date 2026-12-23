@@ -23,6 +23,7 @@ import { invitesHandlers, membersHandlers, organizationsHandlers, permissionsHan
 import { jobsHandlers } from "./outbox";
 import { RequestValidationLive } from "./request-validation";
 import { RequestApp } from "./run-operation";
+import { webSettingsHandlers } from "./web-settings";
 // scaffold:api-handler-imports
 
 const SyncScheduler = Layer.succeed(
@@ -56,6 +57,7 @@ const AllHandlers = Layer.mergeAll(
   emailPublicHandlers,
   keysHandlers,
   modulesPublicHandlers,
+  webSettingsHandlers,
   adminHandlers,
   campaignsHandlers,
   automationsHandlers,

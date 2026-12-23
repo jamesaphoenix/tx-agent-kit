@@ -42,6 +42,7 @@ import {
   workspaceGroup,
 } from "./features/organization/contract";
 import { jobsContracts, jobsGroup } from "./features/outbox/contract";
+import { webSettingsContracts, webSettingsGroup } from "./features/web-settings/contract";
 // scaffold:api-imports
 import {
   refuseUnknownFields,
@@ -93,6 +94,7 @@ export { readEveryPage } from "@tx-agent-kit/query";
 export { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 // scaffold:api-exports
 export { CapabilitySchema, type CapabilityRecord } from "./features/auth/contract";
+export type { WebSettings } from "./features/web-settings/contract";
 export { MemberWithProfileSchema } from "./features/organization/contract";
 export {
   ApiId,
@@ -135,6 +137,7 @@ export const EdgeApi = HttpApi.make("edge-api")
     emailPublicGroup,
     keysGroup,
     modulesPublicGroup,
+    webSettingsGroup,
     adminGroup,
     campaignsGroup,
     automationsGroup,
@@ -164,6 +167,7 @@ const contracts: readonly OperationContract[] = [
   ...emailPublicContracts,
   ...keysContracts,
   ...modulesPublicContracts,
+  ...webSettingsContracts,
   ...adminContracts,
   ...campaignsContracts,
   ...automationsContracts,

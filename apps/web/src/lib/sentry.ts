@@ -1,13 +1,8 @@
 import type * as Sentry from "@sentry/browser";
+import type { WebSettings } from "@tx-agent-kit/application/api";
 import { project } from "@tx-agent-kit/config";
 import { withoutQuery } from "./address";
-import { firstText, readWebEnv } from "./web-env";
-
-export interface WebSentryEnv {
-  readonly dsn?: string;
-  readonly environment: string;
-  readonly spotlight: boolean;
-}
+import { webSettings } from "./web-settings";
 
 interface SentryClient extends Pick<
   typeof Sentry,
@@ -18,57 +13,36 @@ interface SentryClient extends Pick<
 
 type SentryLoader = () => Promise<SentryClient>;
 
-let envOverride: WebSentryEnv | null = null;
+let settingsOverride: WebSettings | null = null;
 let loaderOverride: SentryLoader | null = null;
 let sentryClient: SentryClient | null = null;
 let loading: Promise<SentryClient | null> | null = null;
 let desiredUserId: string | null = null;
 
-function readWebSentryEnv(): WebSentryEnv {
-  if (envOverride !== null) {
-    return envOverride;
-  }
-  const env = readWebEnv();
-  const dsn = firstText(env.VITE_SENTRY_DSN);
-  return {
-    ...(dsn ? { dsn } : {}),
-    environment:
-      firstText(
-        env.VITE_SENTRY_ENVIRONMENT,
-        env.VITE_ENVIRONMENT,
-        env.MODE,
-      ) ?? "development",
-    spotlight: env.VITE_SENTRY_SPOTLIGHT?.trim().toLowerCase() === "true",
-  };
-}
-
-export function isWebSentryConfigured(): boolean {
-  const env = readWebSentryEnv();
-  return typeof env.dsn === "string" || env.spotlight;
-}
-
 export function initializeWebSentry(): Promise<boolean> {
   if (sentryClient) {
     return Promise.resolve(true);
   }
-  if (!isWebSentryConfigured() || typeof window === "undefined") {
+  if (typeof window === "undefined") {
     return Promise.resolve(false);
   }
   if (loading) {
     return loading.then((loaded) => loaded !== null);
   }
 
-  const env = readWebSentryEnv();
   loading = (async () => {
     try {
+      const settings = settingsOverride ?? (await webSettings);
+      if (!settings.sentryDsn && !settings.spotlight) return null;
       const mod: SentryClient = loaderOverride
         ? await loaderOverride()
         : await import("@sentry/browser");
       mod.init({
-        ...(env.dsn ? { dsn: env.dsn } : {}),
-        environment: env.environment,
+        ...(settings.sentryDsn ? { dsn: settings.sentryDsn } : {}),
+        environment: settings.environment,
+        ...(settings.release ? { release: settings.release } : {}),
         tracesSampleRate: 0.1,
-        ...(env.spotlight ? { spotlight: true } : {}),
+        ...(settings.spotlight ? { spotlight: true } : {}),
         dataCollection: {
           userInfo: false,
           cookies: false,
@@ -127,9 +101,6 @@ export function captureWebException(
   error: Error,
   tags?: Readonly<Record<string, string>>,
 ): void {
-  if (!isWebSentryConfigured()) {
-    return;
-  }
   void initializeWebSentry().then((ready) => {
     if (!ready || !sentryClient) {
       return;
@@ -143,11 +114,11 @@ export function captureWebException(
 }
 
 export function _setWebSentryTestOverrides(options: {
-  readonly env?: WebSentryEnv | null;
+  readonly settings?: WebSettings | null;
   readonly loader?: SentryLoader | null;
 }): void {
-  if (options.env !== undefined) {
-    envOverride = options.env;
+  if (options.settings !== undefined) {
+    settingsOverride = options.settings;
   }
   if (options.loader !== undefined) {
     loaderOverride = options.loader;
@@ -158,6 +129,6 @@ export function _resetWebSentryForTest(): void {
   sentryClient = null;
   loading = null;
   desiredUserId = null;
-  envOverride = null;
+  settingsOverride = null;
   loaderOverride = null;
 }

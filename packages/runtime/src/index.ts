@@ -126,7 +126,7 @@ export type { TelemetryConfig, TraceCarrier } from "./telemetry";
 export { observedCallback } from "./telemetry-boundary";
 export { reportTelemetryExport } from "./telemetry-diagnostics";
 
-export { captureServerEvent } from "./product-analytics";
+export { captureServerEvent, resolvePostHogHost } from "./product-analytics";
 
 export { captureServerException } from "./sentry";
 export type { SentryConfig } from "./sentry";

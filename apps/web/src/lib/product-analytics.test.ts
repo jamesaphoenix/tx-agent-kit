@@ -2,13 +2,11 @@
 import type { PostHogConfig } from "posthog-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  DEFAULT_POSTHOG_HOST,
   _resetProductAnalyticsForTest,
   _setProductAnalyticsTestOverrides,
   captureProductEvent,
   captureProductPageview,
   getSessionReplayUrl,
-  isProductAnalyticsConfigured,
   syncProductAnalyticsIdentity,
 } from "./product-analytics";
 import { AppRoute } from "./routes";
@@ -57,6 +55,12 @@ function createFakePostHog() {
   };
 }
 
+const settings = {
+  environment: "test",
+  spotlight: false,
+  posthog: { key: "phc_test", host: "https://eu.i.posthog.com" },
+};
+
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe("web product analytics (PostHog + SDK-level replay gating)", () => {
@@ -70,14 +74,13 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("is a no-op when VITE_POSTHOG_KEY is unset", async () => {
+  it("sends nothing without a PostHog key", async () => {
     const fake = createFakePostHog();
     _setProductAnalyticsTestOverrides({
-      env: { environment: "test" },
+      settings: { environment: "test", spotlight: false },
       loader: async () => fake.mock,
     });
 
-    expect(isProductAnalyticsConfigured()).toBe(false);
     captureProductPageview(AppRoute.Pricing());
     captureProductEvent("anything");
     syncProductAnalyticsIdentity({ userId: "u-1", email: "a@example.test" });
@@ -103,7 +106,7 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
   ])("does not record a visitor on the public page $_tag", async (route) => {
     const fake = createFakePostHog();
     _setProductAnalyticsTestOverrides({
-      env: { key: "phc_test", environment: "test" },
+      settings,
       loader: async () => fake.mock,
     });
 
@@ -111,7 +114,7 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
     await flush();
 
     expect(fake.initCalls).toHaveLength(1);
-    expect(fake.initCalls[0]?.options.api_host).toBe(DEFAULT_POSTHOG_HOST);
+    expect(fake.initCalls[0]?.options.api_host).toBe(settings.posthog.host);
     expect(fake.initCalls[0]?.options.capture_pageview).toBe(false);
     expect(fake.initCalls[0]?.options.disable_session_recording).toBe(true);
     expect(fake.initCalls[0]?.options.session_recording?.maskAllInputs).toBe(true);
@@ -135,7 +138,7 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
   ])("records the funnel or app page $_tag from the start", async (route) => {
     const fake = createFakePostHog();
     _setProductAnalyticsTestOverrides({
-      env: { key: "phc_test", environment: "test" },
+      settings,
       loader: async () => fake.mock,
     });
 
@@ -149,7 +152,7 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
   it("sends one pageview per page, without what the page keeps in its address", async () => {
     const fake = createFakePostHog();
     _setProductAnalyticsTestOverrides({
-      env: { key: "phc_test", environment: "test" },
+      settings,
       loader: async () => fake.mock,
     });
 
@@ -187,7 +190,7 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
         opt_out_useragent_filter: true,
       });
     _setProductAnalyticsTestOverrides({
-      env: { key: "phc_test", environment: "test" },
+      settings,
       loader: async () => posthog,
     });
 
@@ -206,7 +209,7 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
   it("starts recording when navigating from public website traffic into a funnel page, and stops on return", async () => {
     const fake = createFakePostHog();
     _setProductAnalyticsTestOverrides({
-      env: { key: "phc_test", environment: "test" },
+      settings,
       loader: async () => fake.mock,
     });
 
@@ -236,7 +239,7 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
   it("enables recording on public pages once a user signs in, and stops on sign-out", async () => {
     const fake = createFakePostHog();
     _setProductAnalyticsTestOverrides({
-      env: { key: "phc_test", environment: "test" },
+      settings,
       loader: async () => fake.mock,
     });
 

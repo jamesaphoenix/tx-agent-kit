@@ -52,6 +52,8 @@ export const SettingsSchema = Schema.Struct({
   POSTHOG_API_KEY: optional,
   POSTHOG_HOST: optional,
   SENTRY_DSN: optional,
+  /** Where the web app reports to. Everybody can read it. */
+  WEB_SENTRY_DSN: optional,
   SENTRY_SPOTLIGHT: optional,
 
   OTEL_EXPORTER_OTLP_ENDPOINT: optional,

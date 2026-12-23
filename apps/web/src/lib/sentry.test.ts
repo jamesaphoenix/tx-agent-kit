@@ -6,7 +6,6 @@ import {
   _setWebSentryTestOverrides,
   captureWebException,
   initializeWebSentry,
-  isWebSentryConfigured,
   syncWebSentryUser,
 } from "./sentry";
 
@@ -22,10 +21,10 @@ describe("web Sentry integration", () => {
     vi.unstubAllGlobals();
   });
 
-  it("stays inactive when neither VITE_SENTRY_DSN nor VITE_SENTRY_SPOTLIGHT is set", async () => {
+  it("sends nothing without a DSN or Spotlight", async () => {
     const init = vi.fn();
     _setWebSentryTestOverrides({
-      env: { environment: "test", spotlight: false },
+      settings: { environment: "test", spotlight: false },
       loader: async () => ({
         init,
         setTag: vi.fn(),
@@ -34,7 +33,6 @@ describe("web Sentry integration", () => {
       }),
     });
 
-    expect(isWebSentryConfigured()).toBe(false);
     expect(await initializeWebSentry()).toBe(false);
     captureWebException(new Error("ignored"));
     await flush();
@@ -46,9 +44,10 @@ describe("web Sentry integration", () => {
     const setUser = vi.fn();
     const captureException = vi.fn(() => "evt-1");
     _setWebSentryTestOverrides({
-      env: {
-        dsn: "https://pub@o1.ingest.de.sentry.io/123",
+      settings: {
+        sentryDsn: "https://pub@o1.ingest.de.sentry.io/123",
         environment: "staging",
+        release: "abc1234",
         spotlight: false,
       },
       loader: async () => ({ init, setTag: vi.fn(), setUser, captureException }),
@@ -57,7 +56,11 @@ describe("web Sentry integration", () => {
     syncWebSentryUser("user-42");
     expect(await initializeWebSentry()).toBe(true);
     expect(init).toHaveBeenCalledTimes(1);
-    expect(init.mock.calls[0]?.[0].dsn).toBe("https://pub@o1.ingest.de.sentry.io/123");
+    expect(init.mock.calls[0]?.[0]).toMatchObject({
+      dsn: "https://pub@o1.ingest.de.sentry.io/123",
+      environment: "staging",
+      release: "abc1234",
+    });
     expect(setUser).toHaveBeenCalledWith({ id: "user-42" });
 
     const boom = new Error("render failed");
@@ -77,9 +80,10 @@ describe("web Sentry integration", () => {
     const Sentry = await import("@sentry/browser");
     const sent: string[] = [];
     _setWebSentryTestOverrides({
-      env: {
-        dsn: "https://pub@o1.ingest.de.sentry.io/123",
+      settings: {
+        sentryDsn: "https://pub@o1.ingest.de.sentry.io/123",
         environment: "staging",
+        release: "abc1234",
         spotlight: false,
       },
       loader: async () => ({

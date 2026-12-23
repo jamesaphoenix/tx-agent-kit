@@ -21,6 +21,7 @@ import {
   workspaceOperations,
 } from "./features/organization/operations";
 import { jobsOperations } from "./features/outbox/operations";
+import { webSettingsOperations } from "./features/web-settings/operations";
 // scaffold:imports
 
 /** Checks at compile time that every operation sits under its own id. */
@@ -47,6 +48,7 @@ export const operationsById = keyedById({
   ...emailPublicOperations,
   ...keysOperations,
   ...modulesPublicOperations,
+  ...webSettingsOperations,
   ...adminOperations,
   ...campaignsOperations,
   ...automationsOperations,
