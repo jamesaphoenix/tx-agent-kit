@@ -1,11 +1,16 @@
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { assert, expect, it, vi } from "vitest";
+import { assert, beforeEach, expect, it, vi } from "vitest";
 import { createApplication } from "./application";
 import { addMembers } from "./testing";
 import { sweepAutomations } from "./workflows/automation-jobs";
 import { sendPendingEmails, sweepCampaigns } from "./workflows/email-jobs";
 import { enrollEventCampaigns } from "./workflows/event-jobs";
+import { sweepUntilDone } from "./workflows/sweep-jobs";
+
+// Other test files leave due work in this database, and one sweep only takes the oldest 50.
+beforeEach(() => run(sweepUntilDone(env.SHARD_0, env)));
+
 const fixture = async () => {
   // The space is on purpose: every reader of this setting has to accept it.
   const enabled = { ...env, ENABLED_MODULES: "campaigns, automations" },
