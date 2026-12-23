@@ -3,6 +3,7 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { operationsById, type RequestFields } from "@tx-agent-kit/application";
 import {
   LocalRuntimeLive,
   LocalSeed,
@@ -10,8 +11,9 @@ import {
   withFileLock,
   type LocalPersonaContext,
 } from "@tx-agent-kit/local-runtime";
-import { Effect } from "effect";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { Effect, Layer } from "effect";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CliExecution } from "../execution";
 import { withLocal } from "./session";
 
 const login: LocalPersonaContext = {
@@ -63,17 +65,22 @@ const runDevStack = async (worktreeId?: string) => {
     }),
   );
 };
-const listWorkspaces = () =>
+const commands = CliExecution.Live.pipe(Layer.provideMerge(LocalRuntimeLive));
+/** Runs part of a command beside `pnpm dev`, which renews this lock for as long as it runs. */
+const besideDev = <A, E>(
+  command: Effect.Effect<A, E, Layer.Success<typeof commands>>,
+) =>
   Effect.runPromise(
-    // `pnpm dev` renews this lock for as long as it runs.
     withFileLock(join(root, "state/dev"), { staleMs: 2_000 }).pipe(
-      Effect.andThen(
-        withLocal(root, "owner", ({ execute, login: { tenantId } }) =>
-          execute("listWorkspaces", { tenantId }),
-        ),
-      ),
+      Effect.andThen(command),
       Effect.scoped,
-      Effect.provide(LocalRuntimeLive),
+      Effect.provide(commands),
+    ),
+  );
+const listWorkspaces = () =>
+  besideDev(
+    withLocal(root, "owner", ({ execute, login: { tenantId } }) =>
+      execute("listWorkspaces", { tenantId }),
     ),
   );
 const saveLogin = () =>
@@ -117,4 +124,30 @@ it("says how to create a persona that does not exist yet", async () => {
   await runDevStack();
   await expect(listWorkspaces()).rejects.toMatchObject({ code: "PERSONA_NOT_SEEDED" });
   expect(requests).toEqual([]);
+});
+
+it("checks the input in a dry run, and changes nothing", async () => {
+  await runDevStack();
+  await saveLogin();
+  vi.spyOn(process, "cwd").mockReturnValue(root);
+  const dryRun = (input: RequestFields) =>
+    besideDev(
+      CliExecution.use((cli) =>
+        cli.executeOperation(operationsById.createWorkspace, input, {
+          persona: "owner",
+          yes: false,
+          dryRun: true,
+        }),
+      ),
+    );
+  expect(await dryRun({ name: "Design" })).toEqual({
+    mode: "local",
+    operation: "createWorkspace",
+    input: { tenantId: "org_1", name: "Design" },
+  });
+  await expect(dryRun({ nmae: "Design" })).rejects.toMatchObject({
+    code: "invalid",
+    message: expect.stringContaining("nmae"),
+  });
+  expect(new Set(requests)).toEqual(new Set(["POST /api/auth/sign-in/email"]));
 });

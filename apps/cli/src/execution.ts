@@ -213,6 +213,8 @@ export class CliExecution extends Context.Service<
                 ...("workspaceId" in fields ? { workspaceId } : {}),
               };
               if (options.dryRun) {
+                // The real call checks its input in the same way.
+                yield* operation.decode(input);
                 const preview: JsonValue = {
                   mode: "local",
                   operation: operation.id,
