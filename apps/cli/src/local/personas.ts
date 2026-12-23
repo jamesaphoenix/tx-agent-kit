@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import type { Actor, createApplication } from "@tx-agent-kit/application";
 import {
   LocalRuntimeError,
@@ -30,7 +29,7 @@ const callAuth = <A>(call: () => Promise<A>) =>
 
 const newLogin = (persona: LocalPersona): LocalPersonaContext => ({
   email: `${persona}@local.example.test`,
-  password: randomBytes(24).toString("hex"),
+  password: crypto.randomUUID(),
 });
 
 /** Signs in with the saved login, made on first use, to where the persona worked last. */
