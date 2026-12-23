@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
@@ -41,6 +42,20 @@ export function parseComposePortUrl(
   return `http://${normalized}`;
 }
 
+/** Waits until a service says that it is ready. */
+export const untilReady = async (url: string, stopAt: number) => {
+  while (true) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) return;
+      throw new Error(`HTTP ${response.status}`);
+    } catch (error) {
+      if (Date.now() > stopAt) throw new Error(`${url} is not ready`, { cause: error });
+    }
+    await sleep(500);
+  }
+};
+
 export async function observabilityStack() {
   const project = `tx-otel-${process.pid}-${Date.now()}`;
   const args = [
@@ -65,7 +80,10 @@ export async function observabilityStack() {
   };
   const command = (more: string[]) =>
     exec("docker", [...args, ...more], { env, maxBuffer: 1024 * 1024 * 8 });
-  const close = () => command(["down", "--volumes", "--remove-orphans"]);
+  const close = () =>
+    command(["down", "--volumes", "--remove-orphans"]).catch((error: Error) =>
+      console.warn("The observability stack was not removed", error),
+    );
   try {
     await command(["up", "-d", ...STACK_SERVICES]);
     const port = async (service: string, containerPort: number) => {
@@ -79,25 +97,12 @@ export async function observabilityStack() {
       jaeger: await port("jaeger", 16686),
       loki: await port("loki", 3100),
     };
-    const stopAt = Date.now() + 60000;
-    for (;;) {
-      try {
-        if (
-          (await fetch(urls.health)).ok &&
-          (await fetch(`${urls.loki}/ready`)).ok &&
-          (await fetch(`${urls.prometheus}/-/ready`)).ok
-        )
-          break;
-      } catch {
-        /* Wait until all containers report ready. */
-      }
-      if (Date.now() > stopAt)
-        throw new Error("Observability stack did not become healthy");
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+    const stopAt = Date.now() + 60_000;
+    for (const url of [urls.health, `${urls.loki}/ready`, `${urls.prometheus}/-/ready`])
+      await untilReady(url, stopAt);
     return { urls, close, command };
   } catch (error) {
-    await close().catch(() => {});
+    await close();
     throw error;
   }
 }

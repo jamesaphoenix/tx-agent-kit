@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { parseComposePortUrl } from "./observability-stack";
+import { describe, expect, it, vi } from "vitest";
+import { parseComposePortUrl, untilReady } from "./observability-stack";
 
 describe("parseComposePortUrl", () => {
   it("normalizes 0.0.0.0 and IPv6 [::] wildcard bindings to 127.0.0.1", () => {
@@ -34,5 +34,15 @@ describe("parseComposePortUrl", () => {
     expect(() => parseComposePortUrl("0.0.0.0:99999\n", "loki", 3100)).toThrow(
       /Unable to resolve published host port for loki:3100/,
     );
+  });
+});
+
+it("waits for a service, and says why when it never becomes ready", async () => {
+  const answers = [503, 200, 503];
+  vi.stubGlobal("fetch", async () => new Response(null, { status: answers.shift() ?? 500 }));
+  await untilReady("http://127.0.0.1:3100/ready", Date.now() + 60_000);
+  await expect(untilReady("http://127.0.0.1:3100/ready", 0)).rejects.toMatchObject({
+    message: "http://127.0.0.1:3100/ready is not ready",
+    cause: { message: "HTTP 503" },
   });
 });

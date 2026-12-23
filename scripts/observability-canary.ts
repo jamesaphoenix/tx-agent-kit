@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { errorText } from "@tx-agent-kit/runtime";
 import { Schema } from "effect";
 import {
   TraceDocument,
@@ -64,8 +65,10 @@ async function main() {
   const statuses: Partial<Record<keyof typeof checks, number>> = {};
   const tracePath = `projects/${project}/traces/${traceId}`;
   let attempts = 0;
+  let problem: string | undefined;
   while (Date.now() - started < timeout) {
     attempts++;
+    problem = undefined;
     try {
       const result = await fetch(
         `https://cloudtrace.googleapis.com/v1/${tracePath}`,
@@ -115,8 +118,8 @@ async function main() {
           );
       }
       if (Object.values(checks).every(Boolean)) break;
-    } catch {
-      // Report bounded status evidence; never print credentialed requests or provider bodies.
+    } catch (error) {
+      problem = errorText(error);
     }
     await new Promise((resolve) => setTimeout(resolve, 3000));
   }
@@ -126,6 +129,7 @@ async function main() {
       traceId,
       checks,
       statuses,
+      problem,
       attempts,
       elapsedMs: Date.now() - started,
     }),
@@ -133,12 +137,6 @@ async function main() {
   if (!Object.values(checks).every(Boolean)) process.exitCode = 1;
 }
 main().catch((error: Error) => {
-  console.error(
-    error.message.startsWith("Canary") ||
-      error.message.startsWith("Provide") ||
-      error.message.startsWith("Use --gcp")
-      ? error.message
-      : "Canary failed: check GCP credentials and connectivity",
-  );
+  console.error(errorText(error));
   process.exitCode = 1;
 });
