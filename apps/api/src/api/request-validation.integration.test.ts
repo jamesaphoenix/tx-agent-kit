@@ -86,3 +86,19 @@ it("answers an unknown path, method or content type with the fields that every e
     message: expect.stringContaining("text/plain"),
   });
 });
+
+it("answers a null character with a 400, before the database can fail on it", async () => {
+  const { callApi, headers, tenantId } = await run(signIn(env));
+  const answers = [
+    await callApi("http://localhost:3310/api/auth/callback/google?state=%00"),
+    await callApi(`http://localhost:3310/api/organizations/${tenantId}/workspaces`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ name: "\0" }),
+    }),
+  ];
+  for (const answer of answers) {
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toMatchObject({ code: "invalid" });
+  }
+});

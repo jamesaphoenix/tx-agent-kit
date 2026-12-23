@@ -2,10 +2,10 @@ import { createApplication } from "@tx-agent-kit/application";
 import { handleMcp } from "@tx-agent-kit/mcp";
 import type { AppEnv } from "@tx-agent-kit/runtime";
 import { handleOperation } from "./api/handlers";
-import { withBoundedBody } from "./middleware/body-limit";
 import { clientIpKey } from "./middleware/client-ip";
 import { localIdentity } from "./middleware/local-identity";
 import { rateLimit } from "./middleware/rate-limit";
+import { withCheckedRequest } from "./middleware/request-check";
 import { observeHttp } from "./middleware/telemetry";
 import { handleAuth } from "./routes/auth";
 import { handleHealth } from "./routes/health";
@@ -60,7 +60,7 @@ export function createApiFetchHandler(
     const health = handleHealth(request, env);
     if (health) return localIdentity(health, env);
     const response = await observeHttp(request, env, (traced) =>
-      withBoundedBody(traced, (bounded) => route(bounded, env, app, remoteAddress)),
+      withCheckedRequest(traced, (checked) => route(checked, env, app, remoteAddress)),
     );
     return localIdentity(response, env);
   };

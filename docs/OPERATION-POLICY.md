@@ -31,7 +31,7 @@ Every invocation authenticates the original credential again and checks current 
 
 A request over a limit gets a 429. Better Auth keeps the first two, and a few more for OAuth and device login. On a developer's machine these are off, because the CLI signs in for every command. Change one under `rateLimit` in `packages/application/src/platform/auth.ts`: `customRules: { "/sign-in/email": { window: 60, max: 10 } }` allows ten sign-ins a minute. The last two are `RATE_LIMITER` and `API_KEY_RATE_LIMITER` in `packages/runtime/src/env.ts`. Every API process counts for itself. Behind a proxy the API finds a visitor's IP address with [`TRUST_PROXY`](DEPLOYMENT.md#proxies-in-front-of-the-api).
 
-A request over 1 MB gets a 413, from `apps/api/src/middleware/body-limit.ts`. Let the browser send files to the file storage itself.
+`apps/api/src/middleware/request-check.ts` refuses a request over 1 MB with a 413, and one with a null character with a 400. Let the browser send files to the file storage itself.
 
 ## Discovery and generation
 
