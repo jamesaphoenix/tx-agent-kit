@@ -2,6 +2,7 @@ import { Array as Arr, Option, Schema } from "effect";
 import {
   exposed,
   operations,
+  refuseUnknownFields,
   type Operation,
 } from "@tx-agent-kit/application";
 import type { JsonValue } from "@tx-agent-kit/runtime";
@@ -47,7 +48,7 @@ export const operationSummary = (
 });
 
 export const operationJsonSchemas = (operation: Operation) => ({
-  input: Schema.toJsonSchemaDocument(operation.input).schema,
+  input: Schema.toJsonSchemaDocument(operation.input, refuseUnknownFields).schema,
   output: Schema.toJsonSchemaDocument(operation.output).schema,
 });
 

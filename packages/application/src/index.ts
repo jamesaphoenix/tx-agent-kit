@@ -47,6 +47,7 @@ export {
   type Exposure,
   type Surface,
 } from "./platform/policy";
+export { refuseUnknownFields } from "./platform/contract";
 export { requestTarget, type RequestFields } from "./platform/request";
 export { protocolRoutes } from "./platform/protocols";
 export { resources } from "./resources";

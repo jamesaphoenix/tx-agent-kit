@@ -432,14 +432,20 @@ describe("tx-kit Effect 4 CLI", () => {
       Schema.Struct({
         ok: Schema.Boolean,
         data: Schema.Struct({
-          input: Schema.Struct({ type: Schema.String }),
+          input: Schema.Struct({
+            type: Schema.String,
+            additionalProperties: Schema.Boolean,
+          }),
           output: Schema.Struct({ type: Schema.String }),
         }),
       }),
       schemaHarness.stdout(),
     );
     expect(schemaOut.ok).toBe(true);
-    expect(schemaOut.data.input.type).toBe("object");
+    expect(schemaOut.data.input).toEqual({
+      type: "object",
+      additionalProperties: false,
+    });
     expect(schemaOut.data.output.type).toBe("object");
 
     // api call with inline JSON + --org
