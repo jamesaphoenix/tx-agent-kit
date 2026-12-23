@@ -1,3 +1,4 @@
+import type { Attributes } from "@opentelemetry/api";
 import type { SpanExporter, ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { errorText, redactTelemetry, reportTelemetryExport } from "@tx-agent-kit/runtime";
 const allowed = new Set([
@@ -10,7 +11,16 @@ const allowed = new Set([
   "code.namespace",
   "temporal.approval.trace_id",
   "temporal.approval.span_id",
+  "exception.type",
+  "exception.message",
+  "exception.stacktrace",
 ]);
+const reviewed = (attributes: Attributes = {}): Attributes =>
+  Object.fromEntries(
+    Object.entries(attributes)
+      .filter(([key, value]) => allowed.has(key) && !Array.isArray(value))
+      .map(([key, value]) => [key, typeof value === "string" ? redactTelemetry(value) : value]),
+  );
 /** The Temporal SDK owns the tracing contract; only bounded, reviewed attributes leave this process. */
 export function safeTraceExporter(delegate: SpanExporter): SpanExporter {
   return {
@@ -22,31 +32,11 @@ export function safeTraceExporter(delegate: SpanExporter): SpanExporter {
         instrumentationLibrary: span.instrumentationLibrary,
         status: {
           ...span.status,
-          ...(span.status.message ? { message: "Operation failed" } : {}),
+          ...(span.status.message ? { message: redactTelemetry(span.status.message) } : {}),
         },
-        attributes: Object.fromEntries(
-          Object.entries(span.attributes)
-            .filter(([key, value]) => allowed.has(key) && !Array.isArray(value))
-            .slice(0, 24)
-            .map(([key, value]) => [
-              key,
-              typeof value === "string" ? redactTelemetry(value) : value,
-            ]),
-        ),
-        events: span.events.slice(0, 16).map((event) => ({
-          ...event,
-          attributes: Object.fromEntries(
-            Object.entries(event.attributes ?? {})
-              .filter(([key]) => key === "exception.type")
-              .map(([key, value]) => [
-                key,
-                typeof value === "string" ? redactTelemetry(value) : value,
-              ]),
-          ),
-        })),
-        links: span.links
-          .slice(0, 16)
-          .map((link) => ({ ...link, attributes: {} })),
+        attributes: reviewed(span.attributes),
+        events: span.events.map((event) => ({ ...event, attributes: reviewed(event.attributes) })),
+        links: span.links.map((link) => ({ ...link, attributes: reviewed(link.attributes) })),
       }));
       delegate.export(safe, (outcome) => {
         if (outcome.code !== 0) reportTelemetryExport("traces", errorText(outcome.error));

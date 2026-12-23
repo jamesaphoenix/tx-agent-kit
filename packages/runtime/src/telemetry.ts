@@ -1,8 +1,8 @@
 import { DomainErrorCode } from "./errors";
 import { printing, safeLogger } from "./logger";
 import { errorText } from "./safe-errors";
+import { safeTracer } from "./safe-tracer";
 import { sentryLogger, type SentryConfig } from "./sentry";
-import { safeOtlpSerialization } from "./telemetry-serialization";
 import { reportTelemetryExport } from "./telemetry-diagnostics";
 import { isLocalhostUrl } from "./url";
 import {
@@ -20,7 +20,13 @@ import {
   Schema,
   Tracer,
 } from "effect";
-import { OtlpExporter, OtlpLogger, OtlpMetrics, OtlpTracer } from "effect/observability";
+import {
+  OtlpExporter,
+  OtlpLogger,
+  OtlpMetrics,
+  OtlpSerialization,
+  OtlpTracer,
+} from "effect/observability";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
 export interface TraceCarrier {
@@ -269,7 +275,10 @@ const outletsOf = (config: TelemetryConfig) =>
         exportInterval: "30 seconds",
         temporality: "cumulative",
       }),
-      traces: OtlpTracer.layer({ ...shared, url: `${baseUrl}/v1/traces` }),
+      traces: Layer.effect(
+        Tracer.Tracer,
+        OtlpTracer.make({ ...shared, url: `${baseUrl}/v1/traces` }).pipe(Effect.map(safeTracer)),
+      ).pipe(Layer.provide(OtlpExporter.layerFlusher)),
     };
     const log = Logger.layer(
       [sentryLogger(config), ...(collector ? [collector.logger] : [])],
@@ -284,7 +293,7 @@ const outletsOf = (config: TelemetryConfig) =>
     const opened = ManagedRuntime.make(
       signals.pipe(
         Layer.provideMerge(Layer.succeed(Metric.MetricRegistry, new Map())),
-        Layer.provide(safeOtlpSerialization),
+        Layer.provide(OtlpSerialization.layerJson),
         Layer.provide(telemetryHttpClientLayer),
       ),
     );

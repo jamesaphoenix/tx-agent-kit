@@ -6,8 +6,10 @@ import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { OpenTelemetryPlugin } from "@temporalio/interceptors-opentelemetry";
 import { OpenTelemetryWorkflowClientInterceptor } from "@temporalio/interceptors-opentelemetry/lib/client";
 import {
+  errorText,
   resolveAllowedOtlpUrl,
   resolveOtlpHeaders,
+  safeError,
   traceCarrier,
   type TelemetryConfig,
   type TraceCarrier,
@@ -98,7 +100,8 @@ export function nativeSpan<A>(
       try {
         return await action();
       } catch (error) {
-        span.setStatus({ code: 2 });
+        span.recordException(safeError(error));
+        span.setStatus({ code: 2, message: errorText(error) });
         throw error;
       } finally {
         span.end();

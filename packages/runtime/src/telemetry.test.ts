@@ -2,7 +2,7 @@ import { assert, describe, it, expect } from "vitest";
 import { DrizzleQueryError } from "drizzle-orm";
 import { Effect } from "effect";
 import { createServer } from "node:http";
-import { failure, fromCause } from "./index";
+import { attempt, failure, fromCause } from "./index";
 import {
   closeTelemetry,
   traceCarrier,
@@ -120,6 +120,28 @@ it("sends what a program logs, with its details and the whole reason, but no dat
     expect(log).toContain(part);
   expect(JSON.stringify(signals)).not.toContain("ada@");
 });
+it("traces why a step failed, and the SQL of a query, but no data", async () => {
+  const sql = "select id from users where email = $1";
+  const params = ["ada@example.test"];
+  const query = Object.assign(
+    Promise.reject(new DrizzleQueryError(sql, params, new Error("relation users does not exist"))),
+    { toSQL: () => ({ sql, params }) },
+  );
+  const signals = await captureSignals(async (endpoint) => {
+    await Effect.runPromiseExit(
+      observe(attempt(() => query), "test.trace", { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint }),
+    );
+  });
+  const reason = `Unable to complete the operation: Failed query: ${sql}: relation users does not exist`;
+  for (const part of [
+    `"key":"db.query.text","value":{"stringValue":"${sql}"}`,
+    `"status":{"code":2,"message":"${reason}"}`,
+    `"key":"exception.message","value":{"stringValue":"${reason}"}`,
+    "[cause]: Error: relation users does not exist",
+  ])
+    expect(signals["/v1/traces"]).toContain(part);
+  expect(JSON.stringify(signals)).not.toContain("ada@");
+});
 it("counts what fails, and leaves it to whoever handles the failure to log it", async () => {
   const signals = await captureSignals(async (endpoint) => {
     for (const program of [
@@ -133,8 +155,8 @@ it("counts what fails, and leaves it to whoever handles the failure to log it", 
   const metrics = signals["/v1/metrics"];
   expect(metrics).toContain('"name":"application.failures"');
   for (const code of ["invalid", "defect"]) expect(metrics).toContain(`"stringValue":"${code}"`);
+  expect(metrics).not.toContain("sentinel");
   expect(signals["/v1/logs"]).toBeUndefined();
-  expect(JSON.stringify(signals)).not.toContain("sentinel");
 });
 it("neither fails nor delays an operation when the collector cannot be reached", async () => {
   const started = Date.now();

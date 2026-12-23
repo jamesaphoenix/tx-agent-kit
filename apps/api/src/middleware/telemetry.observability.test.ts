@@ -24,6 +24,7 @@ import { createApiFetchHandler } from "../router";
 const Span = Schema.Struct({
   spanID: Schema.String,
   operationName: Schema.String,
+  tags: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })),
   references: Schema.Array(
     Schema.Struct({ spanID: Schema.String, refType: Schema.String }),
   ),
@@ -44,6 +45,7 @@ const LokiResponse = Schema.Struct({
   data: Schema.Struct({
     result: Schema.Array(
       Schema.Struct({
+        stream: Schema.Record(Schema.String, Schema.String),
         values: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
       }),
     ),
@@ -147,6 +149,9 @@ it("correlates HTTP input, authentication, domain and early infrastructure failu
       expect(count("http.request")).toBe(cases.length);
       expect(count("application.getModules")).toBe(1);
       expect(count("application.health")).toBe(0);
+      const trace = JSON.stringify(value);
+      expect(trace).toContain("connect ECONNREFUSED");
+      expect(trace).not.toContain("private-http-input-sentinel");
     },
   );
   await eventually(
@@ -159,12 +164,11 @@ it("correlates HTTP input, authentication, domain and early infrastructure failu
         ).json(),
       ),
     (value) => {
-      const lines = value.data.result
-        .flatMap((stream) => stream.values.map((line) => line[1]))
-        .join("\n");
-      expect(lines).toContain("HTTP request rejected");
-      expect(lines).toContain("HTTP request failed");
-      expect(lines).not.toContain("private-http-input-sentinel");
+      const log = JSON.stringify(value);
+      expect(log).toContain("HTTP request rejected");
+      expect(log).toContain("HTTP request failed");
+      expect(log).toContain("connect ECONNREFUSED");
+      expect(log).not.toContain("private-http-input-sentinel");
     },
   );
   await eventually(
