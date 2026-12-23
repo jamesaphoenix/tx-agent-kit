@@ -69,7 +69,9 @@ export const createDatabases = async () => {
     await migratePostgres(urls.SHARD_1, "tenant");
     return { urls, dispose };
   } catch (error) {
-    await dispose();
+    await dispose().catch((problem: Error) =>
+      console.warn("The test databases were not removed", problem),
+    );
     throw error;
   }
 };
