@@ -137,6 +137,39 @@ it("tells Temporal of a cancellation in Temporal's own words", async () => {
   await expect(environment.run(executeNative, message)).rejects.toBeInstanceOf(CancelledFailure);
 });
 
+it("warns when a call that may have cost money could not be marked as uncertain", async () => {
+  const { message } = await readyJob("film", {
+    billing: { mode: "metered", budgetCredits: 5, pricingPolicyId: "standard-v1" },
+  });
+  registrations.rendering.film = ({ paid }) =>
+    paid({
+      actionId: "scene",
+      operation: "render",
+      maxCredits: 5,
+      execute: async () => {
+        await testEnv.CONTROL_DB.prepare(
+          "UPDATE tenant_locations SET state = 'moving' WHERE tenant_id = ?",
+        )
+          .bind(message.tenantId)
+          .run();
+        throw new Error("The answer was lost");
+      },
+    });
+  const warnings = vi.spyOn(console, "warn").mockReturnValue(undefined);
+  const { executeNative } = activities({ ...testEnv, ENVIRONMENT: "staging" }, "rendering");
+
+  await expect(new MockActivityEnvironment().run(executeNative, message)).rejects.toThrow(
+    "The answer was lost",
+  );
+  expect(warnings.mock.calls.map(([line]) => JSON.parse(line))).toMatchObject([
+    {
+      message: "A paid call was not marked as uncertain",
+      attributes: { jobId: "film-job", tenantId: message.tenantId, actionId: "scene" },
+      error: expect.stringContaining("Tenant placement is missing or inactive"),
+    },
+  ]);
+});
+
 it("keeps waiting for an approval when the answer to its pause was lost", async () => {
   registrations.rendering.film = ({ paid }) =>
     paid({

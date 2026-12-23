@@ -24,8 +24,15 @@ export class BudgetPaused extends Data.TaggedError("BudgetPaused")<{
     super({ message });
   }
 }
-/** An action ID identifies one logical paid call across every activity retry. */
-export function paidActions(meter: Meter, checkpoint: () => JsonObject) {
+/**
+ * An action ID identifies one logical paid call across every activity retry. `warn` hears why a call
+ * that may have cost money was not marked as uncertain. The end of its job marks it as well.
+ */
+export function paidActions(
+  meter: Meter,
+  checkpoint: () => JsonObject,
+  warn: (actionId: string, error: Error) => Promise<void> | void,
+) {
   return async (action: PaidAction): Promise<JsonObject> => {
     const allocation = await meter({
       action: "allocate",
@@ -63,7 +70,7 @@ export function paidActions(meter: Meter, checkpoint: () => JsonObject) {
     } catch (error) {
       // A started provider call may have spent money, even if its response was lost.
       await meter({ action: "uncertain", actionId: action.actionId }).catch(
-        () => {},
+        (failure: Error) => warn(action.actionId, failure),
       );
       throw error;
     }

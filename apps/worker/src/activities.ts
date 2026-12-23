@@ -7,10 +7,12 @@ import {
   type NativeMeterCommand,
 } from "@tx-agent-kit/application";
 import {
+  continueTrace,
   observe,
   observedCallback,
   run,
   safeError,
+  writeLog,
   type AppEnv,
   type DomainError,
   type JsonObject,
@@ -18,7 +20,7 @@ import {
   type NativeTarget,
   type TraceCarrier,
 } from "@tx-agent-kit/runtime";
-import { Effect } from "effect";
+import { Cause, Effect } from "effect";
 import { BudgetPaused, paidActions } from "./metered";
 import { registeredHandler } from "./registry";
 import {
@@ -86,7 +88,21 @@ export function activities(env: AppEnv, target: NativeTarget) {
           await meter({ action: "checkpoint", checkpoint: value });
           checkpoint = value;
         },
-        paid: paidActions(meter, () => checkpoint),
+        paid: paidActions(
+          meter,
+          () => checkpoint,
+          (actionId, error) =>
+            writeLog(
+              env,
+              continueTrace(
+                Effect.logWarning(
+                  "A paid call was not marked as uncertain",
+                  Cause.fail(error),
+                ).pipe(Effect.annotateLogs({ jobId: job.id, tenantId: job.tenantId, actionId })),
+                nativeTrace(),
+              ),
+            ),
+        ),
         job: { id: job.id, tenantId: job.tenantId, deadlineAt: job.deadlineAt },
         input: job.input,
         signal: context.cancellationSignal,
