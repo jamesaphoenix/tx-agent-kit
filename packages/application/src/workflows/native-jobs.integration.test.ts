@@ -18,7 +18,7 @@ import {
   loadNativeDispatch,
   prepareNativeJob,
   settleNativeJob,
-  sweepOverdueNativeJobs,
+  sweepNativeJobs,
 } from "./native-jobs";
 import { executeNativeMeter } from "./metered-jobs";
 import { member } from "@domains/organization";
@@ -700,7 +700,7 @@ it("only resumes a metered native job after all uncertain actions are reconciled
   expect(resumed.event.type).toBe("native.resumed");
 });
 
-it("sweeps overdue active native jobs and unsettled terminal native jobs via sweepOverdueNativeJobs", async () => {
+it("ends a job that is past its deadline, and charges for a finished one that nobody settled", async () => {
   const overdueReq = input();
   const completedReq = input();
 
@@ -716,7 +716,7 @@ it("sweeps overdue active native jobs and unsettled terminal native jobs via swe
 
   const futureNow = Math.max(overdueReq.deadlineAt, completedReq.deadlineAt) + 5_000;
   const swept = await run(
-    sweepOverdueNativeJobs(testEnv, env.SHARD_0, futureNow),
+    sweepNativeJobs(env.SHARD_0, testEnv, futureNow),
   );
   expect(swept.settled).toBeGreaterThanOrEqual(2);
 
@@ -735,12 +735,73 @@ it("sweeps overdue active native jobs and unsettled terminal native jobs via swe
   ).toHaveLength(1);
 
   const resweep = await run(
-    sweepOverdueNativeJobs(testEnv, env.SHARD_0, futureNow),
+    sweepNativeJobs(env.SHARD_0, testEnv, futureNow),
   );
   expect(resweep).toEqual({ settled: 0 });
 });
 
-it("settles orphaned held budget_fundings reservations on closed job_budgets via sweepOverdueNativeJobs", async () => {
+it("leaves a job with an interrupted paid call to an administrator, and settles it once that call has a price", async () => {
+  const { credits: _credits, ...base } = input();
+  await run(
+    app.execute(
+      "requestNativeJob",
+      {
+        tenantId,
+        ...base,
+        billing: {
+          mode: "metered",
+          budgetCredits: 10,
+          pricingPolicyId: "standard-v1",
+        },
+      },
+      actor,
+    ),
+  );
+  await run(prepareNativeJob(testEnv, tenantId, base.id));
+  const { placement } = await run(resolveTenant(testEnv, tenantId));
+  const message = {
+    tenantId,
+    databaseId: placement.databaseId,
+    eventId: nativeEventId("requested", tenantId, base.id),
+  };
+  await run(
+    executeNativeMeter(testEnv, message, {
+      action: "allocate",
+      actionId: "call",
+      operation: "model",
+      maxCredits: 5,
+    }),
+  );
+  await run(
+    executeNativeMeter(testEnv, message, { action: "claim", actionId: "call" }),
+  );
+  await run(service((s) => s.cancel(base.id)));
+
+  await run(sweepNativeJobs(env.SHARD_0, testEnv));
+  // The credits stay held, and later sweeps have room for other jobs.
+  expect(await run(sweepNativeJobs(env.SHARD_0, testEnv))).toEqual({
+    settled: 0,
+  });
+  expect((await run(credit((s) => s.account()))).balance).toBe(40);
+
+  const budget = await run(
+    app.execute(
+      "reconcileNativeUsage",
+      {
+        tenantId,
+        id: base.id,
+        actionId: "call",
+        actualCredits: 2,
+        evidence: "invoice",
+      },
+      actor,
+    ),
+  );
+  expect(budget.status).toBe("closed");
+  expect((await run(credit((s) => s.account()))).balance).toBe(48);
+});
+
+it("gives back what a closed budget still holds after its settlement stopped halfway", async () => {
   const { credits: _credits, ...base } = input();
 
   await run(
@@ -817,8 +878,7 @@ it("settles orphaned held budget_fundings reservations on closed job_budgets via
   expect(heldBefore.results).toHaveLength(1);
   expect(heldBefore.results[0]?.id).not.toBe(base.id);
 
-  // sweepOverdueNativeJobs detects the orphaned held budget_fundings row and settles it cleanly.
-  const swept = await run(sweepOverdueNativeJobs(testEnv, env.SHARD_0));
+  const swept = await run(sweepNativeJobs(env.SHARD_0, testEnv));
   expect(swept.settled).toBeGreaterThanOrEqual(1);
   expect((await run(credit((s) => s.account()))).balance).toBe(50);
 

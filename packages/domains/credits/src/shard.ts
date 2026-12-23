@@ -3,17 +3,17 @@ import { attempt, connect, type DatabaseBinding } from "@tx-agent-kit/runtime";
 import {
   and,
   eq,
-  exists,
-  inArray,
   lt,
   not,
   notExists,
   sql,
-  type AnyColumn,
   type SQL,
+  type SQLWrapper,
 } from "drizzle-orm";
-import { creditReservations, jobBudgets } from "./schema";
+import { creditReservations, meteredActions } from "./schema";
 import { budgetFundings } from "./schema.internal";
+
+const forNativeJob = sql`LOWER(${creditReservations.operation}) LIKE 'native:%'`;
 
 /**
  * Held reservations past their expiry that nothing owns. Job budgets settle themselves, and
@@ -36,7 +36,7 @@ export const expiredReservationRows = (
         and(
           eq(creditReservations.state, "held"),
           lt(creditReservations.expiresAt, now),
-          sql`LOWER(${creditReservations.operation}) NOT LIKE 'native:%'`,
+          not(forNativeJob),
           notExists(
             db
               .select({ found: sql`1` })
@@ -55,49 +55,51 @@ export const expiredReservationRows = (
   );
 };
 
-/** True for a job with a held reservation, an open budget, or a closed budget whose funding is held. */
-export const jobHoldsCredits = (
+/**
+ * Jobs that still hold credits although they are over, which `hasEnded` decides. One with an
+ * interrupted paid call is left out: it waits until somebody has priced that call.
+ */
+export const endedJobRows = (
   database: DatabaseBinding,
-  job: { readonly id: AnyColumn; readonly tenantId: AnyColumn },
+  hasEnded: (job: {
+    readonly id: SQLWrapper;
+    readonly tenantId: SQLWrapper;
+  }) => SQL,
 ) => {
   const db = connect(database);
-  const held = eq(creditReservations.state, "held");
-  const reservation = db
-    .select({ found: sql`1` })
-    .from(creditReservations)
-    .where(
-      and(
-        eq(creditReservations.tenantId, job.tenantId),
-        eq(creditReservations.id, job.id),
-        held,
-      ),
-    );
-  const openBudget = db
-    .select({ found: sql`1` })
-    .from(jobBudgets)
-    .where(
-      and(
-        eq(jobBudgets.tenantId, job.tenantId),
-        eq(jobBudgets.jobId, job.id),
-        inArray(jobBudgets.status, ["active", "awaiting_approval"]),
-      ),
-    );
-  const funding = db
-    .select({ found: sql`1` })
-    .from(budgetFundings)
-    .innerJoin(
-      creditReservations,
-      and(
-        eq(creditReservations.tenantId, budgetFundings.tenantId),
-        eq(creditReservations.id, budgetFundings.reservationId),
-      ),
-    )
-    .where(
-      and(
-        eq(budgetFundings.tenantId, job.tenantId),
-        eq(budgetFundings.jobId, job.id),
-        held,
-      ),
-    );
-  return sql`(${exists(reservation)} OR ${exists(openBudget)} OR ${exists(funding)})`;
+  const { tenantId } = creditReservations;
+  // A budget's holds have a funding that names the job. Any other hold has the job's own ID.
+  const id = sql<string>`COALESCE(${budgetFundings.jobId}, ${creditReservations.id})`;
+  return attempt(() =>
+    db
+      .selectDistinct({ id: id.as("job_id"), tenantId })
+      .from(creditReservations)
+      .leftJoin(
+        budgetFundings,
+        and(
+          eq(budgetFundings.tenantId, tenantId),
+          eq(budgetFundings.reservationId, creditReservations.id),
+        ),
+      )
+      .where(
+        and(
+          eq(creditReservations.state, "held"),
+          forNativeJob,
+          hasEnded({ id, tenantId }),
+          notExists(
+            db
+              .select({ found: sql`1` })
+              .from(meteredActions)
+              .where(
+                and(
+                  eq(meteredActions.tenantId, tenantId),
+                  eq(meteredActions.jobId, id),
+                  eq(meteredActions.state, "uncertain"),
+                ),
+              ),
+          ),
+        ),
+      )
+      .limit(50),
+  );
 };

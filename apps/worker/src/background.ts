@@ -10,7 +10,7 @@ import {
   sendPendingEmails,
   sweepAutomations,
   sweepCampaigns,
-  sweepOverdueNativeJobs,
+  sweepNativeJobs,
   sweepRecharge,
 } from "@tx-agent-kit/application";
 import {
@@ -75,9 +75,7 @@ const runDatabase = (
           step("releaseExpiredReservations", () =>
             releaseExpiredReservations(database, env),
           ),
-          step("sweepOverdueNativeJobs", () =>
-            sweepOverdueNativeJobs(env, database),
-          ),
+          step("sweepNativeJobs", () => sweepNativeJobs(database, env)),
           wakeEmails,
         ].map(Effect.uninterruptible),
         { discard: true },

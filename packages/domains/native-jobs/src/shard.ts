@@ -8,19 +8,18 @@ import {
   inArray,
   lte,
   notInArray,
-  or,
   sql,
-  type AnyColumn,
   type SQL,
+  type SQLWrapper,
 } from "drizzle-orm";
 import { nativeJobs } from "./schema";
 
 const OPEN = ["requested", "ready", "awaiting_approval"] as const;
 
-/** True for a reservation whose job is still open or was paid for by it. */
-export const jobUsesReservation = (
+const jobIs = (
   database: DatabaseBinding,
-  reservation: { readonly id: AnyColumn; readonly tenantId: AnyColumn },
+  job: { readonly id: SQLWrapper; readonly tenantId: SQLWrapper },
+  status: SQL,
 ) =>
   exists(
     connect(database)
@@ -28,36 +27,39 @@ export const jobUsesReservation = (
       .from(nativeJobs)
       .where(
         and(
-          eq(nativeJobs.tenantId, reservation.tenantId),
-          eq(nativeJobs.id, reservation.id),
-          inArray(nativeJobs.status, [...OPEN, "succeeded"]),
+          eq(nativeJobs.tenantId, job.tenantId),
+          eq(nativeJobs.id, job.id),
+          status,
         ),
       ),
   );
 
-/**
- * Jobs left to settle: open ones past their deadline, and finished ones that still hold credits,
- * which `holdsCredits` decides.
- */
-export const unsettledJobRows = (
+/** True for a reservation whose job is still open or was paid for by it. */
+export const jobUsesReservation = (
   database: DatabaseBinding,
-  now: number,
-  holdsCredits: (job: typeof nativeJobs) => SQL,
+  reservation: { readonly id: SQLWrapper; readonly tenantId: SQLWrapper },
 ) =>
+  jobIs(
+    database,
+    reservation,
+    inArray(nativeJobs.status, [...OPEN, "succeeded"]),
+  );
+
+export const jobHasEnded = (
+  database: DatabaseBinding,
+  job: { readonly id: SQLWrapper; readonly tenantId: SQLWrapper },
+) => jobIs(database, job, notInArray(nativeJobs.status, [...OPEN]));
+
+/** Jobs that are still open after their deadline. */
+export const overdueJobRows = (database: DatabaseBinding, now: number) =>
   attempt(() =>
     connect(database)
       .select({ id: nativeJobs.id, tenantId: nativeJobs.tenantId })
       .from(nativeJobs)
       .where(
-        or(
-          and(
-            inArray(nativeJobs.status, [...OPEN]),
-            lte(nativeJobs.deadlineAt, now),
-          ),
-          and(
-            notInArray(nativeJobs.status, [...OPEN]),
-            holdsCredits(nativeJobs),
-          ),
+        and(
+          inArray(nativeJobs.status, [...OPEN]),
+          lte(nativeJobs.deadlineAt, now),
         ),
       )
       .orderBy(asc(nativeJobs.deadlineAt))

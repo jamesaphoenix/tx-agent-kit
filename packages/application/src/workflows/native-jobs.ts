@@ -1,7 +1,8 @@
-import { Credits, Metering, jobHoldsCredits } from "@domains/credits";
+import { Credits, Metering, endedJobRows } from "@domains/credits";
 import {
   NativeJobs,
-  unsettledJobRows,
+  jobHasEnded,
+  overdueJobRows,
   type NativeJobRow,
 } from "@domains/native-jobs";
 import { Outbox, type OutboxEvent } from "@domains/outbox";
@@ -187,18 +188,19 @@ export function settleNativeJob(
 }
 
 /**
- * Settles the credits of jobs past their deadline, and of finished jobs that still hold some. A job
+ * Ends the jobs that are past their deadline, and settles ended ones that still hold credits. A job
  * that fails does not stop the others, but the sweep fails at the end, so that somebody notices.
  */
-export const sweepOverdueNativeJobs = (
-  env: EdgeEnv,
+export const sweepNativeJobs = (
   database: DatabaseBinding,
+  env: EdgeEnv,
   now = Date.now(),
 ) =>
   Effect.gen(function* () {
-    const jobs = yield* unsettledJobRows(database, now, (job) =>
-      jobHoldsCredits(database, job),
-    );
+    const jobs = [
+      ...(yield* overdueJobRows(database, now)),
+      ...(yield* endedJobRows(database, (job) => jobHasEnded(database, job))),
+    ];
     const settled = yield* Effect.validate(jobs, (job) =>
       settleNativeJob(env, job.tenantId, job.id, now).pipe(
         Effect.tapError((error) =>

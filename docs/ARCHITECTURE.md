@@ -78,7 +78,7 @@ Automated tests use synthetic Stripe events. Check live checkout, refunds, dispu
 ## Jobs and email
 
 - Domain events are written to an outbox in the same transaction as the data. `apps/worker` delivers them, and tries a failed one again for five days. A handler can see an event twice, so it must be safe to repeat. `pnpm cli jobs drain` does the same once, without the worker.
-- Maintenance sends email, then advances campaigns, releases expired credit holds and prunes only published events and completed sends. Each step stands alone: one that keeps failing does not stop the others, and is reported to Sentry.
+- Maintenance sends email, then advances campaigns, releases expired credit holds, ends native jobs that are past their deadline and prunes only published events and completed sends. Each step stands alone: one that keeps failing does not stop the others, and is reported to Sentry.
 - Email goes through Resend when it is configured, and becomes a local preview when it is not. Resend's duplicate protection lasts 24 hours, so an email still unsent after 23 hours is marked `expired`, never sent, and reported to Sentry. Unsubscribing stops campaign email.
 - [Lifecycle emails](LIFECYCLE-EMAILS.md) are on by default. Tenant campaigns and automations are off by default.
 - Temporal is optional, for rendering and agent jobs. The Temporal service itself is set up elsewhere. See [Temporal workers](TEMPORAL.md).
