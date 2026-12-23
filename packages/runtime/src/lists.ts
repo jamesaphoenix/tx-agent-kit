@@ -120,9 +120,9 @@ const given = <Operand>(
   condition: (operand: Operand) => SQL | undefined,
 ) => (operand === undefined ? undefined : condition(operand));
 
-/** Compares text without looking at case, on every database. */
-const matchesText = (column: AnyColumn, before: string, text: string) =>
-  sql`lower(${column}) like lower(${`${before}${text.replace(/[\\%_]/g, "\\$&")}%`}) escape '\\'`;
+/** Where a text starts in a column: 1 for its first character, 0 for nowhere. Ignores case. */
+const positionOf = (column: AnyColumn, text: string) =>
+  sql`strpos(lower(${column}), lower(${text}))`;
 
 const matches = (column: AnyColumn, filter: FilterOperations) =>
   and(
@@ -132,8 +132,8 @@ const matches = (column: AnyColumn, filter: FilterOperations) =>
     given(filter.gte, (value) => gte(column, value)),
     given(filter.lt, (value) => lt(column, value)),
     given(filter.lte, (value) => lte(column, value)),
-    given(filter.contains, (text) => matchesText(column, "%", text)),
-    given(filter.startsWith, (text) => matchesText(column, "", text)),
+    given(filter.contains, (text) => gt(positionOf(column, text), 0)),
+    given(filter.startsWith, (text) => eq(positionOf(column, text), 1)),
     given(filter.isNull, (empty) => (empty ? isNull(column) : isNotNull(column))),
   );
 

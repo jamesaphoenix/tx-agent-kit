@@ -34,11 +34,14 @@ const list = (input: NoteInput, owner = "me") =>
   run(runListQuery(db, notes, NoteListQuery, input, eq(notes.owner, owner)));
 type Page = Awaited<ReturnType<typeof list>>;
 
+/** Longer than some databases take in a LIKE pattern, with a capital that not all of them know. */
+const longTitle = "Beta, É and a few more words, so that this is quite a long title";
+
 // Many rows share a value, and some have none, so that only the id decides between them.
 const rows = Array.from({ length: 23 }, (_, index) => ({
   id: `n${String((index * 7) % 23).padStart(2, "0")}`,
   owner: "me",
-  title: ["Alpha", "Beta", "Gamma"][index % 3],
+  title: ["Alpha", longTitle, "Gamma"][index % 3],
   pinned: index % 2 === 0,
   score: index % 4,
   dueAt: index % 5 === 0 ? null : index % 3,
@@ -111,9 +114,11 @@ describe("a list", () => {
 
   it.each<[NoteInput["filters"], (row: (typeof rows)[number]) => boolean]>([
     [{ title: { eq: "Alpha" } }, (row) => row.title === "Alpha"],
-    [{ title: { in: ["Alpha", "Beta"] } }, (row) => row.title !== "Gamma"],
+    [{ title: { in: ["Alpha", longTitle] } }, (row) => row.title !== "Gamma"],
     [{ title: { contains: "AMM" } }, (row) => row.title === "Gamma"],
+    [{ title: { contains: longTitle.slice(1) } }, (row) => row.title === longTitle],
     [{ title: { startsWith: "al" } }, (row) => row.title === "Alpha"],
+    [{ title: { startsWith: longTitle } }, (row) => row.title === longTitle],
     [{ title: { startsWith: "lpha" } }, () => false],
     [{ title: { contains: "_" } }, () => false],
     [{ title: { contains: "%" } }, () => false],
