@@ -1,16 +1,16 @@
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { Effect, Layer, Schedule, Schema } from "effect";
 import { Command, Component, UiHttpApi } from "effect/ui";
 import { CreditsQuery } from "@/features/credits/queries";
-import { EdgeClient } from "@/lib/edge-client";
+import { AppClient } from "@/lib/app-client";
 import { BillingTag } from "@/lib/query-tags";
 import { ConfirmCardPaymentCommand } from "./stripe-mount";
 
 export class BillingQuery extends UiHttpApi.QueryService<BillingQuery>()(
   "billing/Subscription",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "billing",
     endpoint: "getSubscription",
     args: { tenantId: Schema.String },
@@ -23,8 +23,8 @@ export class BillingQuery extends UiHttpApi.QueryService<BillingQuery>()(
 export class BillingCapabilitiesQuery extends UiHttpApi.QueryService<BillingCapabilitiesQuery>()(
   "billing/Capabilities",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "billing",
     endpoint: "getBillingCapabilities",
     args: { tenantId: Schema.String },
@@ -37,8 +37,8 @@ export class BillingCapabilitiesQuery extends UiHttpApi.QueryService<BillingCapa
 export class BillingRechargeQuery extends UiHttpApi.QueryService<BillingRechargeQuery>()(
   "billing/Recharge",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "billing",
     endpoint: "getRecharge",
     args: { tenantId: Schema.String },
@@ -51,8 +51,8 @@ export class BillingRechargeQuery extends UiHttpApi.QueryService<BillingRecharge
 export class BillingHistoryQuery extends UiHttpApi.QueryService<BillingHistoryQuery>()(
   "billing/History",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "billing",
     endpoint: "billingHistory",
     args: { tenantId: Schema.String },
@@ -65,8 +65,8 @@ export class BillingHistoryQuery extends UiHttpApi.QueryService<BillingHistoryQu
 export class StripePublicKeyQuery extends UiHttpApi.QueryService<StripePublicKeyQuery>()(
   "billing/StripePublicKey",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "billing",
     endpoint: "getStripePublicKey",
     args: { tenantId: Schema.String },
@@ -79,8 +79,8 @@ export class StripePublicKeyQuery extends UiHttpApi.QueryService<StripePublicKey
 export class BillingCheckoutCommand extends UiHttpApi.CommandService<BillingCheckoutCommand>()(
   "billing/Checkout",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "billing",
     endpoint: "checkout",
   },
@@ -89,8 +89,8 @@ export class BillingCheckoutCommand extends UiHttpApi.CommandService<BillingChec
 export class BillingPortalCommand extends UiHttpApi.CommandService<BillingPortalCommand>()(
   "billing/Portal",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "billing",
     endpoint: "portal",
   },
@@ -99,8 +99,8 @@ export class BillingPortalCommand extends UiHttpApi.CommandService<BillingPortal
 export class BillingTopupCommand extends UiHttpApi.CommandService<BillingTopupCommand>()(
   "billing/Topup",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "billing",
     endpoint: "topup",
   },
@@ -109,8 +109,8 @@ export class BillingTopupCommand extends UiHttpApi.CommandService<BillingTopupCo
 export class UpdateRechargeCommand extends UiHttpApi.CommandService<UpdateRechargeCommand>()(
   "billing/UpdateRecharge",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "billing",
     endpoint: "updateRecharge",
     invalidates: () => [BillingTag],

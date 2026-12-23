@@ -12,7 +12,7 @@ describe("Audit", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/audit",
-        edge: {
+        api: {
           jobs: [
             {
               id: "job-1",

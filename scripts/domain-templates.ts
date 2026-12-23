@@ -522,11 +522,11 @@ export function wireDomainIntoApi(
 /** The API file that connects a new domain's endpoints to its operations. */
 export function domainApiHandlers(id: string): string {
   return `import { operationsById } from "@tx-agent-kit/application";
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { HttpApiBuilder } from "effect/http-api";
 import { runAuthed } from "./run-operation";
 
-export const ${id}Handlers = HttpApiBuilder.group(EdgeApi, "${id}", (handlers) =>
+export const ${id}Handlers = HttpApiBuilder.group(AppApi, "${id}", (handlers) =>
   handlers
     .handle("${id}_list", (req) =>
       runAuthed(operationsById.${id}_list, { ...req.params, ...req.query }),

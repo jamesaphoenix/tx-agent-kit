@@ -1,4 +1,4 @@
-import type { DatabaseBinding, EdgeEnv } from "@tx-agent-kit/runtime";
+import type { DatabaseBinding, AppEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { sweepAutomations } from "./automation-jobs";
 import { sendPendingEmails, sweepCampaigns } from "./email-jobs";
@@ -7,7 +7,7 @@ import { sendPendingEmails, sweepCampaigns } from "./email-jobs";
  * Runs the sweeps until there is nothing left to do, for a command that runs once.
  * Each sweep takes one batch and leaves the rest for the worker's next run.
  */
-export const sweepUntilDone = (database: DatabaseBinding, env: EdgeEnv) =>
+export const sweepUntilDone = (database: DatabaseBinding, env: AppEnv) =>
   Effect.gen(function* () {
     yield* Effect.repeat(sweepCampaigns(database, env), {
       until: ({ advanced }) => advanced === 0,

@@ -14,7 +14,7 @@ import {
   failure,
   provideScoped,
   type DatabaseBinding,
-  type EdgeEnv,
+  type AppEnv,
   type JsonObject,
 } from "@tx-agent-kit/runtime";
 import { Effect, Layer } from "effect";
@@ -39,7 +39,7 @@ const reference = (
 ) => (typeof value === "string" ? value : value?.id);
 
 const notify = (
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId: string,
   id: string,
   type: string,
@@ -56,7 +56,7 @@ const notify = (
   });
 
 export const applyStripeEvent = (
-  env: EdgeEnv,
+  env: AppEnv,
   event: Stripe.Event,
   payments: Layer.Layer<StripePayments> = stripePaymentsLayer(
     env.STRIPE_SECRET_KEY,
@@ -263,7 +263,7 @@ const findPurchase = (payment: string | { readonly id: string } | null) =>
   });
 
 /** Pays off refunded credits that were already used, and freezes or unfreezes the account. */
-const settleDebt = (env: EdgeEnv, tenantId: string) =>
+const settleDebt = (env: AppEnv, tenantId: string) =>
   Effect.gen(function* () {
     const hasOpenDispute = yield* (yield* Billing).hasOpenDispute(tenantId);
     yield* inTenant(
@@ -276,7 +276,7 @@ const settleDebt = (env: EdgeEnv, tenantId: string) =>
 
 /** Add bought credits. Stripe can report one payment several times: it still counts once. */
 const recordTopup = (
-  env: EdgeEnv,
+  env: AppEnv,
   payment: {
     readonly id: string | undefined;
     readonly amount_received: number | null;
@@ -319,7 +319,7 @@ const recordTopup = (
  * sweep and the webhook can both get here and the organization still hears about it once.
  */
 const settleRecharge = (
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId: string,
   intent: BillingPaymentIntent,
 ) =>
@@ -379,7 +379,7 @@ const savedPaymentMethod = (tenantId: string) =>
     return yield* failure("invalid", "There is no saved payment method");
   });
 
-const rechargeSweep = (database: DatabaseBinding, env: EdgeEnv) =>
+const rechargeSweep = (database: DatabaseBinding, env: AppEnv) =>
   Effect.gen(function* () {
     if (!env.STRIPE_SECRET_KEY || !env.STRIPE_TOPUP_PRICE_ID) return { attempted: 0 };
     const credits = Number(env.STRIPE_TOPUP_CREDITS);
@@ -547,7 +547,7 @@ const rechargeSweep = (database: DatabaseBinding, env: EdgeEnv) =>
 
 export const sweepRecharge = (
   database: DatabaseBinding,
-  env: EdgeEnv,
+  env: AppEnv,
   payments: Layer.Layer<StripePayments> = stripePaymentsLayer(
     env.STRIPE_SECRET_KEY,
   ),

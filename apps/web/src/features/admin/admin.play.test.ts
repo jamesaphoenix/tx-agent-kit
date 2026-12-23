@@ -33,7 +33,7 @@ describe("Admin", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/admin/feedback",
-        edge: { adminFeedbackItems: reports(120) },
+        api: { adminFeedbackItems: reports(120) },
       });
 
       yield* Effect.gen(function* () {
@@ -75,7 +75,7 @@ describe("Admin", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/admin/feedback",
-        edge: { adminFeedbackItems: reports(51) },
+        api: { adminFeedbackItems: reports(51) },
       });
 
       yield* Effect.gen(function* () {
@@ -105,7 +105,7 @@ describe("Admin", () => {
       Effect.gen(function* () {
         const env = makeWebTestEnv({
           url: "/admin/feedback",
-          edge: {
+          api: {
             adminFeedbackSummary: {
               app: "tx-agent-kit",
               since: "30d",

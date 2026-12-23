@@ -1,9 +1,9 @@
 import { SchemaAST } from "effect";
 import { describe, expect, it } from "vitest";
-import { EdgeApi, operationCatalog } from "../api";
+import { AppApi, operationCatalog } from "../api";
 import { operations } from "../operations";
 
-const endpoints = Object.values(EdgeApi.groups).flatMap((group) =>
+const endpoints = Object.values(AppApi.groups).flatMap((group) =>
   Object.values(group.endpoints).map((endpoint) => ({
     id: endpoint.identifier,
     group: group.identifier,

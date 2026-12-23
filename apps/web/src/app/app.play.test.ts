@@ -5,14 +5,14 @@ import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
-import { getActiveTenantId } from "@/lib/edge-client";
+import { getActiveTenantId } from "@/lib/app-client";
 import { UiError } from "@/lib/errors";
 import { AppRoute } from "@/lib/routes";
 import {
   defaultTestSession,
   jsonResponse,
   makeWebTestEnv,
-  type EdgeTestState,
+  type AppTestState,
 } from "@/testing";
 import { App } from "./app";
 
@@ -32,10 +32,10 @@ const activeOrgName = Locator.text("Beta Labs").pipe(
 
 const rows = <Row>(row: (index: number) => Row) => Array.from({ length: 30 }, (_, index) => row(index));
 
-const pagedLists: ReadonlyArray<{ readonly url: string; readonly edge: Partial<EdgeTestState> }> = [
+const pagedLists: ReadonlyArray<{ readonly url: string; readonly api: Partial<AppTestState> }> = [
   {
     url: "/campaigns",
-    edge: {
+    api: {
       campaigns: rows((index) => ({
         id: `campaign-${index}`,
         tenantId: "org-1",
@@ -49,7 +49,7 @@ const pagedLists: ReadonlyArray<{ readonly url: string; readonly edge: Partial<E
   },
   {
     url: "/automations",
-    edge: {
+    api: {
       automations: rows((index) => ({
         id: `automation-${index}`,
         tenantId: "org-1",
@@ -64,7 +64,7 @@ const pagedLists: ReadonlyArray<{ readonly url: string; readonly edge: Partial<E
   },
   {
     url: "/email",
-    edge: {
+    api: {
       emailPreviews: rows((index) => ({
         id: `email-${index}`,
         tenantId: "org-1",
@@ -80,7 +80,7 @@ const pagedLists: ReadonlyArray<{ readonly url: string; readonly edge: Partial<E
   },
   {
     url: "/admin",
-    edge: {
+    api: {
       adminOrganizations: rows((index) => ({
         id: `org-${index}`,
         name: `Row ${index}`,
@@ -94,9 +94,9 @@ const pagedLists: ReadonlyArray<{ readonly url: string; readonly edge: Partial<E
 ];
 
 describe("App lists", () => {
-  it.effect.each(pagedLists)("$url has a next and a previous page", ({ url, edge }) =>
+  it.effect.each(pagedLists)("$url has a next and a previous page", ({ url, api }) =>
     Effect.gen(function* () {
-      const env = makeWebTestEnv({ url, edge });
+      const env = makeWebTestEnv({ url, api });
 
       yield* Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
@@ -115,7 +115,7 @@ describe("App lists", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/feedback",
-        edge: {
+        api: {
           feedback: Array.from({ length: 30 }, (_, index) => ({
             id: `fb-${index}`,
             title: `Idea ${index}`,
@@ -164,7 +164,7 @@ describe("App lists", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/settings/members",
-        edge: {
+        api: {
           organizations: Array.from({ length: 150 }, (_, index) => ({
             id: `org-${index + 1}`,
             name: `Organization ${index + 1}`,
@@ -266,7 +266,7 @@ describe("App session handling", () => {
       Effect.gen(function* () {
         const env = makeWebTestEnv({
           url: "/settings/members",
-          edge: { organizations: twoOrganizations },
+          api: { organizations: twoOrganizations },
           auth: {
             getSession: () =>
               Effect.succeed({
@@ -294,7 +294,7 @@ describe("App session handling", () => {
         const activated: Array<string> = [];
         const env = makeWebTestEnv({
           url: "/settings/members",
-          edge: { organizations: twoOrganizations },
+          api: { organizations: twoOrganizations },
           auth: {
             setActiveOrganization: (organizationId) =>
               Effect.sync(() => {

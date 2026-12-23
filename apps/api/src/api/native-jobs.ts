@@ -1,9 +1,9 @@
 import { operationsById } from "@tx-agent-kit/application";
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { HttpApiBuilder } from "effect/http-api";
 import { runAuthed } from "./run-operation";
 
-export const nativeHandlers = HttpApiBuilder.group(EdgeApi, "native", (handlers) =>
+export const nativeHandlers = HttpApiBuilder.group(AppApi, "native", (handlers) =>
   handlers
     .handle("nativeBudget", (req) =>
       runAuthed(operationsById.nativeBudget, { ...req.params }),

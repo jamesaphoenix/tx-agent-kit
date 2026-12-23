@@ -105,7 +105,7 @@ describe("Settings routes", () => {
       Effect.gen(function* () {
         const env = makeWebTestEnv({
           url: "/settings/members",
-          edge: {
+          api: {
             organizations: [{ id: "org-1", name: "Acme Corp", role: "admin" }],
             permissions: { admin: true, owner: false },
             members: [

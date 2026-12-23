@@ -85,7 +85,7 @@ export {
   createInMemoryRateLimiter,
   openNodeAppEnv,
 } from "./env";
-export type { AppEnv, EdgeEnv } from "./env";
+export type { AppEnv } from "./env";
 
 export {
   filledIn,

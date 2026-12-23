@@ -3,11 +3,11 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
-import { makeWebTestEnv, type EdgeTestState } from "@/testing";
+import { makeWebTestEnv, type AppTestState } from "@/testing";
 import { NativeJobsPage } from "./native-jobs-page";
 import { budgetRequest, waitingBudget, waitingJob } from "./testing";
 
-const delivery: EdgeTestState["nativeDeliveries"][number] = {
+const delivery: AppTestState["nativeDeliveries"][number] = {
   id: "del-1",
   tenantId: "org-1",
   eventId: "evt-1",
@@ -24,7 +24,7 @@ describe("Native jobs", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/native-jobs",
-        edge: {
+        api: {
           nativeJobs: Array.from({ length: 30 }, (_, index) => ({
             ...waitingJob,
             id: `nj-${index}`,
@@ -71,7 +71,7 @@ describe("Native jobs", () => {
       Effect.gen(function* () {
         const env = makeWebTestEnv({
           url: "/native-jobs",
-          edge: {
+          api: {
             nativeJobs: [waitingJob],
             nativeBudgets: {
               "nj-1": {

@@ -65,7 +65,7 @@ To read a list, here 50 open rows by title:
 
 ## Web and tests
 
-In `apps/web`, `ResourceExplorer` and domain pages consume `EdgeClient` queries and commands directly in `effect/ui` with `shadcn-effect` primitives (`Table`, `Card`, `Empty`, `Alert`, `AlertDialog`, `Skeleton`). Members can read; administrators receive mutation controls backed by server-side authorization checks.
+In `apps/web`, `ResourceExplorer` and domain pages consume `AppClient` queries and commands directly in `effect/ui` with `shadcn-effect` primitives (`Table`, `Card`, `Empty`, `Alert`, `AlertDialog`, `Skeleton`). Members can read; administrators receive mutation controls backed by server-side authorization checks.
 
 A page that shows a list leaves paging, sorting and filtering to the server:
 

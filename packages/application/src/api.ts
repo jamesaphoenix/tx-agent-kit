@@ -116,7 +116,7 @@ const organizationsGroupContracts = [
   listAuditLog,
 ] as const;
 
-export const EdgeApi = HttpApi.make("edge-api")
+export const AppApi = HttpApi.make("app-api")
   .add(
     nativeGroup,
     authGroup,
@@ -194,28 +194,24 @@ export const operationCatalog: readonly OperationCatalogEntry[] = contracts.map(
 
 export const deriveMcpTools = (
   catalog: readonly OperationCatalogEntry[] = operationCatalog,
-): readonly McpToolDefinition[] => mcpTools(EdgeApi, catalog);
+): readonly McpToolDefinition[] => mcpTools(AppApi, catalog);
 
-export const AppApi = EdgeApi;
+export type AppClient = HttpApiClient.ForApi<typeof AppApi>;
 
-export type EdgeClient = HttpApiClient.ForApi<typeof EdgeApi>;
-export type AppClient = EdgeClient;
-
-export interface EdgeClientOptions {
+export interface AppClientOptions {
   readonly headers?: Readonly<Record<string, string>>;
   readonly fetch?: typeof globalThis.fetch;
 }
-export type AppClientOptions = EdgeClientOptions;
 
-export const makeEdgeClient = (
+export const makeAppClient = (
   baseUrl: string,
-  options?: EdgeClientOptions,
-): Effect.Effect<EdgeClient> => {
+  options?: AppClientOptions,
+): Effect.Effect<AppClient> => {
   const clientLayer = options?.fetch
     ? FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, options.fetch)))
     : FetchHttpClient.layer;
   const headers = options?.headers;
-  const clientEffect = HttpApiClient.make(EdgeApi, {
+  const clientEffect = HttpApiClient.make(AppApi, {
     baseUrl,
     ...(headers
       ? {
@@ -232,5 +228,3 @@ export const makeEdgeClient = (
     ),
   );
 };
-
-export const makeAppClient = makeEdgeClient;

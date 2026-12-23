@@ -1,12 +1,12 @@
 import {Effect} from "effect";
 import Stripe from "stripe";
 import {Credits} from "@domains/credits";
-import {attempt,type EdgeEnv} from "@tx-agent-kit/runtime";
+import {attempt,type AppEnv} from "@tx-agent-kit/runtime";
 import {createApplication} from "./application";
 import {inTenant} from "./platform/context";
 export { createEmailFeedbackToken } from "@domains/feedback";
 /** An explicit scenario composes public application behaviour on disposable storage. */
-export const createTenantScenario=(env:EdgeEnv,options:{email:string;name?:string;credits?:number})=>Effect.gen(function*(){
+export const createTenantScenario=(env:AppEnv,options:{email:string;name?:string;credits?:number})=>Effect.gen(function*(){
  const app=createApplication(env);
  const login=yield* attempt(()=>app.auth.api.signUpEmail({body:{email:options.email,name:options.name??"Test user",password:"disposable-test-password-123"}}));
  const actor={userId:login.user.id,headers:new Headers({authorization:`Bearer ${login.token}`})};
@@ -19,7 +19,7 @@ export const createTenantScenario=(env:EdgeEnv,options:{email:string;name?:strin
 
 /** Adds this many new people to an organization with one role, and returns their user IDs. */
 export const addMembers = (
-  controlDb: EdgeEnv["CONTROL_DB"],
+  controlDb: AppEnv["CONTROL_DB"],
   tenantId: string,
   role: string,
   count: number,

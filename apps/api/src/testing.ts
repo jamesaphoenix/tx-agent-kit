@@ -1,5 +1,5 @@
 // Test-only: this API and the people who use it, inside the test process.
-import { makeEdgeClient } from "@tx-agent-kit/application/api";
+import { makeAppClient } from "@tx-agent-kit/application/api";
 import { createTenantScenario } from "@tx-agent-kit/application/testing";
 import type { AppEnv } from "@tx-agent-kit/runtime";
 import { Effect, ManagedRuntime } from "effect";
@@ -26,6 +26,6 @@ export const signIn = (env: AppEnv, email = `${crypto.randomUUID()}@example.test
     const { actor, organization, workspaces } = yield* createTenantScenario(env, { email });
     const headers = Object.fromEntries(actor.headers);
     const callApi = apiFetch(env);
-    const client = yield* makeEdgeClient("http://localhost:3310", { headers, fetch: callApi });
+    const client = yield* makeAppClient("http://localhost:3310", { headers, fetch: callApi });
     return { client, callApi, headers, tenantId: organization.id, workspaceId: workspaces[0].id };
   });

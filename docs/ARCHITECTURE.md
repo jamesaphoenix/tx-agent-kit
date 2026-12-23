@@ -36,7 +36,7 @@ apps/web                  effect/ui web app
 
 An operation is declared once, in `packages/application/src/features/<name>/contract.ts`: its path, command, input, output, access and effects. `operations.ts` beside it attaches the server code with `implement()`, which types the handler from the contract and validates outside input and every result. A field the contract does not have is refused over HTTP, in the CLI and in MCP tools alike.
 
-The HTTP API (`EdgeApi`), the web client (`makeEdgeClient`), the CLI commands and the MCP tools all derive from the contracts. The records they return take every column's type from the domain's Drizzle tables. See [records](CRUD.md#records). [Operation policy](OPERATION-POLICY.md) covers who may call what, and from where.
+The HTTP API (`AppApi`), the web client (`makeAppClient`), the CLI commands and the MCP tools all derive from the contracts. The records they return take every column's type from the domain's Drizzle tables. See [records](CRUD.md#records). [Operation policy](OPERATION-POLICY.md) covers who may call what, and from where.
 
 ## Authentication and permissions
 
@@ -85,7 +85,7 @@ Automated tests use synthetic Stripe events. Check live checkout, refunds, dispu
 
 ## Web
 
-`apps/web` talks to the API through `EdgeClient` and Better Auth's client, wrapped in reactive queries. In production `apps/api` serves the built web app; in development Vite passes API calls through to it. Public pages carry canonical and social metadata, and signed-in pages are `noindex`. Blog content and legal copy are examples to replace. The [UI reference](SAAS-UI.md) covers layout and components.
+`apps/web` talks to the API through `AppClient` and Better Auth's client, wrapped in reactive queries. In production `apps/api` serves the built web app; in development Vite passes API calls through to it. Public pages carry canonical and social metadata, and signed-in pages are `noindex`. Blog content and legal copy are examples to replace. The [UI reference](SAAS-UI.md) covers layout and components.
 
 ## Local development
 

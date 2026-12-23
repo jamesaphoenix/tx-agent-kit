@@ -1,4 +1,4 @@
-import { run, type EdgeEnv } from "@tx-agent-kit/runtime";
+import { run, type AppEnv } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { expect, it } from "vitest";
 import { createApplication } from "../application";
@@ -16,7 +16,7 @@ const signUpListed = async (verified: boolean) => {
     )
       .bind(1, user.id)
       .run();
-  const isAdmin = (environment: EdgeEnv["ENVIRONMENT"]) =>
+  const isAdmin = (environment: AppEnv["ENVIRONMENT"]) =>
     run(
       systemAdministrator(
         {

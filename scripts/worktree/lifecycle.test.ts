@@ -26,7 +26,7 @@ import {
 } from "./lifecycle";
 const exec = promisify(execFile);
 it("protects dirty/unmerged/live worktrees, archives evidence and removes only the merged checkout", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-worktree-")),
+  const root = await mkdtemp(join(tmpdir(), "worktree-")),
     path = join(root, ".worktrees/feature");
   try {
     await exec("git", ["init", "-b", "main", root]);
@@ -128,7 +128,7 @@ it("reports a worktree as stopped only when nothing uses it any more", async () 
 });
 
 it("releases the runtime heartbeat before slow Git deletion", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-slow-removal-")),
+  const root = await mkdtemp(join(tmpdir(), "slow-removal-")),
     path = join(root, ".worktrees/feature"),
     originalPath = process.env.PATH;
   try {
@@ -160,8 +160,8 @@ it("releases the runtime heartbeat before slow Git deletion", async () => {
 }, 30000);
 
 it("manages T3 Code worktrees under T3CODE_HOME and resolves the current worktree when branch is omitted", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-t3-repo-")),
-    t3Home = await mkdtemp(join(tmpdir(), "edge-t3-home-")),
+  const root = await mkdtemp(join(tmpdir(), "t3-repo-")),
+    t3Home = await mkdtemp(join(tmpdir(), "t3-home-")),
     t3Path = join(t3Home, "worktrees", basename(root), "feat-t3-abcdef1234567890"),
     originalT3Home = process.env.T3CODE_HOME;
   try {

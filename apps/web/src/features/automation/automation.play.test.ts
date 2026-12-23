@@ -20,7 +20,7 @@ describe("Automations", () => {
       const run = { tenantId: "org-1", createdAt: 1_700_000_000_000 };
       const env = makeWebTestEnv({
         url: "/automations",
-        edge: {
+        api: {
           automations: [
             { ...automation, id: "auto-1", name: "Hourly" },
             { ...automation, id: "auto-2", name: "Daily" },

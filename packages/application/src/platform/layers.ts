@@ -11,7 +11,7 @@ import {
   Database,
   dbLayer,
   type DatabaseBinding,
-  type EdgeEnv,
+  type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { Layer } from "effect";
 
@@ -35,7 +35,7 @@ export const makeApplicationLayer = <R>(
   Layer.fresh(services.pipe(Layer.provide(dbLayer(control, tenant, tenantId))));
 
 export const billingLayer = (
-  env: EdgeEnv,
+  env: AppEnv,
   payments: Layer.Layer<StripePayments> = stripePaymentsLayer(
     env.STRIPE_SECRET_KEY,
   ),

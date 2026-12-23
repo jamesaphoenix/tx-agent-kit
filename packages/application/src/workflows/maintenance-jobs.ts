@@ -6,7 +6,7 @@ import {
   attempt,
   connect,
   type DatabaseBinding,
-  type EdgeEnv,
+  type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { Effect, Metric } from "effect";
 import { inTenantDatabase } from "../platform/context";
@@ -19,7 +19,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export const releaseExpiredReservations = (
   database: DatabaseBinding,
-  env: EdgeEnv,
+  env: AppEnv,
 ) =>
   Effect.gen(function* () {
     const now = Date.now();

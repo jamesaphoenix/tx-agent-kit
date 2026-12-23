@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
-import { getActiveTenantId, setActiveTenantId } from "@/lib/edge-client";
+import { getActiveTenantId, setActiveTenantId } from "@/lib/app-client";
 import { UiError } from "@/lib/errors";
 import { AppRoute } from "@/lib/routes";
 import { makeWebTestEnv } from "@/testing";
@@ -187,7 +187,7 @@ describe("Signing in and out", () => {
       Effect.gen(function* () {
         const env = makeWebTestEnv({
           url: "/dashboard",
-          edge: {
+          api: {
             organizations: [{ id: "org-1", name: "Acme Corp", role: "owner" }],
           },
         });

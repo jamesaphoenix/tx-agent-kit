@@ -1,11 +1,11 @@
-import { resolvePostHogHost, type EdgeEnv } from "@tx-agent-kit/runtime";
+import { resolvePostHogHost, type AppEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { implement } from "../../platform/operation";
 import * as contract from "./contract";
 
 export const webSettings = (
   env: Pick<
-    EdgeEnv,
+    AppEnv,
     | "ENVIRONMENT"
     | "RELEASE_COMMIT"
     | "POSTHOG_API_KEY"

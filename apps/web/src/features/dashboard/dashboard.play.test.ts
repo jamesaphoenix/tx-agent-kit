@@ -10,7 +10,7 @@ describe("DashboardPage", () => {
   it.effect("counts every member and asks only for the rows it shows", () =>
     Effect.gen(function* () {
       const env = makeWebTestEnv({
-        edge: {
+        api: {
           members: Array.from({ length: 150 }, (_, index) => ({
             id: `mem-${index}`,
             organizationId: "org-1",

@@ -1,13 +1,13 @@
 import {
-  makeEdgeClient,
-  type EdgeClient as EdgeApiClient,
+  makeAppClient,
+  type AppClient as AppApiClient,
 } from "@tx-agent-kit/application/api";
 import { Context, Effect, Layer } from "effect";
 
-export type EdgeClientShape = EdgeApiClient;
+export type AppClientShape = AppApiClient;
 
-export class EdgeClient extends Context.Service<EdgeClient, EdgeClientShape>()(
-  "@tx-agent-kit/web/lib/edge-client/EdgeClient",
+export class AppClient extends Context.Service<AppClient, AppClientShape>()(
+  "@tx-agent-kit/web/lib/app-client/AppClient",
 ) {}
 
 let activeTenantHeader: string | undefined;
@@ -20,17 +20,17 @@ export function getActiveTenantId(): string | undefined {
   return activeTenantHeader;
 }
 
-export interface EdgeClientLiveOptions {
+export interface AppClientLiveOptions {
   readonly baseUrl?: string | undefined;
   readonly fetch?: typeof globalThis.fetch | undefined;
   readonly getTenantId?: (() => string | undefined) | undefined;
 }
 
-export function makeEdgeClientLive(
-  options: EdgeClientLiveOptions = {},
-): Layer.Layer<EdgeClient> {
+export function makeAppClientLive(
+  options: AppClientLiveOptions = {},
+): Layer.Layer<AppClient> {
   return Layer.effect(
-    EdgeClient,
+    AppClient,
     Effect.suspend(() => {
       const baseUrl =
         options.baseUrl ??
@@ -53,9 +53,9 @@ export function makeEdgeClientLive(
         });
       };
 
-      return makeEdgeClient(baseUrl, { fetch: wrappedFetch });
+      return makeAppClient(baseUrl, { fetch: wrappedFetch });
     }),
   );
 }
 
-export const EdgeClientLive: Layer.Layer<EdgeClient> = makeEdgeClientLive();
+export const AppClientLive: Layer.Layer<AppClient> = makeAppClientLive();

@@ -7,7 +7,7 @@ import {
 import { FeatureBoard } from "@domains/feature-board";
 import { Organizations } from "@domains/organization";
 import type { OutboxEvent } from "@domains/outbox";
-import { failure, type EdgeEnv } from "@tx-agent-kit/runtime";
+import { failure, type AppEnv } from "@tx-agent-kit/runtime";
 import { Effect, Layer } from "effect";
 import { inControl, inTenant } from "../platform/context";
 import { enabledModules } from "../platform/operation-access";
@@ -47,7 +47,7 @@ export const supportedEvents: readonly string[] = [
 const isBillingNews = (type: string) => type.startsWith("billing.");
 
 export function eventRecipients(
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId: string,
   event: Pick<OutboxEvent, "type" | "payload">,
 ) {
@@ -82,7 +82,7 @@ export function eventRecipients(
 }
 
 export function notifyEventRecipient(
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId: string,
   event: {
     id: string;
@@ -127,7 +127,7 @@ export function notifyEventRecipient(
 }
 
 export function enrollEventCampaigns(
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId: string,
   event: {
     type: string;
@@ -161,7 +161,7 @@ export function enrollEventCampaigns(
 }
 
 /** Tells everyone who should hear about an event. Safe to run twice for one event. */
-export const announceEvent = (env: EdgeEnv, event: OutboxEvent) =>
+export const announceEvent = (env: AppEnv, event: OutboxEvent) =>
   Effect.gen(function* () {
     const { tenantId } = event;
     const recipients = yield* eventRecipients(env, tenantId, event);

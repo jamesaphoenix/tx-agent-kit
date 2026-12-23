@@ -1,10 +1,10 @@
 import { operationsById } from "@tx-agent-kit/application";
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { HttpApiBuilder } from "effect/http-api";
 import { runAuthed } from "./run-operation";
 
 export const organizationsHandlers = HttpApiBuilder.group(
-  EdgeApi,
+  AppApi,
   "organizations",
   (handlers) =>
     handlers
@@ -41,7 +41,7 @@ export const organizationsHandlers = HttpApiBuilder.group(
 );
 
 export const workspaceHandlers = HttpApiBuilder.group(
-  EdgeApi,
+  AppApi,
   "workspace",
   (handlers) =>
     handlers
@@ -80,7 +80,7 @@ export const workspaceHandlers = HttpApiBuilder.group(
       ),
 );
 
-export const membersHandlers = HttpApiBuilder.group(EdgeApi, "members", (handlers) =>
+export const membersHandlers = HttpApiBuilder.group(AppApi, "members", (handlers) =>
   handlers
     .handle("listMembers", (req) =>
       runAuthed(operationsById.listMembers, { ...req.params, ...req.query }),
@@ -102,7 +102,7 @@ export const membersHandlers = HttpApiBuilder.group(EdgeApi, "members", (handler
     ),
 );
 
-export const invitesHandlers = HttpApiBuilder.group(EdgeApi, "invites", (handlers) =>
+export const invitesHandlers = HttpApiBuilder.group(AppApi, "invites", (handlers) =>
   handlers
     .handle("listInvitations", (req) =>
       runAuthed(operationsById.listInvitations, { ...req.params }),
@@ -116,7 +116,7 @@ export const invitesHandlers = HttpApiBuilder.group(EdgeApi, "invites", (handler
 );
 
 export const permissionsHandlers = HttpApiBuilder.group(
-  EdgeApi,
+  AppApi,
   "permissions",
   (handlers) =>
     handlers.handle("getPermissions", (req) =>

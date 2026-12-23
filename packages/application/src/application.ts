@@ -9,7 +9,7 @@ import {
   run,
   type Actor,
   type DomainError,
-  type EdgeEnv,
+  type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { Effect, type Layer } from "effect";
 import { createAuth } from "./platform/auth";
@@ -34,7 +34,7 @@ const implementations: {
 } = operationsById;
 
 export const createApplication = (
-  env: EdgeEnv,
+  env: AppEnv,
   infrastructure: { email?: Layer.Layer<EmailDelivery> } = {},
 ) => {
   const email =

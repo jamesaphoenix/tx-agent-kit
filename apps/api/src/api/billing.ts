@@ -1,9 +1,9 @@
 import { operationsById } from "@tx-agent-kit/application";
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { HttpApiBuilder } from "effect/http-api";
 import { fromPath, runAuthed } from "./run-operation";
 
-export const billingHandlers = HttpApiBuilder.group(EdgeApi, "billing", (handlers) =>
+export const billingHandlers = HttpApiBuilder.group(AppApi, "billing", (handlers) =>
   handlers.handleAll({
     getSubscription: fromPath(operationsById.getSubscription),
     getBillingCapabilities: fromPath(operationsById.getBillingCapabilities),

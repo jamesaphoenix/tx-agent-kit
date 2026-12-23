@@ -48,8 +48,6 @@ export interface AppEnv extends DatabaseEnv, Settings {
   readonly API_KEY_RATE_LIMITER?: RateLimiter;
 }
 
-export type EdgeEnv = AppEnv;
-
 export const createMemoryKv = (): KeyValueStore => {
   const entries = new Map<string, { value: string; expiresAt?: number }>();
   const isExpired = (entry: { expiresAt?: number }, now: number) =>

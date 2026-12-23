@@ -3,7 +3,7 @@ import {
   attempt,
   failure,
   required,
-  type EdgeEnv,
+  type AppEnv,
   recordColumns,
 } from "@tx-agent-kit/runtime";
 import { and, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
@@ -48,7 +48,7 @@ export const noActiveSubscriptionSql = (tenantId: string) =>
 export class BillingConfiguration extends Context.Service<
   BillingConfiguration,
   Pick<
-    EdgeEnv,
+    AppEnv,
     | "STRIPE_SECRET_KEY"
     | "STRIPE_PRICE_ID"
     | "STRIPE_TOPUP_PRICE_ID"

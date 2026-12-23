@@ -12,10 +12,10 @@ import {
   type PrivateFeedbackRankingsResponseSchema,
   type PrivateFeedbackSummaryResponseSchema,
 } from "@tx-agent-kit/application/api";
-import { makeEdgeClientLive, type EdgeClient } from "@/lib/edge-client";
+import { makeAppClientLive, type AppClient } from "@/lib/app-client";
 import { jsonResponse, pageResponse, parseBody } from "./responses";
 
-export interface EdgeTestRequest {
+export interface AppTestRequest {
   readonly method: string;
   readonly pathname: string;
   readonly searchParams: URLSearchParams;
@@ -23,13 +23,13 @@ export interface EdgeTestRequest {
   readonly headers: Headers;
 }
 
-export type EdgeTestResponder = (
-  request: EdgeTestRequest,
+export type AppTestResponder = (
+  request: AppTestRequest,
 ) => Response | Promise<Response>;
 
 export type FeatureStatusValue = "open" | "planned" | "in_progress" | "done";
 
-export interface EdgeTestState {
+export interface AppTestState {
   identity: {
     userId: string;
     keyTenantId?: string;
@@ -289,9 +289,9 @@ export interface EdgeTestState {
   }>;
 }
 
-export function createDefaultEdgeTestState(
-  overrides: Partial<EdgeTestState> = {},
-): EdgeTestState {
+export function createDefaultAppTestState(
+  overrides: Partial<AppTestState> = {},
+): AppTestState {
   const iso = "2026-10-01T10:00:00.000Z";
   return {
     identity: { userId: "user-1" },
@@ -413,19 +413,19 @@ export function createDefaultEdgeTestState(
 }
 
 /**
- * In-memory EdgeClient Layer backed by real `makeEdgeClient` + `EdgeApi` schema decoding.
+ * In-memory AppClient Layer backed by real `makeAppClient` + `AppApi` schema decoding.
  * Supports stateful CRUD mutations for realistic HtmlPlay integration tests with zero network I/O.
  */
-export function EdgeClientTest(
-  overrides: Partial<EdgeTestState> = {},
-  customResponder?: EdgeTestResponder,
+export function AppClientTest(
+  overrides: Partial<AppTestState> = {},
+  customResponder?: AppTestResponder,
 ): {
-  readonly layer: Layer.Layer<EdgeClient>;
-  readonly state: EdgeTestState;
-  readonly requests: Array<EdgeTestRequest>;
+  readonly layer: Layer.Layer<AppClient>;
+  readonly state: AppTestState;
+  readonly requests: Array<AppTestRequest>;
 } {
-  const state = createDefaultEdgeTestState(overrides);
-  const requests: Array<EdgeTestRequest> = [];
+  const state = createDefaultAppTestState(overrides);
+  const requests: Array<AppTestRequest> = [];
   let seq = 100;
   const nextId = (prefix: string) => `${prefix}-${seq++}`;
 
@@ -436,7 +436,7 @@ export function EdgeClientTest(
         : input instanceof URL
           ? input.toString()
           : input.url;
-    const url = new URL(rawUrl, "http://edge.test");
+    const url = new URL(rawUrl, "http://app.test");
     const method = (
       init?.method ??
       (input instanceof Request ? input.method : "GET")
@@ -459,7 +459,7 @@ export function EdgeClientTest(
       body = await input.clone().text();
     }
 
-    const req: EdgeTestRequest = {
+    const req: AppTestRequest = {
       method,
       pathname: url.pathname,
       searchParams: url.searchParams,
@@ -1095,8 +1095,8 @@ export function EdgeClientTest(
   };
 
   return {
-    layer: makeEdgeClientLive({
-      baseUrl: "http://edge.test",
+    layer: makeAppClientLive({
+      baseUrl: "http://app.test",
       fetch: mockFetch,
     }),
     state,

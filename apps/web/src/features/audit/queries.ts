@@ -1,14 +1,14 @@
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { Layer } from "effect";
 import { UiHttpApi } from "effect/ui";
-import { EdgeClient } from "@/lib/edge-client";
+import { AppClient } from "@/lib/app-client";
 import { AuditTag } from "@/lib/query-tags";
 
 export class AuditQuery extends UiHttpApi.QueryService<AuditQuery>()(
   "audit/Jobs",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "jobs",
     endpoint: "listJobs",
     staleTime: "15 seconds",
@@ -19,8 +19,8 @@ export class AuditQuery extends UiHttpApi.QueryService<AuditQuery>()(
 export class DrainJobsCommand extends UiHttpApi.CommandService<DrainJobsCommand>()(
   "audit/DrainJobs",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "jobs",
     endpoint: "drainJobs",
     invalidates: () => [AuditTag],

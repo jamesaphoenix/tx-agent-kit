@@ -3,7 +3,7 @@ import {
   Database,
   failure,
   type DomainError,
-  type EdgeEnv,
+  type AppEnv,
   recordColumns,
   required,
   runListQuery,
@@ -15,7 +15,7 @@ import { EmailPreferencePublicSchema, EmailSendListQuery } from "./api";
 import { emailPreferences, emailSends } from "./schema";
 
 export function emailDeliveryStatus(
-  env: Pick<EdgeEnv, "ENVIRONMENT" | "RESEND_API_KEY" | "EMAIL_FROM">,
+  env: Pick<AppEnv, "ENVIRONMENT" | "RESEND_API_KEY" | "EMAIL_FROM">,
 ) {
   if (env.ENVIRONMENT === "local" && !env.RESEND_API_KEY)
     return {

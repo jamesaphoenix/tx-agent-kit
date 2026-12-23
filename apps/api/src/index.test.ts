@@ -1,4 +1,4 @@
-import { makeEdgeClient } from "@tx-agent-kit/application/api";
+import { makeAppClient } from "@tx-agent-kit/application/api";
 import {
   createInMemoryRateLimiter,
   createMemoryKv,
@@ -318,7 +318,7 @@ describe("Node HTTP API server", () => {
     expect(webhook.status).toBe(400);
 
     const api = await Effect.runPromise(
-      makeEdgeClient("http://127.0.0.1", {
+      makeAppClient("http://127.0.0.1", {
         fetch: (input, init) => handler(new Request(input, init)),
       }),
     );

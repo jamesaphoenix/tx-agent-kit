@@ -44,7 +44,7 @@ describe("Organization settings", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/settings/organization",
-        edge: { members: members(150) },
+        api: { members: members(150) },
       });
 
       yield* Effect.gen(function* () {
@@ -85,7 +85,7 @@ describe("Organization settings", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/settings/members",
-        edge: { members: members(30) },
+        api: { members: members(30) },
       });
 
       yield* Effect.gen(function* () {

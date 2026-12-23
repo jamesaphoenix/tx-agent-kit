@@ -1,9 +1,9 @@
 import { operationsById } from "@tx-agent-kit/application";
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { HttpApiBuilder } from "effect/http-api";
 import { fromPath, runAuthed } from "./run-operation";
 
-export const creditsHandlers = HttpApiBuilder.group(EdgeApi, "credits", (handlers) =>
+export const creditsHandlers = HttpApiBuilder.group(AppApi, "credits", (handlers) =>
   handlers.handleAll({
     getCreditAccount: fromPath(operationsById.getCreditAccount),
     getCreditLedger: (req) =>

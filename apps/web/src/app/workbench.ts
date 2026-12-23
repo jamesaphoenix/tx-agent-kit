@@ -15,7 +15,7 @@ import {
   PermissionsQuery,
   WorkspacesQuery,
 } from "@/features/organization/queries";
-import { setActiveTenantId } from "@/lib/edge-client";
+import { setActiveTenantId } from "@/lib/app-client";
 import { formatErrorMessage } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
 import { AlertCircleIcon } from "@/lib/icons";

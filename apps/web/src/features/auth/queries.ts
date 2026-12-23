@@ -1,4 +1,4 @@
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { Effect, Layer, Schema } from "effect";
 import { Command, Query, UiHttpApi } from "effect/ui";
 import {
@@ -7,7 +7,7 @@ import {
   AuthRedirectResultSchema,
   AuthSessionRecordSchema,
 } from "@/lib/auth-client";
-import { EdgeClient } from "@/lib/edge-client";
+import { AppClient } from "@/lib/app-client";
 import { UiError } from "@/lib/errors";
 import {
   CapabilitiesTag,
@@ -57,8 +57,8 @@ export class SessionsListQuery extends Query.Service<SessionsListQuery>()(
 export class IdentityQuery extends UiHttpApi.QueryService<IdentityQuery>()(
   "auth/Identity",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "auth",
     endpoint: "identity",
     staleTime: "1 minute",
@@ -69,8 +69,8 @@ export class IdentityQuery extends UiHttpApi.QueryService<IdentityQuery>()(
 export class CapabilitiesQuery extends UiHttpApi.QueryService<CapabilitiesQuery>()(
   "auth/Capabilities",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "auth",
     endpoint: "getCapabilities",
     staleTime: "1 minute",
@@ -81,8 +81,8 @@ export class CapabilitiesQuery extends UiHttpApi.QueryService<CapabilitiesQuery>
 export class ModulesQuery extends UiHttpApi.QueryService<ModulesQuery>()(
   "modules/List",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "modulesPublic",
     endpoint: "getModules",
     staleTime: "5 minutes",

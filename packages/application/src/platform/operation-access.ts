@@ -1,4 +1,4 @@
-import type { Actor, EdgeEnv } from "@tx-agent-kit/runtime";
+import type { Actor, AppEnv } from "@tx-agent-kit/runtime";
 import { failure, type DomainError, type DomainErrorCode } from "@tx-agent-kit/runtime/errors";
 import type { OperationContract } from "./contract";
 import { grantAllows } from "./policy";
@@ -25,7 +25,7 @@ const refuse = (code: DomainErrorCode, message: string): AccessDecision => ({
 
 /** The optional modules this deployment has switched on. */
 export const enabledModules = (
-  env: Pick<EdgeEnv, "ENABLED_MODULES">,
+  env: Pick<AppEnv, "ENABLED_MODULES">,
 ): ReadonlySet<string> =>
   new Set(
     env.ENABLED_MODULES?.split(",")

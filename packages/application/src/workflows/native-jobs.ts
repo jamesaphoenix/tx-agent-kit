@@ -12,7 +12,7 @@ import {
   type DatabaseBinding,
   type DatabaseEnv,
   type DomainError,
-  type EdgeEnv,
+  type AppEnv,
   type NativeMessage,
 } from "@tx-agent-kit/runtime";
 import type { TenantPlacement } from "@domains/tenancy";
@@ -83,7 +83,7 @@ export function loadNativeDispatch(env: DatabaseEnv, message: NativeMessage) {
 
 /** Reserves a requested job's credits, or opens its metered budget, and makes it ready for Temporal. */
 export function prepareNativeJob(
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId: string,
   jobId: string,
 ) {
@@ -139,7 +139,7 @@ export function prepareNativeJob(
 }
 
 export function settleNativeJob(
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId: string,
   jobId: string,
   now = Date.now(),
@@ -193,7 +193,7 @@ export function settleNativeJob(
  */
 export const sweepNativeJobs = (
   database: DatabaseBinding,
-  env: EdgeEnv,
+  env: AppEnv,
   now = Date.now(),
 ) =>
   Effect.gen(function* () {

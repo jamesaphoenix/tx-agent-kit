@@ -189,7 +189,7 @@ describe("domain-templates", () => {
       );
   });
 
-  it("wires new domains cleanly into EdgeApi, operationCatalog, and the API handlers", () => {
+  it("wires new domains cleanly into AppApi, operationCatalog, and the API handlers", () => {
     const repoRoot = resolve(import.meta.dirname, "..");
     const apiSource = readFileSync(
       resolve(repoRoot, "packages/application/src/api.ts"),
@@ -223,7 +223,7 @@ describe("domain-templates", () => {
       'import { fixture_notesHandlers } from "./fixture-notes";',
     );
     expect(handlers).toContain(
-      'HttpApiBuilder.group(EdgeApi, "fixture_notes"',
+      'HttpApiBuilder.group(AppApi, "fixture_notes"',
     );
     expect(handlers).toContain(
       "runAuthed(operationsById.fixture_notes_list, { ...req.params, ...req.query })",
@@ -233,7 +233,7 @@ describe("domain-templates", () => {
     );
 
     expect(() =>
-      wireDomainIntoApi("export const EdgeApi = null;", "x", "x", "X"),
+      wireDomainIntoApi("export const AppApi = null;", "x", "x", "X"),
     ).toThrow(/scaffold:api-imports/);
     expect(() =>
       wireDomainIntoApiServer("export default {};", "x", "x"),

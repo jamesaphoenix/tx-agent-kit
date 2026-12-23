@@ -1,4 +1,4 @@
-import type { Actor, DomainError, EdgeEnv } from "@tx-agent-kit/runtime";
+import type { Actor, DomainError, AppEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { CapabilitySchema } from "../features/auth/contract";
 import { resolveAuthorizationSnapshot, type Selection } from "./authorization";
@@ -16,7 +16,7 @@ const surfaces: readonly Surface[] = ["api", "sdk", "cli", "mcp"];
  * then evaluate every operation's capability synchronously in memory.
  */
 export const discoverCapabilities = (
-  env: EdgeEnv,
+  env: AppEnv,
   actor: Actor,
   selection: Selection,
   catalog: readonly OperationContract[],

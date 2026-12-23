@@ -43,7 +43,7 @@ new RuleTester({ cwd: root }).run("api-surface", rule, {
       code: `
         import { HttpApi } from "effect/http-api";
         import { CreditsApi } from "@domains/credits/api";
-        export const EdgeApi = HttpApi.make("edge").add(CreditsApi);
+        export const AppApi = HttpApi.make("app").add(CreditsApi);
       `,
     },
     {

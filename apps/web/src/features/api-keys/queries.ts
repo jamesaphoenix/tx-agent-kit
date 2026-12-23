@@ -1,14 +1,14 @@
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { Layer, Schema } from "effect";
 import { UiHttpApi } from "effect/ui";
-import { EdgeClient } from "@/lib/edge-client";
+import { AppClient } from "@/lib/app-client";
 import { ApiKeysTag } from "@/lib/query-tags";
 
 export class ApiKeysQuery extends UiHttpApi.QueryService<ApiKeysQuery>()(
   "keys/List",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "keys",
     endpoint: "listApiKeys",
     args: { tenantId: Schema.String },
@@ -21,8 +21,8 @@ export class ApiKeysQuery extends UiHttpApi.QueryService<ApiKeysQuery>()(
 export class CreateApiKeyCommand extends UiHttpApi.CommandService<CreateApiKeyCommand>()(
   "keys/Create",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "keys",
     endpoint: "createApiKey",
     invalidates: () => [ApiKeysTag],
@@ -32,8 +32,8 @@ export class CreateApiKeyCommand extends UiHttpApi.CommandService<CreateApiKeyCo
 export class RevokeApiKeyCommand extends UiHttpApi.CommandService<RevokeApiKeyCommand>()(
   "keys/Revoke",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "keys",
     endpoint: "revokeApiKey",
     invalidates: () => [ApiKeysTag],

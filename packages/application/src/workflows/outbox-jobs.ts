@@ -7,7 +7,7 @@ import {
   observe,
   type DatabaseBinding,
   type DomainError,
-  type EdgeEnv,
+  type AppEnv,
   type NativeMessage,
 } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
@@ -34,7 +34,7 @@ const jobOf = (event: OutboxEvent) =>
     ? Effect.succeed(event.payload.jobId)
     : Effect.fail(failure("invalid", "The event names no job"));
 
-const handleEvent = (env: EdgeEnv, event: OutboxEvent) => {
+const handleEvent = (env: AppEnv, event: OutboxEvent) => {
   switch (event.type) {
     case "native.job.created":
       return Effect.flatMap(jobOf(event), (jobId) =>
@@ -50,7 +50,7 @@ const handleEvent = (env: EdgeEnv, event: OutboxEvent) => {
 };
 
 const reportFailure =
-  (env: EdgeEnv) => (event: OutboxEvent, error: DomainError, gaveUp: boolean) =>
+  (env: AppEnv) => (event: OutboxEvent, error: DomainError, gaveUp: boolean) =>
     Effect.gen(function* () {
       yield* Effect.logWarning("An outbox event failed").pipe(
         Effect.annotateLogs({
@@ -75,7 +75,7 @@ const reportFailure =
 
 /** Handles the events waiting for the worker, one at a time and the oldest first. */
 export const deliverWorkerEvents = (
-  env: EdgeEnv,
+  env: AppEnv,
   database: DatabaseBinding,
   tenantId?: string,
 ) =>
@@ -96,7 +96,7 @@ export const deliverWorkerEvents = (
 
 /** Hands waiting job events to Temporal: `dispatch` starts, resumes or cancels the workflow. */
 export const deliverTemporalEvents = (
-  env: EdgeEnv,
+  env: AppEnv,
   database: DatabaseBinding,
   dispatch: (
     message: NativeMessage,

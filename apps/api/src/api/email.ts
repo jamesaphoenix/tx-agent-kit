@@ -1,9 +1,9 @@
 import { operationsById } from "@tx-agent-kit/application";
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { HttpApiBuilder } from "effect/http-api";
 import { runAuthed, runPublic } from "./run-operation";
 
-export const emailHandlers = HttpApiBuilder.group(EdgeApi, "email", (handlers) =>
+export const emailHandlers = HttpApiBuilder.group(AppApi, "email", (handlers) =>
   handlers
     .handle("getEmailDeliveryStatus", (req) =>
       runAuthed(operationsById.getEmailDeliveryStatus, { ...req.params }),
@@ -23,7 +23,7 @@ export const emailHandlers = HttpApiBuilder.group(EdgeApi, "email", (handlers) =
 );
 
 export const emailPublicHandlers = HttpApiBuilder.group(
-  EdgeApi,
+  AppApi,
   "emailPublic",
   (handlers) =>
     handlers

@@ -16,7 +16,7 @@ describe("FeaturesPage", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/features",
-        edge: {
+        api: {
           features: [
             {
               id: "feat-1",
@@ -179,7 +179,7 @@ describe("FeaturesPage", () => {
       Effect.gen(function* () {
         const env = makeWebTestEnv({
           url: "/features",
-          edge: {
+          api: {
             features: [
               {
                 id: "feat-ok",

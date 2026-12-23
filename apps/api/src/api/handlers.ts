@@ -1,5 +1,5 @@
 import type { createApplication } from "@tx-agent-kit/application";
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { failureResponse } from "@tx-agent-kit/runtime/errors";
 import { Context, FileSystem, Layer, Path, Scheduler } from "effect";
 import { Etag, HttpPlatform, HttpRouter } from "effect/http";
@@ -65,7 +65,7 @@ const AllHandlers = Layer.mergeAll(
 );
 
 // Build the router once when the Worker starts, never per request.
-const ApiLayer = HttpApiBuilder.layer(EdgeApi).pipe(
+const ApiLayer = HttpApiBuilder.layer(AppApi).pipe(
   Layer.provide(AllHandlers),
   Layer.provide(AuthenticationLive),
   Layer.provide(RequestValidationLive),

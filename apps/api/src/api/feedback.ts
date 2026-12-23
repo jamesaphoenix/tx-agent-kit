@@ -1,10 +1,10 @@
 import { operationsById } from "@tx-agent-kit/application";
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { HttpApiBuilder } from "effect/http-api";
 import { runAuthed, runPublic } from "./run-operation";
 
 export const feedbackPublicHandlers = HttpApiBuilder.group(
-  EdgeApi,
+  AppApi,
   "feedbackPublic",
   (handlers) =>
     handlers
@@ -23,7 +23,7 @@ export const feedbackPublicHandlers = HttpApiBuilder.group(
 );
 
 export const feedbackHandlers = HttpApiBuilder.group(
-  EdgeApi,
+  AppApi,
   "feedback",
   (handlers) =>
     handlers

@@ -22,7 +22,7 @@ import { LegalPage } from "@/features/marketing/legal-page";
 import { NotFoundPage } from "@/features/marketing/not-found-page";
 import { PricingPage } from "@/features/marketing/pricing-page";
 import { InvitePage } from "@/features/organization/invite-page";
-import { setActiveTenantId } from "@/lib/edge-client";
+import { setActiveTenantId } from "@/lib/app-client";
 import { formatErrorMessage } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
 import { AlertCircleIcon, RefreshCcwIcon } from "@/lib/icons";

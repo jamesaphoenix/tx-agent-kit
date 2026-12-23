@@ -11,7 +11,7 @@ describe("Notifications", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/notifications",
-        edge: {
+        api: {
           notifications: Array.from({ length: 30 }, (_, index) => ({
             id: `notif-${index}`,
             tenantId: "org-1",
@@ -50,7 +50,7 @@ describe("Notifications", () => {
       Effect.gen(function* () {
         const env = makeWebTestEnv({
           url: "/notifications",
-          edge: {
+          api: {
             notifications: [
               {
                 id: "notif-1",

@@ -1,5 +1,5 @@
 import { AuthDirectory } from "@domains/auth";
-import type { Actor, DomainError, EdgeEnv } from "@tx-agent-kit/runtime";
+import type { Actor, DomainError, AppEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { authorize, authorizeWorkspace, inControl } from "./context";
 import type { OperationContract } from "./contract";
@@ -15,7 +15,7 @@ export interface Selection {
   readonly workspaceId?: string;
 }
 
-export const systemAdministrator = (env: EdgeEnv, actor: Actor) =>
+export const systemAdministrator = (env: AppEnv, actor: Actor) =>
   Effect.gen(function* () {
     const allowedEmails = env.SYSTEM_ADMIN_EMAILS?.split(",")
       .map((s) => s.trim().toLowerCase())
@@ -35,7 +35,7 @@ export const systemAdministrator = (env: EdgeEnv, actor: Actor) =>
 
 /** Resolve actor, organization membership, workspace assignment, and admin status ONCE per request. */
 export const resolveAuthorizationSnapshot = (
-  env: EdgeEnv,
+  env: AppEnv,
   actor: Actor | undefined,
   selection: Selection,
   options: { readonly checkSystemAdmin?: boolean } = {},
@@ -75,7 +75,7 @@ export const resolveAuthorizationSnapshot = (
 
 /** Current credential and membership are evaluated at discovery AND invocation. */
 export const authorizeOperation = (
-  env: EdgeEnv,
+  env: AppEnv,
   actor: Actor | undefined,
   operation: OperationContract,
   selection: Selection,

@@ -3,7 +3,7 @@ import {
   failure,
   type Actor,
   type DomainError,
-  type EdgeEnv,
+  type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { Context, Effect, Layer } from "effect";
 import type { Auth } from "./auth";
@@ -18,7 +18,7 @@ export class AuthService extends Context.Service<
 >()("@tx-agent-kit/application/platform/authentication/AuthService") {}
 export const authenticationLayer = (
   auth: Auth,
-  env: Pick<EdgeEnv, "APP_URL" | "API_KEY_RATE_LIMITER">,
+  env: Pick<AppEnv, "APP_URL" | "API_KEY_RATE_LIMITER">,
 ) =>
   Layer.succeed(AuthService, {
     authenticate: (headers) =>

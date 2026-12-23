@@ -58,7 +58,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     },
     {
       filename: browser,
-      code: "import { AppApi, EdgeApi, makeAppClient } from '@tx-agent-kit/application/api'; import { Filter } from '@tx-agent-kit/query'; import { APP_NAME } from '@tx-agent-kit/config';",
+      code: "import { AppApi } from '@tx-agent-kit/application/api'; import { Filter } from '@tx-agent-kit/query'; import { APP_NAME } from '@tx-agent-kit/config';",
     },
     {
       filename: browser,

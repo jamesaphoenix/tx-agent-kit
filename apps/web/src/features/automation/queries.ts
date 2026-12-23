@@ -1,14 +1,14 @@
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { Layer } from "effect";
 import { UiHttpApi } from "effect/ui";
-import { EdgeClient } from "@/lib/edge-client";
+import { AppClient } from "@/lib/app-client";
 import { AutomationsTag } from "@/lib/query-tags";
 
 export class AutomationsQuery extends UiHttpApi.QueryService<AutomationsQuery>()(
   "automations/List",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "automations",
     endpoint: "listAutomations",
     staleTime: "30 seconds",
@@ -19,8 +19,8 @@ export class AutomationsQuery extends UiHttpApi.QueryService<AutomationsQuery>()
 export class AutomationHistoryQuery extends UiHttpApi.QueryService<AutomationHistoryQuery>()(
   "automations/History",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "automations",
     endpoint: "automationHistory",
     staleTime: "15 seconds",
@@ -31,8 +31,8 @@ export class AutomationHistoryQuery extends UiHttpApi.QueryService<AutomationHis
 export class CreateAutomationCommand extends UiHttpApi.CommandService<CreateAutomationCommand>()(
   "automations/Create",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "automations",
     endpoint: "createAutomation",
     invalidates: () => [AutomationsTag],
@@ -42,8 +42,8 @@ export class CreateAutomationCommand extends UiHttpApi.CommandService<CreateAuto
 export class PauseAutomationCommand extends UiHttpApi.CommandService<PauseAutomationCommand>()(
   "automations/Pause",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "automations",
     endpoint: "pauseAutomation",
     invalidates: () => [AutomationsTag],

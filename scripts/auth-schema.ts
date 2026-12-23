@@ -139,7 +139,7 @@ export function splitAuthSchema(text: string): SplitAuthSchemaOutput[] {
 }
 
 async function generateAuthSchemas() {
-  const temp = await mkdtemp(join(tmpdir(), "edge-auth-schema-"));
+  const temp = await mkdtemp(join(tmpdir(), "auth-schema-"));
   try {
     const output = join(temp, "schema.ts");
     await command("pnpm", [

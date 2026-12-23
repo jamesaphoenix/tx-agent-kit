@@ -17,7 +17,7 @@ import {
   captureServerException,
   failure,
   type DatabaseBinding,
-  type EdgeEnv,
+  type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { Effect, Result, Schema } from "effect";
 import { renderLifecycleStep } from "./lifecycle-jobs";
@@ -33,7 +33,7 @@ const decodeResendAnswer = Schema.decodeEffect(
  * `email_sends` rows are readable through the preview API. The headers follow RFC 8058,
  * so mail clients can POST the one-click URL without a session or page visit.
  */
-const unsubscribeLinks = (env: EdgeEnv, tenantId: string, token: string) => {
+const unsubscribeLinks = (env: AppEnv, tenantId: string, token: string) => {
   const tenant = encodeURIComponent(tenantId);
   const secret = encodeURIComponent(token);
   const url = (path: string) => new URL(path, env.APP_URL).toString();
@@ -58,7 +58,7 @@ const tryAgainLater = (reason: string, details: Record<string, string | number>)
 /** Sends one email, or says what else became of it. An error means that no email can be sent. */
 const sendEmail = (
   database: DatabaseBinding,
-  env: EdgeEnv,
+  env: AppEnv,
   email: PendingSend,
 ) =>
   Effect.gen(function* () {
@@ -155,7 +155,7 @@ const sendEmail = (
 
 export const sendPendingEmails = (
   database: DatabaseBinding,
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId?: string,
 ) =>
   Effect.gen(function* () {
@@ -190,7 +190,7 @@ export const sendPendingEmails = (
 const LIFECYCLE_GAP_MS = 24 * 60 * 60 * 1000;
 
 /** Resolve the due step, or null when the enrollment has nothing left to send. */
-const resolveDueStep = (env: EdgeEnv, row: DueEnrollment) =>
+const resolveDueStep = (env: AppEnv, row: DueEnrollment) =>
   Effect.gen(function* () {
     if (isLifecycleCampaignId(row.campaignId)) {
       const campaign = findLifecycleCampaign(row.campaignId);
@@ -223,7 +223,7 @@ const resolveDueStep = (env: EdgeEnv, row: DueEnrollment) =>
 
 const advanceEnrollment = (
   database: DatabaseBinding,
-  env: EdgeEnv,
+  env: AppEnv,
   row: DueEnrollment,
   now: number,
 ) =>
@@ -249,7 +249,7 @@ const advanceEnrollment = (
   });
 
 /** Advance due enrollments. One failing recipient is logged and retried without blocking the rest. */
-export const sweepCampaigns = (database: DatabaseBinding, env: EdgeEnv) =>
+export const sweepCampaigns = (database: DatabaseBinding, env: AppEnv) =>
   Effect.gen(function* () {
     const now = Date.now();
     const due = yield* dueEnrollments(database, now);

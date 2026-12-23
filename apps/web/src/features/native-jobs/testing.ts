@@ -1,9 +1,9 @@
-import type { EdgeTestState } from "@/testing";
+import type { AppTestState } from "@/testing";
 
-type NativeBudgetState = EdgeTestState["nativeBudgets"][string];
+type NativeBudgetState = AppTestState["nativeBudgets"][string];
 
 /** A job that waits until an administrator raises its budget. */
-export const waitingJob: EdgeTestState["nativeJobs"][number] = {
+export const waitingJob: AppTestState["nativeJobs"][number] = {
   id: "nj-1",
   tenantId: "org-1",
   target: "agent-runtime",

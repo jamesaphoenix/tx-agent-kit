@@ -1,14 +1,14 @@
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { Layer, Schema } from "effect";
 import { UiHttpApi } from "effect/ui";
-import { EdgeClient } from "@/lib/edge-client";
+import { AppClient } from "@/lib/app-client";
 import { CreditsTag } from "@/lib/query-tags";
 
 export class CreditsQuery extends UiHttpApi.QueryService<CreditsQuery>()(
   "credits/Account",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "credits",
     endpoint: "getCreditAccount",
     args: { tenantId: Schema.String },
@@ -21,8 +21,8 @@ export class CreditsQuery extends UiHttpApi.QueryService<CreditsQuery>()(
 export class CreditsLedgerQuery extends UiHttpApi.QueryService<CreditsLedgerQuery>()(
   "credits/Ledger",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "credits",
     endpoint: "getCreditLedger",
     staleTime: "30 seconds",
@@ -33,8 +33,8 @@ export class CreditsLedgerQuery extends UiHttpApi.QueryService<CreditsLedgerQuer
 export class SetSpendCapCommand extends UiHttpApi.CommandService<SetSpendCapCommand>()(
   "credits/SetSpendCap",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "credits",
     endpoint: "setSpendCap",
     invalidates: () => [CreditsTag],

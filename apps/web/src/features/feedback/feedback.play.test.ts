@@ -20,7 +20,7 @@ describe("Feedback", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/feedback-admin",
-        edge: {
+        api: {
           feedback: [
             {
               id: "fb-1",
@@ -87,7 +87,7 @@ describe("Feedback", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/feedback-admin",
-        edge: {
+        api: {
           feedback: Array.from({ length: 30 }, (_, index) => ({
             id: `fb-${index}`,
             title: `Idea ${index}`,
@@ -148,7 +148,7 @@ describe("Feedback", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/roadmap",
-        edge: {
+        api: {
           feedback: (["open", "declined", "done"] as const).map((status) => ({
             id: `fb-${status}`,
             title: `A ${status} idea`,
@@ -186,7 +186,7 @@ describe("Feedback", () => {
             auth: {
               getSession: () => Effect.succeed(null),
             },
-            edge: {
+            api: {
               feedback: [
                 {
                   id: "fb-pub-1",

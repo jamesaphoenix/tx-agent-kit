@@ -14,7 +14,7 @@ import { UiError } from "@/lib/errors";
 import { AppRoute } from "@/lib/routes";
 import {
   defaultTestSession,
-  type EdgeTestState,
+  type AppTestState,
   makeWebTestEnv,
 } from "@/testing";
 import { App } from "./app";
@@ -34,14 +34,14 @@ type Step =
 
 const pages: ReadonlyArray<{
   readonly url: string;
-  readonly edge?: Partial<EdgeTestState>;
+  readonly api?: Partial<AppTestState>;
   /** An action beside the page's form. */
   readonly action?: ReadonlyArray<Step>;
   readonly form: ReadonlyArray<Step>;
 }> = [
   {
     url: "/features",
-    edge: {
+    api: {
       features: [
         {
           id: "feat-1",
@@ -59,7 +59,7 @@ const pages: ReadonlyArray<{
   },
   {
     url: "/feedback-admin",
-    edge: {
+    api: {
       feedback: [
         {
           id: "fb-1",
@@ -77,7 +77,7 @@ const pages: ReadonlyArray<{
   },
   {
     url: "/automations",
-    edge: {
+    api: {
       automations: [
         {
           id: "auto-1",
@@ -96,7 +96,7 @@ const pages: ReadonlyArray<{
   },
   {
     url: "/campaigns",
-    edge: {
+    api: {
       campaigns: [
         {
           id: "camp-1",
@@ -123,7 +123,7 @@ const pages: ReadonlyArray<{
   },
   {
     url: "/settings/members",
-    edge: {
+    api: {
       members: [
         {
           id: "mem-2",
@@ -155,7 +155,7 @@ const pages: ReadonlyArray<{
   },
   {
     url: "/settings/api-keys",
-    edge: {
+    api: {
       apiKeys: [
         {
           id: "key-1",
@@ -181,7 +181,7 @@ const pages: ReadonlyArray<{
   },
   {
     url: "/native-jobs?jobId=nj-1",
-    edge: {
+    api: {
       nativeJobs: [waitingJob],
       nativeBudgets: {
         "nj-1": { budget: waitingBudget, actions: [], requests: [budgetRequest] },
@@ -229,7 +229,7 @@ describe("An action that the server refuses", () => {
   const env = (page: (typeof pages)[number]) =>
     makeWebTestEnv({
       url: page.url,
-      edge: page.edge,
+      api: page.api,
       auth: {
         changePassword: () => refused,
         updateUser: () => refused,

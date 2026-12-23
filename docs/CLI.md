@@ -70,7 +70,7 @@ pnpm --silent cli workspace create --name Prototype --dry-run
 
 Success is a JSON envelope (`{ ok: true, data, meta }`) on stdout. Failures are JSON on stderr with a nonzero exit code. `pnpm --silent` removes pnpm's own banners. `--human` renders human-readable output. A list prints one page: pass its `nextCursor` as `--cursor` to get the next one, which `--human` reminds you of below the page. Named options convert hyphenated names to contract fields, while `--input` supports inline JSON, `@file`, or `-` for stdin. An operation that cannot be undone requires `--yes`. On a remote profile, so does one that spends money or credits, or opens a payment page. The CLI reads both from the operation's declared `effects`.
 
-The application operation catalog and `EdgeApi` drive HTTP, typed `makeEdgeClient`, CLI discovery/execution, and MCP surfaces. A newly scaffolded domain (`pnpm scaffold:domain`) immediately gains CLI discovery and CRUD commands.
+The application operation catalog and `AppApi` drive HTTP, typed `makeAppClient`, CLI discovery/execution, and MCP surfaces. A newly scaffolded domain (`pnpm scaffold:domain`) immediately gains CLI discovery and CRUD commands.
 
 ## Explicit remote profiles
 

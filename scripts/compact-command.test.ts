@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { expect, it, vi } from "vitest";
 import { runCompact } from "./compact-command";
 it("retains full diagnostics and exact failure status without noisy success output", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-command-"));
+  const root = await mkdtemp(join(tmpdir(), "command-"));
   try {
     const ok = await runCompact(
       process.execPath,
@@ -38,7 +38,7 @@ it("retains full diagnostics and exact failure status without noisy success outp
   }
 });
 it("keeps stdout to one JSON result and forwards interruption to its child group", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-command-signal-")),
+  const root = await mkdtemp(join(tmpdir(), "command-signal-")),
     ready = join(root, "ready");
   const script = `require('node:fs').writeFileSync(${JSON.stringify(ready)},'ready');setInterval(()=>{},1000);`;
   const runner = spawn(

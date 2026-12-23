@@ -1,4 +1,4 @@
-import { makeEdgeClient, type WebSettings } from "@tx-agent-kit/application/api";
+import { makeAppClient, type WebSettings } from "@tx-agent-kit/application/api";
 import { Effect } from "effect";
 
 let answer = (_settings: WebSettings): void => {};
@@ -14,7 +14,7 @@ export const webSettings = new Promise<WebSettings>((resolve) => {
  */
 export const loadWebSettings = (): Promise<void> =>
   Effect.runPromise(
-    makeEdgeClient(window.location.origin).pipe(
+    makeAppClient(window.location.origin).pipe(
       Effect.flatMap((client) => client.webSettings.getWebSettings()),
       Effect.map((settings) => answer(settings)),
       Effect.ignore,

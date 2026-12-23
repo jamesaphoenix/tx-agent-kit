@@ -1,4 +1,4 @@
-import { makeEdgeClient } from "@tx-agent-kit/application/api";
+import { makeAppClient } from "@tx-agent-kit/application/api";
 import { createInMemoryRateLimiter, run, type JsonValue } from "@tx-agent-kit/runtime";
 import {
   databaseVariables,
@@ -96,7 +96,7 @@ it("serves GET /health, SPA fallbacks, and /sitemap.xml over real Node HTTP", as
   expect(await sitemap.text()).toContain("<urlset>");
 });
 
-it("runs signup, org creation, tenant bootstrap, feature CRUD, credits, capabilities and billing via real HTTP and makeEdgeClient", async () => {
+it("runs signup, org creation, tenant bootstrap, feature CRUD, credits, capabilities and billing via real HTTP and makeAppClient", async () => {
   const cookie = await signup();
   const orgResponse = await call(
     "/api/auth/organization/create",
@@ -117,7 +117,7 @@ it("runs signup, org creation, tenant bootstrap, feature CRUD, credits, capabili
   expect(bootstrap.status).toBe(200);
 
   const client = await Effect.runPromise(
-    makeEdgeClient(server.url, {
+    makeAppClient(server.url, {
       headers: { cookie, origin: server.url },
     }),
   );

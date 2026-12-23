@@ -12,7 +12,7 @@ describe("Data explorer", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/data",
-        edge: {
+        api: {
           capabilities: operationCatalog.map(({ id, command, method, path, access, effects }) => ({
             id,
             command,

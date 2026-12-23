@@ -6,7 +6,7 @@ import { createHttpVcr } from "@tx-agent-kit/http-vcr";
 import { provideScoped, run } from "@tx-agent-kit/runtime";
 import { EmailDelivery, emailDeliveryLayer } from "./service";
 it("replays the real email adapter's success and rejection contracts without a provider call",async()=>{
- const root=await mkdtemp(join(tmpdir(),"edge-email-vcr-")),path=join(root,"resend.json");
+ const root=await mkdtemp(join(tmpdir(),"email-vcr-")),path=join(root,"resend.json");
  const deliver=(transport:typeof fetch,key:string)=>run(provideScoped(EmailDelivery.use(service=>service.send("recipient@example.test","Invite","Fixture invite",key)),emailDeliveryLayer({local:false,apiKey:"fixture-not-a-real-key",from:"sender@example.test"},transport)));
  try{
   let calls=0;

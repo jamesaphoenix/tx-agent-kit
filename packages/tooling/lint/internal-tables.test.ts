@@ -88,7 +88,7 @@ it("scans a real repository fixture across domain api.ts, application api.ts, an
     );
     await writeFile(
       join(fixture, "packages/application/src/api.ts"),
-      `export const EdgeApi = {};\n`,
+      `export const AppApi = {};\n`,
     );
     await writeFile(
       join(fixture, "packages/application/src/features/billing/contract.ts"),

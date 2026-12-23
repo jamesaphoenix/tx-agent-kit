@@ -8,19 +8,19 @@ import {
   type FeedbackTriageStatus,
   type FeedbackTriageUpdateRequest,
 } from "@domains/feedback";
-import { failure, type EdgeEnv } from "@tx-agent-kit/runtime";
+import { failure, type AppEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inControl } from "../platform/context";
 
 export function resolveFeedbackAppId(
-  env: Pick<EdgeEnv, "FEEDBACK_APP_ID">,
+  env: Pick<AppEnv, "FEEDBACK_APP_ID">,
 ): string {
   const configured = env.FEEDBACK_APP_ID?.trim();
   return configured && configured.length > 0 ? configured : project.slug;
 }
 
 export const getPrivateFeedbackSummary = (
-  env: EdgeEnv,
+  env: AppEnv,
   input: {
     readonly since?: FeedbackSinceWindow | undefined;
     readonly redactPii?: boolean | undefined;
@@ -39,7 +39,7 @@ export const getPrivateFeedbackSummary = (
   );
 
 export const listPrivateFeedbackItems = (
-  env: EdgeEnv,
+  env: AppEnv,
   input: {
     readonly source?: FeedbackHubSource | undefined;
     readonly status?: FeedbackTriageStatus | undefined;
@@ -70,7 +70,7 @@ export const listPrivateFeedbackItems = (
   );
 
 export const getPrivateFeedbackRankings = (
-  env: EdgeEnv,
+  env: AppEnv,
   input: { readonly since?: FeedbackSinceWindow | undefined } = {},
 ) =>
   inControl(
@@ -85,7 +85,7 @@ export const getPrivateFeedbackRankings = (
   );
 
 export const updatePrivateFeedbackTriage = (
-  env: EdgeEnv,
+  env: AppEnv,
   input: {
     readonly source: FeedbackHubSource;
     readonly id: string;
@@ -99,7 +99,7 @@ export const updatePrivateFeedbackTriage = (
     FeedbackHubService.Live,
   );
 
-export const getEmailFeedbackSessionByToken = (env: EdgeEnv, token: string) =>
+export const getEmailFeedbackSessionByToken = (env: AppEnv, token: string) =>
   Effect.gen(function* () {
     const decoded = verifyEmailFeedbackToken(token, env.AUTH_SECRET);
     if (!decoded) {
@@ -118,7 +118,7 @@ export const getEmailFeedbackSessionByToken = (env: EdgeEnv, token: string) =>
   });
 
 export const submitEmailFeedbackByToken = (
-  env: EdgeEnv,
+  env: AppEnv,
   input: {
     readonly token: string;
     readonly reason: string;

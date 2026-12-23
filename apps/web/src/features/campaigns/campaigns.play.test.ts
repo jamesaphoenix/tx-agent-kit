@@ -73,7 +73,7 @@ describe("Campaigns", () => {
       Effect.gen(function* () {
         const env = makeWebTestEnv({
           url: "/campaigns",
-          edge: {
+          api: {
             campaigns: [
               {
                 id: "camp-1",
@@ -125,7 +125,7 @@ describe("Campaigns", () => {
     Effect.gen(function* () {
       const env = makeWebTestEnv({
         url: "/campaigns",
-        edge: {
+        api: {
           campaigns: [
             {
               id: "camp-1",
