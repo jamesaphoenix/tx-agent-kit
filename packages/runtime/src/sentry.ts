@@ -8,12 +8,12 @@ import { onceAMinute, reportTelemetryExport } from "./telemetry-diagnostics";
 import { isLocalhostUrl } from "./url";
 
 export interface SentryConfig {
-  readonly SENTRY_DSN?: string;
+  SENTRY_DSN?: string;
   /** "true" shows the alerts in Spotlight, on a developer's machine. */
-  readonly SENTRY_SPOTLIGHT?: string;
-  readonly ENVIRONMENT?: string;
-  readonly RELEASE_COMMIT?: string;
-  readonly OTEL_SERVICE_NAME?: string;
+  SENTRY_SPOTLIGHT?: string;
+  ENVIRONMENT?: string;
+  RELEASE_COMMIT?: string;
+  OTEL_SERVICE_NAME?: string;
 }
 
 interface Destination {
