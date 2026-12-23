@@ -297,29 +297,11 @@ export function filterNavItems(
   );
 }
 
-const SETTINGS_TAB_NAV_IDS: Readonly<Record<string, string>> = {
-  profile: "settings-profile",
-  organization: "settings-organization",
-  members: "settings-members",
-  workspaces: "settings-workspaces",
-  "api-keys": "settings-api-keys",
-  security: "settings-security",
-  billing: "settings-billing",
-  cli: "settings-cli",
-  mcp: "settings-mcp",
-};
-
 export function isNavItemActive(
   route: AppRouteValue,
   item: NavItem,
 ): boolean {
-  if (route._tag === item.route._tag) return true;
-  if (route._tag === "Settings") {
-    const tab = route.search.tab ?? "profile";
-    const activeId = Object.hasOwn(SETTINGS_TAB_NAV_IDS, tab)
-      ? SETTINGS_TAB_NAV_IDS[tab]
-      : "settings-profile";
-    return item.id === activeId;
-  }
-  return false;
+  // `/settings` alone shows the profile.
+  const shown = route._tag === "Settings" ? "SettingsProfile" : route._tag;
+  return shown === item.route._tag;
 }

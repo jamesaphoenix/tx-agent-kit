@@ -103,26 +103,15 @@ describe("Navigation and page shell", () => {
     );
   });
 
-  it("maps Settings?tab=... to the matching settings nav item instead of always highlighting profile", () => {
-    const settingsItems = getNavItems({ group: "settings" });
-    const activeIds = (route: typeof AppRoute.Type) =>
-      settingsItems
+  it("marks the profile for /settings, and each settings page for its own address", () => {
+    const active = (route: typeof AppRoute.Type) =>
+      getNavItems({ group: "settings" })
         .filter((item) => isNavItemActive(route, item))
         .map((item) => item.id);
 
-    expect(activeIds(AppRoute.Settings())).toEqual(["settings-profile"]);
-    expect(activeIds(AppRoute.Settings({ search: { tab: "billing" } }))).toEqual([
-      "settings-billing",
-    ]);
-    expect(
-      activeIds(AppRoute.Settings({ search: { tab: "api-keys" } })),
-    ).toEqual(["settings-api-keys"]);
-    expect(activeIds(AppRoute.Settings({ search: { tab: "mcp" } }))).toEqual([
-      "settings-mcp",
-    ]);
-    expect(activeIds(AppRoute.Settings({ search: { tab: "unknown" } }))).toEqual(
-      ["settings-profile"],
-    );
+    expect(active(AppRoute.Settings())).toEqual(["settings-profile"]);
+    expect(active(AppRoute.SettingsBilling())).toEqual(["settings-billing"]);
+    expect(active(AppRoute.Dashboard())).toEqual([]);
   });
 
   it.effect("Story: mobile drawer auto-closes and pushes canonical routes on selection", () =>

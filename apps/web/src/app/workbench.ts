@@ -279,14 +279,9 @@ export const AuthenticatedApp = Html.component({
           : route._tag === "Billing"
             ? selected.run(
                 remember,
-                AppNavigation.Billing.replace({
-                  search: {
-                    ...(route.search.tab !== undefined
-                      ? { tab: route.search.tab }
-                      : {}),
-                    org: orgId,
-                  },
-                }).pipe(Command.asNoop),
+                AppNavigation.Billing.replace({ search: { org: orgId } }).pipe(
+                  Command.asNoop,
+                ),
               )
             : selected.run(remember);
       },

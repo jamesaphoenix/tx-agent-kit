@@ -19,10 +19,8 @@ export const AppRoute = Route.union(
     ResetPassword: Route.make("/reset-password", {
       search: { token: optString },
     }),
-    PublicFeedback: Route.make("/feedback", {
-      search: { q: optString, status: optString },
-    }),
-    Roadmap: Route.make("/roadmap", { search: { q: optString } }),
+    PublicFeedback: Route.make("/feedback"),
+    Roadmap: Route.make("/roadmap"),
     Blog: Route.make("/blog"),
     BlogArticle: Route.make("/blog/a-small-start"),
     Pricing: Route.make("/pricing"),
@@ -59,27 +57,21 @@ export const AppRoute = Route.union(
       search: { org: optString, workspace: optString },
     }),
     Features: Route.make("/features", { search: { limit: optPageSize } }),
-    FeedbackAdmin: Route.make("/feedback-admin", {
-      search: { q: optString, status: optString },
-    }),
+    FeedbackAdmin: Route.make("/feedback-admin"),
     Credits: Route.make("/credits", { search: { limit: optPageSize } }),
     Billing: Route.make("/billing", {
-      search: { tab: optString, org: optString, checkout: optString },
+      search: { org: optString, checkout: optString },
     }),
     Notifications: Route.make("/notifications"),
     Email: Route.make("/email"),
     Campaigns: Route.make("/campaigns"),
     Automations: Route.make("/automations"),
-    NativeJobs: Route.make("/native-jobs", {
-      search: { status: optString, target: optString, jobId: optString },
-    }),
+    NativeJobs: Route.make("/native-jobs", { search: { jobId: optString } }),
     Audit: Route.make("/audit", { search: { limit: optPageSize } }),
-    Data: Route.make("/data", {
-      search: { group: optString, operation: optString, q: optString },
-    }),
+    Data: Route.make("/data", { search: { group: optString, q: optString } }),
 
     // Settings routes
-    Settings: Route.make("/settings", { search: { tab: optString } }),
+    Settings: Route.make("/settings"),
     SettingsProfile: Route.make("/settings/profile"),
     SettingsOrganization: Route.make("/settings/organization"),
     SettingsMembers: Route.make("/settings/members"),
@@ -94,10 +86,10 @@ export const AppRoute = Route.union(
     Admin: Route.make("/admin"),
     AdminFeedback: Route.make("/admin/feedback", {
       search: {
-        since: optString,
         source: optString,
         status: optString,
         sentiment: optString,
+        since: optString,
         q: optString,
       },
     }),
