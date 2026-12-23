@@ -6,6 +6,8 @@ import {
 } from "pg";
 import type { SQL } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { Cause, Effect } from "effect";
+import { printLog } from "../../logger";
 import { parameterSql } from "../../sql";
 
 // Millisecond timestamps and credit amounts use bigint. Contracts restrict them to JS safe integers.
@@ -109,11 +111,20 @@ const waitBeforeRetry = (retry: number) =>
     setTimeout(resolve, Math.random() * Math.min(5 * 2 ** retry, 250));
   });
 
+type WriteLog = (entry: Effect.Effect<void>) => void;
+
 export class DatabaseBinding {
   readonly client: DatabaseClient;
-  constructor(readonly pool: Pool) {
-    // Prevent unhandled EventEmitter errors on idle clients if Postgres restarts.
-    pool.on("error", () => {});
+  /** The pool opens another connection when it needs one, so this is all that anybody notices. */
+  private readonly lost: (error: Error) => void;
+  constructor(
+    readonly pool: Pool,
+    log: WriteLog = printLog,
+  ) {
+    this.lost = (error) =>
+      log(Effect.logWarning("A database connection was lost", Cause.fail(error)));
+    // Without a listener, losing a connection that waits for work would end the process.
+    pool.on("error", this.lost);
     this.client = Object.assign(drizzle({ client: pool }), {
       batch: async (queries: readonly BatchQuery[]) => {
         await this.transaction(async (connection) => {
@@ -133,9 +144,9 @@ export class DatabaseBinding {
   ): Promise<A> {
     for (let retry = 0; ; retry++) {
       const connection = await this.pool.connect();
-      let destroy = false;
-      const onError = () => {
-        destroy = true;
+      let broken: Error | undefined;
+      const onError = (error: Error) => {
+        broken ??= error;
       };
       connection.on("error", onError);
       try {
@@ -144,11 +155,7 @@ export class DatabaseBinding {
         await connection.query("COMMIT");
         return value;
       } catch (error) {
-        try {
-          await connection.query("ROLLBACK");
-        } catch {
-          destroy = true;
-        }
+        await connection.query("ROLLBACK").catch(onError);
         const code =
           typeof error === "object" && error !== null && "code" in error
             ? error.code
@@ -160,7 +167,8 @@ export class DatabaseBinding {
           throw error;
       } finally {
         connection.off("error", onError);
-        connection.release(destroy);
+        connection.release(broken);
+        if (broken) this.lost(broken);
       }
       // After the release, so a waiting transaction does not hold a pooled connection.
       await waitBeforeRetry(retry);
@@ -220,7 +228,7 @@ export function normalizeDatabaseUrlKey(raw: string): string {
   }
 }
 
-export function openDatabaseBindings(urls: DatabaseUrls) {
+export function openDatabaseBindings(urls: DatabaseUrls, log?: WriteLog) {
   const bindings = new Map<string, DatabaseBinding>();
   const database = (url: string) => {
     const key = normalizeDatabaseUrlKey(url);
@@ -233,6 +241,7 @@ export function openDatabaseBindings(urls: DatabaseUrls) {
           types: queryTypes,
           connectionTimeoutMillis: 10000,
         }),
+        log,
       );
       bindings.set(key, existing);
     }

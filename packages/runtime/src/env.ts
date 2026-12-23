@@ -4,6 +4,7 @@ import {
   type DatabaseUrls,
 } from "./providers/postgres/driver";
 import { localSettings, type Settings } from "./settings";
+import { writeLog } from "./telemetry";
 
 export interface KeyValueStore {
   readonly get: (key: string) => Promise<string | null>;
@@ -242,7 +243,8 @@ export function openNodeAppEnv({
   urls,
   overrides,
 }: OpenNodeAppEnvOptions): OpenedNodeAppEnv {
-  const database = openDatabaseBindings(urls);
+  const settings = { ...localSettings, ...overrides };
+  const database = openDatabaseBindings(urls, (entry) => void writeLog(settings, entry));
   return {
     env: {
       ...database.env,
@@ -250,8 +252,7 @@ export function openNodeAppEnv({
       KV: createMemoryKv(),
       RATE_LIMITER: createInMemoryRateLimiter(),
       API_KEY_RATE_LIMITER: createInMemoryRateLimiter(),
-      ...localSettings,
-      ...overrides,
+      ...settings,
     },
     dispose: database.dispose,
   };

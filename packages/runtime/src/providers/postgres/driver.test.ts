@@ -19,16 +19,17 @@ function makeFakePool(
 }
 
 describe("Postgres DatabaseBinding.transaction", () => {
-  it("preserves the original error and destroys the pooled connection when ROLLBACK fails", async () => {
+  it("preserves the original error, and closes the connection and says so when ROLLBACK fails", async () => {
     const originalError = new Error("action failure");
+    const rollbackError = new Error("connection broken during rollback");
     const release = vi.fn();
+    const log = vi.fn();
     const query = vi.fn(async (sql: string) => {
-      if (sql === "ROLLBACK")
-        throw new Error("connection broken during rollback");
+      if (sql === "ROLLBACK") throw rollbackError;
       return { rows: [], rowCount: 0 };
     });
     const { pool, clientEmitter } = makeFakePool(query, release);
-    const binding = new DatabaseBinding(pool);
+    const binding = new DatabaseBinding(pool, log);
 
     await expect(
       binding.transaction(async () => {
@@ -38,16 +39,18 @@ describe("Postgres DatabaseBinding.transaction", () => {
 
     expect(query).toHaveBeenCalledWith("BEGIN ISOLATION LEVEL SERIALIZABLE");
     expect(query).toHaveBeenCalledWith("ROLLBACK");
-    expect(release).toHaveBeenCalledWith(true);
+    expect(release).toHaveBeenCalledWith(rollbackError);
+    expect(log).toHaveBeenCalledOnce();
     expect(clientEmitter.listenerCount("error")).toBe(0);
   });
 
   it("releases the connection cleanly without destroying it when ROLLBACK succeeds", async () => {
     const originalError = new Error("constraint violation");
     const release = vi.fn();
+    const log = vi.fn();
     const query = vi.fn(async () => ({ rows: [], rowCount: 0 }));
     const { pool, clientEmitter } = makeFakePool(query, release);
-    const binding = new DatabaseBinding(pool);
+    const binding = new DatabaseBinding(pool, log);
 
     await expect(
       binding.transaction(async () => {
@@ -55,7 +58,8 @@ describe("Postgres DatabaseBinding.transaction", () => {
       }),
     ).rejects.toBe(originalError);
 
-    expect(release).toHaveBeenCalledWith(false);
+    expect(release).toHaveBeenCalledWith(undefined);
+    expect(log).not.toHaveBeenCalled();
     expect(clientEmitter.listenerCount("error")).toBe(0);
   });
 
@@ -115,37 +119,46 @@ describe("Postgres DatabaseBinding.transaction", () => {
     }
   });
 
-  it("handles checked-out client 'error' events without crashing Node and destroys the client", async () => {
+  it("handles checked-out client 'error' events without crashing Node, destroys the client and says so", async () => {
+    const lost = new Error("terminating connection");
     const release = vi.fn();
+    const log = vi.fn();
     const query = vi.fn(async () => ({ rows: [], rowCount: 0 }));
     const { pool, clientEmitter } = makeFakePool(query, release);
-    const binding = new DatabaseBinding(pool);
+    const binding = new DatabaseBinding(pool, log);
 
     const result = await binding.transaction(async () => {
-      clientEmitter.emit("error", new Error("terminating connection"));
+      clientEmitter.emit("error", lost);
       return "ok";
     });
 
     expect(result).toBe("ok");
-    expect(release).toHaveBeenCalledWith(true);
+    expect(release).toHaveBeenCalledWith(lost);
+    expect(log).toHaveBeenCalledOnce();
     expect(clientEmitter.listenerCount("error")).toBe(0);
   });
 
-  it("destroys the checked-out client and removes listener when 'error' fires and action fails", async () => {
+  it("says once why it lost a connection, also when the action and ROLLBACK fail because of it", async () => {
+    const lost = new Error("socket reset");
     const actionError = new Error("query interrupted");
     const release = vi.fn();
-    const query = vi.fn(async () => ({ rows: [], rowCount: 0 }));
+    const log = vi.fn();
+    const query = vi.fn(async (sql: string) => {
+      if (sql === "ROLLBACK") throw new Error("Client is not queryable");
+      return { rows: [], rowCount: 0 };
+    });
     const { pool, clientEmitter } = makeFakePool(query, release);
-    const binding = new DatabaseBinding(pool);
+    const binding = new DatabaseBinding(pool, log);
 
     await expect(
       binding.transaction(async () => {
-        clientEmitter.emit("error", new Error("socket reset"));
+        clientEmitter.emit("error", lost);
         throw actionError;
       }),
     ).rejects.toBe(actionError);
 
-    expect(release).toHaveBeenCalledWith(true);
+    expect(release).toHaveBeenCalledWith(lost);
+    expect(log).toHaveBeenCalledOnce();
     expect(clientEmitter.listenerCount("error")).toBe(0);
   });
 
