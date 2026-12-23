@@ -1,4 +1,5 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import type { AppEnv, Variables } from "@tx-agent-kit/runtime";
 import { Effect, Layer, Option } from "effect";
 import {
@@ -8,6 +9,7 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import { createServer } from "node:http";
+import type { Socket } from "node:net";
 import { createApiFetchHandler } from "./router";
 
 export interface ListenAddress {
@@ -38,9 +40,16 @@ export const apiServer = (env: AppEnv, address: ListenAddress) => {
     // Longer than the minute after which load balancers drop an idle connection.
     keepAliveTimeout: 65_000,
   });
+  /** The connections that have not brought a request yet. */
+  const unused = new Set<Socket>();
+  server.on("connection", (socket) => {
+    unused.add(socket);
+    socket.once("close", () => unused.delete(socket));
+  });
 
   const answer = Effect.gen(function* () {
     const received = yield* HttpServerRequest.HttpServerRequest;
+    unused.delete(NodeHttpServerRequest.toIncomingMessage(received).socket);
     // The address of a request starts with ours. A caller could otherwise change it, path included,
     // with a made-up Host header.
     const request = yield* HttpServerRequest.toWeb(
@@ -62,12 +71,18 @@ export const apiServer = (env: AppEnv, address: ListenAddress) => {
       : HttpServerResponse.setHeader(response, "connection", "close");
   });
 
+  // A stop would wait for these too. They get a second, as a request may already be on its way.
+  const closeUnused = Effect.sync(() => {
+    for (const socket of unused) socket.destroy();
+  }).pipe(Effect.delay("1 second"), Effect.forkDetach);
+
   return HttpServer.serve(answer).pipe(
+    Layer.merge(Layer.effectDiscard(Effect.addFinalizer(() => closeUnused))),
     Layer.provideMerge(
       NodeHttpServer.layerServer(() => server, {
         ...address,
-        // This is how long a connection that sends nothing holds up a stop.
-        gracefulShutdownTimeout: "10 seconds",
+        // What an open request gets when the server stops. The process ends itself after a minute.
+        gracefulShutdownTimeout: "55 seconds",
       }),
     ),
   );

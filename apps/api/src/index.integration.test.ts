@@ -9,6 +9,7 @@ import { Effect, Schema } from "effect";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request, type IncomingMessage } from "node:http";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
@@ -438,6 +439,9 @@ describe("the process", () => {
     signIn.flushHeaders();
     // The API reads this request, and waits for the rest of it.
     await once(signIn, "continue");
+    // Nothing ever comes over this connection.
+    const silent = createConnection(Number(new URL(address).port), "127.0.0.1");
+    await once(silent, "connect");
 
     const exitCode = api.stop();
     await vi.waitFor(() =>
@@ -450,7 +454,7 @@ describe("the process", () => {
     expect((await response).statusCode).toBe(401);
     const answered = performance.now();
     expect(await exitCode).toBe(0);
-    // A connection that stays open for another request would hold up the stop for ten seconds.
+    // Neither the silent connection nor the one that could bring another request holds up the stop.
     expect(performance.now() - answered).toBeLessThan(5_000);
   }, 120_000);
 
