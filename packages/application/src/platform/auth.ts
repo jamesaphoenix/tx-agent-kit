@@ -72,7 +72,7 @@ const oauthOptions = (
 ) => ({
   ...baseOAuthOptions(operationScopes),
   resources: [baseURL + "/api", baseURL + "/mcp"],
-  // Each request builds its own auth instance, so remember that these rows exist.
+  // All auth instances of a process remember together that these rows exist.
   resourceSeedScope: "process" as const,
   clientRegistrationDefaultResources: [baseURL + "/api", baseURL + "/mcp"],
 });

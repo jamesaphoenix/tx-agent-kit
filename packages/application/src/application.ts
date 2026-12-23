@@ -7,11 +7,9 @@ import {
   observe,
   provideScoped,
   run,
-  traceCarrier,
   type Actor,
   type DomainError,
   type EdgeEnv,
-  type TraceCarrier,
 } from "@tx-agent-kit/runtime";
 import { Effect, type Layer } from "effect";
 import { createAuth } from "./platform/auth";
@@ -37,10 +35,7 @@ const implementations: {
 
 export const createApplication = (
   env: EdgeEnv,
-  infrastructure: {
-    email?: Layer.Layer<EmailDelivery>;
-    trace?: TraceCarrier;
-  } = {},
+  infrastructure: { email?: Layer.Layer<EmailDelivery> } = {},
 ) => {
   const email =
     infrastructure.email ??
@@ -160,12 +155,7 @@ export const createApplication = (
     });
     return isUntracedOperation(operation.id)
       ? program
-      : observe(
-          program,
-          `application.${operation.id}`,
-          env,
-          supplied ? traceCarrier(supplied.headers) : infrastructure.trace,
-        );
+      : observe(program, `application.${operation.id}`, env);
   };
 
   /** Runs an operation on input that the HTTP API has already decoded. */

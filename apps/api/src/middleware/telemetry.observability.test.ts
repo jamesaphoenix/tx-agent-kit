@@ -10,6 +10,7 @@ import {
 import { createTenantScenario } from "@tx-agent-kit/application/testing";
 import {
   closeTelemetry,
+  continueTrace,
   currentTrace,
   observe,
   run,
@@ -88,6 +89,7 @@ it("correlates HTTP input, authentication, domain and early infrastructure failu
   );
   const traceId = crypto.randomUUID().replaceAll("-", "");
   const cases = [
+    { path: "/api/modules", status: 200 },
     { path: "/api/organizations", status: 401 },
     {
       path: "/api/organizations",
@@ -138,13 +140,13 @@ it("correlates HTTP input, authentication, domain and early infrastructure failu
         await (await fetch(`${urls.jaeger}/api/traces/${traceId}`)).json(),
       ),
     (value) => {
-      const spans = value.data.flatMap((trace) => trace.spans);
-      expect(
-        spans.filter((span) => span.operationName === "http.request"),
-      ).toHaveLength(4);
-      expect(
-        spans.filter((span) => span.operationName === "application.health"),
-      ).toHaveLength(0);
+      const names = value.data.flatMap((trace) =>
+        trace.spans.map((span) => span.operationName),
+      );
+      const count = (name: string) => names.filter((other) => other === name).length;
+      expect(count("http.request")).toBe(cases.length);
+      expect(count("application.getModules")).toBe(1);
+      expect(count("application.health")).toBe(0);
     },
   );
   await eventually(
@@ -174,7 +176,7 @@ it("correlates HTTP input, authentication, domain and early infrastructure failu
           )
         ).json(),
       ),
-    (value) => expect(Number(value.data.result[0]?.value[1])).toBe(4),
+    (value) => expect(Number(value.data.result[0]?.value[1])).toBe(cases.length),
   );
 });
 
@@ -204,7 +206,7 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
     OTEL_EXPORTER_OTLP_ENDPOINT: urls.collector,
     OTEL_SERVICE_NAME: "tx-observability-test",
   };
-  const { app, actor: person, organization } = await run(
+  const { app, actor, organization } = await run(
     createTenantScenario(testEnv, {
       email: `${crypto.randomUUID()}@example.test`,
       name: "Telemetry",
@@ -217,10 +219,6 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
     traceparent: `00-${traceId}-1234567890abcdef-01`,
     tracestate: "test=collector",
   };
-  const actor = {
-    ...person,
-    headers: new Headers({ ...Object.fromEntries(person.headers), ...carrier }),
-  };
   const jobId = crypto.randomUUID();
   const requested = await createApiFetchHandler(testEnv)(
     new Request(
@@ -229,6 +227,7 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
         method: "POST",
         headers: {
           ...Object.fromEntries(actor.headers),
+          ...carrier,
           "content-type": "application/json",
         },
         body: JSON.stringify({
@@ -309,7 +308,7 @@ it("ingests real API, database, outbox, native metering and settlement spans, lo
     ),
   );
   const account = await run(
-    app.execute("getCreditAccount", { tenantId: tenant }, actor),
+    continueTrace(app.execute("getCreditAccount", { tenantId: tenant }, actor), carrier),
   );
   expect(account.balance).toBe(94);
   const unsampled = crypto.randomUUID().replaceAll("-", "");

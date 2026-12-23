@@ -113,6 +113,7 @@ export { isLocalhostUrl } from "./url";
 
 export {
   observe,
+  continueTrace,
   currentTrace,
   traceCarrier,
   redactTelemetry,

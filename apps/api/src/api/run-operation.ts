@@ -1,11 +1,16 @@
 import type { createApplication, Implementation } from "@tx-agent-kit/application";
 import { Principal } from "@tx-agent-kit/application/api";
+import { continueTrace, traceCarrier, type DomainError } from "@tx-agent-kit/runtime";
 import { UnavailableError, toHttpError } from "@tx-agent-kit/runtime/errors";
 import { Context, Effect } from "effect";
+import { HttpServerRequest } from "effect/http";
 
-export const RequestApp = Context.Reference<
-  ReturnType<typeof createApplication> | undefined
->("@tx-agent-kit/api/api/run-operation/RequestApp", { defaultValue: () => undefined });
+type Application = ReturnType<typeof createApplication>;
+
+export const RequestApp = Context.Reference<Application | undefined>(
+  "@tx-agent-kit/api/api/run-operation/RequestApp",
+  { defaultValue: () => undefined },
+);
 
 export const requestApp = Effect.flatMap(RequestApp, (app) =>
   app
@@ -15,24 +20,27 @@ export const requestApp = Effect.flatMap(RequestApp, (app) =>
       ),
 );
 
+/** Uses the application as a part of the request's trace. */
+const inRequest = <A>(use: (app: Application) => Effect.Effect<A, DomainError>) =>
+  Effect.gen(function* () {
+    const app = yield* requestApp;
+    const { headers } = yield* HttpServerRequest.HttpServerRequest;
+    return yield* continueTrace(use(app), traceCarrier(new Headers(headers))).pipe(
+      Effect.mapError(toHttpError),
+    );
+  });
+
 export const runPublic = <Input, Output>(
   operation: Implementation<Input, Output>,
   input: NoInfer<Input>,
-) =>
-  Effect.flatMap(requestApp, (app) =>
-    app.invoke(operation, input).pipe(Effect.mapError(toHttpError)),
-  );
+) => inRequest((app) => app.invoke(operation, input));
 
 export const runAuthed = <Input, Output>(
   operation: Implementation<Input, Output>,
   input: NoInfer<Input>,
 ) =>
-  Effect.flatMap(requestApp, (app) =>
-    Effect.flatMap(Principal, (actor) =>
-      app
-        .invoke(operation, input, actor, { preAuthenticated: true })
-        .pipe(Effect.mapError(toHttpError)),
-    ),
+  Effect.flatMap(Principal, (actor) =>
+    inRequest((app) => app.invoke(operation, input, actor, { preAuthenticated: true })),
   );
 
 /** Handler for an operation whose input is entirely in the path. */

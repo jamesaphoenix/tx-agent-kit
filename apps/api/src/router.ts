@@ -1,6 +1,6 @@
 import { createApplication } from "@tx-agent-kit/application";
 import { createMcpFetchHandler } from "@tx-agent-kit/mcp";
-import { traceCarrier, type AppEnv } from "@tx-agent-kit/runtime";
+import type { AppEnv } from "@tx-agent-kit/runtime";
 import { Context } from "effect";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { apiWebHandler } from "./api/handlers";
@@ -32,6 +32,7 @@ const mcpCallerContext = new AsyncLocalStorage<{
 async function route(
   request: Request,
   env: AppEnv,
+  app: ReturnType<typeof createApplication>,
   mcpHandler: (request: Request) => Promise<Response>,
   meta?: ApiRequestMeta,
 ): Promise<Response> {
@@ -55,9 +56,6 @@ async function route(
       () => mcpHandler(request),
     );
 
-  // One application per request, shared by auth and every operation.
-  const trace = traceCarrier(request.headers);
-  const app = createApplication(env, trace ? { trace } : {});
   return (
     handleOAuthMetadata(request, url, env, app.auth) ??
     handleAuth(request, url, app.auth) ??
@@ -74,6 +72,7 @@ export function createApiFetchHandler(
   env: AppEnv,
   options?: ApiFetchHandlerOptions,
 ): (request: Request, meta?: ApiRequestMeta) => Promise<Response> {
+  const app = createApplication(env);
   const handleApi = async (
     request: Request,
     meta?: ApiRequestMeta,
@@ -86,7 +85,7 @@ export function createApiFetchHandler(
     );
     if (bounded instanceof Response) return localIdentity(bounded, env);
     const response = await observeHttp(bounded, env, (tracedRequest) =>
-      route(tracedRequest, env, mcpHandler, meta),
+      route(tracedRequest, env, app, mcpHandler, meta),
     );
     return localIdentity(response, env);
   };
