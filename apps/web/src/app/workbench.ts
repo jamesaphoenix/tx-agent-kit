@@ -3,7 +3,12 @@ import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CapabilitiesQuery, SetActiveOrganizationCommand } from "@/features/auth/queries";
+import { toast, ToastProvider } from "@/components/ui/sonner";
+import {
+  CapabilitiesQuery,
+  SetActiveOrganizationCommand,
+  SignOutCommand,
+} from "@/features/auth/queries";
 import { OnboardingPage } from "@/features/onboarding/onboarding-page";
 import {
   OrganizationsQuery,
@@ -189,7 +194,7 @@ const TenantWorkbench = Html.component({
 
 const AuthAppEvents = UiSchema.TaggedEnum({
   ToggledTheme: {},
-  RequestedSignOut: {},
+  SignedOut: {},
 });
 
 const AuthAppMessage = UiSchema.TaggedEnum({
@@ -197,6 +202,8 @@ const AuthAppMessage = UiSchema.TaggedEnum({
   SyncedRouteOrg: { orgId: Schema.NullOr(Schema.String) },
   ToggledTheme: {},
   RequestedSignOut: {},
+  SignedOut: {},
+  SignOutFailed: { message: Schema.String },
   RedirectOnboarding: {},
 });
 
@@ -222,6 +229,9 @@ export const AuthenticatedApp = Html.component({
   }),
   message: AuthAppMessage,
   events: AuthAppEvents,
+  reads: {
+    toast: { provider: ToastProvider, optional: true },
+  },
   queries: {
     organizations: {
       query: OrganizationsQuery,
@@ -283,7 +293,28 @@ export const AuthenticatedApp = Html.component({
       SyncedRouteOrg: ({ orgId }) =>
         orgId !== null ? $.evolve({ selectedOrgId: orgId }) : $.model,
       ToggledTheme: () => $.emit(AuthAppEvents.ToggledTheme()),
-      RequestedSignOut: () => $.emit(AuthAppEvents.RequestedSignOut()),
+      RequestedSignOut: () =>
+        $.run(
+          SignOutCommand.make({}).pipe(
+            Command.match({
+              onSuccess: () => AuthAppMessage.SignedOut(),
+              onFailure: (error) =>
+                AuthAppMessage.SignOutFailed({
+                  message: formatErrorMessage(error),
+                }),
+            }),
+          ),
+        ),
+      SignedOut: () => $.emit(AuthAppEvents.SignedOut()),
+      SignOutFailed: ({ message: description }) =>
+        $.send(
+          ToastProvider,
+          toast.error({
+            id: "sign-out-failed",
+            title: "You are still signed in",
+            description,
+          }),
+        ),
       RedirectOnboarding: () =>
         $.props.route._tag === "Onboarding"
           ? $.model

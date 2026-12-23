@@ -11,7 +11,7 @@ import { AuthPage } from "@/features/auth/auth-page";
 import { DevicePage } from "@/features/auth/device-page";
 import { OAuthConsentPage } from "@/features/auth/oauth-consent-page";
 import { PasswordRecoveryPage } from "@/features/auth/password-recovery-page";
-import { ModulesQuery, SessionQuery, SignOutCommand } from "@/features/auth/queries";
+import { ModulesQuery, SessionQuery } from "@/features/auth/queries";
 import { UnsubscribePage } from "@/features/email/unsubscribe-page";
 import { EmailFeedbackPage } from "@/features/feedback/email-feedback-page";
 import { FeedbackPage } from "@/features/feedback/feedback-page";
@@ -32,14 +32,13 @@ import {
 } from "@/lib/product-analytics";
 import { AppNavigation, AppRoute, isPublicRoute } from "@/lib/routes";
 import { syncWebSentryUser } from "@/lib/sentry";
-import { buildOAuthQuery, extractRawSearch, routePathForReturnTo } from "./app-url";
+import { buildOAuthQuery, extractRawSearch } from "./app-url";
 import { AuthenticatedApp } from "./workbench";
 
 const AppMessage = UiSchema.TaggedEnum({
   RouteChanged: { route: AppRoute, rawSearch: Schema.String },
   LocationSearchSynced: { rawSearch: Schema.String },
   ToggledTheme: {},
-  RequestedSignOut: {},
   SignedOut: {},
   SessionUnauthenticated: {},
   RetriedSession: {},
@@ -146,7 +145,7 @@ export const App = Html.component({
           !sessionResult.waiting &&
           sessionResult.value === null
         ) {
-          const returnTo = routePathForReturnTo(route);
+          const returnTo = AppRoute.print(route);
           return next.run(
             ClearTenantCommand.make({}).pipe(Command.asNoop),
             AppNavigation.SignIn.replace({ search: { returnTo } }).pipe(
@@ -160,15 +159,6 @@ export const App = Html.component({
         rawSearch === $.model.rawSearch ? $.model : $.evolve({ rawSearch }),
       ToggledTheme: () =>
         $.evolve({ theme: $.model.theme === "dark" ? "light" : "dark" }),
-      RequestedSignOut: () =>
-        $.run(
-          SignOutCommand.make({}).pipe(
-            Command.match({
-              onSuccess: () => AppMessage.SignedOut(),
-              onFailure: () => AppMessage.SignedOut(),
-            }),
-          ),
-        ),
       SignedOut: () =>
         $.run(
           ClearTenantCommand.make({}).pipe(Command.asNoop),
@@ -176,7 +166,7 @@ export const App = Html.component({
         ),
       SessionUnauthenticated: () => {
         if (isPublicRoute($.model.route)) return $.model;
-        const returnTo = routePathForReturnTo($.model.route);
+        const returnTo = AppRoute.print($.model.route);
         return $.run(
           ClearTenantCommand.make({}).pipe(Command.asNoop),
           AppNavigation.SignIn.replace({ search: { returnTo } }).pipe(
@@ -313,7 +303,7 @@ export const App = Html.component({
           }
           const session = knownSession.value;
           if (session === null) {
-            const returnTo = routePathForReturnTo(route);
+            const returnTo = AppRoute.print(route);
             return h.main
               .class("mx-auto max-w-md space-y-4 px-6 py-16 text-center")
               .children(
@@ -343,7 +333,7 @@ export const App = Html.component({
             },
             onEmit: {
               ToggledTheme: () => AppMessage.ToggledTheme(),
-              RequestedSignOut: () => AppMessage.RequestedSignOut(),
+              SignedOut: () => AppMessage.SignedOut(),
             },
           });
         }

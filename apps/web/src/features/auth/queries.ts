@@ -7,7 +7,7 @@ import {
   AuthRedirectResultSchema,
   AuthSessionRecordSchema,
 } from "@/lib/auth-client";
-import { EdgeClient, setActiveTenantId } from "@/lib/edge-client";
+import { EdgeClient } from "@/lib/edge-client";
 import { UiError } from "@/lib/errors";
 import {
   CapabilitiesTag,
@@ -172,14 +172,7 @@ export class SignOutCommand extends Command.Service<SignOutCommand>()(
     Effect.gen(function* () {
       const auth = yield* AuthClient;
       return () =>
-        auth.signOut().pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              setActiveTenantId(null);
-            }),
-          ),
-          Effect.as({ ok: true }),
-        );
+        auth.signOut().pipe(Effect.as({ ok: true }));
     }),
   );
 }

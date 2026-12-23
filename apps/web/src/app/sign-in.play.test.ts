@@ -5,6 +5,7 @@ import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { getActiveTenantId, setActiveTenantId } from "@/lib/edge-client";
+import { UiError } from "@/lib/errors";
 import { AppRoute } from "@/lib/routes";
 import { makeWebTestEnv } from "@/testing";
 import { App } from "./app";
@@ -27,6 +28,30 @@ describe("Signing in and out", () => {
         expect(env.history.entries().at(-1)).toBe(
           "/sign-in?returnTo=%2Ffeatures",
         );
+      }).pipe(env.provide);
+    }),
+  );
+
+  it.effect("remembers which organization a link was about while someone signs in", () =>
+    Effect.gen(function* () {
+      const link = "/billing?org=org-2&checkout=success";
+      const env = makeWebTestEnv({
+        url: link,
+        auth: {
+          getSession: () => Effect.succeed(null),
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "Sign in" }))
+          .toExist();
+        const signIn = new URL(
+          env.history.entries().at(-1) ?? "/",
+          "http://localhost",
+        );
+        expect(signIn.searchParams.get("returnTo")).toBe(link);
       }).pipe(env.provide);
     }),
   );
@@ -218,6 +243,31 @@ describe("Signing in and out", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
         expect(getActiveTenantId()).toBeUndefined();
         expect(env.history.entries().at(-1)).toBe("/sign-in");
+      }).pipe(env.provide);
+    }),
+  );
+
+  it.effect("stays on the page and says so when signing out fails", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/dashboard",
+        auth: {
+          signOut: () =>
+            Effect.fail(
+              new UiError({ code: "AuthError", message: "No connection." }),
+            ),
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(Locator.text("Acme Corp")).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
+
+        yield* play.expect(Locator.text("You are still signed in")).toExist();
+        yield* play.expect(Locator.text("No connection.")).toExist();
+        expect(getActiveTenantId()).toBe("org-1");
+        expect(env.history.entries().at(-1)).toBe("/dashboard");
       }).pipe(env.provide);
     }),
   );
