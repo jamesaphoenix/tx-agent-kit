@@ -46,7 +46,9 @@ async function dispatchWithinDeadline(
   const assertOurs = async () => {
     const existing = await workflow.describe();
     if (existing.type !== workflowType || existing.taskQueue !== queue)
-      throw new Error("Temporal execution identity mismatch");
+      throw new Error(
+        `Workflow ${workflowId} is a ${existing.type} on ${existing.taskQueue}, not a ${workflowType} on ${queue}`,
+      );
   };
 
   if (event.type === "native.cancelled") {
@@ -58,6 +60,8 @@ async function dispatchWithinDeadline(
     return;
   }
 
+  if (event.type !== "native.requested" && event.type !== "native.resumed")
+    throw new Error(`Unsupported native event ${event.type}`);
   // The maintenance sweep ends a job that is past its deadline, and settles its credits.
   if (job.status !== "ready" || job.deadlineAt <= Date.now()) return;
 
@@ -70,8 +74,6 @@ async function dispatchWithinDeadline(
     );
     return;
   }
-  if (event.type !== "native.requested")
-    throw new Error("Unsupported native event");
   if (!registeredHandler(job.target, job.kind))
     throw new Error("Register this job kind for its target before dispatch");
   try {

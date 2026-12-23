@@ -44,11 +44,12 @@ const startQueue = async (
   return { worker, start, completions };
 };
 
-it("takes a repeated start for the same execution, because the first answer can get lost", async () => {
-  const config = { prefix: "duplicate-test" };
-  const dispatch = {
+const config = { prefix: "test" };
+/** The event of a job that waits for its worker. */
+const requested = (id: string) =>
+  ({
     job: {
-      id: "job",
+      id,
       tenantId: "tenant",
       target: "rendering",
       kind: "smoke",
@@ -65,18 +66,42 @@ it("takes a repeated start for the same execution, because the first answer can 
     },
     event: { id: "event", type: "native.requested", traceContext: null },
     databaseId: "shard-0",
-  } as const;
-  await dispatchNative(temporal.client, config, message, dispatch);
-  const workflow = temporal.client.workflow.getHandle(
-    "duplicate-test:native:tenant:job",
-  );
+  }) as const;
+
+it("takes a repeated start for the same execution, because the first answer can get lost", async () => {
+  await dispatchNative(temporal.client, config, message, requested("job"));
+  const workflow = temporal.client.workflow.getHandle("test:native:tenant:job");
   const first = await workflow.describe();
-  await dispatchNative(temporal.client, config, message, dispatch);
+  await dispatchNative(temporal.client, config, message, requested("job"));
   expect(await workflow.describe()).toMatchObject({
     type: "renderingWorkflow",
     runId: first.runId,
   });
   await workflow.terminate("Test cleanup");
+});
+
+it("says which workflow already has the ID of a job", async () => {
+  const other = await temporal.client.workflow.start("agentRuntimeWorkflow", {
+    workflowId: "test:native:tenant:taken",
+    taskQueue: "other",
+  });
+  await expect(
+    dispatchNative(temporal.client, config, message, requested("taken")),
+  ).rejects.toThrow(
+    "Workflow test:native:tenant:taken is a agentRuntimeWorkflow on other, not a renderingWorkflow on test-rendering",
+  );
+  await other.terminate("Test cleanup");
+});
+
+it("does not take an event that it does not know, also when the job has ended", async () => {
+  const { job, databaseId } = requested("job");
+  await expect(
+    dispatchNative(temporal.client, config, message, {
+      job: { ...job, status: "succeeded" },
+      event: { id: "event", type: "native.renamed", traceContext: null },
+      databaseId,
+    }),
+  ).rejects.toThrow("Unsupported native event native.renamed");
 });
 
 it("ends a paused activity, and starts it once more however often an approval arrives", async () => {
