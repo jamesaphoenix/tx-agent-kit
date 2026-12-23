@@ -1,4 +1,4 @@
-import { Cause, Effect, Logger, Stream, SubscriptionRef } from "effect";
+import { Cause, Effect, Logger, LogLevel, Stream, SubscriptionRef } from "effect";
 import type { Html } from "effect/ui/html";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Icon } from "@/lib/icon";
@@ -14,7 +14,8 @@ const count = Effect.runSync(SubscriptionRef.make(0));
 export const crashes = SubscriptionRef.changes(count).pipe(Stream.filter((crashed) => crashed > 0));
 
 /** Reports a crash as an uncaught error of the page, which Sentry and PostHog send on. */
-export const crashLogger = Logger.make(({ cause }) => {
+export const crashLogger = Logger.make(({ cause, logLevel }) => {
+  if (LogLevel.isLessThan(logLevel, "Error")) return;
   const errors = Cause.prettyErrors(cause);
   if (errors.length === 0) return;
   Effect.runSync(SubscriptionRef.update(count, (crashed) => crashed + 1));

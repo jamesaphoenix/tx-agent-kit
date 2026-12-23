@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
-import { Effect, Logger } from "effect";
+import { Cause, Effect, Logger } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -50,3 +50,17 @@ it.effect("says that a part of the page crashed until another page opens, and re
     }).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([crashLogger]))),
   );
 });
+
+it.effect("takes only an error in the log for a crash", () =>
+  Effect.gen(function* () {
+    const reportError = vi.fn<(error: Error) => void>();
+    vi.stubGlobal("reportError", reportError);
+    _setWebSentryTestOverrides({ settings: { environment: "test", spotlight: false } });
+
+    yield* Effect.logWarning("Not copied", Cause.fail(new Error("no clipboard")));
+    yield* Effect.logError("A page failed", Cause.die(new Error("made-up crash")));
+    yield* Effect.promise(() => vi.waitFor(() => expect(reportError).toHaveBeenCalled()));
+
+    expect(reportError.mock.calls.map(([error]) => error.message)).toEqual(["made-up crash"]);
+  }).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([crashLogger]))),
+);
