@@ -72,7 +72,7 @@ export const WorkbenchRouteView = Html.component({
         });
       case "Billing":
         return LazyBillingPage(h, {
-          props: { tenantId, admin },
+          props: { tenantId, admin, paid: route.search.checkout === "success" },
           fallback: (result) => lazyFallback(h, result),
         });
       case "Notifications":

@@ -3,16 +3,21 @@ import { Command, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AdminGate } from "@/components/shared/admin-gate";
 import { PageHeader, StatCard } from "@/components/shared/section-card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ToastProvider, toast } from "@/components/ui/sonner";
 import { CreditsQuery } from "@/features/credits/queries";
 import { formatErrorMessage } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
-import { CreditCardIcon, InfoIcon, PieChartIcon } from "@/lib/icons";
+import {
+  CircleCheckIcon,
+  CreditCardIcon,
+  InfoIcon,
+  PieChartIcon,
+} from "@/lib/icons";
+import { ConfirmPayment } from "./components/confirm-payment";
 import { InvoiceHistory } from "./components/invoice-history";
 import { PlanAndPayments } from "./components/plan-and-payments";
 import { RechargeSettings } from "./components/recharge-settings";
-import { StripeCardForm } from "./components/stripe-card-form";
 import {
   BillingCapabilitiesQuery,
   BillingCheckoutCommand,
@@ -21,10 +26,15 @@ import {
   BillingQuery,
   BillingRechargeQuery,
   BillingTopupCommand,
+  FollowPaymentCommand,
   StripePublicKeyQuery,
   UpdateRechargeCommand,
 } from "./queries";
-import { ConfirmCardPaymentCommand, StripeMountEvent } from "./stripe-mount";
+import {
+  CardPayment,
+  ConfirmCardPaymentCommand,
+  StripeMountEvent,
+} from "./stripe-mount";
 
 const BillingMessage = UiSchema.TaggedEnum({
   ClickedCheckout: {},
@@ -36,14 +46,11 @@ const BillingMessage = UiSchema.TaggedEnum({
   UpdatedMonthlyLimit: { value: Schema.String },
   SubmittedRecharge: {},
   SavedRecharge: {},
-  ToggledCardWidget: {},
+  ToggledCardForm: {},
   StripeMountUpdated: { event: StripeMountEvent },
-  ClickedConfirmPayment: {
-    publishableKey: Schema.String,
-    clientSecret: Schema.String,
-    cardElementId: Schema.optional(Schema.String),
-  },
-  ConfirmedPayment: {},
+  ClickedConfirmPayment: { payment: CardPayment },
+  ConfirmedPayment: { clientSecret: Schema.String },
+  ConfirmFailed: { message: Schema.String },
   ActionFailed: { message: Schema.String },
   RechargeFailed: { message: Schema.String },
 });
@@ -53,6 +60,8 @@ export const BillingPage = Html.component({
   props: Schema.Struct({
     tenantId: Schema.String,
     admin: Schema.Boolean,
+    /** The customer comes back from a payment on Stripe's own page. */
+    paid: Schema.Boolean,
   }),
   model: Schema.Struct({
     busyAction: Schema.Boolean,
@@ -61,9 +70,11 @@ export const BillingPage = Html.component({
     limitDraft: Schema.NullOr(Schema.String),
     actionError: Schema.String,
     rechargeError: Schema.String,
-    showCardElement: Schema.Boolean,
-    mountedCardElementId: Schema.NullOr(Schema.String),
-    stripeStatus: Schema.String,
+    confirmError: Schema.String,
+    cardFormOpen: Schema.Boolean,
+    cardElementId: Schema.NullOr(Schema.String),
+    /** The API still calls this payment unconfirmed until Stripe has told it. */
+    confirmedPayment: Schema.NullOr(Schema.String),
   }),
   message: BillingMessage,
   reads: {
@@ -96,17 +107,22 @@ export const BillingPage = Html.component({
     },
   },
 }).make({
-  init: () => ({
-    busyAction: false,
-    enabledDraft: null,
-    thresholdDraft: null,
-    limitDraft: null,
-    actionError: "",
-    rechargeError: "",
-    showCardElement: false,
-    mountedCardElementId: null,
-    stripeStatus: "",
-  }),
+  init: ($) => {
+    const page = $.set({
+      busyAction: false,
+      enabledDraft: null,
+      thresholdDraft: null,
+      limitDraft: null,
+      actionError: "",
+      rechargeError: "",
+      confirmError: "",
+      cardFormOpen: false,
+      cardElementId: null,
+      confirmedPayment: null,
+    });
+    const { tenantId, paid } = $.props;
+    return paid ? page.run(FollowPaymentCommand.make({ tenantId })) : page;
+  },
   head: () => [Head.title("Billing")],
   update: ($, message) =>
     BillingMessage.match(message, {
@@ -213,56 +229,45 @@ export const BillingPage = Html.component({
             title: "Automatic recharge settings saved.",
           }),
         ).evolve({ busyAction: false, rechargeError: "" }),
-      ToggledCardWidget: () =>
+      ToggledCardForm: () =>
         $.evolve({
-          showCardElement: !$.model.showCardElement,
-          mountedCardElementId: null,
-          actionError: "",
-          stripeStatus: !$.model.showCardElement ? "Mounting card element..." : "",
+          cardFormOpen: !$.model.cardFormOpen,
+          cardElementId: null,
+          confirmError: "",
         }),
       StripeMountUpdated: ({ event }) =>
         StripeMountEvent.match(event, {
-          Ready: ({ cardElementId }) =>
-            $.evolve({
-              stripeStatus: "Stripe card element ready.",
-              mountedCardElementId: cardElementId,
-              actionError: "",
-            }),
-          Failed: ({ message: err }) =>
-            $.evolve({
-              stripeStatus: `Stripe error: ${err}`,
-              mountedCardElementId: null,
-            }),
+          Ready: ({ cardElementId }) => $.evolve({ cardElementId }),
+          Failed: ({ message: confirmError }) => $.evolve({ confirmError }),
         }),
-      ClickedConfirmPayment: ({ publishableKey, clientSecret, cardElementId }) =>
-        $.evolve({ busyAction: true, actionError: "" }).run(
-          ConfirmCardPaymentCommand.make({
-            publishableKey,
-            clientSecret,
-            ...(cardElementId !== undefined ? { cardElementId } : {}),
-          }).pipe(
+      ClickedConfirmPayment: ({ payment }) =>
+        $.evolve({ busyAction: true, confirmError: "" }).run(
+          ConfirmCardPaymentCommand.make(payment).pipe(
             Command.match({
-              onSuccess: () => BillingMessage.ConfirmedPayment(),
-              onFailure: (err) =>
-                BillingMessage.ActionFailed({ message: err.message }),
+              onSuccess: () => BillingMessage.ConfirmedPayment(payment),
+              onFailure: ({ message: error }) =>
+                BillingMessage.ConfirmFailed({ message: error }),
             }),
           ),
         ),
-      ConfirmedPayment: () =>
+      ConfirmedPayment: ({ clientSecret }) =>
         $.send(
           ToastProvider,
           toast.success({
             id: "payment-confirmed",
             title: "Payment confirmed.",
-            description: "Credits update after payment processing.",
+            description: "Your credits arrive within a minute.",
           }),
-        ).evolve({
-          busyAction: false,
-          actionError: "",
-          showCardElement: false,
-          mountedCardElementId: null,
-          stripeStatus: "",
-        }),
+        )
+          .evolve({
+            busyAction: false,
+            cardFormOpen: false,
+            cardElementId: null,
+            confirmedPayment: clientSecret,
+          })
+          .run(FollowPaymentCommand.make({ tenantId: $.props.tenantId })),
+      ConfirmFailed: ({ message: confirmError }) =>
+        $.evolve({ busyAction: false, confirmError }),
       ActionFailed: ({ message: error }) =>
         $.send(
           ToastProvider,
@@ -303,8 +308,9 @@ export const BillingPage = Html.component({
       h.queries.recharge !== undefined && h.queries.recharge._tag === "Success"
         ? h.queries.recharge.value
         : undefined;
-    const pendingClientSecret =
-      rechargeValue?.status === "requires_action" && rechargeValue.clientSecret
+    const waitingPayment =
+      rechargeValue?.status === "requires_action" &&
+      rechargeValue.clientSecret !== model.confirmedPayment
         ? rechargeValue.clientSecret
         : null;
 
@@ -328,6 +334,15 @@ export const BillingPage = Html.component({
           icon: PieChartIcon,
         }),
       ),
+      h.props.paid
+        ? Alert(h).children(
+            Icon(h, CircleCheckIcon),
+            AlertTitle(h).children("Payment received"),
+            AlertDescription(h).children(
+              "Your plan and credits update here within a minute.",
+            ),
+          )
+        : undefined,
       caps?.message
         ? Alert(h).children(
             Icon(h, InfoIcon),
@@ -340,54 +355,53 @@ export const BillingPage = Html.component({
           allowed: h.props.admin,
           message: "Ask an organization administrator to manage billing.",
         },
-        PlanAndPayments(
-          h,
-          {
-            capabilities: caps,
-            busy: model.busyAction,
-            error: model.actionError,
-            cardFormOpen: model.showCardElement,
-            onCheckout: BillingMessage.ClickedCheckout(),
-            onPortal: BillingMessage.ClickedPortal(),
-            onTopup: BillingMessage.ClickedTopup(),
-            onToggleCardForm: stripeKey
-              ? BillingMessage.ToggledCardWidget()
-              : undefined,
-          },
-          model.showCardElement && stripeKey
-            ? StripeCardForm(h, {
-                publishableKey: stripeKey,
-                clientSecret: pendingClientSecret,
-                cardElementId: model.mountedCardElementId,
-                status: model.stripeStatus,
-                busy: model.busyAction,
-                onMountEvent: (event) =>
-                  BillingMessage.StripeMountUpdated({ event }),
-                onConfirmPayment: BillingMessage.ClickedConfirmPayment,
-              })
-            : undefined,
-        ),
+        PlanAndPayments(h, {
+          capabilities: caps,
+          busy: model.busyAction,
+          error: model.actionError,
+          onCheckout: BillingMessage.ClickedCheckout(),
+          onPortal: BillingMessage.ClickedPortal(),
+          onTopup: BillingMessage.ClickedTopup(),
+        }),
         h.queries.recharge !== undefined
-          ? RechargeSettings(h, {
-              recharge: h.queries.recharge,
-              draft: {
-                enabled: model.enabledDraft,
-                threshold: model.thresholdDraft,
-                monthlyLimit: model.limitDraft,
+          ? RechargeSettings(
+              h,
+              {
+                recharge: h.queries.recharge,
+                draft: {
+                  enabled: model.enabledDraft,
+                  threshold: model.thresholdDraft,
+                  monthlyLimit: model.limitDraft,
+                },
+                topupAvailable: caps?.topupAvailable ?? false,
+                busy: model.busyAction,
+                error: model.rechargeError,
+                onSubmit: BillingMessage.SubmittedRecharge(),
+                onToggleEnabled: (checked) =>
+                  BillingMessage.ToggledRechargeEnabled({ checked }),
+                onThreshold: (value) =>
+                  BillingMessage.UpdatedThreshold({ value }),
+                onMonthlyLimit: (value) =>
+                  BillingMessage.UpdatedMonthlyLimit({ value }),
               },
-              topupAvailable: caps?.topupAvailable ?? false,
-              stripeKey,
-              cardFormOpen: model.showCardElement,
-              busy: model.busyAction,
-              error: model.rechargeError,
-              onSubmit: BillingMessage.SubmittedRecharge(),
-              onToggleEnabled: (checked) =>
-                BillingMessage.ToggledRechargeEnabled({ checked }),
-              onThreshold: (value) => BillingMessage.UpdatedThreshold({ value }),
-              onMonthlyLimit: (value) =>
-                BillingMessage.UpdatedMonthlyLimit({ value }),
-              onConfirmPayment: BillingMessage.ClickedConfirmPayment,
-            })
+              stripeKey && waitingPayment
+                ? ConfirmPayment(h, {
+                    payment: {
+                      publishableKey: stripeKey,
+                      clientSecret: waitingPayment,
+                    },
+                    cardFormOpen: model.cardFormOpen,
+                    cardElementId: model.cardElementId,
+                    busy: model.busyAction,
+                    error: model.confirmError,
+                    onConfirm: (payment) =>
+                      BillingMessage.ClickedConfirmPayment({ payment }),
+                    onToggleCardForm: BillingMessage.ToggledCardForm(),
+                    onMountEvent: (event) =>
+                      BillingMessage.StripeMountUpdated({ event }),
+                  })
+                : undefined,
+            )
           : undefined,
         h.queries.invoices !== undefined
           ? InvoiceHistory(h, h.queries.invoices)

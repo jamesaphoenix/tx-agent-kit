@@ -105,7 +105,7 @@ export const SettingsRouteView = Html.component({
           h,
           layoutOptions,
           LazyBillingPage(h, {
-            props: { tenantId, admin },
+            props: { tenantId, admin, paid: false },
             fallback: (result) => lazyFallback(h, result),
           }),
         );

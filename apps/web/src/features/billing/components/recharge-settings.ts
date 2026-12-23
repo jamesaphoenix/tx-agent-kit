@@ -1,12 +1,12 @@
 import type { BillingPreferenceAdmin } from "@tx-agent-kit/application/api";
 import type { AsyncResult } from "effect/reactivity";
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { CommandFormView } from "@/components/shared/command-form";
 import { QueryView } from "@/components/shared/query-view";
 import { SectionCard } from "@/components/shared/section-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -21,24 +21,19 @@ export interface RechargeSettingsOptions<Msg, E> {
     readonly monthlyLimit: string | null;
   };
   readonly topupAvailable: boolean;
-  readonly stripeKey: string | null;
-  /** The card form has its own confirm button, so this one hides while it is open. */
-  readonly cardFormOpen: boolean;
   readonly busy: boolean;
   readonly error: string;
   readonly onSubmit: Msg;
   readonly onToggleEnabled: (checked: boolean) => Msg;
   readonly onThreshold: (value: string) => Msg;
   readonly onMonthlyLimit: (value: string) => Msg;
-  readonly onConfirmPayment: (payment: {
-    readonly publishableKey: string;
-    readonly clientSecret: string;
-  }) => Msg;
 }
 
-export function RechargeSettings<Msg, E extends KnownClientError>(
+export function RechargeSettings<Msg, E extends KnownClientError, R = never>(
   h: Html.H<Msg>,
   options: RechargeSettingsOptions<Msg, E>,
+  /** Set while a payment waits for the customer. */
+  confirmPayment: View.Content<Msg, R> | undefined,
 ) {
   return SectionCard(
     h,
@@ -70,18 +65,7 @@ export function RechargeSettings<Msg, E extends KnownClientError>(
                 ),
               )
             : undefined,
-          !options.cardFormOpen &&
-            pref.status === "requires_action" &&
-            pref.clientSecret &&
-            options.stripeKey
-            ? Button(h, {
-                props: { disabled: options.busy },
-                onPress: options.onConfirmPayment({
-                  publishableKey: options.stripeKey,
-                  clientSecret: pref.clientSecret,
-                }),
-              }).children("Confirm payment")
-            : undefined,
+          confirmPayment,
           CommandFormView(
             h,
             {

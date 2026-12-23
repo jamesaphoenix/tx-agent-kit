@@ -1,6 +1,7 @@
 import { EdgeApi } from "@tx-agent-kit/application/api";
-import { Layer, Schema } from "effect";
-import { UiHttpApi } from "effect/ui";
+import { Effect, Layer, Schedule, Schema } from "effect";
+import { Command, Component, UiHttpApi } from "effect/ui";
+import { CreditsQuery } from "@/features/credits/queries";
 import { EdgeClient } from "@/lib/edge-client";
 import { BillingTag } from "@/lib/query-tags";
 import { ConfirmCardPaymentCommand } from "./stripe-mount";
@@ -115,6 +116,23 @@ export class UpdateRechargeCommand extends UiHttpApi.CommandService<UpdateRechar
     invalidates: () => [BillingTag],
   },
 ) {}
+
+/** Stripe tells the API about a payment a moment later, so look again a few times in the next minute. */
+export const FollowPaymentCommand = Command.make(
+  "billing/FollowPayment",
+  { args: { tenantId: Schema.String } },
+  (tenant) =>
+    Effect.all([
+      BillingQuery.invalidate(tenant),
+      BillingRechargeQuery.invalidate(tenant),
+      CreditsQuery.invalidate(tenant),
+    ]).pipe(
+      Effect.schedule(
+        Schedule.exponential("2 seconds").pipe(Schedule.upTo({ times: 5 })),
+      ),
+      Effect.as(Component.noop),
+    ),
+);
 
 export const BillingLayer = Layer.mergeAll(
   BillingQuery.layer,
