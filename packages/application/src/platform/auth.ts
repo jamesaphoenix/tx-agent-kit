@@ -138,12 +138,10 @@ export const createAuth = (config: AuthConfig) => {
             ),
           )
       ).pipe(
-        Effect.mapError(
-          (error) =>
-            new APIError(
-              error.code === "conflict" ? "CONFLICT" : "INTERNAL_SERVER_ERROR",
-              { message: error.message },
-            ),
+        Effect.mapError((error) =>
+          error.code === "conflict"
+            ? new APIError("CONFLICT", { message: error.message })
+            : error,
         ),
       ),
     );

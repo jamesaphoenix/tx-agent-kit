@@ -1,3 +1,4 @@
+import { CancelledFailure, Context } from "@temporalio/activity";
 import {
   MockActivityEnvironment,
   TestWorkflowEnvironment,
@@ -106,11 +107,8 @@ it("reports a failed job once, after its last retry", async () => {
     message,
     await run(loadNativeDispatch(testEnv, message)),
   );
-  await worker.runUntil(
-    expect(
-      temporal.client.workflow.getHandle(workflowId).result(),
-    ).rejects.toThrow(),
-  );
+  const workflow = temporal.client.workflow.getHandle(workflowId);
+  await worker.runUntil(expect(workflow.result()).rejects.toThrow());
 
   expect(attempts).toBe(3);
   expect(await stored()).toMatchObject({ status: "failed" });
@@ -123,6 +121,21 @@ it("reports a failed job once, after its last retry", async () => {
     },
   ]);
   expect(JSON.stringify(fetch.mock.calls)).not.toContain("person@");
+  const history = JSON.stringify(await workflow.fetchHistory());
+  expect(history).toContain("Could not render the video of [EMAIL]");
+  expect(history).not.toContain("person@");
+});
+
+it("tells Temporal of a cancellation in Temporal's own words", async () => {
+  const environment = new MockActivityEnvironment();
+  registrations.rendering.film = () => {
+    environment.cancel();
+    return Context.current().cancelled;
+  };
+  const { message } = await readyJob("film", { credits: 2 });
+  const { executeNative } = activities(testEnv, "rendering");
+
+  await expect(environment.run(executeNative, message)).rejects.toBeInstanceOf(CancelledFailure);
 });
 
 it("keeps waiting for an approval when the answer to its pause was lost", async () => {

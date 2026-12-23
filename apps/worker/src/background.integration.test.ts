@@ -131,7 +131,7 @@ it.effect("sends waiting emails although another step fails, and tells Sentry wh
         type: "WorkerStepFailed",
         value: "sweepRecharge failed five times in a row",
         environment: "staging",
-        tags: { step: "sweepRecharge", code: "unauthorized" },
+        tags: { step: "sweepRecharge", code: "unavailable" },
       },
     ]);
   }),

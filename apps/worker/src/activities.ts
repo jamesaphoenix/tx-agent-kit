@@ -1,4 +1,5 @@
 import { Context } from "@temporalio/activity";
+import { TemporalFailure } from "@temporalio/common";
 import {
   executeNativeMeter,
   loadNativeDispatch,
@@ -10,6 +11,7 @@ import {
   observe,
   observedCallback,
   run,
+  safeError,
   type AppEnv,
   type DomainError,
   type JsonObject,
@@ -26,11 +28,31 @@ import {
   nativeTrace,
 } from "./telemetry";
 
+/**
+ * Temporal saves what an activity throws, so it gets a copy without the data that an error quotes.
+ * Its own errors, such as a cancellation, have to reach it as they are.
+ */
+const forHistory = <Thrown>(thrown: Thrown) =>
+  thrown instanceof TemporalFailure ||
+  (thrown instanceof Error && thrown.name === "AbortError")
+    ? thrown
+    : safeError(thrown);
+
 export function activities(env: AppEnv, target: NativeTarget) {
   const step = <A>(name: string, program: Effect.Effect<A, DomainError>) =>
     run(observe(program, name, env, nativeTrace()));
-  const activity = <A>(name: string, action: () => Promise<A>) =>
-    observedCallback(`native.${name}.${target}`, env, nativeTrace(), action);
+  const activity = async <A>(name: string, action: () => Promise<A>) => {
+    try {
+      return await observedCallback(
+        `native.${name}.${target}`,
+        env,
+        nativeTrace(),
+        action,
+      );
+    } catch (error) {
+      throw forHistory(error);
+    }
+  };
   const load = (message: NativeMessage) =>
     step("native.load", loadNativeDispatch(env, message));
 

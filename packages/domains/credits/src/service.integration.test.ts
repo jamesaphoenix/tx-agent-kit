@@ -6,18 +6,46 @@ import { describe, expect, it } from "vitest";
 const run = <A, E>(
   tenantId: string,
   fn: (s: typeof Credits.Service) => Effect.Effect<A, E>,
+  shard = env.SHARD_0,
 ) =>
   Effect.runPromise(
     Effect.flatMap(Credits, fn).pipe(
       Effect.provide(
         Credits.Live.pipe(
-          Layer.provide(dbLayer(env.CONTROL_DB, env.SHARD_0, tenantId)),
+          Layer.provide(dbLayer(env.CONTROL_DB, shard, tenantId)),
         ),
       ),
     ),
   );
 const tenant = () => crypto.randomUUID();
+/** A database that loses its connection in every batch. */
+const interrupted = <Shard extends object>(shard: Shard) =>
+  new Proxy(shard, {
+    get: (target, property) => {
+      if (property === "batch")
+        return () => Promise.reject(new Error("Connection lost"));
+      const member = Reflect.get(target, property);
+      return typeof member === "function" ? member.bind(target) : member;
+    },
+  });
 describe("credits on the selected database", () => {
+  it("tells a refusal of the database from a failure, and keeps the failure", async () => {
+    const id = tenant();
+    await run(id, (s) => s.grant("seed", 10));
+    const reserve = (amount: number) => (s: typeof Credits.Service) =>
+      Effect.flip(s.reserve(id, amount, "test"));
+
+    expect(await run(id, reserve(20))).toMatchObject({
+      code: "conflict",
+      message: "Insufficient credits, frozen account or spend cap",
+    });
+    expect(
+      await run(id, reserve(5), interrupted(env.SHARD_0)),
+    ).toMatchObject({
+      code: "unavailable",
+      cause: { message: "Connection lost" },
+    });
+  });
   it("prevents concurrent overspend and balances every successful hold", async () => {
     const id = tenant();
     await run(id, (s) => s.grant("seed", 100));

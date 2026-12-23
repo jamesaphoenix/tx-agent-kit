@@ -33,10 +33,13 @@ const creditTriggerAborts = [
   "spend cap exceeded",
   "reservation requires ledger debit",
 ];
-const batchFailure = (conflictMessage: string) => (error: DomainError) =>
-  creditTriggerAborts.some((reason) => error.message.includes(reason))
+const batchFailure = (conflictMessage: string) => (error: DomainError) => {
+  const { cause } = error;
+  return cause instanceof Error &&
+    creditTriggerAborts.some((reason) => cause.message.includes(reason))
     ? failure("conflict", conflictMessage)
-    : failure("unavailable", "Credit ledger is unavailable; retry");
+    : error;
+};
 
 /** Credits of an account that were refunded after they had been used. */
 const debt = `COALESCE((SELECT SUM(entitlement) - SUM(debited) FROM credit_reversals WHERE credit_reversals.tenant_id = credit_accounts.tenant_id), 0)`;

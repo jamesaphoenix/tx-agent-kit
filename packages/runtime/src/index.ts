@@ -27,6 +27,7 @@ export {
   required,
 } from "./errors";
 export { attempt } from "./attempt";
+export { errorText, safeCause, safeError } from "./safe-errors";
 export { recordColumns, runListQuery, runListQueryFrom } from "./lists";
 
 export class ControlDatabase extends Context.Service<

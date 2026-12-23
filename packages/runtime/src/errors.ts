@@ -24,12 +24,15 @@ const HTTP_STATUS = {
   unavailable: 503,
 } as const satisfies Record<DomainErrorCode, number>;
 
-/** What an operation fails with. `cause` can quote what a user typed, so it is never sent or logged. */
+/**
+ * What an operation fails with. The caller reads `message` when the mistake is theirs. `cause` is the
+ * error behind it, for the log and Sentry only (see safe-errors.ts).
+ */
 export class DomainError extends Schema.TaggedError<DomainError>()(
   "DomainError",
   {
     message: Schema.String,
-    cause: Schema.optional(Schema.JsonObject),
+    cause: Schema.optionalKey(Schema.Defect()),
     code: DomainErrorCode,
   },
 ) {
@@ -121,48 +124,15 @@ export const failureResponse = (
 ): Response =>
   Response.json(encodeHttpError(toHttpError(failure(code, message))), { status });
 
-function jsonCause<Cause>(cause: Cause): Schema.JsonObject | undefined {
-  try {
-    return Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(
-      JSON.stringify(
-        cause instanceof Error
-          ? { ...cause, name: cause.name, message: cause.message }
-          : cause,
-      ),
-    );
-  } catch {
-    return undefined;
-  }
-}
-
-export const fromCause = <Cause>(cause: Cause): DomainError => {
-  if (isDomainError(cause)) return cause;
-  const status =
-    typeof cause === "object" && cause !== null && "statusCode" in cause
-      ? cause.statusCode
-      : undefined;
-  const code: DomainErrorCode =
-    status === 400
-      ? "invalid"
-      : status === 401
-        ? "unauthorized"
-        : status === 403
-          ? "forbidden"
-          : status === 404
-            ? "not_found"
-            : status === 409
-              ? "conflict"
-              : "unavailable";
-  const serializedCause = jsonCause(cause);
-  return new DomainError({
-    code,
-    message:
-      cause instanceof Error
-        ? cause.message
-        : "Unable to complete the operation",
-    ...(serializedCause !== undefined ? { cause: serializedCause } : {}),
-  });
-};
+/** Turns whatever something else threw into a failure of ours, which keeps it as its cause. */
+export const fromCause = <Cause>(cause: Cause): DomainError =>
+  isDomainError(cause)
+    ? cause
+    : new DomainError({
+        code: "unavailable",
+        message: "Unable to complete the operation",
+        cause,
+      });
 
 export const required = <A>(
   value: A | undefined,

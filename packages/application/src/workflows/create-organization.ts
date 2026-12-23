@@ -1,7 +1,8 @@
 import { Credits } from "@domains/credits";
 import { eventRow, Outbox } from "@domains/outbox";
-import { attempt, failure } from "@tx-agent-kit/runtime";
+import { failure } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
+import { callAuth } from "../platform/auth-call";
 import { inTenant, placeTenant, type ApplicationContext, type SignedInContext } from "../platform/context";
 
 /** Give an organization its tenant database and credit account. Safe to run again. */
@@ -21,7 +22,7 @@ export const createOrganization = (
   input: { readonly name: string; readonly slug: string },
 ) =>
   Effect.gen(function* () {
-    const organization = yield* attempt(() =>
+    const organization = yield* callAuth(() =>
       c.auth.api.createOrganization({
         headers: c.actor.headers,
         body: { name: input.name, slug: input.slug },

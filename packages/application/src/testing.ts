@@ -3,12 +3,13 @@ import Stripe from "stripe";
 import {Credits} from "@domains/credits";
 import {attempt,type AppEnv} from "@tx-agent-kit/runtime";
 import {createApplication} from "./application";
+import {callAuth} from "./platform/auth-call";
 import {inTenant} from "./platform/context";
 export { createEmailFeedbackToken } from "@domains/feedback";
 /** An explicit scenario composes public application behaviour on disposable storage. */
 export const createTenantScenario=(env:AppEnv,options:{email:string;name?:string;credits?:number})=>Effect.gen(function*(){
  const app=createApplication(env);
- const login=yield* attempt(()=>app.auth.api.signUpEmail({body:{email:options.email,name:options.name??"Test user",password:"disposable-test-password-123"}}));
+ const login=yield* callAuth(()=>app.auth.api.signUpEmail({body:{email:options.email,name:options.name??"Test user",password:"disposable-test-password-123"}}));
  const actor={userId:login.user.id,headers:new Headers({authorization:`Bearer ${login.token}`})};
  const organization=yield* app.execute("createOrganization",{name:options.name??"Test organization",slug:crypto.randomUUID()},actor);
  const workspaces=yield* app.execute("listWorkspaces",{tenantId:organization.id},actor);

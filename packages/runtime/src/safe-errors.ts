@@ -1,0 +1,66 @@
+// What the log, Sentry and Temporal get to see of an error: what failed, where and why, but none of
+// the data that it quotes. A failed query, for example, quotes the session token it looked for.
+import { Cause, Predicate } from "effect";
+
+/** Masks keys, passwords, tokens and email addresses in a text. */
+export const redactTelemetry = (value: string): string =>
+  value
+    .replace(/(bearer\s+)[^\s]+/gi, "$1[REDACTED]")
+    .replace(
+      /((?:api[_-]?key|secret|password|token)\s*[:=]\s*)[^\s,}]+/gi,
+      "$1[REDACTED]",
+    )
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/gi, "[EMAIL]")
+    .slice(0, 4096);
+
+const textOf = <Value>(value: Value, field: string) =>
+  Predicate.hasProperty(value, field) && typeof value[field] === "string"
+    ? value[field]
+    : undefined;
+
+const messageOf = <Thrown>(thrown: Thrown): string => {
+  const message =
+    textOf(thrown, "message") ??
+    (typeof thrown === "string" ? thrown : `${typeof thrown} without a message`);
+  // JSON.parse and a database (SQLSTATE class 22) quote the text that they could not read.
+  const quotesInput =
+    thrown instanceof SyntaxError || /^22\w{3}$/.test(textOf(thrown, "code") ?? "");
+  // Drizzle ends the text of a failed query with its parameters.
+  return redactTelemetry(
+    (quotesInput ? message.replace(/".*"/s, '"…"') : message).replace(/\nparams: .*/s, ""),
+  );
+};
+
+const copyOf = <Thrown>(thrown: Thrown, causes: number): Error => {
+  const message = messageOf(thrown);
+  const copy = new Error(message);
+  copy.name = [textOf(thrown, "name") ?? "Error", textOf(thrown, "code")]
+    .filter((part) => part !== undefined)
+    .join(" ");
+  const frames = textOf(thrown, "stack")?.match(/^\s+at .*$/gm) ?? [];
+  copy.stack = [`${copy.name}: ${message}`, ...frames].join("\n");
+  if (causes > 0 && Predicate.hasProperty(thrown, "cause") && thrown.cause !== undefined)
+    copy.cause = copyOf(thrown.cause, causes - 1);
+  return copy;
+};
+
+/** A copy of an error and of what caused it, without the data that they quote. */
+export const safeError = <Thrown>(thrown: Thrown): Error => copyOf(thrown, 10);
+
+const messages = ({ message, cause }: Error): string =>
+  cause instanceof Error ? `${message}: ${messages(cause)}` : message;
+
+/** What failed and why, for where only one line fits. */
+export const errorText = <Thrown>(thrown: Thrown): string => messages(safeError(thrown));
+
+/** The same for everything that a program failed with. */
+export const safeCause = <E>(cause: Cause.Cause<E>): Cause.Cause<Error> =>
+  Cause.fromReasons(
+    cause.reasons.map((reason) =>
+      Cause.isInterruptReason(reason)
+        ? reason
+        : Cause.makeFailReason(
+            safeError(Cause.isFailReason(reason) ? reason.error : reason.defect),
+          ).annotate(Cause.reasonAnnotations(reason)),
+    ),
+  );

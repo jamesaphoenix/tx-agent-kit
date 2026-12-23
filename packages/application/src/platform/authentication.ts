@@ -7,6 +7,7 @@ import {
 } from "@tx-agent-kit/runtime";
 import { Context, Effect, Layer } from "effect";
 import type { Auth } from "./auth";
+import { callAuth } from "./auth-call";
 
 export class AuthService extends Context.Service<
   AuthService,
@@ -23,14 +24,14 @@ export const authenticationLayer = (
   Layer.succeed(AuthService, {
     authenticate: (headers) =>
       Effect.gen(function* () {
-        const result = yield* attempt(() => auth.api.getSession({ headers }));
+        const result = yield* callAuth(() => auth.api.getSession({ headers }));
         if (result) return { userId: result.user.id, headers };
         const token =
           headers.get("authorization")?.replace(/^Bearer /i, "") ??
           headers.get("x-api-key");
         if (!token) return undefined;
         if (token.startsWith("org_")) {
-          const verified = yield* attempt(() =>
+          const verified = yield* callAuth(() =>
             auth.api.verifyApiKey({
               body: { key: token, configId: "organization" },
             }),
@@ -59,7 +60,7 @@ export const authenticationLayer = (
           };
         }
         return yield* Effect.gen(function* () {
-          const claims = yield* attempt(() =>
+          const claims = yield* callAuth(() =>
             auth.api.verifyAccessToken({ body: { token }, headers }),
           );
           if (

@@ -117,7 +117,9 @@ it.each(interruptions)("opens a budget again that was interrupted $name", async 
   const open = Metering.use((s) => s.open(job, 40, policy, deadlineAt));
   await execute(tenant, Credits.use((s) => s.grant("seed", 100)));
 
-  await expect(execute(tenant, open, interrupted(tenant, isSaved))).rejects.toThrow("Connection lost");
+  await expect(execute(tenant, open, interrupted(tenant, isSaved))).rejects.toMatchObject({
+    cause: { message: "Connection lost" },
+  });
   await execute(tenant, open);
 
   await spend(tenant, job, 25, "0.25");
@@ -131,7 +133,9 @@ it.each(interruptions)("approves an increase again that was interrupted $name", 
   const { id } = await execute(tenant, Metering.use((s) => s.requestIncrease(job, 40)));
   const approve = Metering.use((s) => s.approve(job, id, 0, 40, "admin"));
 
-  await expect(execute(tenant, approve, interrupted(tenant, isSaved))).rejects.toThrow("Connection lost");
+  await expect(execute(tenant, approve, interrupted(tenant, isSaved))).rejects.toMatchObject({
+    cause: { message: "Connection lost" },
+  });
   await execute(tenant, approve);
 
   await spend(tenant, job, 25, "0.25");

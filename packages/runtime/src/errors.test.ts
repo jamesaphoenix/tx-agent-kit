@@ -5,6 +5,7 @@ import {
   DomainErrorCode,
   failure,
   failureResponse,
+  fromCause,
   toHttpError,
 } from "./errors";
 
@@ -36,5 +37,22 @@ describe("the errors of the API", () => {
 
   it("has one error for each code", () => {
     expect(AppHttpErrors).toHaveLength(DomainErrorCode.literals.length);
+  });
+});
+
+describe("an error that something else threw", () => {
+  it("is a failure of ours and stays its cause, whatever status it has", () => {
+    const thrown = Object.assign(new Error("No such price: 'price_1'"), { statusCode: 400 });
+    const error = fromCause(thrown);
+    expect(error).toMatchObject({
+      code: "unavailable",
+      message: "Unable to complete the operation",
+    });
+    expect(error.cause).toBe(thrown);
+  });
+
+  it("is left alone when an operation failed with it", () => {
+    const error = failure("conflict", "This name is taken.");
+    expect(fromCause(error)).toBe(error);
   });
 });

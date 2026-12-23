@@ -3,9 +3,9 @@ import { Client, Connection } from "@temporalio/client";
 import { NativeConnection, Runtime, Worker } from "@temporalio/worker";
 import {
   attempt,
+  errorText,
   failure,
   nativeTargets,
-  redactTelemetry,
   type AppEnv,
   type DomainError,
   type NativeTarget,
@@ -29,10 +29,9 @@ const patience = Schedule.min([
   Schedule.spaced("30 seconds"),
 ]).pipe(Schedule.jittered, Schedule.upTo({ duration: "30 minutes" }));
 
-/** The text is safe to show: these errors come from the server or the setup, and never from a job. */
 const logFailure = (error: DomainError) =>
   Effect.logWarning("Temporal failed").pipe(
-    Effect.annotateLogs({ reason: redactTelemetry(error.message) }),
+    Effect.annotateLogs({ reason: errorText(error) }),
   );
 
 /** Connects, however long Temporal is down. A server can accept calls before its namespaces work. */

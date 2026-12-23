@@ -1,6 +1,7 @@
 import { Organizations } from "@domains/organization";
-import { attempt, failure, type DomainError } from "@tx-agent-kit/runtime";
+import { failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
+import { callAuth } from "../../platform/auth-call";
 import { inControl, type ApplicationContext, type SignedInContext } from "../../platform/context";
 import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
@@ -14,7 +15,7 @@ const organizations = <A>(
 ) => inControl(c.env, Organizations.use(fn), Organizations.Live);
 
 /** Better Auth owns members, teams and invitations; these calls only report success. */
-const authCall = <A>(call: () => Promise<A>) => attempt(call).pipe(Effect.as({ ok: true }));
+const authAction = <A>(call: () => Promise<A>) => callAuth(call).pipe(Effect.as({ ok: true }));
 
 const callerRoles = (c: SignedInContext, tenantId: string) =>
   organizations(c, (s) => s.authorize(c.actor.userId, tenantId)).pipe(
@@ -52,7 +53,7 @@ export const organizationsOperations = {
     contract.updateOrganization,
     signedIn((c, i) =>
       Effect.gen(function* () {
-        const updated = yield* attempt(() =>
+        const updated = yield* callAuth(() =>
           c.auth.api.updateOrganization({
             headers: c.actor.headers,
             body: { organizationId: i.tenantId, data: { name: i.name } },
@@ -88,7 +89,7 @@ export const workspaceOperations = {
     contract.createWorkspace,
     signedIn((c, i) =>
       Effect.gen(function* () {
-        const row = yield* attempt(() =>
+        const row = yield* callAuth(() =>
           c.auth.api.createTeam({
             headers: c.actor.headers,
             body: { organizationId: i.tenantId, name: i.name },
@@ -119,7 +120,7 @@ export const workspaceOperations = {
     signedIn((c, i) =>
       Effect.gen(function* () {
         yield* findWorkspace(c, i.tenantId, i.id);
-        yield* attempt(() =>
+        yield* callAuth(() =>
           c.auth.api.updateTeam({
             headers: c.actor.headers,
             body: { teamId: i.id, data: { name: i.name, organizationId: i.tenantId } },
@@ -134,7 +135,7 @@ export const workspaceOperations = {
     signedIn((c, i) =>
       Effect.gen(function* () {
         yield* findWorkspace(c, i.tenantId, i.id);
-        return yield* authCall(() =>
+        return yield* authAction(() =>
           c.auth.api.removeTeam({
             headers: c.actor.headers,
             body: { teamId: i.id, organizationId: i.tenantId },
@@ -157,7 +158,7 @@ export const workspaceOperations = {
             ),
           ),
         );
-        return yield* authCall(() =>
+        return yield* authAction(() =>
           c.auth.api.addTeamMember({
             headers: c.actor.headers,
             body: { teamId: i.id, userId: i.userId, organizationId: i.tenantId },
@@ -171,7 +172,7 @@ export const workspaceOperations = {
     signedIn((c, i) =>
       Effect.gen(function* () {
         yield* findWorkspace(c, i.tenantId, i.id);
-        return yield* authCall(() =>
+        return yield* authAction(() =>
           c.auth.api.removeTeamMember({
             headers: c.actor.headers,
             body: { teamId: i.id, userId: i.userId, organizationId: i.tenantId },
@@ -189,7 +190,7 @@ export const membersOperations = {
   updateMember: implement(
     contract.updateMember,
     signedIn((c, i) =>
-      authCall(() =>
+      authAction(() =>
         c.auth.api.updateMemberRole({
           headers: c.actor.headers,
           body: { organizationId: i.tenantId, memberId: i.id, role: i.role },
@@ -200,7 +201,7 @@ export const membersOperations = {
   removeMember: implement(
     contract.removeMember,
     signedIn((c, i) =>
-      authCall(() =>
+      authAction(() =>
         c.auth.api.removeMember({
           headers: c.actor.headers,
           body: { organizationId: i.tenantId, memberIdOrEmail: i.id },
@@ -213,7 +214,7 @@ export const membersOperations = {
     signedIn((c, i) =>
       Effect.gen(function* () {
         if (i.workspaceId) yield* findWorkspace(c, i.tenantId, i.workspaceId);
-        const invitation = yield* attempt(() =>
+        const invitation = yield* callAuth(() =>
           c.auth.api.createInvitation({
             headers: c.actor.headers,
             body: {
@@ -241,7 +242,7 @@ export const invitesOperations = {
       Effect.gen(function* () {
         const row = yield* organizations(c, (s) => s.findInvitation(i.tenantId, i.id));
         if (!row) return yield* failure("not_found", "Invitation not found.");
-        return yield* authCall(() =>
+        return yield* authAction(() =>
           c.auth.api.cancelInvitation({
             headers: c.actor.headers,
             body: { invitationId: i.id },
@@ -253,7 +254,7 @@ export const invitesOperations = {
   acceptInvitation: implement(
     contract.acceptInvitation,
     signedIn((c, i) =>
-      authCall(() =>
+      authAction(() =>
         c.auth.api.acceptInvitation({
           headers: c.actor.headers,
           body: { invitationId: i.id },

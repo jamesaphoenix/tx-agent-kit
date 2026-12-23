@@ -1,3 +1,4 @@
+import { safeError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { expect, it, vi } from "vitest";
 import { StripePayments, stripePaymentsLayer } from "./payments";
@@ -68,4 +69,20 @@ it("makes a payment first and charges it in a separate request", async () => {
     "POST /v1/payment_intents customer=cus_1&payment_method=pm_1&amount=100&currency=gbp",
     "POST /v1/payment_intents/pi_1/confirm off_session=true",
   ]);
+});
+
+it.each([
+  [401, "Invalid API Key provided: sk_test_****ture"],
+  [400, "No such price: 'price_1'"],
+])("counts a refusal of Stripe with status %i as our failure, not the caller's", async (status, message) => {
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(Response.json({ error: { type: "invalid_request_error", message } }, { status })),
+  );
+  const failed = await Effect.runPromise(
+    Effect.flip(StripePayments.use((stripe) => stripe.price("price_1"))).pipe(
+      Effect.provide(stripePaymentsLayer("sk_test_fixture")),
+    ),
+  );
+  expect(failed.code).toBe("unavailable");
+  expect(safeError(failed.cause).message).toBe(message);
 });

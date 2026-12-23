@@ -2,8 +2,9 @@ import { Automations } from "@domains/automation";
 import { Billing, canStillBill } from "@domains/billing";
 import { Campaigns } from "@domains/email";
 import { Organizations } from "@domains/organization";
-import { attempt, failure } from "@tx-agent-kit/runtime";
+import { failure } from "@tx-agent-kit/runtime";
 import { Effect, Layer } from "effect";
+import { callAuth } from "../platform/auth-call";
 import {
   inControl,
   inTenant,
@@ -53,7 +54,7 @@ export const deleteOrganization = (c: SignedInContext, tenantId: string) =>
       }),
       Layer.mergeAll(Automations.Live, Campaigns.Live),
     );
-    yield* attempt(() =>
+    yield* callAuth(() =>
       c.auth.api.deleteOrganization({
         headers: c.actor.headers,
         body: { organizationId: tenantId },
