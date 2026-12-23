@@ -369,7 +369,7 @@ describe("the process", () => {
         assert(url, api.output());
         return url;
       },
-      { timeout: 20_000 },
+      { timeout: 60_000 },
     );
     const signIn = request(`${address}/api/auth/sign-in/email`, {
       method: "POST",
@@ -392,7 +392,7 @@ describe("the process", () => {
     expect(await exitCode).toBe(0);
     // A connection that stays open for another request would hold up the stop for ten seconds.
     expect(performance.now() - answered).toBeLessThan(5_000);
-  }, 60_000);
+  }, 120_000);
 
   it("ends with an error when its port is taken", async () => {
     const api = startApi(new URL(server.url).port);

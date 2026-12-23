@@ -6,7 +6,7 @@ import {
 import { AppHttpErrors, ValidationError } from "@tx-agent-kit/runtime/errors";
 import { Array, Context, Schema } from "effect";
 import type { HttpRouter } from "effect/http";
-import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware } from "effect/http-api";
+import { HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware } from "effect/http-api";
 import type { Access, Effects, Exposure } from "./policy";
 
 export const ApiId = Schema.String.pipe(
@@ -24,6 +24,9 @@ export const ApiEmail = Schema.String.pipe(
 );
 
 export const ApiOkSchema = Schema.Struct({ ok: Schema.Boolean });
+
+/** An unknown field fails every request. A misspelt filter that is ignored would find every row. */
+export const refuseUnknownFields = { onExcessProperty: "error" } as const;
 
 /** Path parameters shared by most operations. */
 export const idParams = { id: ApiId };
@@ -126,8 +129,6 @@ export const contract = <
   }),
 });
 
-// A misspelt filter must fail; ignoring it would answer with every row.
-const listParseOptions = { onExcessProperty: "error" } as const;
 
 /** A GET that returns one page. Its paging, sorting and filters come from the domain's list query. */
 export const listContract = <
@@ -154,7 +155,7 @@ export const listContract = <
       query: definition.query.QuerySchema,
       success: output,
       error: AppHttpErrors,
-    }).annotate(HttpApi.QueryParseOptions, listParseOptions),
+    }),
   };
 };
 
@@ -230,7 +231,7 @@ export const rootListContract = <
       query: definition.query.QuerySchema,
       success: output,
       error: AppHttpErrors,
-    }).annotate(HttpApi.QueryParseOptions, listParseOptions),
+    }),
   };
 };
 

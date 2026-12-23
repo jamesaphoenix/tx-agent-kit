@@ -44,6 +44,7 @@ import {
 import { jobsContracts, jobsGroup } from "./features/outbox/contract";
 // scaffold:api-imports
 import {
+  refuseUnknownFields,
   RequestValidation,
   signedInGroup,
   type OperationContract,
@@ -113,31 +114,35 @@ const organizationsGroupContracts = [
   listAuditLog,
 ] as const;
 
-export const EdgeApi = HttpApi.make("edge-api").add(
-  nativeGroup,
-  authGroup,
-  healthGroup,
-  signedInGroup("organizations", organizationsGroupContracts),
-  workspaceGroup,
-  membersGroup,
-  invitesGroup,
-  permissionsGroup,
-  creditsGroup,
-  featuresGroup,
-  notificationsGroup,
-  billingGroup,
-  jobsGroup,
-  feedbackPublicGroup,
-  feedbackGroup,
-  emailGroup,
-  emailPublicGroup,
-  keysGroup,
-  modulesPublicGroup,
-  adminGroup,
-  campaignsGroup,
-  automationsGroup,
-  // scaffold:api-groups
-).middleware(RequestValidation);
+export const EdgeApi = HttpApi.make("edge-api")
+  .add(
+    nativeGroup,
+    authGroup,
+    healthGroup,
+    signedInGroup("organizations", organizationsGroupContracts),
+    workspaceGroup,
+    membersGroup,
+    invitesGroup,
+    permissionsGroup,
+    creditsGroup,
+    featuresGroup,
+    notificationsGroup,
+    billingGroup,
+    jobsGroup,
+    feedbackPublicGroup,
+    feedbackGroup,
+    emailGroup,
+    emailPublicGroup,
+    keysGroup,
+    modulesPublicGroup,
+    adminGroup,
+    campaignsGroup,
+    automationsGroup,
+    // scaffold:api-groups
+  )
+  .middleware(RequestValidation)
+  .annotate(HttpApi.QueryParseOptions, refuseUnknownFields)
+  .annotate(HttpApi.PayloadParseOptions, refuseUnknownFields);
 
 /** Every operation, in the order the API, CLI and generated references list them. */
 const contracts: readonly OperationContract[] = [

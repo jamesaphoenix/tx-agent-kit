@@ -35,15 +35,16 @@ The scaffold writes the domain (table, record, list query, service, factory), `f
 
 ## Lists
 
-Every list returns one page: `{ items, nextCursor, prevCursor, hasMore, limit }`, and `total` when the caller asks for it with `includeTotal`. A page has 25 rows by default and at most 100.
+Every list returns one page: `{ items, nextCursor, prevCursor }`, and `total` when the caller asks for it with `includeTotal`. A page has 25 rows by default and at most 100.
 
 To declare a list:
 
-- Define its query once, in the domain's `api.ts`: `defineListQuery({ name, defaultSort, sortable, filters })`.
-- Run it in the service with `runListQuery(db, table, NoteListQuery, input, { scopeKey, where, dialect })` from `@tx-agent-kit/query/drizzle`. For a join or chosen columns, use `runListQueryFrom` and pass the select as `from`.
+- Define its query once, in the domain's `api.ts`: `defineListQuery({ defaultSort, sortable, filters })`.
+- Run it in the service with `runListQuery(db, notes, NoteListQuery, input, where)` from `@tx-agent-kit/runtime`. `where` says which rows the caller may see, so it cannot be left out. The caller's own filters come on top of it.
+- For a join or chosen columns, use `runListQueryFrom(db, NoteListQuery, input, { columns, from, where })`, where `from` is the select.
 - Declare the operation with `listContract({ ..., query: NoteListQuery, item: NoteSchema })`. Its input, query string and page all come from those two, so every client knows each sort and filter. `lists.integration.test.ts` calls every list and fails when a handler drops the caller's input.
 - Sort and filter names are the table's columns. Any other name, such as a joined column, does not compile until `columns` says which column it is.
-- `Filter.nullable()` finds rows with or without a value, such as unread notifications: `{ readAt: { isNull: true } }`.
+- `Filter.nullable` finds rows with or without a value, such as unread notifications: `{ readAt: { isNull: true } }`.
 - Oxlint (`agent-kit/enforce-drizzle-list-query`) rejects `.offset()` in a domain service.
 
 To read a list, here 50 open rows by title:
@@ -56,8 +57,9 @@ To read a list, here 50 open rows by title:
 | MCP | The HTTP names as arguments: `{ "limit": 50, "sortBy": "title", "sortOrder": "asc", "filter.status.eq": "open" }` |
 
 - Send the same input with `cursor` set to `nextCursor` for the next page, or to `prevCursor` for the one before. Each is null when there is no such page.
-- A cursor belongs to one scope (`tenantId` / `workspaceId`), sort and set of filters. After changing any of them, start again without a cursor. Otherwise the API answers 400.
-- An unknown query parameter is a 400 too, so a misspelled filter never returns unfiltered rows.
+- A cursor belongs to one list, sort and set of filters. After changing any of them, start again without a cursor. Otherwise the API answers 400.
+- Rows without a value come last in both directions, and a text search ignores case.
+- Like in every other request, an unknown field is a 400. A misspelled filter never returns unfiltered rows.
 - A client that needs every row, such as the organization switcher, calls `readEveryPage`. Server code that must reach every row, such as a notice to all members, uses a query without a limit.
 
 ## Web and tests

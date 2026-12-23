@@ -18,12 +18,12 @@ flowchart LR
 ```text
 packages/domains/<name>   tables, business rules, typed errors, Effect services; imported as @domains/<name>
 packages/application      operations, access checks, cross-domain workflows, API definition
-packages/query            API records and cursor-paginated lists made from Drizzle tables
+packages/query            what an API record, a list query and a page look like, for server and browser
 packages/config           project metadata and canonical URLs
 packages/db               table registries and migrations, no tables or services of its own
-packages/runtime          Node app environment, database clients, common errors, telemetry
+packages/runtime          Node app environment, database clients, list queries, common errors, telemetry
 packages/local-runtime    local dev runtime, worktree state, seeding, doctor
-packages/testing          row factories and isolated Postgres schemas
+packages/testing          the builder behind every domain's row factories
 packages/tooling          lint rules and recorded HTTP fixtures
 apps/api                  Node HTTP server: API, authentication routes, webhooks, MCP, built web files
 apps/worker               one background process: events, emails, sweeps and optional Temporal jobs
@@ -34,7 +34,7 @@ apps/web                  effect/ui web app
 
 ## One declaration per operation
 
-An operation is declared once, in `packages/application/src/features/<name>/contract.ts`: its path, command, input, output, access and effects. `operations.ts` beside it attaches the server code with `implement()`, which types the handler from the contract and validates outside input and every result.
+An operation is declared once, in `packages/application/src/features/<name>/contract.ts`: its path, command, input, output, access and effects. `operations.ts` beside it attaches the server code with `implement()`, which types the handler from the contract and validates outside input and every result. A field the contract does not have is refused over HTTP, in the CLI and in MCP tools alike.
 
 The HTTP API (`EdgeApi`), the web client (`makeEdgeClient`), the CLI commands and the MCP tools all derive from the contracts. The records they return take every column's type from the domain's Drizzle tables. See [records](CRUD.md#records). [Operation policy](OPERATION-POLICY.md) covers who may call what, and from where.
 

@@ -38,6 +38,10 @@ it("validates input before invoking business logic and rejects invalid adapter r
   await expect(execute({ count: "wrong" })).rejects.toMatchObject({
     code: "invalid",
   });
+  await expect(execute({ count: 1, cuont: 2 })).rejects.toMatchObject({
+    code: "invalid",
+    message: expect.stringContaining("cuont"),
+  });
   expect(handler).not.toHaveBeenCalled();
   handler.mockReturnValue(Effect.succeed({ count: NaN }));
   await expect(execute({ count: 1 })).rejects.toMatchObject({

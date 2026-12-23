@@ -210,7 +210,7 @@ describe("domain-templates", () => {
       'import { fixture_notesContracts, fixture_notesGroup } from "./features/fixture-notes/contract";',
     );
     expect(wiredApi).toContain('from "@domains/fixture-notes/api"');
-    expect(wiredApi).toContain("fixture_notesGroup,\n  // scaffold:api-groups");
+    expect(wiredApi).toContain("fixture_notesGroup,\n    // scaffold:api-groups");
     expect(wiredApi).toContain("...fixture_notesContracts,\n  // scaffold:api-contracts");
 
     const wiredServer = wireDomainIntoApiServer(

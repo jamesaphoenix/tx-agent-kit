@@ -515,7 +515,7 @@ export function wireDomainIntoApi(
       "// scaffold:api-exports",
       `export { ${typeName}ListQuery, ${typeName}Schema } from "@domains/${name}/api";\n// scaffold:api-exports`,
     )
-    .replace("// scaffold:api-groups", `${id}Group,\n  // scaffold:api-groups`)
+    .replace("// scaffold:api-groups", `${id}Group,\n    // scaffold:api-groups`)
     .replace("// scaffold:api-contracts", `...${id}Contracts,\n  // scaffold:api-contracts`);
 }
 

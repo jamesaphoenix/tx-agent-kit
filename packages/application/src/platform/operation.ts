@@ -2,7 +2,7 @@ import { failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect, Schema } from "effect";
 import type { Selection } from "./authorization";
 import type { ApplicationContext } from "./context";
-import type { OperationContract } from "./contract";
+import { refuseUnknownFields, type OperationContract } from "./contract";
 import type { RequestFields } from "./request";
 
 /** An operation with its input: which organization and workspace it is about, and how to run it. */
@@ -73,7 +73,7 @@ export const implement = <const Id extends string, Fields extends Schema.Struct.
     output,
     prepare,
     decode: (fields: RequestFields): Effect.Effect<Call<O>, DomainError> =>
-      Schema.decodeUnknownEffect(input)(fields).pipe(
+      Schema.decodeUnknownEffect(input, refuseUnknownFields)(fields).pipe(
         Effect.mapBoth({
           onFailure: ({ message }) => failure("invalid", message),
           onSuccess: prepare,
