@@ -1,5 +1,5 @@
 import { project } from "@tx-agent-kit/config";
-import { Cause, Effect, Option, Schema, Stream } from "effect";
+import { Effect, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlHead } from "effect/ui/html";
@@ -23,7 +23,7 @@ import { NotFoundPage } from "@/features/marketing/not-found-page";
 import { PricingPage } from "@/features/marketing/pricing-page";
 import { InvitePage } from "@/features/organization/invite-page";
 import { setActiveTenantId } from "@/lib/app-client";
-import { formatErrorMessage } from "@/lib/errors";
+import { formatFailure } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
 import { AlertCircleIcon, RefreshCcwIcon } from "@/lib/icons";
 import {
@@ -33,6 +33,7 @@ import {
 import { AppNavigation, AppRoute, isPublicRoute } from "@/lib/routes";
 import { syncWebSentryUser } from "@/lib/sentry";
 import { buildOAuthQuery, extractRawSearch } from "./app-url";
+import { crashes, CrashNotice } from "./crashes";
 import { AuthenticatedApp } from "./workbench";
 
 const AppMessage = UiSchema.TaggedEnum({
@@ -42,6 +43,7 @@ const AppMessage = UiSchema.TaggedEnum({
   SignedOut: {},
   SessionUnauthenticated: {},
   RetriedSession: {},
+  Crashed: {},
 });
 
 const ClearTenantCommand = Command.make("app/ClearTenant", {}, () =>
@@ -74,6 +76,7 @@ export const App = Html.component({
     route: AppRoute,
     rawSearch: Schema.String,
     theme: Schema.Literals(["light", "dark"]),
+    crashed: Schema.Boolean,
   }),
   message: AppMessage,
   queries: {
@@ -100,6 +103,7 @@ export const App = Html.component({
       route: $.props.route,
       rawSearch: initialBrowserSearch,
       theme: "light" as const,
+      crashed: false,
     }).run(TrackPageviewCommand.make({ route: $.props.route }));
   },
   head: ({ model }) => [
@@ -109,6 +113,10 @@ export const App = Html.component({
     HtmlHead.htmlClass(model.theme === "dark" ? ["dark"] : []),
   ],
   subscriptions: ({ model }) => [
+    Subscription.make(
+      "app/Crashes",
+      crashes.pipe(Stream.map(() => AppMessage.Crashed())),
+    ),
     Router.subscription(AppRoute, model.route, (route, location) =>
       AppMessage.RouteChanged({
         route,
@@ -134,7 +142,7 @@ export const App = Html.component({
   update: ($, message) =>
     AppMessage.match(message, {
       RouteChanged: ({ route, rawSearch }) => {
-        const next = $.evolve({ route, rawSearch }).run(
+        const next = $.evolve({ route, rawSearch, crashed: false }).run(
           TrackPageviewCommand.make({ route }),
         );
         if (isPublicRoute(route)) return next;
@@ -175,6 +183,7 @@ export const App = Html.component({
         );
       },
       RetriedSession: () => $.run(RefreshSessionCommand.make({})),
+      Crashed: () => $.evolve({ crashed: true }),
     }),
   view: (h, model) => {
     const route = model.route;
@@ -278,18 +287,14 @@ export const App = Html.component({
           // stays on their page through a transient session error.
           const knownSession = AsyncResult.value(sessionResult);
           if (Option.isNone(knownSession)) {
-            const error = AsyncResult.isFailure(sessionResult)
-              ? Cause.findErrorOption(sessionResult.cause)
-              : Option.none();
             return h.main.class("mx-auto max-w-lg p-8").children(
               Alert(h, { variant: "destructive" }).children(
                 Icon(h, AlertCircleIcon),
                 AlertTitle(h).children("Unable to check your session"),
                 AlertDescription(h).children(
-                  Option.match(error, {
-                    onNone: () => "Could not reach the sign-in service.",
-                    onSome: formatErrorMessage,
-                  }),
+                  AsyncResult.isFailure(sessionResult)
+                    ? formatFailure(sessionResult.cause)
+                    : undefined,
                 ),
                 AlertAction(h).children(
                   Button(h, {
@@ -340,12 +345,15 @@ export const App = Html.component({
       }
     };
 
-    return ToastProvider(h, {
-      view: (toastProvider) =>
-        h.div.class("min-h-svh bg-background text-foreground").children(
-          renderBody(),
-          Toaster(h, toastProvider, { closeButton: true }),
-        ),
-    });
+    return h.div.class("contents").children(
+      ToastProvider(h, {
+        view: (toastProvider) =>
+          h.div.class("min-h-svh bg-background text-foreground").children(
+            renderBody(),
+            Toaster(h, toastProvider, { closeButton: true }),
+          ),
+      }),
+      model.crashed ? CrashNotice(h) : undefined,
+    );
   },
 });

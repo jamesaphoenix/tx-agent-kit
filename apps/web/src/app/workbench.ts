@@ -1,4 +1,4 @@
-import { Cause, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -16,7 +16,7 @@ import {
   WorkspacesQuery,
 } from "@/features/organization/queries";
 import { setActiveTenantId } from "@/lib/app-client";
-import { formatErrorMessage } from "@/lib/errors";
+import { formatErrorMessage, formatFailure } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
 import { AlertCircleIcon } from "@/lib/icons";
 import { syncProductAnalyticsIdentity } from "@/lib/product-analytics";
@@ -327,16 +327,11 @@ export const AuthenticatedApp = Html.component({
       );
     }
     if (orgsResult._tag === "Failure") {
-      const failureError = Cause.findErrorOption(orgsResult.cause);
       return h.div.class("mx-auto max-w-lg p-8").children(
         Alert(h, { variant: "destructive" }).children(
           Icon(h, AlertCircleIcon),
           AlertTitle(h).children("Unable to load organizations"),
-          AlertDescription(h).children(
-            failureError._tag === "Some"
-              ? formatErrorMessage(failureError.value)
-              : "Could not load organizations.",
-          ),
+          AlertDescription(h).children(formatFailure(orgsResult.cause)),
         ),
       );
     }

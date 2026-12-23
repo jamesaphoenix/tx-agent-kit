@@ -1,10 +1,11 @@
 /// <reference types="vite/client" />
 import "effect/ui/html/HtmlHead";
 import "./style.css";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Logger } from "effect";
 import { Router } from "effect/ui";
 import { BrowserHost, BrowserRouter } from "effect/ui/html";
 import { App } from "@/app/app";
+import { crashLogger, CrashNotice } from "@/app/crashes";
 import { StripeServiceLive } from "@/features/billing/stripe-mount";
 import { AuthClientLive } from "@/lib/auth-client";
 import { AppClientLive } from "@/lib/app-client";
@@ -42,10 +43,12 @@ if (rootElement) {
     App,
     Router.props(AppRoute),
     rootElement,
+    { fallback: (_failure, h) => CrashNotice(h) },
   ).pipe(
     Layer.provide(DevToolsLive),
     Layer.provide(BrowserRouter.layer({ routes: AppRoute })),
     Layer.provide(ServicesLive),
+    Layer.provide(Logger.layer([crashLogger], { mergeWithExisting: true })),
   );
 
   Effect.runFork(Layer.launch(AppLayer));

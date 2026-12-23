@@ -4,10 +4,7 @@ import { project } from "@tx-agent-kit/config";
 import { withoutQuery } from "./address";
 import { webSettings } from "./web-settings";
 
-interface SentryClient extends Pick<
-  typeof Sentry,
-  "setTag" | "setUser" | "captureException"
-> {
+interface SentryClient extends Pick<typeof Sentry, "setTag" | "setUser"> {
   readonly init: (options: Sentry.BrowserOptions) => void;
 }
 
@@ -95,22 +92,6 @@ export function syncWebSentryUser(userId: string | null): void {
   } catch {
     // Error reporting must never disrupt UI state.
   }
-}
-
-export function captureWebException(
-  error: Error,
-  tags?: Readonly<Record<string, string>>,
-): void {
-  void initializeWebSentry().then((ready) => {
-    if (!ready || !sentryClient) {
-      return;
-    }
-    try {
-      sentryClient.captureException(error, tags ? { tags } : undefined);
-    } catch {
-      // Never rethrow from telemetry capture.
-    }
-  });
 }
 
 export function _setWebSentryTestOverrides(options: {

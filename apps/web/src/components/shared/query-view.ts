@@ -15,7 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatErrorMessage, type KnownClientError } from "@/lib/errors";
+import { formatFailure, type KnownClientError } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
 import { AlertCircleIcon, RefreshCcwIcon } from "@/lib/icons";
 
@@ -39,16 +39,6 @@ function defaultSkeleton<Msg>(h: Html.H<Msg>) {
       Skeleton(h, { class: "h-20 w-full" }),
       Skeleton(h, { class: "h-20 w-full" }),
     );
-}
-
-function extractFailureMessage<E extends KnownClientError>(
-  cause: Cause.Cause<E>,
-): string {
-  const err = Cause.findErrorOption(cause);
-  if (err._tag === "Some") {
-    return formatErrorMessage(err.value);
-  }
-  return Cause.pretty(cause);
 }
 
 const isModuleDisabled = Schema.is(ModuleDisabledError);
@@ -105,7 +95,7 @@ export function QueryView<A, E extends KnownClientError, Msg, R = never>(
     return Alert(h, { variant: "destructive" }).children(
       Icon(h, AlertCircleIcon),
       AlertTitle(h).children(options.errorTitle ?? "Unable to load data"),
-      AlertDescription(h).children(extractFailureMessage(result.cause)),
+      AlertDescription(h).children(formatFailure(result.cause)),
       options.onRetry !== undefined
         ? AlertAction(h).children(
             Button(h, {

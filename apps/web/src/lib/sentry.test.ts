@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   _resetWebSentryForTest,
   _setWebSentryTestOverrides,
-  captureWebException,
   initializeWebSentry,
   syncWebSentryUser,
 } from "./sentry";
@@ -29,20 +28,16 @@ describe("web Sentry integration", () => {
         init,
         setTag: vi.fn(),
         setUser: vi.fn(),
-        captureException: vi.fn(() => "evt-1"),
       }),
     });
 
     expect(await initializeWebSentry()).toBe(false);
-    captureWebException(new Error("ignored"));
-    await flush();
     expect(init).not.toHaveBeenCalled();
   });
 
-  it("reports a handled error with its tags, and knows people by their ID only", async () => {
+  it("names the environment and the commit, and knows people by their ID only", async () => {
     const init = vi.fn<(options: BrowserOptions) => void>();
     const setUser = vi.fn();
-    const captureException = vi.fn(() => "evt-1");
     _setWebSentryTestOverrides({
       settings: {
         sentryDsn: "https://pub@o1.ingest.de.sentry.io/123",
@@ -50,7 +45,7 @@ describe("web Sentry integration", () => {
         release: "abc1234",
         spotlight: false,
       },
-      loader: async () => ({ init, setTag: vi.fn(), setUser, captureException }),
+      loader: async () => ({ init, setTag: vi.fn(), setUser }),
     });
 
     syncWebSentryUser("user-42");
@@ -62,13 +57,6 @@ describe("web Sentry integration", () => {
       release: "abc1234",
     });
     expect(setUser).toHaveBeenCalledWith({ id: "user-42" });
-
-    const boom = new Error("render failed");
-    captureWebException(boom, { surface: "dashboard" });
-    await flush();
-    expect(captureException).toHaveBeenCalledWith(boom, {
-      tags: { surface: "dashboard" },
-    });
 
     syncWebSentryUser(null);
     expect(setUser).toHaveBeenLastCalledWith(null);
@@ -104,7 +92,8 @@ describe("web Sentry integration", () => {
     await fetch("/api/feedback?token=secret-1");
     window.history.pushState({}, "", "/sign-in?returnTo=secret-1");
     window.history.pushState({}, "", "/reset-password?token=secret-1");
-    captureWebException(new Error("render failed"));
+    const error = new Error("render failed");
+    window.dispatchEvent(new ErrorEvent("error", { message: error.message, error }));
     // An error without a stack: Sentry names the page as its file.
     window.dispatchEvent(new ErrorEvent("error", { message: "Script error." }));
     await flush();
