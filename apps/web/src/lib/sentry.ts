@@ -38,7 +38,6 @@ export function initializeWebSentry(): Promise<boolean> {
         ...(settings.sentryDsn ? { dsn: settings.sentryDsn } : {}),
         environment: settings.environment,
         ...(settings.release ? { release: settings.release } : {}),
-        tracesSampleRate: 0.1,
         ...(settings.spotlight ? { spotlight: true } : {}),
         dataCollection: {
           userInfo: false,
