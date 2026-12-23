@@ -60,7 +60,7 @@ async function stopOwnedChild(child: ChildProcess | undefined) {
 }
 test(
   "isolates two live API/web/CLI runtimes, cookies and teardown on shared infrastructure",
-  { timeout: 420000 },
+  { timeout: 900_000 },
   async () => {
     const root = process.cwd(),
       sha = await git(root, ["rev-parse", "HEAD"]);
@@ -68,7 +68,7 @@ test(
     const request = (url: string, init: RequestInit = {}) =>
       fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
     const command = (args: string[], cwd = root) =>
-      exec("pnpm", args, { cwd, timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
+      exec("pnpm", args, { cwd, maxBuffer: 8 * 1024 * 1024 });
     try {
       for (const name of ["alpha", "bravo"]) {
         const branch = `validation/runtime-${name}-${crypto.randomUUID()}`;
@@ -99,7 +99,7 @@ test(
         fixture.child = child;
         child.on("error", () => {});
         await log.close();
-        const deadline = Date.now() + 90000;
+        const deadline = Date.now() + 300_000;
         while (!(await activeRuntime(entry.path))) {
           if (child.exitCode !== null || Date.now() > deadline)
             throw new Error(

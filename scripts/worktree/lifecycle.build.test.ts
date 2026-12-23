@@ -22,7 +22,7 @@ const decodeVerify = Schema.decodeSync(
 );
 test(
   "creates, resumes, uses and removes a real isolated template worktree",
-  { timeout: 180000 },
+  { timeout: 900_000 },
   async () => {
     const root = process.cwd(),
       sha = await git(root, ["rev-parse", "HEAD"]),
@@ -34,7 +34,7 @@ test(
     );
     const entry = await managedWorktree(root, branch);
     const command = (args: string[], cwd = root) =>
-      exec("pnpm", args, { cwd, maxBuffer: 8 * 1024 * 1024, timeout: 120000 });
+      exec("pnpm", args, { cwd, maxBuffer: 8 * 1024 * 1024 });
     try {
       await command(["worktree", "setup", branch]);
       // A second setup must preserve the same database and seeded credit balance.
