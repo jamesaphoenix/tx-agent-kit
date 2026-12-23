@@ -80,7 +80,7 @@ it("rejects cyclic declared dependencies, even if their schema-only edges have n
   ]);
 });
 
-it.each([['drizzle-orm/pg-core','pgTable'],['@tx-agent-kit/runtime/schema','table']])('finds domain tables through %s', (module, factory) => {
+it.each([['drizzle-orm/pg-core','pgTable'],['@tx-agent-kit/runtime/schema','table'],['@tx-agent-kit/runtime/schema','tenantTable']])('finds domain tables through %s', (module, factory) => {
   expect(schemaTables('packages/domains/demo/src/schema.ts', `import { ${factory} as create } from '${module}'; export const demo = create('demo', {});`)).toEqual([{name:'demo',owner:'demo',path:'packages/domains/demo/src/schema.ts'}]);
   expect(schemaTables('packages/domains/demo/src/schema.internal.ts', `import { ${factory} as create } from '${module}'; export const internalDemo = create('demo_internal', {});`)).toEqual([{name:'demo_internal',owner:'demo',path:'packages/domains/demo/src/schema.internal.ts'}]);
 });

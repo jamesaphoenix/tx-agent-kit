@@ -24,6 +24,33 @@ export const migrationNames = async (
     .sort();
 };
 
+/**
+ * The role a connection has while it works for one organization (`forTenant` in the driver). It owns
+ * no table, so the `tenant_isolation` policies apply to it, and a table without one is closed to it.
+ */
+const TENANT_ROLE = `DO $$
+DECLARE
+  tenant_role text := session_user || '_tenant';
+  tenant_table regclass;
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = tenant_role) THEN
+    BEGIN
+      EXECUTE format('CREATE ROLE %I', tenant_role);
+    EXCEPTION WHEN duplicate_object OR unique_violation THEN
+      NULL; -- The migration of another database on this server was faster.
+    END;
+  END IF;
+  IF NOT pg_has_role(session_user, tenant_role, 'SET') THEN
+    EXECUTE format('GRANT %I TO %I', tenant_role, session_user);
+  END IF;
+  EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', current_schema(), tenant_role);
+  FOR tenant_table IN
+    SELECT oid FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relrowsecurity
+  LOOP
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO %I', tenant_table, tenant_role);
+  END LOOP;
+END $$`;
+
 /** Applies every migration this database does not have yet, or none when one of them fails. */
 export async function migratePostgres(
   connectionString: string,
@@ -70,6 +97,7 @@ export async function migratePostgres(
         [name, plane, hash],
       );
     }
+    if (plane === "tenant") await client.query(TENANT_ROLE);
     await client.query("COMMIT");
   } finally {
     // Postgres rolls back whatever was not committed when the connection ends.

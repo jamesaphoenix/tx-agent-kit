@@ -1,26 +1,35 @@
 import { Credits } from "@domains/credits";
-import { dbLayer } from "@tx-agent-kit/runtime";
+import { Database, dbLayer, type DatabaseBinding } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 const run = <A, E>(
   tenantId: string,
   fn: (s: typeof Credits.Service) => Effect.Effect<A, E>,
-  shard = env.SHARD_0,
+  change: (database: DatabaseBinding) => DatabaseBinding = (database) => database,
 ) =>
   Effect.runPromise(
     Effect.flatMap(Credits, fn).pipe(
       Effect.provide(
         Credits.Live.pipe(
-          Layer.provide(dbLayer(env.CONTROL_DB, shard, tenantId)),
+          Layer.provide(
+            Layer.effect(
+              Database,
+              Effect.map(Database, (database) => ({
+                ...database,
+                tenant: change(database.tenant),
+              })),
+            ),
+          ),
+          Layer.provide(dbLayer(env.CONTROL_DB, env.SHARD_0, tenantId)),
         ),
       ),
     ),
   );
 const tenant = () => crypto.randomUUID();
 /** A database that loses its connection in every batch. */
-const interrupted = <Shard extends object>(shard: Shard) =>
-  new Proxy(shard, {
+const interrupted = (database: DatabaseBinding) =>
+  new Proxy(database, {
     get: (target, property) => {
       if (property === "batch")
         return () => Promise.reject(new Error("Connection lost"));
@@ -40,7 +49,7 @@ describe("credits on the selected database", () => {
       message: "Insufficient credits, frozen account or spend cap",
     });
     expect(
-      await run(id, reserve(5), interrupted(env.SHARD_0)),
+      await run(id, reserve(5), interrupted),
     ).toMatchObject({
       code: "unavailable",
       cause: { message: "Connection lost" },

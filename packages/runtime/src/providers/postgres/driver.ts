@@ -2,6 +2,7 @@ import {
   Pool,
   TypeOverrides,
   type PoolClient,
+  type QueryConfig,
   type QueryResultRow,
 } from "pg";
 import type { SQL } from "drizzle-orm";
@@ -139,23 +140,46 @@ export class DatabaseBinding {
   prepare(source: string) {
     return new Statement(this, source);
   }
+  /** Runs `use` on a connection of its own. One that breaks meanwhile is not used again. */
+  async withConnection<A>(
+    use: (connection: PoolClient, broke: (error: Error) => void) => Promise<A>,
+  ): Promise<A> {
+    const connection = await this.pool.connect();
+    let broken: Error | undefined;
+    const onError = (error: Error) => {
+      broken ??= error;
+    };
+    connection.on("error", onError);
+    try {
+      return await use(connection, onError);
+    } finally {
+      connection.off("error", onError);
+      connection.release(broken);
+      if (broken) this.lost(broken);
+    }
+  }
+  /** `enter` is sent together with BEGIN. */
   async transaction<A>(
     action: (connection: PoolClient) => Promise<A>,
+    enter?: QueryConfig,
   ): Promise<A> {
     for (let retry = 0; ; retry++) {
-      const connection = await this.pool.connect();
-      let broken: Error | undefined;
-      const onError = (error: Error) => {
-        broken ??= error;
-      };
-      connection.on("error", onError);
       try {
-        await connection.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
-        const value = await action(connection);
-        await connection.query("COMMIT");
-        return value;
+        return await this.withConnection(async (connection, broke) => {
+          try {
+            await Promise.all([
+              connection.query("BEGIN ISOLATION LEVEL SERIALIZABLE"),
+              enter && connection.query(enter),
+            ]);
+            const value = await action(connection);
+            await connection.query("COMMIT");
+            return value;
+          } catch (error) {
+            await connection.query("ROLLBACK").catch(broke);
+            throw error;
+          }
+        });
       } catch (error) {
-        await connection.query("ROLLBACK").catch(onError);
         const code =
           typeof error === "object" && error !== null && "code" in error
             ? error.code
@@ -165,10 +189,6 @@ export class DatabaseBinding {
           (code !== "40001" && code !== "40P01")
         )
           throw error;
-      } finally {
-        connection.off("error", onError);
-        connection.release(broken);
-        if (broken) this.lost(broken);
       }
       // After the release, so a waiting transaction does not hold a pooled connection.
       await waitBeforeRetry(retry);
@@ -196,6 +216,51 @@ export class DatabaseBinding {
   }
 }
 
+/** A pool that runs each query as `enter` says, on a connection of the shard. */
+const enteredPool = (shard: DatabaseBinding, enter: QueryConfig) =>
+  Object.assign(new Pool(), {
+    query: (query: QueryConfig, values = query.values) =>
+      shard.withConnection(async (connection) => {
+        // All at once, so this waits for Postgres no more often than the query alone would.
+        const sent = [
+          connection.query("BEGIN"),
+          connection.query(enter),
+          connection.query(query, values),
+          connection.query("COMMIT"),
+        ] as const;
+        await Promise.allSettled(sent);
+        return (await Promise.all(sent))[2];
+      }),
+    connect: () =>
+      Promise.reject(new Error("Use the transaction or batch of the binding")),
+  });
+
+class TenantBinding extends DatabaseBinding {
+  constructor(
+    private readonly shard: DatabaseBinding,
+    private readonly enter: QueryConfig,
+  ) {
+    super(enteredPool(shard, enter));
+  }
+  override transaction<A>(action: (connection: PoolClient) => Promise<A>) {
+    return this.shard.transaction(action, this.enter);
+  }
+}
+
+/**
+ * A shard as one organization sees it: Postgres hides the rows of all others and refuses to write
+ * them, also when a query forgets its filter. Until the transaction ends, the connection has a role
+ * that the `tenant_isolation` policies apply to. `pnpm db:migrate` makes both.
+ */
+export const forTenant = (
+  shard: DatabaseBinding,
+  tenantId: string,
+): DatabaseBinding =>
+  new TenantBinding(shard, {
+    text: "SELECT set_config('app.tenant_id', $1, true), set_config('role', session_user || '_tenant', true)",
+    values: [tenantId],
+  });
+
 export const connect = (binding: DatabaseBinding): DatabaseClient =>
   binding.client;
 
@@ -210,6 +275,8 @@ export function openDatabaseBindings(urls: DatabaseUrls, log?: WriteLog) {
           max: 5,
           types: queryTypes,
           connectionTimeoutMillis: 10000,
+          // Sends a query without waiting for the one before it on the same connection.
+          pipeline: true,
         }),
         log,
       );

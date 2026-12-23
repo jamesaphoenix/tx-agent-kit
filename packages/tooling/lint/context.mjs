@@ -11,6 +11,9 @@ const domainNamesCache = new Map();
 /** @type {Map<string, ReadonlySet<string>>} */
 const domainPackagesCache = new Map();
 
+/** The functions that declare a Drizzle table. */
+export const TABLE_FACTORIES = ["sqliteTable", "pgTable", "table", "tenantTable"];
+
 /** @param {string} cwd */
 export function repositoryRoot(cwd) {
   const start = resolve(cwd);

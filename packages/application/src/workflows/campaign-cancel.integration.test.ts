@@ -2,12 +2,16 @@ import { Campaigns } from "@domains/email";
 import { connect, run, type DomainError } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import type { Effect } from "effect";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { createApplication } from "../application";
 import { inTenant } from "../platform/context";
 import { sweepCampaigns } from "./email-jobs";
+import { sweepUntilDone } from "./sweep-jobs";
 
 const db = env.SHARD_0;
+
+// Other test files leave due work in this database, and one sweep only takes the oldest 50.
+beforeEach(() => run(sweepUntilDone(db, env)));
 
 const steps = [
   { delayMs: 0, subject: "One", body: "First" },

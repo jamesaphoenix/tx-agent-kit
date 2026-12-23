@@ -1,5 +1,6 @@
 import { Context } from "effect";
 import ts from "typescript";
+import { TABLE_FACTORIES } from "./context.mjs";
 import { collectModuleReferences } from "./internal-tables";
 export type TableDeclaration = {
   name: string;
@@ -33,7 +34,7 @@ export const schemaTables = (
       namespaces.add(bindings.name.text);
     if (bindings && ts.isNamedImports(bindings))
       for (const binding of bindings.elements)
-        if ((binding.propertyName ?? binding.name).text === "sqliteTable" || (binding.propertyName ?? binding.name).text === "pgTable" || (binding.propertyName ?? binding.name).text === "table")
+        if (TABLE_FACTORIES.includes((binding.propertyName ?? binding.name).text))
           factories.add(binding.name.text);
   }
   const tables: TableDeclaration[] = [];
@@ -45,12 +46,12 @@ export const schemaTables = (
         (ts.isPropertyAccessExpression(node.expression) &&
           ts.isIdentifier(node.expression.expression) &&
           namespaces.has(node.expression.expression.text) &&
-          ["sqliteTable", "pgTable", "table"].includes(node.expression.name.text)) ||
+          TABLE_FACTORIES.includes(node.expression.name.text)) ||
         (ts.isElementAccessExpression(node.expression) &&
           ts.isIdentifier(node.expression.expression) &&
           namespaces.has(node.expression.expression.text) &&
           ts.isStringLiteral(node.expression.argumentExpression) &&
-          ["sqliteTable", "pgTable", "table"].includes(node.expression.argumentExpression.text));
+          TABLE_FACTORIES.includes(node.expression.argumentExpression.text));
       const name = node.arguments[0];
       if (factory && name && ts.isStringLiteral(name))
         tables.push({ name: name.text, owner, path });

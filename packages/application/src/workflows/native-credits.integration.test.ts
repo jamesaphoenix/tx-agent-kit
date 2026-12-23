@@ -2,6 +2,7 @@ import { Credits, Metering } from "@domains/credits";
 import { NativeJobs } from "@domains/native-jobs";
 import { Outbox } from "@domains/outbox";
 import {
+  Database,
   dbLayer,
   failure,
   nativeResumeEventId,
@@ -74,13 +75,22 @@ type NativeServices = Layer.Success<typeof NativeTenantServices>;
 
 const run = <A>(
   program: Effect.Effect<A, DomainError, NativeServices>,
-  database: DatabaseBinding = env.SHARD_0,
+  change: (database: DatabaseBinding) => DatabaseBinding = (database) => database,
 ) =>
   Effect.runPromise(
     provideScoped(
       program,
       NativeTenantServices.pipe(
-        Layer.provide(dbLayer(database, database, tenantId)),
+        Layer.provide(
+          Layer.effect(
+            Database,
+            Effect.map(Database, (database) => ({
+              ...database,
+              tenant: change(database.tenant),
+            })),
+          ),
+        ),
+        Layer.provide(dbLayer(env.CONTROL_DB, env.SHARD_0, tenantId)),
       ),
     ).pipe(Effect.result),
   );
@@ -104,7 +114,7 @@ describe("credit reservations", () => {
       Credits.use((credits) =>
         credits.reserveInternal(uniqueId("job"), 10, "native:rendering:x"),
       ),
-      flakyBatch(env.SHARD_0, armed),
+      (database) => flakyBatch(database, armed),
     );
     expect(errorCode(result)).toBe("unavailable");
   });
@@ -238,13 +248,14 @@ describe("metered budget rejection", () => {
     };
     const rejected = await run(
       rejectNativeBudget({ ...approval, actorId: "rejecter" }),
-      beforeRun(
-        env.SHARD_0,
-        (query) => query.includes("status='rejected'"),
-        async () => {
-          await run(approveNativeBudget(approval));
-        },
-      ),
+      (database) =>
+        beforeRun(
+          database,
+          (query) => query.includes("status='rejected'"),
+          async () => {
+            await run(approveNativeBudget(approval));
+          },
+        ),
     );
     const job = await run(NativeJobs.use((jobs) => jobs.get(jobId)));
     expect(errorCode(rejected)).toBe("conflict");

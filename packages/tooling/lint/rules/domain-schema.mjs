@@ -1,8 +1,15 @@
 // @ts-check
-import { fileContext, memberName, staticString } from "../context.mjs";
+import {
+  TABLE_FACTORIES,
+  fileContext,
+  memberName,
+  staticString,
+} from "../context.mjs";
 
 const ALLOWED_SCHEMA_PATH =
   /^packages\/domains\/[^/]+\/src\/schema(?:\.internal)?\.ts$/;
+/** Makes the functions that declare tables, and no table itself. */
+const TABLE_HELPERS = /^packages\/runtime\/src\/(?:providers\/[^/]+\/)?schema\.ts$/;
 
 /** @type {import('../types.ts').Rule} */
 const rule = {
@@ -21,7 +28,7 @@ const rule = {
   },
   create(context) {
     const { path } = fileContext(context);
-    if (/\.test\.[cm]?tsx?$/.test(path)) return {};
+    if (/\.test\.[cm]?tsx?$/.test(path) || TABLE_HELPERS.test(path)) return {};
     const factories = new Set(),
       namespaces = new Set();
     for (const node of context.sourceCode.ast.body) {
@@ -39,7 +46,7 @@ const rule = {
           namespaces.add(binding.local.name);
         if (
           binding.type === "ImportSpecifier" &&
-          ["sqliteTable", "pgTable", "table"].includes(
+          TABLE_FACTORIES.includes(
             binding.imported.type === "Identifier"
               ? binding.imported.name
               : binding.imported.value,
@@ -56,9 +63,7 @@ const rule = {
           (callee.type === "MemberExpression" &&
             callee.object.type === "Identifier" &&
             namespaces.has(callee.object.name) &&
-            ["sqliteTable", "pgTable", "table"].includes(
-              memberName(callee) ?? "",
-            ));
+            TABLE_FACTORIES.includes(memberName(callee) ?? ""));
         if (!factory) return;
         if (!ALLOWED_SCHEMA_PATH.test(path))
           context.report({ node, messageId: "location" });

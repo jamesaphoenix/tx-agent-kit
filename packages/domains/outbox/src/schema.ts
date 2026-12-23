@@ -1,7 +1,7 @@
 import type { Schema } from "effect";
-import { index, integer, json, table, text } from "@tx-agent-kit/runtime/schema";
+import { index, integer, json, tenantTable, text } from "@tx-agent-kit/runtime/schema";
 
-export const domainEvents = table(
+export const domainEvents = tenantTable(
   "domain_events",
   {
     id: text("id").primaryKey(),
@@ -23,7 +23,7 @@ export const domainEvents = table(
   ],
 );
 
-export const eventDeliveries = table(
+export const eventDeliveries = tenantTable(
   "event_deliveries",
   {
     id: text("id").primaryKey(),

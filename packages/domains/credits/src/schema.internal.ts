@@ -4,11 +4,11 @@ import {
   index,
   integer,
   primaryKey,
-  table,
+  tenantTable,
   text,
 } from "@tx-agent-kit/runtime/schema";
 
-export const creditReversals = table(
+export const creditReversals = tenantTable(
   "credit_reversals",
   {
     id: text("id").primaryKey(),
@@ -21,7 +21,7 @@ export const creditReversals = table(
   (t) => [index("reversal_purchase_idx").on(t.tenantId, t.purchaseReference)],
 );
 
-export const budgetFundings = table(
+export const budgetFundings = tenantTable(
   "budget_fundings",
   {
     tenantId: text("tenant_id").notNull(),

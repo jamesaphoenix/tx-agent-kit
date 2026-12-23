@@ -64,12 +64,12 @@ export function domainSchemaSource(
     ...(fields.some((field) => field.type === "boolean") ? ["boolean"] : []),
     "index",
     "integer",
-    "table",
+    "tenantTable",
     "text",
   ];
   return `import { ${helpers.join(", ")} } from "@tx-agent-kit/runtime/schema";
 
-export const ${id} = table(
+export const ${id} = tenantTable(
   ${JSON.stringify(id)},
   {
 ${columns.join("\n")}

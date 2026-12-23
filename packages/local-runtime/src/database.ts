@@ -382,10 +382,14 @@ export class LocalDatabase extends Context.Service<
                 : createHmac("sha256", createSecretKey(context.token, "hex"))
                     .update(`postgres:${context.project}:${context.id}`)
                     .digest("hex");
+              const admin = databaseUrl(server, "postgres");
               yield* createOnce(
-                databaseUrl(server, "postgres"),
+                admin,
                 `CREATE ROLE "${schema}" LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`,
               );
+              // The migrations would make this one, but this login may not create roles.
+              yield* createOnce(admin, `CREATE ROLE "${schema}_tenant"`);
+              yield* runSql(admin, [`GRANT "${schema}_tenant" TO "${schema}"`]);
               for (const database of BINDINGS.map(databaseOf))
                 yield* runSql(databaseUrl(server, database), createSchema(schema, database));
               const ownUrl = (binding: Binding) => {
@@ -439,7 +443,7 @@ export class LocalDatabase extends Context.Service<
           Effect.gen(function* () {
             yield* dropSchemas(server, schema);
             yield* runSql(databaseUrl(server, "postgres"), [
-              `DROP ROLE IF EXISTS "${schema}"`,
+              `DROP ROLE IF EXISTS "${schema}_tenant", "${schema}"`,
             ]);
             yield* fs.remove(path.join(root, "state/worktree-postgres.json"));
           }),

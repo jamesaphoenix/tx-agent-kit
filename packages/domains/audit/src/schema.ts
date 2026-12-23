@@ -1,4 +1,4 @@
-import { index,integer,table,text } from '@tx-agent-kit/runtime/schema';
-export const auditLog = table('audit_log', { id: text('id').primaryKey(), tenantId: text('tenant_id').notNull(), actorId: text('actor_id').notNull(), action: text('action').notNull(), resourceId: text('resource_id').notNull(), createdAt: integer('created_at').notNull() }, t => [index('audit_tenant_idx').on(t.tenantId, t.createdAt)]);
-export const notifications = table('notifications', { id: text('id').primaryKey(), tenantId: text('tenant_id').notNull(), userId: text('user_id').notNull(), title: text('title').notNull(), readAt: integer('read_at'), createdAt: integer('created_at').notNull() }, t => [index('notifications_tenant_user_idx').on(t.tenantId, t.userId)]);
+import { index,integer,tenantTable,text } from '@tx-agent-kit/runtime/schema';
+export const auditLog = tenantTable('audit_log', { id: text('id').primaryKey(), tenantId: text('tenant_id').notNull(), actorId: text('actor_id').notNull(), action: text('action').notNull(), resourceId: text('resource_id').notNull(), createdAt: integer('created_at').notNull() }, t => [index('audit_tenant_idx').on(t.tenantId, t.createdAt)]);
+export const notifications = tenantTable('notifications', { id: text('id').primaryKey(), tenantId: text('tenant_id').notNull(), userId: text('user_id').notNull(), title: text('title').notNull(), readAt: integer('read_at'), createdAt: integer('created_at').notNull() }, t => [index('notifications_tenant_user_idx').on(t.tenantId, t.userId)]);
 export const tenantTables = { auditLog, notifications };

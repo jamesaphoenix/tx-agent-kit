@@ -3,7 +3,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { repositoryRoot } from "./context.mjs";
+import { TABLE_FACTORIES, repositoryRoot } from "./context.mjs";
 import {
   createFsModuleResolver,
   factoryNames,
@@ -38,8 +38,6 @@ const SCHEMA_MODULES = new Set([
   "drizzle-orm/pg-core",
   "@tx-agent-kit/runtime/schema",
 ]);
-
-const TABLE_FACTORY_NAMES = new Set(["sqliteTable", "pgTable", "table"]);
 
 const DEFAULT_CHAIN_METHODS = new Set([
   "default",
@@ -190,7 +188,7 @@ export function parseSchemaTableSpecs(
     } else if (bindings && ts.isNamedImports(bindings)) {
       for (const element of bindings.elements) {
         const imported = (element.propertyName ?? element.name).text;
-        if (TABLE_FACTORY_NAMES.has(imported)) {
+        if (TABLE_FACTORIES.includes(imported)) {
           factories.add(element.name.text);
         }
       }
@@ -204,7 +202,7 @@ export function parseSchemaTableSpecs(
       ts.isPropertyAccessExpression(callee) &&
       ts.isIdentifier(callee.expression) &&
       namespaces.has(callee.expression.text) &&
-      TABLE_FACTORY_NAMES.has(callee.name.text)
+      TABLE_FACTORIES.includes(callee.name.text)
     )
       return true;
     if (
@@ -212,7 +210,7 @@ export function parseSchemaTableSpecs(
       ts.isIdentifier(callee.expression) &&
       namespaces.has(callee.expression.text) &&
       ts.isStringLiteral(callee.argumentExpression) &&
-      TABLE_FACTORY_NAMES.has(callee.argumentExpression.text)
+      TABLE_FACTORIES.includes(callee.argumentExpression.text)
     )
       return true;
     return false;

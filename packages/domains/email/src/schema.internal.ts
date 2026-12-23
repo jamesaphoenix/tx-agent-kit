@@ -3,12 +3,12 @@
 import {
   index,
   integer,
-  table,
+  tenantTable,
   text,
   uniqueIndex,
 } from "@tx-agent-kit/runtime/schema";
 
-export const enrollments = table(
+export const enrollments = tenantTable(
   "email_enrollments",
   {
     id: text("id").primaryKey(),

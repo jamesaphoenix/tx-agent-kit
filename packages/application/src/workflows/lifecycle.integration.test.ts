@@ -5,16 +5,20 @@ import { env } from "@tx-agent-kit/runtime/testing";
 import { testSentry, workerContext } from "@tx-agent-kit/testing";
 import { and, eq } from "drizzle-orm";
 import { Schema } from "effect";
-import { assert, expect, it, vi } from "vitest";
+import { assert, beforeEach, expect, it, vi } from "vitest";
 import { createApplication } from "../application";
 import { applyStripeEvent } from "./billing-events";
 import { sendPendingEmails, sweepCampaigns } from "./email-jobs";
 import { announceEvent, notifyEventRecipient } from "./event-jobs";
 import { captureDomainEvent } from "./lifecycle-jobs";
+import { sweepUntilDone } from "./sweep-jobs";
 import { stripeEvent } from "../testing";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const db = env.SHARD_0;
+
+// Other test files leave due work in this database, and one sweep only takes the oldest 50.
+beforeEach(() => run(sweepUntilDone(db, env)));
 
 const fixture = async () => {
   const app = createApplication(env);

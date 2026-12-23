@@ -56,7 +56,7 @@ Better Auth owns sign-up, sessions, password recovery, organizations, teams, inv
 | Tenant shards | Credits, private features, audit, notifications, outbox, email, campaigns, native jobs, automations |
 
 - Placement is stored, not computed from a hash, so adding a shard moves nobody. Unknown, moving and disabled placements fail closed.
-- Tenant queries filter on `tenantId` explicitly. This starter does not rely on row-level security.
+- Tenant queries filter on `tenantId` explicitly. If one forgets, [row-level security](DATABASE.md#row-level-security) still hides the rows of other organizations and refuses to write them.
 - Public product feedback sits outside tenant data on purpose: anyone can read it, signed-in users can post, and product administrators moderate.
 - Moving a tenant between shards is not automated. It needs a maintenance window, drained jobs and a financial reconciliation.
 

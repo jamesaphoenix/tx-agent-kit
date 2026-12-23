@@ -21,9 +21,29 @@ pnpm db:generate         # after changing a table or trigger: write the migratio
 pnpm db:check            # fails when the schema changed without a migration (CI and pre-push run this)
 ```
 
-Checks, indexes and foreign keys belong in the domain's `schema.ts`. Rules that Drizzle cannot describe, such as an append-only ledger, go in triggers beside it, in `src/triggers.postgres.sql`. Every domain's trigger file is picked up automatically. Test the rule in an integration test, because nothing in TypeScript will notice when a trigger is missing.
+Declare a table of the tenant shards with `tenantTable`, and a control table with `table`. Checks, indexes and foreign keys belong in the domain's `schema.ts`. Rules that Drizzle cannot describe, such as an append-only ledger, go in triggers beside it, in `src/triggers.postgres.sql`. Every domain's trigger file is picked up automatically. Test the rule in an integration test, because nothing in TypeScript will notice when a trigger is missing.
 
 A new project starts with one `init` migration for each plane. If local data was built from an older history, reset it with `pnpm cli dev reset --yes`.
+
+## Row-level security
+
+A tenant query names its organization in its filter. Postgres checks that a second time, so one forgotten filter leaks nothing:
+
+- `tenantTable` asks for a `tenantId` column and adds the policy `tenant_isolation` to the table.
+- `Database`, which every service of an organization uses, gives it a connection that obeys this policy. A query without a filter finds only the organization's own rows. Writing a row of another one fails.
+
+For each query the driver opens a transaction, sets `app.tenant_id` and the role `<login>_tenant`, runs the query and commits. It sends all of this at once, so it waits for Postgres no more often than before. Both settings end with the transaction, so this also works behind a transaction pooler.
+
+`pnpm db:migrate` creates the role and opens the tables with a policy to it. So:
+
+- Migrate before the new code starts, with the login the app uses. That login owns the tables.
+- Without superuser rights, the login needs `CREATEROLE`. Or an administrator runs `CREATE ROLE "<login>_tenant"` and `GRANT "<login>_tenant" TO "<login>"` once.
+
+What it does not do:
+
+- Code that works for all organizations uses the login itself, which sees every row: a domain's `shard.ts`, the worker's sweeps, and `psql`. For one organization there, use `forTenant`.
+- The control database has no such policies. Signing in, memberships and billing look across organizations by nature.
+- It protects against a mistake, not against someone who can run SQL of their own: they can name another organization.
 
 ## Local development
 
