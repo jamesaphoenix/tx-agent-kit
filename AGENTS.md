@@ -227,7 +227,7 @@ Lint enforces most of these. When a check fails, fix the code.
 
 - The lint rules, TypeScript configs and `.github/` belong to the owner in `.github/CODEOWNERS`. Do not loosen them to pass a check, and never merge a change to them by bypassing review without the owner's explicit approval.
 - Never switch a check off: no `@ts-ignore`, `@ts-nocheck`, lint-disable or `Stryker disable` comments, and no nested lint configuration. A test may use `@ts-expect-error` with a reason.
-- The `legacy` lists in `.oxlintrc.json` name files that predate a rule. They may only shrink.
+- The rules about types and data have no exceptions. When code cannot pass one, change the code.
 
 ## Tests and checks
 

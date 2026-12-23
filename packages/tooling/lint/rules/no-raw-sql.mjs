@@ -11,21 +11,13 @@ export const SQL_STATEMENT =
  * Database access goes through Drizzle tables and services owned by a domain. Outside
  * packages/domains/<owner>/src there is no SQLite driver and no hand-written SQL, so there are no
  * hand-decoded rows either. The database drivers (packages/runtime/src/providers) and migration
- * tooling (scripts) are infrastructure and exempt. Modules still on hand-written SQL are listed in
- * the rule's `legacy` option until they move to Drizzle; legacy-lists.test.ts keeps that list
- * shrinking.
+ * tooling (scripts) are infrastructure and exempt.
  * @type {import('../types.ts').Rule}
  */
 const rule = {
   meta: {
     type: "problem",
-    schema: [
-      {
-        type: "object",
-        properties: { legacy: { type: "array", items: { type: "string" } } },
-        additionalProperties: false,
-      },
-    ],
+    schema: [],
     docs: {
       description: "Ban SQLite drivers and hand-written SQL outside domain packages; use the owning domain's Drizzle service.",
     },
@@ -36,12 +28,8 @@ const rule = {
   },
   create(context) {
     const { path, owner } = fileContext(context);
-    const option = context.options[0];
-    const listed = typeof option === "object" && option !== null && !Array.isArray(option) ? option.legacy : undefined;
-    const legacy = new Set(Array.isArray(listed) ? listed.filter((entry) => typeof entry === "string") : []);
     if (
       owner !== undefined ||
-      legacy.has(path) ||
       /\.test\.[cm]?tsx?$/.test(path) ||
       path.endsWith("/testing.ts") ||
       path.startsWith("packages/tooling/") ||

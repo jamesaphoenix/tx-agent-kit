@@ -34,7 +34,7 @@ The root `.oxlintrc.json` loads `plugin.mjs`. Custom rules visit the AST already
 | `agent-kit/effect-platform-io`          | `error`                         | Prefer `@effect/platform-node` (`FileSystem`, `Command`, `Path`) over raw `node:fs` / `node:child_process` in `apps/cli/src` and `packages/local-runtime/src`          |
 | `agent-kit/effect-ui`                   | `error`                         | Enforce Effect UI discipline in `apps/web/src`: ban legacy React/MSW/Faker imports and raw `fetch()` outside `EdgeClient`/`AuthClient`                                 |
 | `agent-kit/enforce-drizzle-list-query`  | `error`                         | Require `@tx-agent-kit/query/drizzle` `runListQuery` instead of manual `.offset()` pagination in domain list endpoints                                                 |
-| `agent-kit/no-raw-sql`                  | `error`                         | Database access outside `packages/domains` goes through Drizzle and the owning domain service; shrinking `legacy` list |
+| `agent-kit/no-raw-sql`                  | `error`                         | Database access outside `packages/domains` goes through Drizzle and the owning domain service |
 | `agent-kit/schema-decoders`             | `error`                         | External data is decoded with Effect Schema: no `JSON.parse` in production code, `response.json<T>()` or hand-written field-checking type guards |
 | `typescript/consistent-type-assertions` | `error`                         | No `as T` or `<T>x` anywhere, tests included; `as const` is allowed |
 | `typescript/no-non-null-assertion`      | `error`                         | No `x!`; narrow or assert the value exists |
@@ -42,7 +42,7 @@ The root `.oxlintrc.json` loads `plugin.mjs`. Custom rules visit the AST already
 | `typescript/no-unsafe-function-type`    | `error`                         | No `Function` type; write the parameters and the result |
 | `typescript/method-signature-style`     | `error`                         | Write `save: (note: Note) => void`, not `save(note: Note): void`. TypeScript lets the method form accept an implementation that takes fewer inputs |
 | `typescript/no-unsafe-*`                | `error`                         | Type-aware: a value typed `any` by a library cannot be returned, assigned, passed, called or read in production code. Tests are exempt because Vitest matchers return `any` |
-| `agent-kit/no-type-escapes`             | `error`                         | No written type predicate, `!` on a declaration, overload or `declare`, and no import that reaches Effect's `cast` or `hole`. `legacy` lists the files whose overloads a library's shape requires; `packages/query/src/narrow.ts` holds the only predicates |
+| `agent-kit/no-type-escapes`             | `error`                         | No written type predicate, `!` on a declaration, overload or `declare`, and no import that reaches Effect's `cast` or `hole`. `packages/query/src/narrow.ts` holds the only predicates |
 
 Each custom rule has a co-located `*.test.ts` using Oxlint's native RuleTester. `plugin.test.ts` also invokes the real CLI with the real configuration against disposable files, proving registration, diagnostics, native-rule scope and nested-directory execution. Preserve these assertions when changing enforcement.
 
@@ -56,7 +56,7 @@ Use `pnpm exec tsx packages/tooling/lint/sync-factories.ts --fix` to automatical
 
 Domain directories are discovered at invocation time and memoized per repo root. Newly scaffolded domains receive the same rules and ownership checks without editing a domain-name allowlist. Root configuration and tooling are copied into newly scaffolded projects.
 
-The `legacy` lists in `.oxlintrc.json` name files that predate a rule. `legacy-lists.test.ts` lets them shrink but not grow, and fails when a listed file no longer needs its entry.
+The rules about types and data have no exceptions. `configuration.test.ts` fails when an override in `.oxlintrc.json` names one of them.
 
 ## Protecting the rules
 

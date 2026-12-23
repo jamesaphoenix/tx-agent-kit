@@ -7,8 +7,6 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 const root = process.cwd();
 const core = resolve(root, "packages/domains/notes/src/service.ts");
-const listed = "packages/runtime/src/columns.ts";
-const options = [{ legacy: [listed] }];
 
 new RuleTester({ cwd: root }).run("no-type-escapes", rule, {
   valid: [
@@ -22,7 +20,6 @@ new RuleTester({ cwd: root }).run("no-type-escapes", rule, {
     { filename: core, code: "abstract class Port { abstract send(): void; }" },
     { filename: core, code: "declare global { interface Window { ready: boolean } }" },
     { filename: core, code: "const note = { id } satisfies Note;" },
-    { filename: resolve(root, listed), code: "function f(a: string): A; function f(a: string) { return a; }", options },
     { filename: resolve(root, "packages/query/src/narrow.ts"), code: "const is = (value: Json): value is Note => true;" },
   ],
   invalid: [
@@ -48,8 +45,5 @@ new RuleTester({ cwd: root }).run("no-type-escapes", rule, {
     { filename: core, code: "declare function cast(value: object): User;", errors: [{ messageId: "ambient" }] },
     { filename: core, code: "declare class Cast { user: User }", errors: [{ messageId: "ambient" }] },
     { filename: core, code: "declare global { var cast: (value: object) => User; }", errors: [{ messageId: "ambient" }] },
-    // The list covers overloads only.
-    { filename: resolve(root, listed), code: "declare function cast(value: object): User;", options, errors: [{ messageId: "ambient" }] },
-    { filename: resolve(root, listed), code: "const isUser = (value: object): value is User => true;", options, errors: [{ messageId: "predicate" }] },
   ],
 });

@@ -9,7 +9,6 @@ const root = process.cwd();
 const app = resolve(root, "packages/application/src/operations/notes.ts");
 const route = resolve(root, "apps/api/src/notes.ts");
 const domain = resolve(root, "packages/domains/notes/src/service.ts");
-const legacyFile = "packages/application/src/legacy-jobs.ts";
 
 new RuleTester({ cwd: root }).run("no-raw-sql", rule, {
   valid: [
@@ -17,7 +16,6 @@ new RuleTester({ cwd: root }).run("no-raw-sql", rule, {
     { filename: domain, code: "import { DatabaseSync } from 'node:sqlite';" },
     { filename: app, code: "const message = 'Delete the schedule first'; const t = `Update ${name}`;" },
     { filename: app, code: "const label = 'SELECT a workspace';" },
-    { filename: resolve(root, legacyFile), code: "db.get(`SELECT id FROM notes WHERE id = ?`, [id]);", options: [{ legacy: [legacyFile] }] },
     { filename: resolve(root, "apps/api/src/notes.test.ts"), code: "db.raw.prepare(`SELECT id FROM notes`).all();" },
   ],
   invalid: [

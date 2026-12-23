@@ -7,20 +7,13 @@ import { fileContext, memberName } from "../context.mjs";
  * Data that enters the program is decoded with an Effect Schema, never by hand. JSON.parse and
  * `.json<T>()` hand back a type nobody checked, and a guard that tests fields one by one is a
  * second definition of the shape that drifts from the schema. Tests may JSON.parse to compare
- * output. Modules still to convert are listed in the rule's `legacy` option;
- * legacy-lists.test.ts keeps that list shrinking.
+ * output.
  * @type {import('../types.ts').Rule}
  */
 const rule = {
   meta: {
     type: "problem",
-    schema: [
-      {
-        type: "object",
-        properties: { legacy: { type: "array", items: { type: "string" } } },
-        additionalProperties: false,
-      },
-    ],
+    schema: [],
     docs: {
       description:
         "Decode external data with an Effect Schema instead of JSON.parse, response.json<T>() or a hand-written guard.",
@@ -38,12 +31,6 @@ const rule = {
   },
   create(context) {
     const { path } = fileContext(context);
-    const option = context.options[0];
-    const listed =
-      typeof option === "object" && option !== null && !Array.isArray(option)
-        ? option.legacy
-        : undefined;
-    if (Array.isArray(listed) && listed.includes(path)) return {};
     // Plain JavaScript tooling runs without a build, so it cannot assume Effect is installed.
     const typescript = /\.[cm]?tsx?$/.test(path);
     const testFile = /\.test\.[cm]?tsx?$/.test(path);

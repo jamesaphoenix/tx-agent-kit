@@ -25,20 +25,12 @@ const exportedName = (node) =>
  * Declarations that tell the compiler to believe a type it never checked. They do the same damage
  * as `as User` without containing an assertion. TypeScript infers `value is X` for a guard whose
  * body proves it, so leaving the annotation out keeps the narrowing and has the compiler check it.
- * The rule's `legacy` option lists the files whose overloads a library's shape requires; it covers
- * overloads only, and legacy-lists.test.ts keeps it shrinking.
  * @type {import('../types.ts').Rule}
  */
 const rule = {
   meta: {
     type: "problem",
-    schema: [
-      {
-        type: "object",
-        properties: { legacy: { type: "array", items: { type: "string" } } },
-        additionalProperties: false,
-      },
-    ],
+    schema: [],
     docs: {
       description:
         "Forbid written type predicates, definite assignment, function overloads, ambient values and Effect's cast helpers.",
@@ -57,12 +49,6 @@ const rule = {
   },
   create(context) {
     const { path } = fileContext(context);
-    const option = context.options[0];
-    const listed =
-      typeof option === "object" && option !== null && !Array.isArray(option)
-        ? option.legacy
-        : undefined;
-    const overloadsAllowed = Array.isArray(listed) && listed.includes(path);
     /** @param {AstNode} node */
     const inGlobalBlock = (node) =>
       /** @type {AstNode[]} */ (context.sourceCode.getAncestors(node)).some(
@@ -117,15 +103,10 @@ const rule = {
       },
       TSDeclareFunction(node) {
         const ambient = ("declare" in node && node.declare) || inGlobalBlock(node);
-        if (ambient) context.report({ node, messageId: "ambient" });
-        else if (!overloadsAllowed)
-          context.report({ node, messageId: "overload" });
+        context.report({ node, messageId: ambient ? "ambient" : "overload" });
       },
       MethodDefinition(node) {
-        if (
-          !overloadsAllowed &&
-          node.value.type === "TSEmptyBodyFunctionExpression"
-        )
+        if (node.value.type === "TSEmptyBodyFunctionExpression")
           context.report({ node, messageId: "overload" });
       },
     };

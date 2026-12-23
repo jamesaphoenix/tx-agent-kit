@@ -22,24 +22,9 @@
     "agent-kit/declared-imports": "error",
     "agent-kit/enforce-drizzle-list-query": "error",
     "agent-kit/no-raw-db-outside-domains": "error",
-    "agent-kit/no-raw-sql": [
-      "error",
-      {
-        "legacy": []
-      }
-    ],
-    "agent-kit/schema-decoders": [
-      "error",
-      {
-        "legacy": []
-      }
-    ],
-    "agent-kit/no-type-escapes": [
-      "error",
-      {
-        "legacy": []
-      }
-    ],
+    "agent-kit/no-raw-sql": "error",
+    "agent-kit/schema-decoders": "error",
+    "agent-kit/no-type-escapes": "error",
     "agent-kit/effect-ui": "error",
     "agent-kit/effect-platform-io": "error",
     "agent-kit/max-file-lines": "error",
@@ -85,8 +70,7 @@
         "**/*.test.ts",
         "**/*.mjs",
         "**/*.cjs",
-        "**/*.js",
-        "packages/runtime/src/testing.ts"
+        "**/*.js"
       ],
       "rules": {
         "typescript/no-unsafe-argument": "off",
