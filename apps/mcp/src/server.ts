@@ -10,6 +10,7 @@ import {
   type McpToolDefinition,
 } from "@tx-agent-kit/application/api";
 import { project } from "@tx-agent-kit/config";
+import { failureResponse } from "@tx-agent-kit/runtime/errors";
 import { Option, Result, Schema } from "effect";
 import {
   ToolArguments,
@@ -18,8 +19,9 @@ import {
   type PinnedContext,
 } from "./selection";
 
-// Derived from the operation catalog once at startup.
-const tools = deriveMcpTools();
+let derived: ReturnType<typeof deriveMcpTools> | undefined;
+/** Every tool. They are derived from the operations once, when somebody first asks for them. */
+const allTools = () => (derived ??= deriveMcpTools());
 
 const decodeCapabilities = Schema.decodeOption(
   Schema.fromJsonString(Schema.Array(CapabilitySchema)),
@@ -35,13 +37,6 @@ export interface ApiAccess {
   readonly fetch: (request: Request) => Promise<Response>;
   readonly pinned: PinnedContext;
 }
-
-const mcpError = (error: string) => ({
-  content: [
-    { type: "text" as const, text: JSON.stringify({ status: 400, error }) },
-  ],
-  isError: true,
-});
 
 /** Asks the API which tools the caller may use. A response is its refusal. */
 export async function discoverTools({
@@ -69,9 +64,10 @@ export async function discoverTools({
   if (Option.isNone(capabilities))
     return {
       ok: false,
-      response: Response.json(
-        { error: "Capability discovery returned an invalid response" },
-        { status: 502 },
+      response: failureResponse(
+        "unavailable",
+        "The API did not say what the caller may do.",
+        502,
       ),
     };
   const allowed = new Set(
@@ -81,7 +77,7 @@ export async function discoverTools({
   );
   return {
     ok: true,
-    tools: tools.filter(
+    tools: allTools().filter(
       (tool) => allowed.has(tool.operation) && isToolAllowed(tool, pinned),
     ),
   };
@@ -89,23 +85,24 @@ export async function discoverTools({
 
 async function callTool(
   { origin, headers, fetch, pinned }: ApiAccess,
-  tool: McpToolDefinition | undefined,
+  tool: McpToolDefinition,
   toolArguments: Option.Option<typeof ToolArguments.Type>,
-) {
-  if (!tool) throw new Error("Unknown tool");
+): Promise<Response> {
   if (Option.isNone(toolArguments))
-    return mcpError("Tool argument body must be a plain JSON object.");
+    return failureResponse("invalid", "Tool argument body must be a plain JSON object.");
   const unknown = Object.keys(toolArguments.value).filter(
     (name) => !Object.hasOwn(tool.inputSchema.properties, name),
   );
   if (unknown.length > 0)
-    return mcpError(`This tool has no argument ${unknown.join(", ")}.`);
+    return failureResponse("invalid", `This tool has no argument ${unknown.join(", ")}.`);
   const input = applySelection(tool, toolArguments.value, pinned);
-  if (!input) return mcpError("Arguments do not match the selected MCP context.");
+  if (!input)
+    return failureResponse("invalid", "Arguments do not match the selected MCP context.");
   const target = requestTarget(origin, tool, input.args);
-  if (Result.isFailure(target)) return mcpError(target.failure.message);
+  if (Result.isFailure(target))
+    return failureResponse("invalid", target.failure.message);
 
-  const response = await fetch(
+  return fetch(
     new Request(target.success.url, {
       method: tool.method,
       headers,
@@ -115,10 +112,6 @@ async function callTool(
         : { body: JSON.stringify(input.body) }),
     }),
   );
-  return {
-    content: [{ type: "text" as const, text: await response.text() }],
-    isError: !response.ok,
-  };
 }
 
 /** An MCP server that offers the given tools and runs them through the API. */
@@ -141,12 +134,13 @@ export function buildServer(
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    const available = await loadTools();
-    return callTool(
-      api,
-      available.find(({ name }) => name === params.name),
-      decodeArguments(params.arguments ?? {}),
-    );
+    const tool = (await loadTools()).find(({ name }) => name === params.name);
+    if (!tool) throw new Error("Unknown tool");
+    const response = await callTool(api, tool, decodeArguments(params.arguments ?? {}));
+    return {
+      content: [{ type: "text" as const, text: await response.text() }],
+      isError: !response.ok,
+    };
   });
 
   return server;

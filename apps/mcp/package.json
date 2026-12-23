@@ -14,6 +14,6 @@
     "cli": "pnpm -w cli"
   },
   "exports": {
-    ".": "./src/fetch-handler.ts"
+    ".": "./src/http.ts"
   }
 }

@@ -3,8 +3,7 @@ import { run, type JsonObject } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Schema } from "effect";
 import { assert, expect, it } from "vitest";
-import { createApiFetchHandler } from "../router";
-import { signIn } from "../testing";
+import { apiFetch, signIn } from "../testing";
 
 const decodeRpc = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -30,9 +29,8 @@ const decodePage = Schema.decodeUnknownSync(
   ),
 );
 
-const handle = createApiFetchHandler(env);
-const post = (query: string, init: RequestInit) =>
-  handle(new Request(`${env.APP_URL}/mcp${query}`, { method: "POST", ...init }));
+const post = (query: string, init: RequestInit, callApi = apiFetch(env)) =>
+  callApi(`${env.APP_URL}/mcp${query}`, { method: "POST", ...init });
 
 it("offers a key only what it may do, in the organization it belongs to", async () => {
   const app = createApplication(env);
@@ -184,4 +182,37 @@ it("returns a page from a list tool, and the next page for its cursor", async ()
     items: [{ title: "Tag 3" }],
     nextCursor: null,
   });
+});
+
+it("counts a tool call once against the limit of its caller", async () => {
+  const counted: string[] = [];
+  const { callApi, headers, tenantId } = await run(
+    signIn({
+      ...env,
+      RATE_LIMITER: {
+        limit: async ({ key }: { readonly key: string }) => ({ success: counted.push(key) === 1 }),
+      },
+    }),
+  );
+  const createWorkspace = (name: string) =>
+    post(
+      "",
+      {
+        headers: {
+          ...headers,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "workspace_createWorkspace", arguments: { tenantId, body: { name } } },
+        }),
+      },
+      callApi,
+    );
+  expect((await readRpc(await createWorkspace("Design"))).result?.isError).toBe(false);
+  expect(counted).toEqual(["local"]);
+  expect((await createWorkspace("Support")).status).toBe(429);
 });

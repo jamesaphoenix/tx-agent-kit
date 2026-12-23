@@ -158,7 +158,7 @@ apps/cli/src/
 apps/mcp/src/
   server.ts                   lists tools and forwards calls to the API
   selection.ts                holds calls to the pinned organization and workspace
-  fetch-handler.ts            MCP over HTTP, which apps/api serves at /mcp
+  http.ts                     MCP over HTTP, which apps/api serves at /mcp
   index.ts   stdio.ts         MCP as a command, for an agent that starts its own server
 ```
 

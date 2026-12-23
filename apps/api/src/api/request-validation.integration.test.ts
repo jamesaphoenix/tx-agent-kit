@@ -63,6 +63,7 @@ it("answers an unknown path, method or content type with the fields that every e
   for (const answer of [
     await callApi("http://localhost:3310/api/unknown"),
     await callApi("http://localhost:3310/api/auth/unknown"),
+    await callApi("http://localhost:3310/mcp/unknown"),
     await callApi(features, { method: "DELETE", headers }),
   ]) {
     expect(answer.status).toBe(404);

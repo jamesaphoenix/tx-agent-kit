@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMcpFetchHandler } from "./fetch-handler";
+import { handleMcp } from "./http";
 import type { ApiAccess } from "./server";
 import { fakeApi, readReply } from "./testing";
 
@@ -16,7 +16,7 @@ const post = (
   { fetch }: Pick<ApiAccess, "fetch">,
   { method = "tools/list", params, query = "", headers }: McpMessage = {},
 ) =>
-  createMcpFetchHandler({ APP_URL: `${APP_URL}/ignored/`, fetch })(
+  handleMcp(
     new Request(`${APP_URL}/mcp${query}`, {
       method: "POST",
       headers: {
@@ -26,6 +26,7 @@ const post = (
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     }),
+    { APP_URL: `${APP_URL}/ignored/`, fetch },
   );
 
 const listTools = async (api: ReturnType<typeof fakeApi>, query = "") =>
@@ -89,9 +90,10 @@ describe("the caller", () => {
 
   it("is asked to sign in when the API does not know them", async () => {
     const refusal = await post({
-      fetch: async () => new Response("Unauthorized", { status: 401 }),
+      fetch: async () => new Response("Sign in first", { status: 401 }),
     });
     expect(refusal.status).toBe(401);
+    expect(await refusal.text()).toBe("Sign in first");
     expect(refusal.headers.get("www-authenticate")).toContain(
       `${APP_URL}/.well-known/oauth-protected-resource/mcp`,
     );
@@ -102,26 +104,25 @@ describe("the caller", () => {
   });
 });
 
-it("refuses other websites, other paths and batches before it calls the API", async () => {
+it("refuses other websites and batches before it calls the API", async () => {
   const api = fakeApi();
-  for (const origin of ["https://evil.example.test", ""])
-    expect((await post(api, { headers: { origin } })).status).toBe(403);
-  expect((await post(api, { headers: { origin: APP_URL } })).status).toBe(200);
-  expect(api.discoveries).toHaveLength(1);
+  for (const origin of ["https://evil.example.test", ""]) {
+    const refusal = await post(api, { headers: { origin } });
+    expect(refusal.status).toBe(403);
+    expect(await refusal.json()).toMatchObject({ code: "forbidden" });
+  }
+  const batch = await handleMcp(
+    new Request(`${APP_URL}/mcp`, {
+      method: "POST",
+      body: JSON.stringify([{ jsonrpc: "2.0", id: 1, method: "tools/list" }]),
+    }),
+    { APP_URL, fetch: api.fetch },
+  );
+  expect(batch.status).toBe(400);
+  expect(await batch.json()).toMatchObject({ code: "invalid" });
+  expect(api.discoveries).toEqual([]);
 
-  const handle = createMcpFetchHandler({ APP_URL, fetch: api.fetch });
-  const send = (path: string, body: object) =>
-    handle(
-      new Request(`${APP_URL}${path}`, {
-        method: "POST",
-        body: JSON.stringify(body),
-      }),
-    );
-  for (const path of ["/", "/admin", "/mcp/extra"])
-    expect((await send(path, {})).status).toBe(404);
-  const batch = [{ jsonrpc: "2.0", id: 1, method: "tools/list" }];
-  expect((await send("/mcp", batch)).status).toBe(400);
-  expect(api.discoveries).toHaveLength(1);
+  expect((await post(api, { headers: { origin: APP_URL } })).status).toBe(200);
 });
 
 it.each(["..", ".", "", "a/b", "a\\b", "a%2fb", "bad\nid", "\ud800"])(
