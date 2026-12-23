@@ -50,8 +50,12 @@ export class Automations extends Context.Service<Automations>()(
               .set({ enabled, nextRunAt: Date.now() + 60000 })
               .where(
                 and(eq(automations.tenantId, tenantId), eq(automations.id, id)),
-              ),
-          ).pipe(Effect.as({ ok: true })),
+              )
+              .returning({ id: automations.id }),
+          ).pipe(
+            Effect.flatMap((rows) => required(rows[0], "Automation not found.")),
+            Effect.as({ ok: true }),
+          ),
         pauseAll: () =>
           attempt(() =>
             db

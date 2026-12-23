@@ -1,4 +1,4 @@
-import { Database, attempt, runListQuery } from "@tx-agent-kit/runtime";
+import { Database, attempt, required, runListQuery } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -34,8 +34,12 @@ export class Audit extends Context.Service<Audit>()("@domains/audit/service/Audi
                 eq(notifications.id, id),
                 eq(notifications.userId, userId),
               ),
-            ),
-        ).pipe(Effect.as({ ok: true })),
+            )
+            .returning({ id: notifications.id }),
+        ).pipe(
+          Effect.flatMap((rows) => required(rows[0], "Notification not found.")),
+          Effect.as({ ok: true }),
+        ),
       auditLogPage: (
         input: ListQueryInput<typeof AuditLogListQuery> = {},
       ) =>

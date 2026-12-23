@@ -5,6 +5,7 @@ import {
   type DomainError,
   type EdgeEnv,
   recordColumns,
+  required,
   runListQuery,
 } from "@tx-agent-kit/runtime";
 import type { ListQueryInput } from "@tx-agent-kit/query";
@@ -94,7 +95,12 @@ export class Email extends Context.Service<Email>()("@domains/email/service/Emai
                 eq(emailPreferences.tenantId, tenantId),
                 eq(emailPreferences.token, token),
               ),
-            ),
+            )
+            .returning({ id: emailPreferences.id }),
+        ).pipe(
+          Effect.flatMap((rows) =>
+            required(rows[0], "This unsubscribe link is not valid."),
+          ),
         ),
     };
   }),

@@ -22,6 +22,15 @@ export class Campaigns extends Context.Service<Campaigns>()(
   {
     make: Effect.gen(function* () {
       const { tenantId, tenantClient: db } = yield* Database;
+      const find = (id: string) =>
+        attempt(() =>
+          db
+            .select()
+            .from(campaigns)
+            .where(and(eq(campaigns.tenantId, tenantId), eq(campaigns.id, id))),
+        ).pipe(
+          Effect.flatMap((rows) => required(rows[0], "Campaign not found.")),
+        );
       /** One enrollment per campaign and recipient; replays and re-triggers are no-ops. */
       const enrollOnce = (campaignId: string, email: string, delayMs: number) =>
         attempt(() =>
@@ -96,15 +105,7 @@ export class Campaigns extends Context.Service<Campaigns>()(
           ),
         enroll: (id: string, email: string) =>
           Effect.gen(function* () {
-            const rows = yield* attempt(() =>
-              db
-                .select()
-                .from(campaigns)
-                .where(
-                  and(eq(campaigns.tenantId, tenantId), eq(campaigns.id, id)),
-                ),
-            );
-            const row = yield* required(rows[0], "Campaign not found.");
+            const row = yield* find(id);
             if (row.cancelledAt !== null)
               return yield* failure("conflict", "Campaign is cancelled.");
             const step = yield* required(
@@ -180,7 +181,8 @@ export class Campaigns extends Context.Service<Campaigns>()(
             }
             return enrolled;
           }),
-        cancel: (id: string) => stop(id).pipe(Effect.as({ ok: true })),
+        cancel: (id: string) =>
+          find(id).pipe(Effect.andThen(stop(id)), Effect.as({ ok: true })),
         cancelAll: () => stop().pipe(Effect.asVoid),
       };
     }),

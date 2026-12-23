@@ -1,6 +1,6 @@
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { expect, it, vi } from "vitest";
+import { assert, expect, it, vi } from "vitest";
 import { createApplication } from "./application";
 import { addMembers } from "./testing";
 import { sweepAutomations } from "./workflows/automation-jobs";
@@ -195,6 +195,66 @@ it("runs due automations idempotently and honors pause and module defaults", asy
       )
     ).items,
   ).toHaveLength(1);
+});
+it("cancels, pauses, reads and unsubscribes as often as asked, but only what exists", async () => {
+  const { app, actor, org } = await fixture();
+  const tenantId = org.id;
+  const campaign = await run(
+    app.execute(
+      "createCampaign",
+      {
+        tenantId,
+        name: "Welcome",
+        trigger: "organization.created",
+        steps: [{ delayMs: 0, subject: "Welcome", body: "Start here" }],
+      },
+      actor,
+    ),
+  );
+  const automation = await run(
+    app.execute(
+      "createAutomation",
+      { tenantId, name: "Reminder", action: "notification", intervalMs: 60000 },
+      actor,
+    ),
+  );
+  const notificationId = crypto.randomUUID();
+  await env.SHARD_0.prepare(
+    "INSERT INTO notifications (id, tenant_id, user_id, title, created_at) VALUES (?, ?, ?, 'Note', ?)",
+  )
+    .bind(notificationId, tenantId, actor.userId, Date.now())
+    .run();
+  await run(
+    app.execute("setEmailPreferences", { tenantId, subscribed: true }, actor),
+  );
+  const preference = await env.SHARD_0.prepare(
+    "SELECT token FROM email_preferences WHERE tenant_id = ?",
+  )
+    .bind(tenantId)
+    .first<{ token: string }>();
+  assert.exists(preference);
+
+  const cancel = (id: string) =>
+    app.execute("cancelCampaign", { tenantId, id }, actor);
+  const pause = (id: string) =>
+    app.execute("pauseAutomation", { tenantId, id, enabled: false }, actor);
+  const read = (id: string) =>
+    app.execute("readNotification", { tenantId, id, read: true }, actor);
+  const unsubscribe = (token: string) =>
+    app.execute("unsubscribe", { tenantId, token });
+  for (const [request, id] of [
+    [cancel, campaign.id],
+    [pause, automation.id],
+    [read, notificationId],
+    [unsubscribe, preference.token],
+  ] as const) {
+    await expect(
+      run(request("no-such-id")),
+      request.name,
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect(await run(request(id))).toEqual({ ok: true });
+    expect(await run(request(id))).toEqual({ ok: true });
+  }
 });
 
 it("expires >23h pending emails, marks 4xx Resend failures failed, and continues batch on transient errors", async () => {
