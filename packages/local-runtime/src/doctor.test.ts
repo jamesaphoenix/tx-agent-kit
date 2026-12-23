@@ -148,7 +148,8 @@ describe("the doctor", () => {
       ok: false,
       checks: { "worktree-context": "pass", "dev-runtime": "fail", "devtools-mcp": "warn" },
     });
-    expect(await messageOf("dev-runtime")).toContain("fetch failed");
-    expect(await messageOf("devtools-mcp")).toContain("fetch failed");
+    // Which reason depends on whether another `pnpm dev` on this computer uses these ports.
+    expect(await messageOf("dev-runtime")).toMatch(/does not answer for worktree \S+: \w/);
+    expect(await messageOf("devtools-mcp")).toMatch(/does not answer at \S+: \w/);
   });
 });
