@@ -54,8 +54,8 @@ export async function runCompact(
   };
   const interrupt = () => stop("SIGINT"),
     terminate = () => stop("SIGTERM");
-  process.once("SIGINT", interrupt);
-  process.once("SIGTERM", terminate);
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", terminate);
   const timeout = options.timeoutMs
     ? setTimeout(() => {
         timedOut = true;
