@@ -1,9 +1,12 @@
 import { Effect } from "effect";
-import { fromCause } from "./errors";
+import { fromCause, type DomainError } from "./errors";
 
-/** Wrap an asynchronous vendor API exactly where it enters the Effect program. */
-export const attempt = <A>(operation: () => A | PromiseLike<A>) =>
-  Effect.tryPromise({
+/** Runs a call to a database or a vendor. When it fails, the log names the line that made it. */
+export const attempt = Effect.fn("infrastructure.call")(function* <A>(
+  operation: () => A | PromiseLike<A>,
+): Effect.fn.Return<A, DomainError> {
+  return yield* Effect.tryPromise({
     try: () => Promise.resolve(operation()),
     catch: fromCause,
-  }).pipe(Effect.withSpan("infrastructure.call"));
+  });
+});
