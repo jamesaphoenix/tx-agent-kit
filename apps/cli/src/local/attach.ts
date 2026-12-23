@@ -11,7 +11,7 @@ import {
   type LocalPersona,
 } from "@tx-agent-kit/local-runtime";
 import { assertLocalEndpoint } from "@tx-agent-kit/runtime";
-import { Effect, Option, Schedule, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { decodeResult, executeInternalRemoteOperation } from "../transport";
 
@@ -45,11 +45,6 @@ export const attachToApi = (root: string, persona: LocalPersona) =>
       HttpClientRequest.bodyJson({ email, password }),
       Effect.flatMap(http.execute),
       Effect.flatMap(HttpClientResponse.filterStatusOk),
-      // Every command signs in, and the API takes only three sign-ins in ten seconds.
-      Effect.retry({
-        while: (error) => error._tag === "HttpClientError" && error.response?.status === 429,
-        schedule: Schedule.spaced("1 second").pipe(Schedule.upTo({ duration: "1 minute" })),
-      }),
       Effect.flatMap(
         HttpClientResponse.schemaBodyJson(Schema.Struct({ token: Schema.String })),
       ),

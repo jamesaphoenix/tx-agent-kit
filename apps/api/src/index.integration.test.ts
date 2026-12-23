@@ -42,12 +42,6 @@ afterAll(async () => {
   }
 });
 
-/** The proxy in front of the API tells a new address for each call, so none meets the sign-in limit. */
-const newAddress = () => {
-  const id = crypto.randomUUID();
-  return `2001:db8:${id.slice(0, 4)}:${id.slice(4, 8)}::1`;
-};
-
 const call = async (
   path: string,
   body?: JsonValue,
@@ -60,7 +54,6 @@ const call = async (
       ...(body === undefined ? {} : { "content-type": "application/json" }),
       ...(cookie ? { cookie } : {}),
       origin: server.url,
-      "x-forwarded-for": newAddress(),
     },
   };
   if (body !== undefined) init.body = JSON.stringify(body);
@@ -266,24 +259,29 @@ it("immediately signs in a newly registered account and permits a subsequent ema
 });
 
 it("refuses a fourth wrong password within ten seconds, whatever address the visitor makes up", async () => {
+  const deployed = await startServer({ ...env, ENVIRONMENT: "staging", TRUST_PROXY: 1 });
+  let madeUp = 0;
   const guess = async (visitor: string) => {
-    const response = await fetch(`${server.url}/api/auth/sign-in/email`, {
+    const response = await fetch(`${deployed.url}/api/auth/sign-in/email`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        origin: server.url,
-        "x-forwarded-for": `${newAddress()}, ${visitor}`,
+        origin: deployed.url,
+        "x-forwarded-for": `198.51.100.${madeUp++}, ${visitor}`,
       },
       body: '{"email":"nobody@example.test","password":"wrong-password-123"}',
     });
     return response.status;
   };
-  const visitor = newAddress();
-  expect(await guess(visitor)).toBe(401);
-  expect(await guess(visitor)).toBe(401);
-  expect(await guess(visitor)).toBe(401);
-  expect(await guess(visitor)).toBe(429);
-  expect(await guess(newAddress())).toBe(401);
+  try {
+    expect(await guess("203.0.113.1")).toBe(401);
+    expect(await guess("203.0.113.1")).toBe(401);
+    expect(await guess("203.0.113.1")).toBe(401);
+    expect(await guess("203.0.113.1")).toBe(429);
+    expect(await guess("203.0.113.2")).toBe(401);
+  } finally {
+    await deployed.close();
+  }
 });
 
 it("refuses an API key that has used up its requests for the minute, and no other key", async () => {

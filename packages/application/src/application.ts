@@ -49,6 +49,7 @@ export const createApplication = (
       ? `tx-${env.WORKTREE_ID}`
       : undefined;
   const auth = createAuth({
+    isLocal: env.ENVIRONMENT === "local",
     control: env.CONTROL_DB,
     operationScopes: operations
       .filter((operation) => !operation.protocol)
