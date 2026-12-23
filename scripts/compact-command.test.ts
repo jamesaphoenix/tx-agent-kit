@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -65,7 +66,7 @@ it("keeps stdout to one JSON result and forwards interruption to its child group
   try {
     await vi.waitFor(
       async () =>
-        expect(await readFile(ready, "utf8").catch(() => stderr)).toBe("ready"),
+        expect(existsSync(ready) ? await readFile(ready, "utf8") : stderr).toBe("ready"),
       { timeout: 20_000, interval: 20 },
     );
     runner.kill("SIGTERM");

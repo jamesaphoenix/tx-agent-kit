@@ -177,7 +177,7 @@ it("keeps waiting for an approval when the answer to its pause was lost", async 
       operation: "render",
       maxCredits: 5,
       execute: () => Promise.reject(new Error("Nobody approved this yet")),
-    }).catch(() => Promise.reject(new Error("Connection lost")));
+    }).finally(() => Promise.reject(new Error("Connection lost")));
   const { message, stored } = await readyJob("film", {
     billing: {
       mode: "metered",

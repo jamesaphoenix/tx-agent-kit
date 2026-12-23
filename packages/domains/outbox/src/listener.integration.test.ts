@@ -1,7 +1,7 @@
 import { attempt, connect, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { workerContext } from "@tx-agent-kit/testing";
-import { sql } from "drizzle-orm";
+import { sql, TransactionRollbackError } from "drizzle-orm";
 import { Effect, Queue } from "effect";
 import { Client } from "pg";
 import { expect, it, vi } from "vitest";
@@ -50,12 +50,12 @@ it("wakes the worker once a transaction with an event commits, and not when it i
   await listening(({ woken, quiet }) =>
     Effect.gen(function* () {
       yield* attempt(() =>
-        db
-          .transaction(async (transaction) => {
+        expect(
+          db.transaction(async (transaction) => {
             await transaction.insert(domainEvents).values(newEvent());
             transaction.rollback();
-          })
-          .catch(() => undefined),
+          }),
+        ).rejects.toThrow(TransactionRollbackError),
       );
       yield* quiet;
 

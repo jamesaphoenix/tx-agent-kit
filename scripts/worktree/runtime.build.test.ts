@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import { promisify } from "node:util";
 import { open, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -97,7 +98,7 @@ test(
           env: process.env,
         });
         fixture.child = child;
-        child.on("error", () => {});
+        await once(child, "spawn");
         await log.close();
         const deadline = Date.now() + 300_000;
         while (!(await activeRuntime(entry.path))) {

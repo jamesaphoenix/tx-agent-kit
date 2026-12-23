@@ -43,7 +43,7 @@ const endMain = async (end: (main: ChildProcess, locks: string[]) => Promise<voi
     const deadline = Date.now() + 30_000;
     while (childPid === 0) {
       if (Date.now() > deadline) throw new Error(`supervised child did not start: ${stderr}`);
-      childPid = Number(await readFile(pidFile, "utf8").catch(() => "0"));
+      if (existsSync(pidFile)) childPid = Number(await readFile(pidFile, "utf8"));
       await new Promise((done) => setTimeout(done, 25));
     }
     await end(main, locks);
