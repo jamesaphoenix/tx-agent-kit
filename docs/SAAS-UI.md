@@ -31,6 +31,8 @@ Verification: `pnpm test:frontend` exercises pages, navigation, search, forms, a
 
 The application consumes `shadcn-effect` primitives under `apps/web/src/components/ui` styled with semantic Tailwind tokens (`apps/web/src/style.css`). Keep component primitives and `@/*` aliases under `apps/web`.
 
+Add a component with `pnpm --filter @tx-agent-kit/web exec shadcn add @shadcn-effect/<name>`, and say no when it wants to overwrite a file. Then change `effect` in `apps/web/package.json` back to `catalog:` and run `pnpm install`. `src/lib/icon.ts` and `src/lib/icons.ts` come from the same registry, so an icon that a new component needs is already there.
+
 - `Card`, header/content/footer compositions, `Field` and `Label` standardize dashboard cards and forms.
 - `Command` handles keyboard search and grouped results. `DropdownMenu`, `Avatar`, `Badge` and `Kbd` handle identity, menus, status and shortcuts.
 - `Tabs` separates account profile, security and sessions, preserving hash URLs.
