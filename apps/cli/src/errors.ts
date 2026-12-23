@@ -30,30 +30,8 @@ export type CliFailure =
   | RemoteTransportError
   | DomainError;
 
-export const formatErrorDetails = (
-  error: CliFailure | CliError.CliError,
-): {
-  readonly code: string;
-  readonly message: string;
-  readonly silent: boolean;
-} => {
-  if (error._tag === "CliCommandError") {
-    return {
-      code: error.code,
-      message: redactDatabaseUrlsInText(error.message),
-      silent: error.silent === true,
-    };
-  }
-  if ("code" in error && typeof error.code === "string") {
-    return {
-      code: error.code,
-      message: redactDatabaseUrlsInText(error.message),
-      silent: false,
-    };
-  }
-  return {
-    code: error._tag,
-    message: redactDatabaseUrlsInText(error.message),
-    silent: false,
-  };
-};
+export const formatErrorDetails = (error: CliFailure | CliError.CliError) => ({
+  code: "code" in error && typeof error.code === "string" ? error.code : error._tag,
+  message: redactDatabaseUrlsInText(error.message),
+  silent: error._tag === "CliCommandError" && error.silent === true,
+});

@@ -1,29 +1,9 @@
 import type { Operation } from "@tx-agent-kit/application";
-import { WorktreeState } from "@tx-agent-kit/local-runtime";
-import { Effect, FileSystem, Option, Stdio } from "effect";
+import { Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 import { camelToKebab } from "../catalog";
-import type { CliFailure } from "../errors";
-import type { CliExecution } from "../execution";
-import type { CliOutputWriter } from "../output";
 import { rootBaseCommand } from "../root";
 import { inputFlag, runOperation } from "./run-operation";
-
-export type OperationSubcommand = Command.Command<
-  string,
-  {
-    readonly input: Option.Option<string>;
-    readonly fields: { readonly [key: string]: Option.Option<string> };
-  },
-  {},
-  CliFailure,
-  | CliExecution
-  | CliOutputWriter
-  | WorktreeState
-  | FileSystem.FileSystem
-  | Stdio.Stdio
-  | Command.CommandContext<"tx-kit">
->;
 
 const RESERVED_FLAG_NAMES = new Set([
   "input",
@@ -39,44 +19,41 @@ const RESERVED_FLAG_NAMES = new Set([
   "version",
 ]);
 
-export const buildOperationSubcommand = (
-  actionName: string,
-  operation: Operation,
-): OperationSubcommand => {
-  const fieldsConfig: Record<string, Flag.Flag<Option.Option<string>>> = {};
-  for (const fieldName of Object.keys(operation.input.fields)) {
-    if (RESERVED_FLAG_NAMES.has(fieldName)) continue;
-    const kebab = camelToKebab(fieldName);
-    const base = Flag.String(fieldName);
-    const withAlias =
-      kebab !== fieldName && !RESERVED_FLAG_NAMES.has(kebab)
-        ? base.pipe(Flag.withAlias(kebab))
-        : base;
-    fieldsConfig[fieldName] = withAlias.pipe(Flag.optional);
-  }
+/** One flag for each input field, in camelCase or kebab-case. */
+const fieldFlags = (operation: Operation) =>
+  Object.fromEntries(
+    Object.keys(operation.input.fields)
+      .filter((name) => !RESERVED_FLAG_NAMES.has(name))
+      .map((name) => {
+        const flag = Flag.String(name).pipe(Flag.optional);
+        const alias = camelToKebab(name);
+        return [
+          name,
+          alias === name || RESERVED_FLAG_NAMES.has(alias)
+            ? flag
+            : flag.pipe(Flag.withAlias(alias)),
+        ];
+      }),
+  );
 
-  return Command.make(
-    actionName,
-    {
-      input: inputFlag,
-      fields: fieldsConfig,
-    },
-    (config) =>
+/** The command of one operation, such as `balance` in `credits balance`. */
+export const operationCommand = (operation: Operation) =>
+  Command.make(
+    operation.command.split(" ")[1] ?? operation.id,
+    { input: inputFlag, fields: fieldFlags(operation) },
+    ({ input, fields }) =>
       Effect.gen(function* () {
-        const shared = yield* rootBaseCommand;
-        const fields = Object.entries(config.fields).flatMap(([name, value]) =>
-          Option.isSome(value) ? [[name, value.value] as const] : [],
-        );
         yield* runOperation(
           operation.command,
           operation,
-          shared,
-          config.input,
-          fields,
+          yield* rootBaseCommand,
+          input,
+          Object.entries(fields).flatMap(([name, value]) =>
+            Option.isSome(value) ? [[name, value.value] as const] : [],
+          ),
           "--cursor ",
         );
       }),
   ).pipe(
     Command.withDescription(`${operation.method} ${operation.path} (${operation.id})`),
   );
-};

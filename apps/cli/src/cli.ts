@@ -1,11 +1,11 @@
 import { LocalRuntimeLive } from "@tx-agent-kit/local-runtime";
 import { Array as Arr, Effect, Layer, Stdio } from "effect";
 import { CliConfig, Command } from "effect/cli";
+import { apiCommand } from "./commands/api";
 import { authCommand } from "./commands/auth";
 import { contextCommand } from "./commands/context";
 import { devCommand } from "./commands/dev";
 import { operationGroupCommands } from "./commands/operations";
-import { opsCommand, apiCommand } from "./commands/ops";
 import { setupCommand } from "./commands/setup";
 import { formatErrorDetails } from "./errors";
 import { CliExecution } from "./execution";
@@ -20,7 +20,7 @@ const rootCommand = rootBaseCommand.pipe(
     },
     {
       group: "Operations",
-      commands: [opsCommand, apiCommand],
+      commands: [apiCommand],
     },
     {
       group: "Authentication",

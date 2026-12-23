@@ -53,12 +53,6 @@ interface RecordedCalls {
     tokenEnv?: string | undefined;
   }>;
   logoutCalls: string[];
-  drainCalls: Array<{
-    root: string;
-    profile?: string | undefined;
-    persona: LocalPersona;
-    tenantId?: string | undefined;
-  }>;
 }
 
 const makeTempGitRepo = async (): Promise<string> => {
@@ -86,7 +80,6 @@ const makeTestHarness = (
     executeCalls: [],
     loginCalls: [],
     logoutCalls: [],
-    drainCalls: [],
   };
 
   const executionService: CliExecutionService = {
@@ -165,16 +158,6 @@ const makeTestHarness = (
       Effect.succeed({
         organization: opts.tenantId ?? "org_existing",
         workspace: opts.workspaceId ?? "ws_existing",
-      }),
-    drainJobs: (root, opts) =>
-      Effect.sync(() => {
-        calls.drainCalls.push({
-          root,
-          profile: opts.profile,
-          persona: opts.persona,
-          tenantId: opts.tenantId,
-        });
-        return { delivered: 2, failed: 0, emailsSent: 1 };
       }),
     loginProfile: (opts) =>
       Effect.sync(() => {
@@ -390,12 +373,12 @@ describe("tx-kit Effect 4 CLI", () => {
     ]);
   });
 
-  it("supports ops list discovery (static and live) and api list alias", async () => {
+  it("lists the operations of the catalog, or those this identity may use", async () => {
     const repo = await makeTempGitRepo();
     tempDirs.push(repo);
 
     const staticHarness = makeTestHarness(repo);
-    await staticHarness.run(["ops", "list", "--static", "--json"]);
+    await staticHarness.run(["api", "list", "--static", "--json"]);
     expect(staticHarness.calls.discoverCalls).toHaveLength(0);
     const staticOut = decodeOutput(
       Schema.Struct({
@@ -406,13 +389,13 @@ describe("tx-kit Effect 4 CLI", () => {
       staticHarness.stdout(),
     );
     expect(staticOut.ok).toBe(true);
-    expect(staticOut.meta.command).toBe("ops list");
+    expect(staticOut.meta.command).toBe("api list");
     expect(staticOut.data.some((op) => op.id === "createWorkspace")).toBe(true);
     expect(staticOut.data.some((op) => op.id === "getCreditAccount")).toBe(true);
 
     const liveHarness = makeTestHarness(repo);
     await liveHarness.run([
-      "ops",
+      "api",
       "list",
       "--json",
       "--org",
@@ -436,20 +419,15 @@ describe("tx-kit Effect 4 CLI", () => {
       "getCreditAccount",
       "createWorkspace",
     ]);
-
-    const aliasHarness = makeTestHarness(repo);
-    await aliasHarness.run(["api", "list", "--json"]);
-    expect(aliasHarness.calls.discoverCalls).toHaveLength(1);
-    expect(JSON.parse(aliasHarness.stdout()).meta.command).toBe("api list");
   });
 
-  it("emits operation JSON schemas and invokes operations via ops call, @file, stdin, and resource commands", async () => {
+  it("emits operation JSON schemas and invokes operations via api call, @file, stdin, and resource commands", async () => {
     const repo = await makeTempGitRepo();
     tempDirs.push(repo);
 
-    // ops schema
+    // api schema
     const schemaHarness = makeTestHarness(repo);
-    await schemaHarness.run(["ops", "schema", "createWorkspace", "--static", "--json"]);
+    await schemaHarness.run(["api", "schema", "createWorkspace", "--static", "--json"]);
     const schemaOut = decodeOutput(
       Schema.Struct({
         ok: Schema.Boolean,
@@ -464,12 +442,12 @@ describe("tx-kit Effect 4 CLI", () => {
     expect(schemaOut.data.input.type).toBe("object");
     expect(schemaOut.data.output.type).toBe("object");
 
-    // ops call with inline JSON + --org
+    // api call with inline JSON + --org
     const callHarness = makeTestHarness(repo, {
       executeResult: { id: "ws_new", name: "Alpha" },
     });
     await callHarness.run([
-      "ops",
+      "api",
       "call",
       "createWorkspace",
       "--input",
@@ -483,12 +461,12 @@ describe("tx-kit Effect 4 CLI", () => {
       input: { name: "Alpha", tenantId: "org_1" },
     });
 
-    // ops call with @file via Effect FileSystem
+    // api call with @file via Effect FileSystem
     const payloadFile = join(repo, "request.json");
     await writeFile(payloadFile, JSON.stringify({ name: "FromFile" }) + "\n");
     const fileHarness = makeTestHarness(repo);
     await fileHarness.run([
-      "ops",
+      "api",
       "call",
       "createWorkspace",
       "--input",
@@ -501,12 +479,12 @@ describe("tx-kit Effect 4 CLI", () => {
       tenantId: "org_file",
     });
 
-    // ops call with - via Effect Stdio stdin
+    // api call with - via Effect Stdio stdin
     const stdinHarness = makeTestHarness(repo, {
       stdinText: '{"name":"FromStdin"}',
     });
     await stdinHarness.run([
-      "ops",
+      "api",
       "call",
       "createWorkspace",
       "--input",
@@ -555,7 +533,7 @@ describe("tx-kit Effect 4 CLI", () => {
     expect(await print(page, "features", "list", "--human")).toBe(
       `${JSON.stringify(page, null, 2)}\nMore rows: run this again with --cursor eyJwYWdlIjoyfQ\n`,
     );
-    expect(await print(page, "ops", "call", "listFeatures", "--human")).toContain(
+    expect(await print(page, "api", "call", "listFeatures", "--human")).toContain(
       "\nMore rows: run this again with --field cursor=eyJwYWdlIjoyfQ\n",
     );
     expect(
@@ -597,7 +575,7 @@ describe("tx-kit Effect 4 CLI", () => {
     });
   });
 
-  it("handles auth login/logout, jobs drain, dev doctor, and structured errors", async () => {
+  it("handles auth login/logout, dev doctor, and structured errors", async () => {
     const repo = await makeTempGitRepo();
     tempDirs.push(repo);
 
@@ -623,17 +601,6 @@ describe("tx-kit Effect 4 CLI", () => {
 
     await authHarness.run(["auth", "logout", "--profile", "staging", "--json"]);
     expect(authHarness.calls.logoutCalls).toEqual(["staging"]);
-
-    const jobsHarness = makeTestHarness(repo);
-    await jobsHarness.run(["jobs", "drain", "--org", "org_jobs", "--json"]);
-    expect(jobsHarness.calls.drainCalls).toEqual([
-      {
-        root: repo,
-        profile: undefined,
-        persona: "owner",
-        tenantId: "org_jobs",
-      },
-    ]);
 
     const doctorHarness = makeTestHarness(repo);
     await doctorHarness.run(["dev", "doctor", "--json"]);
@@ -734,7 +701,7 @@ describe("tx-kit Effect 4 CLI", () => {
 
     const jsonHarness = makeTestHarness(repo, { executeError: leakError });
     await jsonHarness.run([
-      "ops",
+      "api",
       "call",
       "createWorkspace",
       "--input",
@@ -752,7 +719,7 @@ describe("tx-kit Effect 4 CLI", () => {
 
     const humanHarness = makeTestHarness(repo, { executeError: leakError });
     await humanHarness.run([
-      "ops",
+      "api",
       "call",
       "createWorkspace",
       "--input",

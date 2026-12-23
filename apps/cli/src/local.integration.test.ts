@@ -1,7 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApplication } from "@tx-agent-kit/application";
+import {
+  createApplication,
+  type OperationId,
+  type RequestFields,
+} from "@tx-agent-kit/application";
 import {
   LocalRuntimeLive,
   LocalSeed,
@@ -10,12 +14,13 @@ import {
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect } from "effect";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { signInPersona } from "./personas";
+import { drainLocalJobs } from "./jobs";
+import { signInPersona } from "./local/personas";
 
 const app = createApplication(env);
 let root = "";
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), "cli-personas-"));
+  root = await mkdtemp(join(tmpdir(), "cli-local-"));
 });
 afterAll(() => rm(root, { recursive: true, force: true }));
 
@@ -92,4 +97,23 @@ it("goes back to where a persona worked last, as long as that exists", async () 
     app.execute("deleteWorkspace", { tenantId, id: other.id }, actor),
   );
   expect((await signIn("owner")).login).toEqual(login);
+});
+
+it("does the work that waits for the worker, once", async () => {
+  const { actor, login } = await signIn("owner");
+  const execute = <Id extends OperationId>(id: Id, input: RequestFields) =>
+    app.execute(id, input, actor);
+  const drain = (tenantId: string) =>
+    Effect.runPromise(Effect.result(drainLocalJobs(execute, env, { tenantId })));
+
+  await Effect.runPromise(
+    app.execute("createFeature", { tenantId: login.tenantId, title: "News", description: "" }, actor),
+  );
+  const first = await drain(login.tenantId);
+  expect(first).toMatchObject({ _tag: "Success", success: { failed: 0 } });
+  expect(first).not.toMatchObject({ success: { delivered: 0 } });
+  expect(await drain(login.tenantId)).toMatchObject({
+    success: { delivered: 0, failed: 0, emailsSent: 0 },
+  });
+  expect(await drain("somebody-else")).toMatchObject({ _tag: "Failure" });
 });

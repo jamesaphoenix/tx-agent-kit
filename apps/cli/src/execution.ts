@@ -1,5 +1,4 @@
 import {
-  operationsById,
   requestTarget,
   type Capability,
   type Operation,
@@ -78,16 +77,6 @@ export interface CliExecutionService {
     { readonly organization: string; readonly workspace: string },
     CliFailure
   >;
-  readonly drainJobs: (
-    root: string,
-    options: {
-      readonly profile?: string | undefined;
-      readonly persona: LocalPersona;
-      readonly tenantId?: string | undefined;
-      readonly yes: boolean;
-      readonly dryRun: boolean;
-    },
-  ) => Effect.Effect<JsonValue, CliFailure>;
   readonly loginProfile: (options: {
     readonly profile: string;
     readonly url: string;
@@ -217,30 +206,27 @@ export class CliExecution extends Context.Service<
           }
 
           const root = yield* state.repositoryRoot();
-          return yield* withLocal(root, options.persona, (local) =>
+          return yield* withLocal(root, options.persona, ({ execute, login, env }) =>
             Effect.gen(function* () {
-              const payload: Record<string, JsonValue | undefined> = {
+              const { tenantId = login.tenantId, workspaceId = login.workspaceId } = rawInput;
+              const { fields } = operation.input;
+              const input: RequestFields = {
                 ...rawInput,
+                ...("tenantId" in fields ? { tenantId } : {}),
+                ...("workspaceId" in fields ? { workspaceId } : {}),
               };
-              const fields = operation.input.fields;
-              if ("tenantId" in fields && payload.tenantId === undefined) {
-                payload.tenantId = local.login.tenantId;
-              }
-              if (
-                "workspaceId" in fields &&
-                payload.workspaceId === undefined
-              ) {
-                payload.workspaceId = local.login.workspaceId;
-              }
               if (options.dryRun) {
                 const preview: JsonValue = {
                   mode: "local",
                   operation: operation.id,
-                  input: presentFields(payload),
+                  input: presentFields(input),
                 };
                 return preview;
               }
-              const result = yield* local.execute(operation.id, payload);
+              const result =
+                env && operation.id === "drainJobs"
+                  ? yield* drainLocalJobs(execute, env, input)
+                  : yield* execute(operation.id, input);
               return yield* toJsonOutput(operation.id, result);
             }),
           ).pipe(Effect.provide(services));
@@ -272,19 +258,6 @@ export class CliExecution extends Context.Service<
           }),
         ).pipe(Effect.provide(services));
 
-      const drainJobs: CliExecutionService["drainJobs"] = (root, options) =>
-        options.profile !== undefined || options.dryRun
-          ? executeOperation(
-              operationsById.drainJobs,
-              { tenantId: options.tenantId },
-              options,
-            )
-          : withLocal(root, options.persona, ({ execute, login, env }) => {
-              const { tenantId = login.tenantId } = options;
-              return env
-                ? drainLocalJobs({ execute, env, tenantId })
-                : execute("drainJobs", { tenantId });
-            }).pipe(Effect.provide(services));
 
       const loginProfile: CliExecutionService["loginProfile"] = (options) =>
         options.tokenEnv !== undefined
@@ -309,7 +282,6 @@ export class CliExecution extends Context.Service<
         seedPersonas,
         resetLocal: seed.resetLocalState,
         setContext,
-        drainJobs,
         loginProfile,
         logoutProfile,
       };

@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 import {
   exposed,
   operations,
@@ -18,22 +18,9 @@ export const findCliOperationById = (
 ): Operation | undefined =>
   cliCatalog(definitions).find((operation) => operation.id === id);
 
-export const groupCliOperations = (
-  definitions: readonly Operation[] = operations,
-): ReadonlyMap<string, readonly Operation[]> => {
-  const groups = new Map<string, Operation[]>();
-  for (const operation of cliCatalog(definitions)) {
-    const [group] = operation.command.split(" ");
-    if (!group) continue;
-    const list = groups.get(group);
-    if (list) {
-      list.push(operation);
-    } else {
-      groups.set(group, [operation]);
-    }
-  }
-  return groups;
-};
+/** The operations by the first word of their command, such as `credits` in `credits balance`. */
+export const groupCliOperations = () =>
+  Arr.groupBy(cliCatalog(), ({ command }) => command.split(" ")[0] ?? command);
 
 interface CliOperationSummary {
   readonly command: string;
@@ -70,75 +57,13 @@ export const camelToKebab = (value: string): string =>
 export const kebabToCamel = (value: string): string =>
   value.replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
 
-const STRING_ONLY_FIELDS = new Set([
-  "id",
-  "tenantId",
-  "workspaceId",
-  "userId",
-  "requestId",
-  "actionId",
-  "email",
-  "name",
-  "slug",
-  "title",
-  "description",
-  "body",
-  "evidence",
-  "operation",
-  "target",
-  "kind",
-  "status",
-  "role",
-  "trigger",
-]);
+const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
 
-// Every identifier is a string, whatever it looks like: `--run-id 123` must not become 123.
-const isStringOnlyField = (field: string): boolean =>
-  STRING_ONLY_FIELDS.has(field) || /Ids?$/.test(field);
-
-const decodeJsonValueOption = Schema.decodeOption(
-  Schema.fromJsonString(Schema.Json),
-);
-
-const decodeObjectSchema = Schema.decodeUnknownSync(
-  Schema.Struct({
-    properties: Schema.optionalKey(
-      Schema.Record(
-        Schema.String,
-        Schema.Struct({ type: Schema.optionalKey(Schema.Json) }),
-      ),
-    ),
-  }),
-);
-
-/** Input fields the operation declares as strings: their flag values are sent as typed text. */
-export const stringFieldNames = (operation: Operation): ReadonlySet<string> => {
-  const { properties = {} } = decodeObjectSchema(operationJsonSchemas(operation).input);
-  return new Set(
-    Object.entries(properties)
-      .filter(([, property]) => property.type === "string")
-      .map(([name]) => name),
-  );
-};
-
-export const coerceCliFieldValue = (
-  field: string,
-  raw: string,
-  stringFields?: ReadonlySet<string>,
-): JsonValue => {
-  if (stringFields?.has(field)) return raw;
-  if (raw === "null") return null;
-  if (raw === "true") return true;
-  if (raw === "false") return false;
-  if (
-    (raw.startsWith("{") && raw.endsWith("}")) ||
-    (raw.startsWith("[") && raw.endsWith("]"))
-  ) {
-    const parsed = decodeJsonValueOption(raw);
-    if (Option.isSome(parsed)) return parsed.value;
-  }
-  if (/^-?\d+$/.test(raw) && !isStringOnlyField(field)) {
-    return Number(raw);
-  }
-  return raw;
+/** What a flag means: the text itself where the field takes text, otherwise the JSON it spells. */
+export const flagValue = (operation: Operation, name: string, text: string): JsonValue => {
+  const fields: Readonly<Record<string, Schema.Top>> = operation.input.fields;
+  const field = fields[name];
+  return field && Schema.is(Schema.toEncoded(field))(text)
+    ? text
+    : Option.getOrElse(decodeJson(text), () => text);
 };

@@ -59,10 +59,10 @@ While `pnpm dev` runs, the CLI calls its API instead of opening the database, af
 
 ```sh
 pnpm --silent cli --help
-pnpm --silent cli ops list
-pnpm --silent cli ops list --static --json
-pnpm --silent cli ops schema createWorkspace
-pnpm --silent cli ops call createWorkspace --input '{"name":"Prototype"}'
+pnpm --silent cli api list
+pnpm --silent cli api list --static --json
+pnpm --silent cli api schema createWorkspace
+pnpm --silent cli api call createWorkspace --input '{"name":"Prototype"}'
 pnpm --silent cli workspace create --input @request.json
 cat request.json | pnpm --silent cli workspace create --input -
 pnpm --silent cli workspace create --name Prototype --dry-run

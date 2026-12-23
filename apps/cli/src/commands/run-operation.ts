@@ -2,7 +2,7 @@ import type { Operation } from "@tx-agent-kit/application";
 import type { JsonValue } from "@tx-agent-kit/runtime";
 import { Effect, Option } from "effect";
 import { Flag } from "effect/cli";
-import { coerceCliFieldValue, stringFieldNames } from "../catalog";
+import { flagValue } from "../catalog";
 import { CliExecution } from "../execution";
 import { parseInputPayload } from "../input";
 import { emitCommandOutput, type SharedCliOptions } from "../output";
@@ -34,13 +34,14 @@ export const runOperation = (
   cursorFlag: string,
 ) =>
   Effect.gen(function* () {
-    const payload = yield* parseInputPayload(input);
-    const stringFields = stringFieldNames(operation);
-    for (const [name, value] of fields) {
-      payload[name] = coerceCliFieldValue(name, value, stringFields);
-    }
-    if (Option.isSome(shared.org)) payload.tenantId = shared.org.value;
-    if (Option.isSome(shared.workspace)) payload.workspaceId = shared.workspace.value;
+    const payload = {
+      ...(yield* parseInputPayload(input)),
+      ...Object.fromEntries(
+        fields.map(([name, text]) => [name, flagValue(operation, name, text)]),
+      ),
+      ...(Option.isSome(shared.org) ? { tenantId: shared.org.value } : {}),
+      ...(Option.isSome(shared.workspace) ? { workspaceId: shared.workspace.value } : {}),
+    };
     const exec = yield* CliExecution;
     const result = yield* exec.executeOperation(operation, payload, {
       profile: Option.getOrUndefined(shared.profile),
