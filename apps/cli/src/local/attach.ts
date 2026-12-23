@@ -49,10 +49,10 @@ export const attachToApi = (root: string, persona: LocalPersona) =>
         HttpClientResponse.schemaBodyJson(Schema.Struct({ token: Schema.String })),
       ),
       Effect.mapError(
-        ({ message }) =>
+        (error) =>
           new LocalRuntimeError({
             code: "ATTACH_LOGIN_FAILED",
-            message: `Unable to sign the local ${persona} in: ${message}`,
+            message: `Unable to sign the local ${persona} in: ${errorText(error)}`,
           }),
       ),
     );

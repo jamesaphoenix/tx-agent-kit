@@ -1,5 +1,5 @@
 import { Effect, Exit, Layer } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { describe, expect, it, vi } from "vitest";
 import { operations, operationsById } from "@tx-agent-kit/application";
 import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ProfileFolder, writeCliProfile } from "./profiles";
-import { decodeResult, executeRemoteOperation } from "./transport";
+import { decodeResult, executeRemoteOperation, fetchRemoteCapabilities } from "./transport";
 
 const createWorkspace = operations.find((op) => op.id === "createWorkspace");
 if (!createWorkspace) throw new Error("No createWorkspace operation");
@@ -110,6 +110,59 @@ describe("CLI remote Effect HttpClient transport", () => {
       }).pipe(Effect.flip, Effect.provide(layer)),
     );
     expect(refusal).toMatchObject({ code: "HTTP_ERROR", message: "Request failed (502)" });
+  });
+
+  it("says why the API could not be reached", async () => {
+    const refused = Object.assign(new TypeError("fetch failed"), {
+      cause: new Error("getaddrinfo ENOTFOUND api.example.test"),
+    });
+    const failure = await Effect.runPromise(
+      executeRemoteOperation("https://api.example.test", "credential", operation, {
+        tenantId: "org",
+        name: "Prototype",
+      }).pipe(
+        Effect.flip,
+        Effect.provideService(FetchHttpClient.Fetch, () => Promise.reject(refused)),
+        Effect.provide(FetchHttpClient.layer),
+      ),
+    );
+    expect(failure.message).toBe(
+      "Request failed for createWorkspace: Transport error (POST https://api.example.test/api/organizations/org/workspaces): fetch failed: getaddrinfo ENOTFOUND api.example.test",
+    );
+  });
+
+  it("lists what a remote login may do here, or says in the API's words why it cannot", async () => {
+    const capability = (id: string, surfaces: string[]) => ({
+      id,
+      command: id,
+      method: "GET",
+      path: "/api/example",
+      access: "user",
+      status: "allowed",
+      effects: { readOnly: true, billable: false, destructive: false, idempotent: true },
+      surfaces,
+    });
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        Response.json([capability("listFeatures", ["cli", "mcp"]), capability("hidden", ["mcp"])]),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ code: "unavailable", message: "Please try again." }, { status: 503 }),
+      );
+    const list = fetchRemoteCapabilities(
+      { url: "https://api.example.test", token: "credential" },
+      { tenantId: "org", workspaceId: undefined },
+    ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+
+    const listed = await Effect.runPromise(list.pipe(Effect.provide(FetchHttpClient.layer)));
+    expect(listed.map(({ id }) => id)).toEqual(["listFeatures"]);
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(
+      "https://api.example.test/api/capabilities?tenantId=org",
+    );
+    expect(
+      await Effect.runPromise(list.pipe(Effect.flip, Effect.provide(FetchHttpClient.layer))),
+    ).toMatchObject({ code: "unavailable", message: "Please try again." });
   });
 
   // Without this, "remove from workspace .." reached the endpoint that removes a member from the
