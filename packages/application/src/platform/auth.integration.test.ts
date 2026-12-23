@@ -294,3 +294,26 @@ it.each(["api:read","op:listOrganizations"])("authenticates a PKCE OAuth token w
     ),
   ).rejects.toThrow();
 });
+
+it.each([
+  {
+    mistake: "a wrong API key",
+    make: (app: ReturnType<typeof createApplication>) =>
+      run(app.authenticate(new Headers({ "x-api-key": "org_wrong" }))),
+    reason: "Invalid API key",
+  },
+  {
+    mistake: "a Google sign-in that took too long",
+    make: (app: ReturnType<typeof createApplication>) =>
+      app.auth.handler(
+        new Request(`${env.APP_URL}/api/auth/callback/google?state=forgotten&code=1`),
+      ),
+    reason: "State mismatch",
+  },
+])("logs $mistake as a warning, because it is no failure of ours", async ({ make, reason }) => {
+  const alert = vi.spyOn(console, "error").mockReturnValue(undefined);
+  const warning = vi.spyOn(console, "warn").mockReturnValue(undefined);
+  await make(createApplication({ ...env, ENVIRONMENT: "staging" }));
+  expect(alert).not.toHaveBeenCalled();
+  expect(warning).toHaveBeenCalledWith(expect.stringContaining(reason));
+});

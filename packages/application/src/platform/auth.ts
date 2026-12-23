@@ -16,7 +16,7 @@ import {
 import { createAccessControl } from "better-auth/plugins/access";
 import { defaultStatements, adminAc, ownerAc, memberAc } from "better-auth/plugins/organization/access";
 import { betterAuth } from "better-auth";
-import { APIError, createAuthEndpoint } from "better-auth/api";
+import { APIError, createAuthEndpoint, isAPIError } from "better-auth/api";
 import {
   bearer,
   deviceAuthorization,
@@ -120,9 +120,25 @@ const organizationRoles = {
   admin:organizationAccess.newRole({...adminAc.statements,apiKey:keyAdministrator}),
   member:organizationAccess.newRole({...memberAc.statements,apiKey:[]}),
 };
+/** A Google sign-in that took more than ten minutes, or that ended in another browser. */
+const STALE_SIGN_IN = [
+  "state_not_found",
+  "state_mismatch",
+  "state_security_mismatch",
+  "state_invalid",
+];
+
+const isFailureOfOurs = <Detail>(detail: Detail): boolean => {
+  if (isAPIError(detail)) return detail.statusCode >= 500;
+  return (
+    detail instanceof Error &&
+    !(Predicate.hasProperty(detail, "code") && STALE_SIGN_IN.some((code) => code === detail.code))
+  );
+};
+
 /**
  * The library answers some failures by itself, such as a sign-up that could not be saved, and tells
- * only its logger why. Without an error, it is about a mistake of the visitor.
+ * only its logger why. It calls everything an error, also a wrong API key.
  */
 const libraryLog =
   (write: (entry: Effect.Effect<void>) => void) =>
@@ -130,9 +146,7 @@ const libraryLog =
     const details = parts.map((part) =>
       Predicate.hasProperty(part, "error") ? part.error : part,
     );
-    const log = details.some((detail) => detail instanceof Error)
-      ? Effect.logError
-      : Effect.logWarning;
+    const log = details.some(isFailureOfOurs) ? Effect.logError : Effect.logWarning;
     write(log("Better Auth:", ...details));
   };
 
