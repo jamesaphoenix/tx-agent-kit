@@ -80,18 +80,52 @@ describe("readSettings", () => {
 });
 
 describe("readDatabaseUrls", () => {
+  const addresses = {
+    POSTGRES_CONTROL_DB_URL: "postgres://localhost/control",
+    POSTGRES_SHARD_0_URL: "postgres://localhost/shard_0",
+    POSTGRES_SHARD_1_URL: "postgres://localhost/shard_1",
+  };
+
   it("reads one address per database", () => {
-    expect(
-      readDatabaseUrls({
-        POSTGRES_CONTROL_DB_URL: "postgres://localhost/control",
-        POSTGRES_SHARD_0_URL: "postgres://localhost/shard_0",
-        POSTGRES_SHARD_1_URL: "postgres://localhost/shard_1",
-      }),
-    ).toEqual({
+    expect(readDatabaseUrls(addresses)).toEqual({
       CONTROL_DB: "postgres://localhost/control",
       SHARD_0: "postgres://localhost/shard_0",
       SHARD_1: "postgres://localhost/shard_1",
     });
+  });
+
+  it("refuses a schema parameter, which the driver ignores, without repeating the address", () => {
+    const read = () =>
+      readDatabaseUrls({
+        ...addresses,
+        POSTGRES_SHARD_1_URL: "postgres://app:secret@localhost/app?sslmode=require&schema=staging",
+      });
+    expect(read).toThrow("Give each environment databases of its own");
+    expect(read).toThrow("POSTGRES_SHARD_1_URL");
+    expect(read).not.toThrow("secret");
+  });
+
+  it.each([
+    "postgres://localhost/control",
+    "postgresql://other:secret@localhost:5432/control?sslmode=require",
+  ])("refuses the control database as a shard, here as %s", (address) => {
+    const read = () => readDatabaseUrls({ ...addresses, POSTGRES_SHARD_0_URL: address });
+    expect(read).toThrow("This is the control database");
+    expect(read).toThrow("POSTGRES_SHARD_0_URL");
+    expect(read).not.toThrow("secret");
+  });
+
+  it("accepts one database for both shards, and one for every plane when the options choose a schema", () => {
+    const schemaOf = (name: string) => `postgres://localhost/app?options=-c search_path=${name}`;
+    for (const accepted of [
+      { ...addresses, POSTGRES_SHARD_1_URL: addresses.POSTGRES_SHARD_0_URL },
+      {
+        POSTGRES_CONTROL_DB_URL: schemaOf("control"),
+        POSTGRES_SHARD_0_URL: schemaOf("shard_0"),
+        POSTGRES_SHARD_1_URL: schemaOf("shard_1"),
+      },
+    ])
+      expect(Object.values(readDatabaseUrls(accepted))).toEqual(Object.values(accepted));
   });
 
   it("names every address that is missing instead of falling back to DATABASE_URL", () => {

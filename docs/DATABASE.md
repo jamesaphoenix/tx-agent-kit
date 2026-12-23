@@ -5,7 +5,7 @@ Postgres owns all application tables across two logical planes:
 - **Control plane (`CONTROL_DB`)**: Better Auth users/sessions/accounts/API keys/OAuth, organizations, workspaces, membership, tenant placement directory, billing subscriptions/receipts/recharge settings, and global product feedback.
 - **Tenant shards (`SHARD_0`, `SHARD_1`)**: credits ledger/accounts/holds, private organization features, audit/notifications, outbox events/deliveries, email/campaigns, native jobs, and optional automations.
 
-Keep the control database separate from tenant databases. Two tenant shard variables can point at separate databases or schemas as needed. Every tenant query retains an explicit `tenantId` predicate.
+Keep the control database separate from tenant databases. Both shards may be the same database. Every tenant query retains an explicit `tenantId` predicate.
 
 ## Schema & Drizzle conventions
 
@@ -55,7 +55,7 @@ OP_VAULT=<vault> op run --env-file=deploy/env/prod.env.template -- pnpm db:migra
 
 The command needs the environment's name, and refuses to run with the settings of another one.
 
-The three addresses have to name different databases, or different schemas through `options=-c search_path=<schema>`. There is no fallback to `DATABASE_URL`, and `?schema=` is rejected.
+Give each environment databases of its own. A shard address that names the control database is refused, unless the two choose different schemas through `options=-c search_path=<schema>`. So is `?schema=`, which the driver ignores: two environments would share their tables. There is no fallback to `DATABASE_URL`.
 
 ## Integration testing
 

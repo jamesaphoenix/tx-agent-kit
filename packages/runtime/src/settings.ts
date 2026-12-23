@@ -64,11 +64,36 @@ export const SettingsSchema = Schema.Struct({
 
 export type Settings = typeof SettingsSchema.Type;
 
+const databaseAddress = Schema.String.check(
+  Schema.makeFilter((address) =>
+    /[?&]schema=/.test(address)
+      ? "The driver ignores a schema parameter, so two environments in one database would share their tables. Give each environment databases of its own."
+      : undefined,
+  ),
+);
+
+/** What decides which tables an address leads to: the options can choose a schema. */
+const placeOf = (address: string) => {
+  const url = URL.parse(address);
+  return url
+    ? [url.hostname, url.port || "5432", url.pathname, url.searchParams.get("options")].join(" ")
+    : address;
+};
+
 export const DatabaseVariables = Schema.Struct({
-  POSTGRES_CONTROL_DB_URL: Schema.String,
-  POSTGRES_SHARD_0_URL: Schema.String,
-  POSTGRES_SHARD_1_URL: Schema.String,
-});
+  POSTGRES_CONTROL_DB_URL: databaseAddress,
+  POSTGRES_SHARD_0_URL: databaseAddress,
+  POSTGRES_SHARD_1_URL: databaseAddress,
+}).check(
+  Schema.makeFilter(({ POSTGRES_CONTROL_DB_URL, ...shards }) =>
+    Object.entries(shards)
+      .filter(([, address]) => placeOf(address) === placeOf(POSTGRES_CONTROL_DB_URL))
+      .map(([name]) => ({
+        path: [name],
+        issue: "This is the control database. The shards need another one.",
+      })),
+  ),
+);
 
 const temporalServer = {
   TEMPORAL_ADDRESS: Schema.String,
