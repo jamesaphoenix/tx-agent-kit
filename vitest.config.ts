@@ -19,6 +19,8 @@ export default defineConfig({
     restoreMocks: true,
     unstubEnvs: true,
     unstubGlobals: true,
+    // Some tests start git, a server or a linter. On a busy computer that takes more than five seconds.
+    testTimeout: 30_000,
     projects: [
       {
         test: {
