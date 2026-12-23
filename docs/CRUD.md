@@ -60,6 +60,7 @@ To read a list, here 50 open rows by title:
 - A cursor belongs to one list, sort and set of filters. After changing any of them, start again without a cursor. Otherwise the API answers 400.
 - Rows without a value come last in both directions, and a text search ignores case.
 - Like in every other request, an unknown field is a 400. A misspelled filter never returns unfiltered rows.
+- One request takes at most 50 filter values, all its filters together.
 - A client that needs every row, such as the organization switcher, calls `readEveryPage`. Server code that must reach every row, such as a notice to all members, uses a query without a limit.
 
 ## Web and tests

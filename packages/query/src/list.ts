@@ -4,7 +4,8 @@ import { fromQueryFields, QueryFields, toQueryFields } from "./query-string";
 /** Rows on a page when the caller does not say how many. */
 export const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
-const MAX_FILTER_VALUES = 100;
+/** What one request may hold, all its filters together. */
+const MAX_FILTER_VALUES = 50;
 
 const SortOrder = Schema.Literals(["asc", "desc"]);
 
@@ -46,6 +47,14 @@ type FilterSchema =
 
 /** The columns of a list that callers may filter by. */
 export type ListFilters = Readonly<Record<string, FilterSchema>>;
+
+const fewEnoughValues = Schema.makeFilter((filters: QueryFields) => {
+  const values = Object.values(toQueryFields({ filters })).flat();
+  return (
+    values.filter((value) => value !== undefined).length <= MAX_FILTER_VALUES ||
+    `Expected at most ${MAX_FILTER_VALUES} filter values, all filters together`
+  );
+});
 
 export interface ListQueryDefinition<SortKey extends string, Filters extends ListFilters> {
   readonly defaultSort: {
@@ -99,7 +108,9 @@ export const defineListQuery = <
   };
   const InputSchema = Schema.Struct({
     ...paging,
-    filters: Schema.optional(Schema.Struct(Struct.map(filters, Schema.optional))),
+    filters: Schema.optional(
+      Schema.Struct(Struct.map(filters, Schema.optional)).check(fewEnoughValues),
+    ),
   });
   const QuerySchema = Schema.Struct({
     ...paging,

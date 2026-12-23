@@ -74,6 +74,22 @@ describe("the query string of a list", () => {
     }),
   );
 
+  it.effect("takes 50 filter values in all, whichever filters they are for", () =>
+    Effect.gen(function* () {
+      const numbers = (length: number) => Array.from({ length }, (_, index) => `${index}`);
+      const fields = {
+        "filter.title.in": numbers(40),
+        "filter.score.in": numbers(8),
+        "filter.score.gte": "1",
+        "filter.status.eq": "open",
+      };
+      expect((yield* decode(fields)).filters?.title?.in).toHaveLength(40);
+
+      const error = yield* Effect.flip(decode({ ...fields, "filter.pinned.eq": "true" }));
+      expect(error.message).toContain("at most 50 filter values");
+    }),
+  );
+
   it.effect.each<[string, string | string[]]>([
     ["limit", "0"],
     ["limit", "101"],
@@ -83,7 +99,7 @@ describe("the query string of a list", () => {
     ["sortOrder", "up"],
     ["includeTotal", "maybe"],
     ["filter.title.in", []],
-    ["filter.title.in", Array.from({ length: 101 }, String)],
+    ["filter.title.in", Array.from({ length: 51 }, String)],
     ["filter.status.eq", "archived"],
     ["filter.status.contains", "open"],
     ["filter.pinned.eq", "maybe"],

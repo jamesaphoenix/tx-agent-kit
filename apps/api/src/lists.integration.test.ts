@@ -51,6 +51,37 @@ it("reads a filtered, sorted list to the end and back with the cursors the API r
   expect(forwards.map((page) => page.total)).toEqual([7, 7, 7]);
 });
 
+it("answers every page of a list for as many filter values as a request may hold", async () => {
+  const pages = await run(
+    Effect.gen(function* () {
+      const { client, tenantId } = yield* signIn(env);
+      const params = { tenantId };
+      for (const title of ["a", "b"])
+        yield* client.features.createFeature({ params, payload: { title, description: "" } });
+      const others = Array.from({ length: 46 }, (_, index) => `other ${index}`);
+      const read = (cursor?: string) =>
+        client.features.listFeatures({
+          params,
+          query: {
+            limit: 1,
+            filters: {
+              title: { in: ["a", "b", ...others], contains: "" },
+              status: { eq: "open" },
+            },
+            includeTotal: true,
+            ...(cursor === undefined ? {} : { cursor }),
+          },
+        });
+      const first = yield* read();
+      return [first, yield* read(first.nextCursor ?? "")];
+    }),
+  );
+  expect(pages).toMatchObject([
+    { items: [{ title: "b" }], total: 2 },
+    { items: [{ title: "a" }], total: 2 },
+  ]);
+});
+
 it("reads a list input from the query string and names the parameter it does not accept", async () => {
   const { callApi, headers, tenantId } = await run(signIn(env));
   const list = (query: string, init: RequestInit = { headers }) =>
@@ -76,6 +107,7 @@ it("reads a list input from the query string and names the parameter it does not
     ["filter.constructor.eq=x", "filter.constructor.eq"],
     ["status=open", "status"],
     ["cursor=invalid", "Cursor"],
+    [`filter.status.eq=open&${"filter.title.in=a&".repeat(50)}`, "at most 50 filter values"],
   ]) {
     const response = await list(query);
     expect(response.status, query).toBe(400);
