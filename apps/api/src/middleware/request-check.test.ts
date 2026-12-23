@@ -68,6 +68,14 @@ it("refuses a request that breaks off, as a fault of the caller", async () => {
   await expect(sendStream(broken)).rejects.toMatchObject({ code: "invalid", cause: lost });
 });
 
+const refusal = async (json: string) => {
+  const response = await withCheckedRequest(post(json), async () => {
+    throw new Error("This request must not be handled.");
+  });
+  return { status: response.status, body: await response.json() };
+};
+const refusedWith = (message: string) => ({ status: 400, body: { code: "invalid", message } });
+
 const form = "application/x-www-form-urlencoded";
 const json = "application/json";
 it.each([
@@ -91,9 +99,33 @@ it.each([
   });
 });
 
-it.each(["100%00 off", "write \\u0000"])("passes on the text %s in JSON", async (name) => {
-  const response = await withCheckedRequest(post(JSON.stringify({ name })), async (request) =>
-    Response.json(await request.json()),
+it.each([
+  ["the first half", '{"name":"\\ud83d"}'],
+  ["the second half", '{"name":"\\uDE00"}'],
+  ["both halves in the wrong order", '{"name":"\\ude00\\ud83d"}'],
+  ["a half after a whole one, in a name", '{"\\ud83d\\ude00\\ud83d":1}'],
+  ["a half after a backslash", '{"name":"\\\\\\ud83d"}'],
+  ["a half after the text of the other", '{"name":"\\\\ud83d\\ude00"}'],
+])("refuses an emoji that was cut in two: %s", async (_, body) => {
+  expect(await refusal(body)).toMatchObject(
+    refusedWith("A text contains half of an emoji or another character."),
   );
-  expect(await response.json()).toEqual({ name });
 });
+
+it("refuses JSON that is nested so deeply that reading it would run out of stack", async () => {
+  const nested = (levels: number) => `${'[{"a":'.repeat(levels / 2)}1${"}]".repeat(levels / 2)}`;
+  expect(await refusal(nested(102))).toMatchObject(refusedWith("This JSON is nested too deeply."));
+  const response = await withCheckedRequest(post(nested(100)), async () => new Response("handled"));
+  expect(await response.text()).toBe("handled");
+});
+
+it.each(["100%00 off", "write \\u0000 or \\ud83d", "😀", '"'.repeat(3), "[{".repeat(1000)])(
+  "passes on the text %s in JSON",
+  async (name) => {
+    const json = JSON.stringify({ name }).replace("😀", "\\ud83d\\ude00");
+    const response = await withCheckedRequest(post(json), async (request) =>
+      Response.json(await request.json()),
+    );
+    expect(await response.json()).toEqual({ name });
+  },
+);
