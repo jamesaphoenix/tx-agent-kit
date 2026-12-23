@@ -31,10 +31,6 @@ export interface ResetLocalOutcome {
   readonly root: string;
 }
 
-export interface LocalSecrets {
-  readonly path: string;
-  readonly authSecret: string;
-}
 
 /** The saved login of a local persona, with the organization and workspace it last used. */
 export const LocalPersonaContextSchema = Schema.Struct({
@@ -48,25 +44,19 @@ export type LocalPersonaContext = typeof LocalPersonaContextSchema.Type;
 /** The local auth secret and the persona logins of a checkout. */
 export const localStateDir = (root: string): string => `${root}/state/postgres`;
 
-const parseAuthSecret = (rawText: string): string | undefined => {
-  const match = /^AUTH_SECRET=(.+)$/m.exec(rawText);
-  const value = match?.[1]?.trim();
-  return value && value.length > 0 ? value : undefined;
-};
 
 export interface LocalSeedService {
-  readonly ensureLocalSecrets: (
-    root: string,
-  ) => Effect.Effect<LocalSecrets, LocalRuntimeError>;
+  /** The secret that signs this checkout's sessions. The first call makes it. */
+  readonly ensureAuthSecret: (root: string) => Effect.Effect<string, LocalRuntimeFailure>;
   readonly readPersonaContext: (
     root: string,
     persona: LocalPersona,
-  ) => Effect.Effect<Option.Option<LocalPersonaContext>, LocalRuntimeError>;
+  ) => Effect.Effect<Option.Option<LocalPersonaContext>, LocalRuntimeFailure>;
   readonly writePersonaContext: (
     root: string,
     persona: LocalPersona,
     context: LocalPersonaContext,
-  ) => Effect.Effect<void, LocalRuntimeError>;
+  ) => Effect.Effect<void, LocalRuntimeFailure>;
   readonly resetLocalState: (
     root: string,
     confirmed: boolean,
@@ -85,65 +75,27 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
 
-      const ensureLocalSecrets = (
-        root: string,
-      ): Effect.Effect<LocalSecrets, LocalRuntimeError> =>
+      const ensureAuthSecret = (root: string) =>
         Effect.gen(function* () {
-          const stateDir = localStateDir(root);
-          yield* makePrivateDirectory(fs, stateDir);
-          const envPath = path.join(stateDir, "dev.env");
-          const exists = yield* fs.exists(envPath).pipe(
-            Effect.mapError(
-              (error) =>
-                new LocalRuntimeError({
-                  code: "FS_ACCESS_FAILED",
-                  message: `Failed to check ${envPath}: ${error.message}`,
-                }),
-            ),
-          );
-          if (!exists) {
-            const generated = randomBytes(32).toString("hex");
-            yield* fs
-              .writeFileString(envPath, `AUTH_SECRET=${generated}\n`, {
-                mode: 0o600,
-                flag: "wx",
-              })
-              .pipe(
-                Effect.catch((error) =>
-                  isPlatformAlreadyExists(error)
-                    ? Effect.void
-                    : Effect.fail(
-                        new LocalRuntimeError({
-                          code: "FS_WRITE_FAILED",
-                          message: `Failed to initialize ${envPath}: ${error.message}`,
-                        }),
-                      ),
-                ),
-              );
-          }
-          const raw = yield* fs.readFileString(envPath, "utf8").pipe(
-            Effect.mapError(
-              (error) =>
-                new LocalRuntimeError({
-                  code: "FS_READ_FAILED",
-                  message: `Failed to read ${envPath}: ${error.message}`,
-                }),
-            ),
-          );
-          const authSecret = parseAuthSecret(raw);
-          if (!authSecret) {
+          const file = path.join(localStateDir(root), "dev.env");
+          yield* makePrivateDirectory(fs, localStateDir(root));
+          yield* fs
+            .writeFileString(file, `AUTH_SECRET=${randomBytes(32).toString("hex")}\n`, {
+              mode: 0o600,
+              flag: "wx",
+            })
+            .pipe(Effect.catchIf(isPlatformAlreadyExists, () => Effect.void));
+          const vars = yield* fs.readFileString(file);
+          const secret = /^AUTH_SECRET=(.+)$/m.exec(vars)?.[1]?.trim();
+          if (!secret)
             return yield* new LocalRuntimeError({
               code: "MISSING_AUTH_SECRET",
-              message: `Local AUTH_SECRET is missing in ${envPath}.`,
+              message: `Local AUTH_SECRET is missing in ${file}.`,
             });
-          }
-          return { path: envPath, authSecret };
+          return secret;
         });
 
-      const readPersonaContext = (
-        root: string,
-        persona: LocalPersona,
-      ): Effect.Effect<Option.Option<LocalPersonaContext>, LocalRuntimeError> =>
+      const readPersonaContext = (root: string, persona: LocalPersona) =>
         Effect.gen(function* () {
           const name = `${persona}-context.json`;
           const raw = yield* readFileIfExists(fs, path.join(localStateDir(root), name));
@@ -157,7 +109,7 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
         root: string,
         persona: LocalPersona,
         context: LocalPersonaContext,
-      ): Effect.Effect<void, LocalRuntimeError> =>
+      ) =>
         atomicWriteJson(
           fs,
           localStateDir(root),
@@ -166,24 +118,17 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
           context,
         );
 
-      const assertRuntimeStopped = (
-        root: string,
-      ): Effect.Effect<void, LocalRuntimeError> =>
+      const assertRuntimeStopped = (root: string) =>
         Effect.gen(function* () {
-          const active = yield* state.readActiveRuntime(root);
-          if (Option.isSome(active)) {
+          if (Option.isSome(yield* state.readActiveRuntime(root)))
             return yield* new LocalRuntimeError({
               code: "RUNTIME_ACTIVE",
               message:
                 "Stop this worktree's active development runtime before resetting local data.",
             });
-          }
         });
 
-      const resetLocalState = (
-        root: string,
-        confirmed: boolean,
-      ): Effect.Effect<ResetLocalOutcome, LocalRuntimeFailure> =>
+      const resetLocalState = (root: string, confirmed: boolean) =>
         Effect.gen(function* () {
           if (!confirmed) {
             return yield* new LocalRuntimeError({
@@ -206,28 +151,18 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
 
               yield* database.resetWorktreeDatabase(root);
 
-              for (const persona of LOCAL_PERSONAS) {
-                yield* fs
-                  .remove(path.join(localStateDir(root), `${persona}-context.json`), {
-                    force: true,
-                  })
-                  .pipe(
-                    Effect.mapError(
-                      (error) =>
-                        new LocalRuntimeError({
-                          code: "FS_REMOVE_FAILED",
-                          message: `Failed to remove ${persona} context: ${error.message}`,
-                        }),
-                    ),
-                  );
-              }
+              for (const persona of LOCAL_PERSONAS)
+                yield* fs.remove(
+                  path.join(localStateDir(root), `${persona}-context.json`),
+                  { force: true },
+                );
             }),
           );
           return { reset: true as const, root };
         });
 
       return {
-        ensureLocalSecrets,
+        ensureAuthSecret,
         readPersonaContext,
         writePersonaContext,
         resetLocalState,

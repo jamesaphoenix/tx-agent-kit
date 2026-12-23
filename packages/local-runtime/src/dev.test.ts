@@ -69,7 +69,7 @@ const startDev = async (options: {
         }),
     }),
     Layer.mock(LocalSeed, {
-      ensureLocalSecrets: () => Effect.succeed({ path: "dev.env", authSecret: "auth-secret" }),
+      ensureAuthSecret: () => Effect.succeed("auth-secret"),
     }),
     Layer.mock(ProcessSupervisor, {
       acquireDirectoryLock: (directory) =>

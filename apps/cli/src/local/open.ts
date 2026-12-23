@@ -31,7 +31,7 @@ export const openLocalApplication = (root: string) =>
     // `dev reset` and removing the worktree take the same lock before they empty the database.
     yield* processes.acquireDirectoryLock(path.join(root, "state"));
     const context = yield* infra.ensureWorktreeContext(root);
-    const { authSecret } = yield* seed.ensureLocalSecrets(root);
+    const authSecret = yield* seed.ensureAuthSecret(root);
     yield* processes.runCommand("pnpm", ["db:migrate:local"], {
       cwd: root,
       stderrOnly: true,

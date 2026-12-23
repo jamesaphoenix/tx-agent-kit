@@ -4,7 +4,7 @@ import { assertLocalEndpoint } from "@tx-agent-kit/runtime";
 import { pass, report, warn, fail, type CheckReport } from "./checks.ts";
 import { ProjectChoices } from "./choices.ts";
 import { LocalDatabase } from "./database.ts";
-import type { LocalRuntimeError, WorktreeOwnershipError } from "./errors.ts";
+import type { LocalRuntimeFailure } from "./errors.ts";
 import { LocalSeed, localStateDir, type LocalPersona } from "./seed.ts";
 import {
   WorktreeState,
@@ -35,15 +35,16 @@ export interface DoctorReport extends CheckReport {
   readonly snapshot: RuntimeStatusSnapshot;
 }
 
-type StatusFailure = WorktreeOwnershipError | LocalRuntimeError;
 
 export interface LocalDoctorService {
   readonly readStatusSnapshot: (
     root: string,
     persona?: LocalPersona,
-  ) => Effect.Effect<RuntimeStatusSnapshot, StatusFailure>;
+  ) => Effect.Effect<RuntimeStatusSnapshot, LocalRuntimeFailure>;
   /** Only reads. A doctor that repaired things would hide what was wrong. */
-  readonly runDoctor: (root: string) => Effect.Effect<DoctorReport, StatusFailure>;
+  readonly runDoctor: (
+    root: string,
+  ) => Effect.Effect<DoctorReport, LocalRuntimeFailure>;
 }
 
 export class LocalDoctor extends Context.Service<

@@ -11,12 +11,9 @@ import {
 } from "effect";
 import { assertLocalEndpoint } from "@tx-agent-kit/runtime";
 import {
-  LocalRuntimeError,
-  LockError,
-  ProcessFailedError,
   ReadinessTimeoutError,
-  WorktreeOwnershipError,
   isPlatformNotFound,
+  type LocalRuntimeFailure,
 } from "./errors.ts";
 import {
   atomicWriteJson,
@@ -43,16 +40,13 @@ export interface LocalInfraService {
     root: string,
     name: string,
     action: (identity: RepositoryIdentity) => Effect.Effect<A, E, R>,
-  ) => Effect.Effect<A, E | LockError | LocalRuntimeError, R>;
+  ) => Effect.Effect<A, E | LocalRuntimeFailure, R>;
   readonly registeredContexts: (
     root: string,
-  ) => Effect.Effect<readonly WorktreeContext[], LocalRuntimeError>;
+  ) => Effect.Effect<readonly WorktreeContext[], LocalRuntimeFailure>;
   readonly ensureWorktreeContext: (
     root: string,
-  ) => Effect.Effect<
-    WorktreeContext,
-    WorktreeOwnershipError | LockError | LocalRuntimeError
-  >;
+  ) => Effect.Effect<WorktreeContext, LocalRuntimeFailure>;
   /** Waits until this worktree's API answers at the address. */
   readonly waitForLocalEndpoint: (
     url: string,
@@ -61,10 +55,7 @@ export interface LocalInfraService {
   /** Registers this worktree and brings its database up to date. */
   readonly ensureLocalInfra: (
     root: string,
-  ) => Effect.Effect<
-    void,
-    WorktreeOwnershipError | LockError | LocalRuntimeError | ProcessFailedError
-  >;
+  ) => Effect.Effect<void, LocalRuntimeFailure>;
 }
 
 export class LocalInfra extends Context.Service<
@@ -79,56 +70,29 @@ export class LocalInfra extends Context.Service<
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
 
-      const touchGuardFile = (
-        filePath: string,
-      ): Effect.Effect<void, LocalRuntimeError> =>
-        Effect.scoped(
-          fs.open(filePath, { flag: "a", mode: 0o600 }).pipe(
-            Effect.asVoid,
-            Effect.mapError(
-              (error) =>
-                new LocalRuntimeError({
-                  code: "FS_OPEN_FAILED",
-                  message: `Failed to touch lock guard ${filePath}: ${error.message}`,
-                }),
-            ),
-          ),
-        );
-
       const withSharedLock = <A, E, R>(
         root: string,
         name: string,
         action: (identity: RepositoryIdentity) => Effect.Effect<A, E, R>,
-      ): Effect.Effect<A, E | LockError | LocalRuntimeError, R> =>
+      ) =>
         Effect.scoped(
           Effect.gen(function* () {
             const identity = yield* state.repositoryIdentity(root);
             yield* makePrivateDirectory(fs, identity.shared);
-            const guard = path.join(identity.shared, `${name}.guard`);
-            yield* touchGuardFile(guard);
-            yield* withFileLock(guard, { staleMs: 30_000 });
+            yield* withFileLock(path.join(identity.shared, `${name}.guard`), {
+              staleMs: 30_000,
+            });
             return yield* action(identity);
           }),
         );
 
-      const registeredContexts = (
-        root: string,
-      ): Effect.Effect<readonly WorktreeContext[], LocalRuntimeError> =>
+      const registeredContexts = (root: string) =>
         Effect.gen(function* () {
           const identity = yield* state.repositoryIdentity(root);
           const dir = path.join(identity.shared, "worktrees");
-          const entries = yield* fs.readDirectory(dir).pipe(
-            Effect.catch((error) =>
-              isPlatformNotFound(error)
-                ? Effect.succeed<ReadonlyArray<string>>([])
-                : Effect.fail(
-                    new LocalRuntimeError({
-                      code: "FS_READDIR_FAILED",
-                      message: `Failed to read ${dir}: ${error.message}`,
-                    }),
-                  ),
-            ),
-          );
+          const entries = yield* fs
+            .readDirectory(dir)
+            .pipe(Effect.catchIf(isPlatformNotFound, () => Effect.succeed([])));
           const verified: WorktreeContext[] = [];
           for (const file of entries) {
             if (!/^[a-f0-9]{24}\.json$/.test(file)) continue;
@@ -160,12 +124,7 @@ export class LocalInfra extends Context.Service<
           return verified;
         });
 
-      const ensureWorktreeContext = (
-        root: string,
-      ): Effect.Effect<
-        WorktreeContext,
-        WorktreeOwnershipError | LockError | LocalRuntimeError
-      > =>
+      const ensureWorktreeContext = (root: string) =>
         Effect.gen(function* () {
           yield* state.assertWorktreeAvailable(root);
           return yield* withSharedLock(root, "registry", (identity) =>
@@ -237,12 +196,7 @@ export class LocalInfra extends Context.Service<
           ),
         );
 
-      const ensureLocalInfra = (
-        root: string,
-      ): Effect.Effect<
-        void,
-        WorktreeOwnershipError | LockError | LocalRuntimeError | ProcessFailedError
-      > =>
+      const ensureLocalInfra = (root: string) =>
         Effect.gen(function* () {
           yield* ensureWorktreeContext(root);
           // Migrating also creates this worktree's part of the database.

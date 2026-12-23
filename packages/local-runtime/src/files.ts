@@ -6,32 +6,13 @@ import { LocalRuntimeError, isPlatformNotFound } from "./errors.ts";
 export const makePrivateDirectory = (
   fs: FileSystem.FileSystem,
   directory: string,
-): Effect.Effect<void, LocalRuntimeError> =>
-  fs.makeDirectory(directory, { recursive: true, mode: 0o700 }).pipe(
-    Effect.mapError(
-      (error) =>
-        new LocalRuntimeError({
-          code: "FS_MKDIR_FAILED",
-          message: `Failed to create ${directory}: ${error.message}`,
-        }),
-    ),
-  );
+) => fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
 
-export const readFileIfExists = (
-  fs: FileSystem.FileSystem,
-  filePath: string,
-): Effect.Effect<Option.Option<string>, LocalRuntimeError> =>
-  fs.readFileString(filePath, "utf8").pipe(
+export const readFileIfExists = (fs: FileSystem.FileSystem, filePath: string) =>
+  fs.readFileString(filePath).pipe(
     Effect.map(Option.some),
-    Effect.catch((error) =>
-      isPlatformNotFound(error)
-        ? Effect.succeed(Option.none<string>())
-        : Effect.fail(
-            new LocalRuntimeError({
-              code: "FS_READ_FAILED",
-              message: `Failed to read ${filePath}: ${error.message}`,
-            }),
-          ),
+    Effect.catchIf(isPlatformNotFound, () =>
+      Effect.succeed(Option.none<string>()),
     ),
   );
 
@@ -55,30 +36,13 @@ export const atomicWriteText = (
   fs: FileSystem.FileSystem,
   filePath: string,
   text: string,
-): Effect.Effect<void, LocalRuntimeError> =>
+) =>
   Effect.gen(function* () {
     const temporary = `${filePath}.${randomBytes(6).toString("hex")}.tmp`;
+    yield* fs.writeFileString(temporary, text, { mode: 0o600, flag: "wx" });
     yield* fs
-      .writeFileString(temporary, text, { mode: 0o600, flag: "wx" })
-      .pipe(
-        Effect.mapError(
-          (error) =>
-            new LocalRuntimeError({
-              code: "FS_WRITE_FAILED",
-              message: `Failed to write temporary file ${temporary}: ${error.message}`,
-            }),
-        ),
-      );
-    yield* fs.rename(temporary, filePath).pipe(
-      Effect.tapError(() => fs.remove(temporary, { force: true }).pipe(Effect.ignore)),
-      Effect.mapError(
-        (error) =>
-          new LocalRuntimeError({
-            code: "FS_RENAME_FAILED",
-            message: `Failed to replace ${filePath}: ${error.message}`,
-          }),
-      ),
-    );
+      .rename(temporary, filePath)
+      .pipe(Effect.tapError(() => Effect.ignore(fs.remove(temporary, { force: true }))));
   });
 
 /** Writes `directory/name` in one step. Indented, because people open these files too. */
@@ -88,19 +52,11 @@ export const atomicWriteJson = <S extends Schema.Top>(
   name: string,
   schema: S,
   value: S["Type"],
-): Effect.Effect<void, LocalRuntimeError, S["EncodingServices"]> =>
+) =>
   Effect.gen(function* () {
     yield* makePrivateDirectory(fs, directory);
-    const text = yield* Schema.encodeEffect(
-      Schema.fromJsonString(schema, { space: 2 }),
-    )(value).pipe(
-      Effect.mapError(
-        (error) =>
-          new LocalRuntimeError({
-            code: "JSON_ENCODE_FAILED",
-            message: `Failed to encode ${name}: ${error.message}`,
-          }),
-      ),
+    const text = yield* Effect.orDie(
+      Schema.encodeEffect(Schema.fromJsonString(schema, { space: 2 }))(value),
     );
     yield* atomicWriteText(fs, `${directory}/${name}`, `${text}\n`);
   });

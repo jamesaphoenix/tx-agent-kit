@@ -16,6 +16,7 @@ import {
   LocalRuntimeError,
   WorktreeOwnershipError,
   causeCode,
+  type LocalRuntimeFailure,
 } from "./errors.ts";
 import {
   atomicWriteJson,
@@ -210,33 +211,30 @@ const validateWorktreeContext = (
 export interface WorktreeStateService {
   readonly repositoryRoot: (
     cwd?: string,
-  ) => Effect.Effect<string, LocalRuntimeError>;
+  ) => Effect.Effect<string, LocalRuntimeFailure>;
   readonly repositoryIdentity: (
     root: string,
-  ) => Effect.Effect<RepositoryIdentity, LocalRuntimeError>;
+  ) => Effect.Effect<RepositoryIdentity, LocalRuntimeFailure>;
   readonly readActiveRuntime: (
     root: string,
-  ) => Effect.Effect<Option.Option<DevelopmentRuntime>, never>;
+  ) => Effect.Effect<Option.Option<DevelopmentRuntime>>;
   readonly writeActiveRuntime: (
     root: string,
     runtime: DevelopmentRuntime,
-  ) => Effect.Effect<void, LocalRuntimeError>;
+  ) => Effect.Effect<void, LocalRuntimeFailure>;
   readonly removeActiveRuntime: (
     root: string,
-  ) => Effect.Effect<void, LocalRuntimeError>;
+  ) => Effect.Effect<void, LocalRuntimeFailure>;
   readonly assertWorktreeAvailable: (
     root: string,
-  ) => Effect.Effect<void, WorktreeOwnershipError | LocalRuntimeError>;
+  ) => Effect.Effect<void, LocalRuntimeFailure>;
   readonly readWorktreeContext: (
     root: string,
-  ) => Effect.Effect<
-    Option.Option<WorktreeContext>,
-    WorktreeOwnershipError | LocalRuntimeError
-  >;
+  ) => Effect.Effect<Option.Option<WorktreeContext>, LocalRuntimeFailure>;
   readonly writeWorktreeContext: (
     root: string,
     context: WorktreeContext,
-  ) => Effect.Effect<void, LocalRuntimeError>;
+  ) => Effect.Effect<void, LocalRuntimeFailure>;
 }
 
 export class WorktreeState extends Context.Service<
@@ -250,10 +248,7 @@ export class WorktreeState extends Context.Service<
       const path = yield* Path.Path;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const gitOutput = (
-        cwd: string,
-        args: readonly string[],
-      ): Effect.Effect<string, LocalRuntimeError> =>
+      const gitOutput = (cwd: string, args: readonly string[]) =>
         commandOutput(spawner, ChildProcess.make("git", [...args], { cwd })).pipe(
           Effect.mapError(
             (error) =>
@@ -276,38 +271,18 @@ export class WorktreeState extends Context.Service<
           }),
         );
 
-      const repositoryRoot = (
-        cwd = process.cwd(),
-      ): Effect.Effect<string, LocalRuntimeError> =>
+      const repositoryRoot = (cwd = process.cwd()) =>
         gitOutput(cwd, ["rev-parse", "--show-toplevel"]);
 
-      const repositoryIdentity = (
-        root: string,
-      ): Effect.Effect<RepositoryIdentity, LocalRuntimeError> =>
+      const repositoryIdentity = (root: string) =>
         Effect.gen(function* () {
-          const canonicalRoot = yield* fs.realPath(root).pipe(
-            Effect.mapError(
-              (error) =>
-                new LocalRuntimeError({
-                  code: "FS_REALPATH_FAILED",
-                  message: `Failed to resolve ${root}: ${error.message}`,
-                }),
-            ),
-          );
+          const canonicalRoot = yield* fs.realPath(root);
           const commonDir = yield* gitOutput(canonicalRoot, [
             "rev-parse",
             "--path-format=absolute",
             "--git-common-dir",
           ]);
-          const primary = yield* fs.realPath(path.dirname(commonDir)).pipe(
-            Effect.mapError(
-              (error) =>
-                new LocalRuntimeError({
-                  code: "FS_REALPATH_FAILED",
-                  message: `Failed to resolve primary checkout: ${error.message}`,
-                }),
-            ),
-          );
+          const primary = yield* fs.realPath(path.dirname(commonDir));
           const project = createHash("sha256")
             .update(primary)
             .digest("hex")
@@ -320,9 +295,7 @@ export class WorktreeState extends Context.Service<
           };
         });
 
-      const readActiveRuntime = (
-        root: string,
-      ): Effect.Effect<Option.Option<DevelopmentRuntime>, never> =>
+      const readActiveRuntime = (root: string) =>
         Effect.gen(function* () {
           const filePath = path.join(root, "state/runtime.json");
           const raw = yield* readFileIfExists(fs, filePath);
@@ -339,10 +312,7 @@ export class WorktreeState extends Context.Service<
           Effect.catch(() => Effect.succeed(Option.none<DevelopmentRuntime>())),
         );
 
-      const writeActiveRuntime = (
-        root: string,
-        runtime: DevelopmentRuntime,
-      ): Effect.Effect<void, LocalRuntimeError> =>
+      const writeActiveRuntime = (root: string, runtime: DevelopmentRuntime) =>
         atomicWriteJson(
           fs,
           path.join(root, "state"),
@@ -351,48 +321,20 @@ export class WorktreeState extends Context.Service<
           runtime,
         );
 
-      const removeActiveRuntime = (
-        root: string,
-      ): Effect.Effect<void, LocalRuntimeError> =>
-        fs.remove(path.join(root, "state/runtime.json"), { force: true }).pipe(
-          Effect.mapError(
-            (error) =>
-              new LocalRuntimeError({
-                code: "FS_REMOVE_FAILED",
-                message: `Failed to remove state/runtime.json: ${error.message}`,
-              }),
-          ),
-        );
+      const removeActiveRuntime = (root: string) =>
+        fs.remove(path.join(root, "state/runtime.json"), { force: true });
 
-      const assertWorktreeAvailable = (
-        root: string,
-      ): Effect.Effect<void, WorktreeOwnershipError | LocalRuntimeError> =>
+      const assertWorktreeAvailable = (root: string) =>
         Effect.gen(function* () {
-          const removingPath = path.join(root, "state/removing.json");
-          const exists = yield* fs.exists(removingPath).pipe(
-            Effect.mapError(
-              (error) =>
-                new LocalRuntimeError({
-                  code: "FS_ACCESS_FAILED",
-                  message: `Failed to check ${removingPath}: ${error.message}`,
-                }),
-            ),
-          );
-          if (exists) {
+          if (yield* fs.exists(path.join(root, "state/removing.json")))
             return yield* new WorktreeOwnershipError({
               root,
               message:
                 "This worktree is being removed; finish or retry removal before starting it",
             });
-          }
         });
 
-      const readWorktreeContext = (
-        root: string,
-      ): Effect.Effect<
-        Option.Option<WorktreeContext>,
-        WorktreeOwnershipError | LocalRuntimeError
-      > =>
+      const readWorktreeContext = (root: string) =>
         Effect.gen(function* () {
           const identity = yield* repositoryIdentity(root);
           const raw = yield* readFileIfExists(
@@ -417,10 +359,7 @@ export class WorktreeState extends Context.Service<
           return Option.some(verified);
         });
 
-      const writeWorktreeContext = (
-        root: string,
-        context: WorktreeContext,
-      ): Effect.Effect<void, LocalRuntimeError> =>
+      const writeWorktreeContext = (root: string, context: WorktreeContext) =>
         atomicWriteJson(
           fs,
           path.join(root, "state"),

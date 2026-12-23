@@ -452,15 +452,7 @@ export class LocalDatabase extends Context.Service<
             yield* runSql(databaseUrl(server, "postgres"), [
               `DROP ROLE IF EXISTS "${schema}"`,
             ]);
-            yield* fs.remove(path.join(root, "state/worktree-postgres.json")).pipe(
-              Effect.mapError(
-                (error) =>
-                  new LocalRuntimeError({
-                    code: "FS_REMOVE_FAILED",
-                    message: `Failed to remove state/worktree-postgres.json: ${error.message}`,
-                  }),
-              ),
-            );
+            yield* fs.remove(path.join(root, "state/worktree-postgres.json"));
           }),
         );
 

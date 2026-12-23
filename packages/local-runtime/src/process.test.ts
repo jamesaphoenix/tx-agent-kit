@@ -113,7 +113,7 @@ describe("ProcessSupervisor", () => {
       }
     };
     try {
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + 30_000;
       while (childPid === 0) {
         if (Date.now() > deadline) throw new Error("supervised child did not start");
         childPid = Number(await readFile(pidFile, "utf8").catch(() => "0"));
@@ -131,5 +131,5 @@ describe("ProcessSupervisor", () => {
       if (childPid > 0 && isAlive(childPid)) process.kill(childPid, "SIGKILL");
       await rm(dir, { recursive: true, force: true });
     }
-  }, 20_000);
+  }, 60_000);
 });

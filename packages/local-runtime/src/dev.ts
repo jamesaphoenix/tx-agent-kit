@@ -3,10 +3,8 @@ import { ProjectChoices } from "./choices.ts";
 import { LocalDatabase } from "./database.ts";
 import {
   LocalRuntimeError,
-  LockError,
   ProcessFailedError,
-  ReadinessTimeoutError,
-  WorktreeOwnershipError,
+  type LocalRuntimeFailure,
 } from "./errors.ts";
 import { LocalInfra } from "./infra.ts";
 import { ProcessSupervisor } from "./process.ts";
@@ -20,14 +18,7 @@ export interface StartDevRuntimeOptions {
 export interface DevRuntimeService {
   readonly startDevRuntime: (
     options?: StartDevRuntimeOptions,
-  ) => Effect.Effect<
-    void,
-    | LocalRuntimeError
-    | WorktreeOwnershipError
-    | LockError
-    | ProcessFailedError
-    | ReadinessTimeoutError
-  >;
+  ) => Effect.Effect<void, LocalRuntimeFailure>;
 }
 
 export class DevRuntime extends Context.Service<
@@ -46,16 +37,16 @@ export class DevRuntime extends Context.Service<
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
 
-      const startDevRuntime = (
-        options: StartDevRuntimeOptions = {},
-      ): Effect.Effect<
-        void,
-        | LocalRuntimeError
-        | WorktreeOwnershipError
-        | LockError
-        | ProcessFailedError
-        | ReadinessTimeoutError
-      > =>
+      const failWhenRunning = (root: string) =>
+        Effect.gen(function* () {
+          if (Option.isSome(yield* state.readActiveRuntime(root)))
+            return yield* new LocalRuntimeError({
+              code: "ALREADY_RUNNING",
+              message: "This worktree already has an active development runtime.",
+            });
+        });
+
+      const startDevRuntime = (options: StartDevRuntimeOptions = {}) =>
         Effect.scoped(
           Effect.gen(function* () {
             const root = options.root ?? (yield* state.repositoryRoot());
@@ -65,32 +56,10 @@ export class DevRuntime extends Context.Service<
             // Held for as long as this runs. The CLI and the seeding below use the `state` lock.
             yield* processes
               .acquireDirectoryLock(path.join(root, "state/dev"), { timeoutMs: 1_000 })
-              .pipe(
-                Effect.catchTag("LockError", (lockError) =>
-                  Effect.gen(function* () {
-                    const active = yield* state.readActiveRuntime(root);
-                    if (Option.isSome(active)) {
-                      return yield* new LocalRuntimeError({
-                        code: "ALREADY_RUNNING",
-                        message:
-                          "This worktree already has an active development runtime.",
-                      });
-                    }
-                    return yield* lockError;
-                  }),
-                ),
-              );
+              .pipe(Effect.tapError(() => failWhenRunning(root)));
+            yield* failWhenRunning(root);
 
-            const active = yield* state.readActiveRuntime(root);
-            if (Option.isSome(active)) {
-              return yield* new LocalRuntimeError({
-                code: "ALREADY_RUNNING",
-                message:
-                  "This worktree already has an active development runtime.",
-              });
-            }
-
-            const secrets = yield* seed.ensureLocalSecrets(root);
+            const authSecret = yield* seed.ensureAuthSecret(root);
 
             yield* processes.runCommand(
               "pnpm",
@@ -101,19 +70,14 @@ export class DevRuntime extends Context.Service<
             // Seeding (re)starts Postgres, which can change its port, so read the URLs afterwards.
             const databases = yield* database.databaseUrls(root);
 
-            const webIndexPath = path.join(root, "apps/web/dist/index.html");
-            const webBuilt = yield* fs
-              .exists(webIndexPath)
-              .pipe(Effect.catch(() => Effect.succeed(false)));
-            if (!webBuilt) {
+            if (!(yield* fs.exists(path.join(root, "apps/web/dist/index.html"))))
               yield* processes.runCommand("pnpm", ["build"], { cwd: root });
-            }
 
             const { ports } = context;
             const { apiUrl, webUrl, devtoolsMcpUrl } = worktreeUrls(ports);
 
             const serverEnv = {
-              ...worktreeSettings(context, secrets.authSecret),
+              ...worktreeSettings(context, authSecret),
               HOST: "127.0.0.1",
               PORT: String(ports.api),
               ASSETS_DIR: path.join(root, "apps/web/dist"),

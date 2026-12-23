@@ -13,12 +13,12 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { Scope } from "effect/Scope";
 import { lock } from "proper-lockfile";
 import {
-  LocalRuntimeError,
   LockError,
   ProcessFailedError,
   causeCode,
   causeMessage,
 } from "./errors.ts";
+import { makePrivateDirectory } from "./files.ts";
 
 /** How long a process gets to stop by itself. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -147,7 +147,7 @@ export interface ProcessSupervisorService {
   readonly acquireDirectoryLock: (
     directoryPath: string,
     options?: FileLockOptions,
-  ) => Effect.Effect<void, LockError | LocalRuntimeError, Scope>;
+  ) => Effect.Effect<void, LockError | PlatformError.PlatformError, Scope>;
 }
 
 export class ProcessSupervisor extends Context.Service<
@@ -254,15 +254,7 @@ export class ProcessSupervisor extends Context.Service<
       ) =>
         Effect.gen(function* () {
           const directory = path.resolve(directoryPath);
-          yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 }).pipe(
-            Effect.mapError(
-              (error) =>
-                new LocalRuntimeError({
-                  code: "FS_MKDIR_FAILED",
-                  message: `Failed to prepare lock directory ${directory}: ${error.message}`,
-                }),
-            ),
-          );
+          yield* makePrivateDirectory(fs, directory);
           yield* withFileLock(directory, options);
         });
 

@@ -42,7 +42,9 @@ export class ReadinessTimeoutError extends Schema.TaggedError<ReadinessTimeoutEr
   },
 ) {}
 
+/** Everything these services fail with. A PlatformError names the file and what went wrong with it. */
 export type LocalRuntimeFailure =
+  | PlatformError.PlatformError
   | LocalRuntimeError
   | ProcessFailedError
   | WorktreeOwnershipError

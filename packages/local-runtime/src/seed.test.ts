@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -37,10 +37,13 @@ const seededCheckout = async () => {
   return { root, hasLogin: () => existsSync(login), hasSecret: () => existsSync(secret) };
 };
 
-/** Resets a checkout whose database does this. */
-const reset = (root: string, resetDatabase: Effect.Effect<void, LocalRuntimeFailure>) =>
+/** Calls the service with a database whose reset does this. */
+const withSeed = <A>(
+  use: (seed: LocalSeed["Service"]) => Effect.Effect<A, LocalRuntimeFailure>,
+  resetDatabase: Effect.Effect<void, LocalRuntimeFailure> = Effect.void,
+) =>
   Effect.runPromise(
-    LocalSeed.use((seed) => seed.resetLocalState(root, true)).pipe(
+    LocalSeed.use(use).pipe(
       Effect.provide(
         LocalSeed.Live.pipe(
           Layer.provide([
@@ -53,6 +56,31 @@ const reset = (root: string, resetDatabase: Effect.Effect<void, LocalRuntimeFail
       ),
     ),
   );
+
+describe("LocalSeed.ensureAuthSecret", () => {
+  it("makes a secret that only this person can read, once", async () => {
+    const root = await mkdtemp(join(tmpdir(), "local-runtime-seed-"));
+    roots.push(root);
+    const secret = await withSeed((seed) => seed.ensureAuthSecret(root));
+    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    expect((await stat(join(localStateDir(root), "dev.env"))).mode & 0o777).toBe(0o600);
+    expect(await withSeed((seed) => seed.ensureAuthSecret(root))).toBe(secret);
+  });
+
+  it("names the file that has no secret, and leaves it alone", async () => {
+    const { root } = await seededCheckout();
+    const file = join(localStateDir(root), "dev.env");
+    await writeFile(file, "SOMETHING_ELSE=1\n");
+    await expect(withSeed((seed) => seed.ensureAuthSecret(root))).rejects.toMatchObject({
+      code: "MISSING_AUTH_SECRET",
+      message: expect.stringContaining(file),
+    });
+    expect(await readFile(file, "utf8")).toBe("SOMETHING_ELSE=1\n");
+  });
+});
+
+const reset = (root: string, resetDatabase: Effect.Effect<void, LocalRuntimeFailure>) =>
+  withSeed((seed) => seed.resetLocalState(root, true), resetDatabase);
 
 describe("LocalSeed.resetLocalState", () => {
   it("empties the database first, then removes saved logins but not the auth secret", async () => {

@@ -1,5 +1,5 @@
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
-import { LocalRuntimeError } from "./errors.ts";
+import type { LocalRuntimeFailure } from "./errors.ts";
 import { decodeJsonText, readFileIfExists } from "./files.ts";
 
 export const ENVIRONMENTS = ["local", "staging", "prod"] as const;
@@ -53,12 +53,12 @@ const writeNotes = (text: string, decision: string, notes: readonly string[]) =>
 };
 
 export interface ProjectChoicesService {
-  readonly read: (root: string) => Effect.Effect<Choices, LocalRuntimeError>;
+  readonly read: (root: string) => Effect.Effect<Choices, LocalRuntimeFailure>;
   /** Saves them for the code, and in AGENTS.md for the agents that work on the project. */
   readonly save: (
     root: string,
     choices: Choices,
-  ) => Effect.Effect<void, LocalRuntimeError>;
+  ) => Effect.Effect<void, LocalRuntimeFailure>;
 }
 
 /** The choices are committed, unlike everything in state/. */
@@ -87,15 +87,7 @@ export class ProjectChoices extends Context.Service<
           ),
         );
       const write = (root: string, name: string, text: string) =>
-        fs.writeFileString(path.join(root, name), text).pipe(
-          Effect.mapError(
-            ({ message }) =>
-              new LocalRuntimeError({
-                code: "FS_WRITE_FAILED",
-                message: `Failed to write ${name}: ${message}`,
-              }),
-          ),
-        );
+        fs.writeFileString(path.join(root, name), text);
       const writeJson = <A>(root: string, name: string, value: A) =>
         write(root, name, `${JSON.stringify(value, null, 2)}\n`);
 
