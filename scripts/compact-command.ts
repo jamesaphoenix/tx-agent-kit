@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { constants } from "node:os";
+import { causeCode } from "@tx-agent-kit/local-runtime";
 export interface CommandResult {
   readonly ok: boolean;
   readonly label: string;
@@ -43,8 +44,10 @@ export async function runCompact(
     if (child.pid) {
       try {
         process.kill(-child.pid, signal);
-      } catch {
-        child.kill(signal);
+      } catch (error) {
+        // The command has just ended. macOS says EPERM for that, and Linux ESRCH.
+        const code = causeCode(error);
+        if (code !== "EPERM" && code !== "ESRCH") throw error;
       }
     }
     if (!force && signal !== "SIGKILL") {

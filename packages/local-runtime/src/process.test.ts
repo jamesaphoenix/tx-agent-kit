@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Duration, Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { LocalRuntimeLive, ProcessSupervisor } from "./index";
+import { causeCode, LocalRuntimeLive, ProcessSupervisor } from "./index";
 
 const isAlive = (pid: number): boolean => {
   try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
+    return process.kill(pid, 0);
+  } catch (error) {
+    if (causeCode(error) === "ESRCH") return false;
+    throw error;
   }
 };
 
