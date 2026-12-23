@@ -49,6 +49,9 @@ it("protects dirty/unmerged/live worktrees, archives evidence and removes only t
     await expect(
       removeWorktree(root, "feature", { yes: true }),
     ).rejects.toThrow("not merged");
+    await expect(
+      removeWorktree(root, "feature", { yes: true, mergedInto: "mian" }),
+    ).rejects.toThrow("Not a valid object name mian");
     await git(root, ["merge", "--ff-only", "feature"]);
     await mkdir(join(path, "state/commands"), { recursive: true });
     await writeFile(

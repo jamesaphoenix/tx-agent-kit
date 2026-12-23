@@ -1,5 +1,5 @@
 import { lock } from "proper-lockfile";
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileException } from "node:child_process";
 import { promisify } from "node:util";
 import { cp, mkdir, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -27,7 +27,10 @@ export const primaryRoot = async (root = process.cwd()) =>
     ]),
   );
 async function resolveIfExists(path: string) {
-  return realpath(path).catch(() => resolve(path));
+  return realpath(path).catch((error: Error) => {
+    if (causeCode(error) === "ENOENT") return resolve(path);
+    throw error;
+  });
 }
 async function managedWorktreeParents(primary: string) {
   const repoName = basename(primary),
@@ -114,8 +117,8 @@ export async function removeWorktree(
   const head = entry.head;
   if (head === undefined) throw new Error("Worktree has no HEAD; checkout retained");
   await git(primary, ["merge-base", "--is-ancestor", head, base]).catch(
-    () => {
-      throw new Error(`Worktree is not merged into ${base}`);
+    (error: ExecFileException) => {
+      throw error.code === 1 ? new Error(`Worktree is not merged into ${base}`) : error;
     },
   );
   if (await isWorktreeInUse(entry.path))
