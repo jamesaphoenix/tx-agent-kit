@@ -31,13 +31,53 @@ The HTTP boundary covers authentication, malformed input, routing and database a
 
 Health probes (`GET` or `HEAD` on the health operation's exact path) are deliberately untraced: they skip spans, metrics, logs and trace headers, so that frequent probes do not bury real requests. Restrict probe regions and keep intervals modest. The health route and the untraced set derive from the operation catalog (`protocol: "health"`).
 
-`observe` adds a trace, structured logs and metrics to one operation. The exporters live as long as the process and work in the background: traces and logs leave every 5 seconds, metrics every 30 seconds as running totals. No operation waits for them, so a slow or missing Collector never delays an answer. A gauge that was not updated is sent again with its old value. When a process stops, `closeTelemetry` sends what is left and gives up after 3 seconds. The API and the worker already call it, through `openNodeAppEnv().dispose()` and the Temporal shutdown. Product success does not depend on export success. Metric attributes are operation names from the registered catalog, never tenant IDs, job IDs, user IDs, raw paths or arbitrary error text. Metrics still count unsampled invocations.
+`observe` adds a trace and metrics to one operation. The exporters live as long as the process and work in the background: traces and logs leave every 5 seconds, metrics every 30 seconds as running totals. No operation waits for them, so a slow or missing Collector never delays an answer. A gauge that was not updated is sent again with its old value. When a process stops, `closeTelemetry` sends what is left and gives up after 3 seconds. `runProcess` calls it for the API and the worker. Product success does not depend on export success. Metric attributes are operation names from the registered catalog, never tenant IDs, job IDs, user IDs, raw paths or arbitrary error text. The request ID of a provider belongs in the financial audit records. Metrics still count unsampled invocations.
 
 `currentTrace` and `continueTrace` preserve validated W3C `traceparent` and bounded `tracestate`. Domain events store their producer context in the same transaction as application data. Worker outbox processors and direct Postgres native metering resume that context. Retries create attempt spans under the durable producer. Approval events capture the approving invocation. Temporal signal interceptors propagate that invocation, and the resumed activity records an explicit link to the approval trace while retaining its original job parent. Do not invent a new job trace on each retry. Keep Effects inside the observed runtime: call `run(observe(program, ...))` at Effect boundaries. Wrapping a separate `run()` inside `observedCallback` loses the active Effect context; Oxlint rejects this pattern. `observedCallback` is for vendor Promise boundaries.
 
-Native processes use the pinned Temporal OpenTelemetry plugin and its compatible OpenTelemetry 1.x SDK. Effect 4's built-in OTLP exporter does not depend on that SDK. The W3C carrier bridges them without loading two incompatible SDKs into the worker. Native spans retain only reviewed SDK identity fields and bounded activity outcomes. Status messages, exception bodies and arbitrary workflow payload attributes are removed. Approval links also expose their trace/span IDs as reviewed attributes for Cloud Trace readers that do not display links. The native SDK host logger also allowlists messages and scalar identity fields, dropping exception causes and arbitrary metadata before writing to stdout/stderr. Native SDK queues are bounded and flushed during worker shutdown. Temporal's exporter sink suppresses workflow replay emissions. The worker also exports Temporal's own `temporal_*` metrics (task slots, pollers, queue latency, workflow outcomes) to the same allowed OTLP endpoint every 15 seconds.
+Native processes use the pinned Temporal OpenTelemetry plugin and its compatible OpenTelemetry 1.x SDK. Effect 4's built-in OTLP exporter does not depend on that SDK. The W3C carrier bridges them without loading two incompatible SDKs into the worker. Native spans retain only reviewed SDK identity fields and bounded activity outcomes. A failed one says why, like every other span. Workflow payloads are removed. Approval links also expose their trace/span IDs as reviewed attributes for Cloud Trace readers that do not display links. What the SDK logs goes to our log, with its error and a fixed list of identity fields. Native SDK queues are bounded and flushed during worker shutdown. Temporal's exporter sink suppresses workflow replay emissions. The worker also exports Temporal's own `temporal_*` metrics (task slots, pollers, queue latency, workflow outcomes) to the same allowed OTLP endpoint every 15 seconds.
 
-Log bodies omit structured input/provider payloads and raw exception causes, redact credential-like strings and cap diagnostic text. Built-in log records include the current trace/span IDs. Only annotate logs and spans with reviewed, non-secret values. Store provider request identifiers in the financial audit records rather than metric labels. Better Auth writes no log of its own, because that would quote session tokens and email addresses: a failure inside it is a 503 like any other.
+A failed span has the whole reason, and the span of a Drizzle query has its SQL with placeholders instead of values. Raw statements and batches have no SQL in the trace; the log names the line that ran them. Spans keep no other text: `safe-tracer.ts` lists their attributes.
+
+## Errors
+
+Every failure is visible, with everything that caused it.
+
+- **Keep the cause.** `attempt(() => …)` and `failure(code, message, cause)` keep the original error, such as the one from the database with its code. Name the error that you expect (`catchTag`, `catchIf`, a check of its code), and pass on or log every other one. [Lint](../packages/tooling/lint/README.md) refuses code that hides one.
+- **Log a failure once, where it ends**: the HTTP boundary, a background step, an email or a job. The line has the whole chain of causes, the line of code that made the call, the trace ID, and annotations such as the tenant ID. `observe` itself logs nothing.
+- **An error in the log is an alert in Sentry, a warning is not.** Log a warning while something tries again, and an error once a person has to look. In the web app, an error in the log counts as a crash.
+- **A handler answers what the caller did wrong, and throws what we did wrong.** `observeHttp` turns that error into a 503, a line in the log and an alert. The caller only reads "The service is temporarily unavailable. Please try again."
+- **The text of an error reaches the log, Sentry and the trace**, so never put in it what a person typed. `safe-errors.ts` masks what other code puts in: the values of a query, credentials, email addresses, and input that the database or `JSON.parse` could not read. It does not look at annotations, so those hold only IDs and names of ours.
+
+A failure in the log of staging or prod, shortened. On your own machine it is written for reading instead:
+
+```json
+{
+  "severity": "ERROR",
+  "message": "HTTP request failed",
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "attributes": { "http.route": "/api/organizations/:tenantId/members" },
+  "error": "HttpFailure: HTTP 503 on GET … [cause]: Failed query: select … [cause]: connect ECONNREFUSED"
+}
+```
+
+### What raises an alert
+
+Sentry names an issue after the deepest cause, with the text of the log below it and the annotations as tags. Each process sends the same failure at most once a minute. The log has them all.
+
+| In the log | What happened |
+| --- | --- |
+| `HTTP request failed` | The API answered with a 5xx |
+| `A Stripe event was refused. Is STRIPE_WEBHOOK_SECRET right?` | The signature of a Stripe event did not match |
+| `A background step failed five times in a row` | The `step` tag names it, such as `sendPendingEmails` or `deliverWorkerEvents`. It alerts again only after it has worked in between |
+| `An outbox event failed for five days and will not be tried again` | The `eventType` tag names it, such as `native.requested` for one that Temporal did not take |
+| `An email could not be sent for 23 hours and was dropped` | Resend would no longer notice a second copy, so it was not tried again |
+| `Resend refused an email for good` | For example because the address cannot exist |
+| `A native job failed after its last retry` | The warning of each try says why |
+| `No worker finished a native job before its deadline` | Check that a worker runs for the `target` in the tags |
+| `The api process stopped with an error`, `The worker process …` | Also when a process does not stop within a minute |
+
+Every other error in the log is an alert too, such as one that Better Auth (`Better Auth: …`) or Temporal's SDK logs. A failed try, a lost database connection and telemetry that could not be sent are warnings.
 
 ## Local verification
 
@@ -51,7 +91,7 @@ After deployment, inject `GCP_PROJECT_ID` and `CANARY_API_URL` and authenticate 
 pnpm observability:canary --gcp
 ```
 
-This sends one public request to `/api/modules` (health probes are untraced) with a unique trace context, queries Cloud Trace and Cloud Logging for that exact trace, and verifies the `application.getModules` invocation metric in GMP. It requires both HTTP and application spans, an exact trace/span log match and a metric sample collected after the request. Queries are time-bounded to avoid empty pagination during broad log scans. It prints only the project, trace ID, bounded HTTP statuses, elapsed time and signal results. Use `CANARY_TIMEOUT_MS` (15000 to 600000, default 240000) for ingestion latency. The canary does not provision infrastructure or run paid provider work. It is deliberately separate from ordinary CI and has not been run merely because the local suite passes.
+This sends one public request to `/api/modules` (health probes are untraced) with a unique trace context, queries Cloud Trace and Cloud Logging for that exact trace, and verifies the `application.getModules` invocation metric in GMP. It requires both HTTP and application spans, an exact trace/span log match and a metric sample collected after the request. Queries are time-bounded to avoid empty pagination during broad log scans. It prints the project, trace ID, HTTP statuses, elapsed time, signal results and, when it fails, what was wrong at the last try. Use `CANARY_TIMEOUT_MS` (15000 to 600000, default 240000) for ingestion latency. The canary does not provision infrastructure or run paid provider work. It is deliberately separate from ordinary CI and has not been run merely because the local suite passes.
 
 ## GCP dashboard and alert templates
 
@@ -66,21 +106,8 @@ Create the dashboard using `gcloud monitoring dashboards create --project PROJEC
 Both PostHog and Sentry are built into the stack as optional, env-gated integrations that stay completely dormant locally when their keys are unset. The web app asks the API for its settings when it starts (`/api/web-settings`), because the same build serves staging and prod. Everybody can read that answer:
 
 - **Web PostHog (`apps/web/src/lib/product-analytics.ts`)**: lazily imports `posthog-js` only when `POSTHOG_API_KEY` is set (the project's key, which starts with `phc_`; the host is `https://eu.i.posthog.com` unless `POSTHOG_HOST` names another). Session replay is gated at the SDK level (`disable_session_recording` + `startSessionRecording`/`stopSessionRecording`) so replays only run on funnel pages (`/pricing`, `/sign-up`, `/sign-in`, `/forgot-password`, `/reset-password`, `/invite/*`, `/authorize`, `/device`, `/onboarding`) and for signed-in users, never on another public page such as `/`, `/blog/*`, `/feedback` or `/unsubscribe`. Inputs are masked (`maskAllInputs: true`) and active replay URLs flow into the Feedback Growth Hub dialog.
-- **Server PostHog (`packages/runtime/src/product-analytics.ts`)**: `captureServerEvent` posts to PostHog's HTTP `/capture/` endpoint when `POSTHOG_API_KEY` is configured and swallows transport failures.
+- **Server PostHog (`packages/runtime/src/product-analytics.ts`)**: `captureServerEvent` posts to PostHog's HTTP `/capture/` endpoint when `POSTHOG_API_KEY` is configured. An event that does not arrive is a warning in the log.
 - **Web Sentry (`apps/web/src/lib/sentry.ts`)**: lazily imports `@sentry/browser` when `WEB_SENTRY_DSN` or `SENTRY_SPOTLIGHT=true` is set, with no personal data (`dataCollection`), no query in any address (`beforeBreadcrumb`, `beforeSend`), and user ID syncing on sign-in/sign-out. Effect UI only logs a component that crashes and leaves its place empty, so `apps/web/src/app/crashes.ts` shows a notice and reports the crash as an uncaught error of the page.
-- **Server Sentry (`packages/runtime/src/sentry.ts`)**: when `SENTRY_DSN` is set, `captureServerException` sends failures via Sentry's Envelope API (or local Spotlight when `SENTRY_SPOTLIGHT=true`), redacting secrets with `redactTelemetry` and attaching the active W3C `trace_id`/`span_id`. The API reports 5xx and unhandled failures. Background work reports a failure once, after its last retry, as listed below.
+- **Server Sentry (`packages/runtime/src/sentry.ts`)**: when `SENTRY_DSN` is set, every error in the log goes to Sentry's Envelope API too (and to a local Spotlight when `SENTRY_SPOTLIGHT=true`), with its trace ID. See [What raises an alert](#what-raises-an-alert).
 
 **Secrets in page addresses.** A reset link, an unsubscribe link and an OAuth request carry a secret in the page's address, and both browser SDKs read that address by themselves. So PostHog masks the value of every `search` parameter in `apps/web/src/lib/routes.ts` (and of ad click IDs), Sentry gets addresses without their query, and `index.html` limits the referrer to the origin. A new route is covered as long as its secret is in `search` and not in the path.
-
-### Background failures in Sentry
-
-| Error type | What happened |
-| --- | --- |
-| `WorkerStepFailed` | A step the worker repeats failed five runs in a row. The `step` tag names it, such as `sendPendingEmails` or `deliverWorkerEvents`. It is reported again only after it has worked in between |
-| `EventDeliveryFailed` | An outbox event failed for five days and will not be tried again. The `event` tag names its type, such as `native.requested` for one that Temporal did not take |
-| `EmailExpired` | Email stayed unsent for 23 hours and was dropped |
-| `NativeJobFailed` | A Temporal job failed its last attempt |
-| `NativeJobUnfinished` | No worker finished a ready Temporal job before its deadline |
-| `ProcessFailed` | The API or the worker stopped with an error. The `process` tag says which |
-
-These reports carry fixed text, a step or target name and an error code. Never add an error message, address or tenant ID: `redactTelemetry` removes credentials, not personal data.

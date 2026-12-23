@@ -14,7 +14,7 @@ Node.js, Postgres and Temporal SaaS starter on Effect 4.2.1. It has no Cloudflar
 | Temporal workers | [TEMPORAL](docs/TEMPORAL.md) |
 | Feedback, lifecycle emails | [FEEDBACK](docs/FEEDBACK.md), [LIFECYCLE-EMAILS](docs/LIFECYCLE-EMAILS.md) |
 | Web design | [SAAS-UI](docs/SAAS-UI.md) |
-| Traces, Sentry, PostHog | [OBSERVABILITY](docs/OBSERVABILITY.md) |
+| Errors, logs, traces, Sentry, PostHog | [OBSERVABILITY](docs/OBSERVABILITY.md) |
 | Setup, CLI, worktrees, releases | [SETUP](docs/SETUP.md), [CLI](docs/CLI.md), [WORKTREES](docs/WORKTREES.md), [DEPLOYMENT](docs/DEPLOYMENT.md) |
 | Lint rules | [lint README](packages/tooling/lint/README.md) |
 
@@ -197,6 +197,12 @@ Lint enforces most of these. When a check fails, fix the code.
 - Expected failures are typed errors: `yield* error`, never `throw`. Run Effects only where an app or vendor callback starts, never inside another Effect.
 - `packages/application` assembles Layers. The API and the worker start with `runProcess`, which reads the settings, opens the databases and stops cleanly. Keep the signed-in user and tenant scoped to one call (`inTenant`, `withTenantLayer`, `inControl`).
 
+**Errors**
+
+- Name the error that you expect (`catchTag`, `catchIf`, a check of its code), and pass on or log every other one. A new error keeps the old one as its cause.
+- Log a failure once, where it ends. An error in the log is an alert in Sentry, a warning is not.
+- An API handler answers what the caller did wrong, and throws what we did wrong. Never put what a person typed in the text of an error. See [OBSERVABILITY](docs/OBSERVABILITY.md#errors).
+
 **Data**
 
 - Drizzle tables are the source of truth. Make an API record in `api.ts` with `publicRecord(createSelectSchema(table), { public, private })`. It does not compile until every column is in one of the two lists.
@@ -227,7 +233,7 @@ Lint enforces most of these. When a check fails, fix the code.
 
 - The lint rules, TypeScript configs and `.github/` belong to the owner in `.github/CODEOWNERS`. Do not loosen them to pass a check, and never merge a change to them by bypassing review without the owner's explicit approval.
 - Never switch a check off: no `@ts-ignore`, `@ts-nocheck`, lint-disable or `Stryker disable` comments, and no nested lint configuration. A test may use `@ts-expect-error` with a reason.
-- The rules about types and data have no exceptions. When code cannot pass one, change the code.
+- The rules about types, data and errors have no exceptions. When code cannot pass one, change the code.
 
 ## Tests and checks
 
