@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile, access } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { causeCode } from "@tx-agent-kit/local-runtime/errors";
 import {
   domainApiHandlers,
   domainApiTest,
@@ -67,12 +66,7 @@ if (new Set(fields.map((f) => f.key)).size !== fields.length)
   throw new Error("Duplicate fields");
 
 const directory = `packages/domains/${name}`;
-try {
-  await access(directory);
-  throw new Error("Domain already exists");
-} catch (e) {
-  if (causeCode(e) !== "ENOENT") throw e;
-}
+if (existsSync(directory)) throw new Error("Domain already exists");
 
 const operationsFile = "packages/application/src/operations.ts";
 const old = await readFile(operationsFile, "utf8");

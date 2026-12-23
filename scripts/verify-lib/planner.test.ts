@@ -273,7 +273,6 @@ describe("selectChecks", () => {
       "tsconfig.json",
       ".oxlintrc.json",
       "vitest.config.ts",
-      "vitest.integration.config.ts",
       "Dockerfile",
       "docker-compose.yml",
       "docker-compose.prod.yml",

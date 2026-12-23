@@ -79,7 +79,7 @@ Production composition uses `emailDeliveryLayer()` with configured Resend transp
 | Scope | Location | Infrastructure |
 | --- | --- | --- |
 | Pure rule or provider serialization | Beside the owning rule/service, `*.test.ts` | Explicit recording/failing Layer or `@tx-agent-kit/http-vcr` |
-| Domain persistence, migrations and concurrency | Beside the domain service, `service.integration.test.ts` | Pure Node.js and isolated Postgres schemas (`test_*`) |
+| Domain persistence, migrations and concurrency | Beside the domain service, `service.integration.test.ts` | Pure Node.js and new, migrated Postgres databases |
 | Frontend UI flows and component stories | Beside the page/component, `*.play.test.ts` / `*.story.test.ts` | `@effect/vitest`, `HtmlPlay` / `HtmlScene` / `Story`, `makeWebTestEnv` in happy-dom (no server or database) |
 | Cross-domain use case | Beside the application workflow, `*.integration.test.ts` | Real local services plus substituted external providers |
 | Production container build | `Dockerfile` and `scripts/deploy/compute-image-inputs.mjs` | Multi-stage Node 24 build and content-addressed image hash |
@@ -88,7 +88,7 @@ Production composition uses `emailDeliveryLayer()` with configured Resend transp
 
 A test can span several boundaries and still belong beside the entry point that owns the observable behavior. It need not exercise every scenario through HTTP: test orchestration directly where HTTP adds no relevant behavior. Shared harness utilities contain setup and cleanup, while product assertions stay with their owner. There is no root `tests/` directory.
 
-`pnpm test:integration` runs pure Node integration tests against isolated `test_*` Postgres schemas (`@tx-agent-kit/testing/postgres`) when `TEST_POSTGRES_ADMIN_URL`, `TEST_POSTGRES_URL`, or `DATABASE_URL` is set, or starts and removes an invocation-owned `postgres:17-alpine` Docker container (`scripts/test-postgres.ts`). Neither path uses developer data or live credentials. See [database setup](DATABASE.md). Tests never reuse persistent worktree state or need a running dev server, and dispose owned resources cleanly in `vitest.onClose(...)`. Live provider success still requires separate staging validation.
+Tests that need a database get three new ones for each run, never a developer's data (see [database setup](DATABASE.md)). They need no running dev server, no worktree state and no live credentials. Live provider success still requires separate staging validation.
 
 ## Frontend testing without background infrastructure
 

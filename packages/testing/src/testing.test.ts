@@ -26,14 +26,6 @@ import {
   resetFactorySequence,
   type DrizzleInsertDb,
 } from "./index";
-import {
-  dropIsolatedTestSchema,
-  isSafeTestSchemaName,
-  makeIsolatedSchemaName,
-  PostgresTestError,
-  quotePgIdentifier,
-  withTestSchemaUrl,
-} from "./postgres";
 
 const taskPriorityEnum = pgEnum("task_priority", ["low", "medium", "high"]);
 
@@ -297,53 +289,5 @@ describe("@tx-agent-kit/testing", () => {
         expect(err.table).toBe("app_settings");
       }),
     );
-  });
-
-  describe("postgres isolated test schema utilities", () => {
-    it("quotes identifiers safely and generates valid test_* schema names within 63 chars", () => {
-      expect(quotePgIdentifier("test_orders")).toBe('"test_orders"');
-      expect(quotePgIdentifier('bad"name')).toBe('"bad""name"');
-
-      const generated = makeIsolatedSchemaName("Feature-Board Integration!!!");
-      expect(generated).toMatch(/^test_feature_board_integration_[0-9a-f]{12}$/);
-      expect(generated.length).toBeLessThanOrEqual(63);
-      expect(isSafeTestSchemaName(generated)).toBe(true);
-
-      const veryLong = makeIsolatedSchemaName("a".repeat(120));
-      expect(veryLong.length).toBeLessThanOrEqual(63);
-      expect(isSafeTestSchemaName(veryLong)).toBe(true);
-
-      expect(isSafeTestSchemaName("public")).toBe(false);
-      expect(isSafeTestSchemaName("pg_catalog")).toBe(false);
-      expect(isSafeTestSchemaName("test_a;drop")).toBe(false);
-    });
-
-    it("builds scoped connection URLs preserving other query params and startup options", () => {
-      const scoped = withTestSchemaUrl(
-        "postgresql://postgres:postgres@localhost:5432/app?sslmode=disable&options=-c%20statement_timeout%3D5000%20-c%20search_path%3Dold_schema",
-        "test_orders_001122334455",
-      );
-      const parsed = new URL(scoped);
-      expect(parsed.searchParams.get("sslmode")).toBe("disable");
-      expect(parsed.searchParams.get("options")).toBe(
-        '-c statement_timeout=5000 -c search_path="test_orders_001122334455"',
-      );
-    });
-
-    it("refuses to drop non-test schemas like public or pg_catalog", async () => {
-      await expect(
-        dropIsolatedTestSchema(
-          "postgresql://postgres:postgres@localhost:5432/app",
-          "public",
-        ),
-      ).rejects.toBeInstanceOf(PostgresTestError);
-
-      await expect(
-        dropIsolatedTestSchema(
-          "postgresql://postgres:postgres@localhost:5432/app",
-          "pg_catalog",
-        ),
-      ).rejects.toBeInstanceOf(PostgresTestError);
-    });
   });
 });

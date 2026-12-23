@@ -26,7 +26,6 @@ const SERVER_DRIVERS_AND_RUNTIMES = new Set([
   "@tx-agent-kit/runtime",
   "@tx-agent-kit/local-runtime",
   "@tx-agent-kit/testing",
-  "@tx-agent-kit/testing/postgres",
   "@tx-agent-kit/query/drizzle",
   "@tx-agent-kit/application",
 ]);

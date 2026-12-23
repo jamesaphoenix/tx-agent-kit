@@ -50,7 +50,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     },
     {
       filename: resolve(root, "scripts/worktree/context.ts"),
-      code: "import { availablePortPromise } from '@tx-agent-kit/local-runtime/state'; import { causeCode } from '@tx-agent-kit/local-runtime/errors';",
+      code: "import { causeCode, worktreeUrls } from '@tx-agent-kit/local-runtime';",
     },
     {
       filename: resolve(root, "packages/domains/notes/src/api.ts"),
@@ -80,7 +80,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     // Infrastructure packages are not domains.
     {
       filename: app,
-      code: "import { run } from '@tx-agent-kit/runtime'; import { publicPages } from '@tx-agent-kit/config'; import { Filter } from '@tx-agent-kit/query'; import { causeCode } from '@tx-agent-kit/local-runtime/errors';",
+      code: "import { run } from '@tx-agent-kit/runtime'; import { publicPages } from '@tx-agent-kit/config'; import { Filter } from '@tx-agent-kit/query'; import { causeCode } from '@tx-agent-kit/local-runtime';",
     },
     // App tests may build rows with a domain's /testing factories.
     {

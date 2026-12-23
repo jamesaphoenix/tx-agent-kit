@@ -1,33 +1,39 @@
-// Test-only: an environment on the databases that vitest.integration.config.ts prepared.
+// Test-only: an environment on the databases that scripts/test-postgres.ts made for this run.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
+import { inject } from "vitest";
 import { openNodeAppEnv } from "./env";
-import { DatabaseBinding } from "./providers/postgres/driver";
+import { DatabaseBinding, type DatabaseUrls } from "./providers/postgres/driver";
+
+declare module "vitest" {
+  interface ProvidedContext {
+    /** Missing in the projects whose tests need no database. */
+    readonly databases?: DatabaseUrls;
+  }
+}
 
 /** Nothing listens here, so a unit test that queries a database fails at once. */
 const OFFLINE_URL = "postgres://offline@127.0.0.1:1/offline";
 
-const opened = openNodeAppEnv({
-  urls: {
-    CONTROL_DB: process.env.TEST_CONTROL_DB_URL ?? OFFLINE_URL,
-    SHARD_0: process.env.TEST_SHARD_0_URL ?? OFFLINE_URL,
-    SHARD_1: process.env.TEST_SHARD_1_URL ?? OFFLINE_URL,
-  },
-});
+const urls = inject("databases") ?? {
+  CONTROL_DB: OFFLINE_URL,
+  SHARD_0: OFFLINE_URL,
+  SHARD_1: OFFLINE_URL,
+};
+
+const opened = openNodeAppEnv({ urls });
 
 /** Never holds a setting of the shell the tests run in, so no test can use somebody's real keys. */
 export const env = opened.env;
 
 export const closeTestDatabases = opened.dispose;
 
-const url = ({ pool }: DatabaseBinding) => pool.options.connectionString ?? "";
-
 /** The settings with which a process uses the databases of the running tests. */
 export const databaseVariables = {
-  POSTGRES_CONTROL_DB_URL: url(env.CONTROL_DB),
-  POSTGRES_SHARD_0_URL: url(env.SHARD_0),
-  POSTGRES_SHARD_1_URL: url(env.SHARD_1),
+  POSTGRES_CONTROL_DB_URL: urls.CONTROL_DB,
+  POSTGRES_SHARD_0_URL: urls.SHARD_0,
+  POSTGRES_SHARD_1_URL: urls.SHARD_1,
 };
 
 /** Runs a file the way the Docker image does, as a process that sees no variables but these. */

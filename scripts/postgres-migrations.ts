@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Pool } from "pg";
+import { Client } from "pg";
 
 export const planes = ["control", "tenant"] as const;
 export type Plane = (typeof planes)[number];
@@ -24,60 +24,55 @@ export const migrationNames = async (
     .sort();
 };
 
+/** Applies every migration this database does not have yet, or none when one of them fails. */
 export async function migratePostgres(
   connectionString: string,
   plane: Plane,
   root = process.cwd(),
 ) {
-  const pool = new Pool({ connectionString, max: 1 });
-  pool.on("error", () => {});
+  const names = await migrationNames(plane, root);
+  if (!names.length)
+    throw new Error("Run pnpm db:generate before migrating Postgres");
+  const client = new Client({ connectionString });
+  await client.connect();
   try {
-    const connection = await pool.connect();
-    try {
-      await connection.query("BEGIN");
-      await connection.query("SELECT pg_advisory_xact_lock(849021)");
-      await connection.query(
-        "CREATE TABLE IF NOT EXISTS tx_schema_migrations (name text PRIMARY KEY, plane text NOT NULL, hash text NOT NULL)",
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(849021)");
+    await client.query(
+      "CREATE TABLE IF NOT EXISTS tx_schema_migrations (name text PRIMARY KEY, plane text NOT NULL, hash text NOT NULL)",
+    );
+    const { rows: applied } = await client.query<{
+      name: string;
+      plane: string;
+      hash: string;
+    }>("SELECT name, plane, hash FROM tx_schema_migrations");
+    if (applied.some((row) => row.plane !== plane))
+      throw new Error(
+        "Control and tenant migrations must use separate Postgres databases",
       );
-      const planes = await connection.query<{ plane: string }>(
-        "SELECT DISTINCT plane FROM tx_schema_migrations",
+    if (applied.length && !applied.some((row) => names.includes(row.name)))
+      throw new Error(
+        "This database was built from a different migration history. For local data, run pnpm cli dev reset --yes",
       );
-      if (planes.rows.some((row) => row.plane !== plane))
-        throw new Error(
-          "Control and tenant migrations must use separate Postgres databases",
-        );
-      const names = await migrationNames(plane, root);
-      if (!names.length)
-        throw new Error("Run pnpm db:generate before migrating Postgres");
-      for (const name of names) {
-        const sql = await readFile(
-          join(root, migrationsFolder(plane), name, "migration.sql"),
-          "utf8",
-        );
-        const hash = createHash("sha256").update(sql).digest("hex");
-        const existing = await connection.query<{ hash: string }>(
-          "SELECT hash FROM tx_schema_migrations WHERE name = $1",
-          [name],
-        );
-        if (existing.rows[0]) {
-          if (existing.rows[0].hash !== hash)
-            throw new Error(`Applied migration changed: ${name}`);
-          continue;
-        }
-        await connection.query(sql);
-        await connection.query(
-          "INSERT INTO tx_schema_migrations (name, plane, hash) VALUES ($1, $2, $3)",
-          [name, plane, hash],
-        );
-      }
-      await connection.query("COMMIT");
-    } catch (error) {
-      await connection.query("ROLLBACK").catch(() => {});
-      throw error;
-    } finally {
-      connection.release();
+    for (const name of names) {
+      const sql = await readFile(
+        join(root, migrationsFolder(plane), name, "migration.sql"),
+        "utf8",
+      );
+      const hash = createHash("sha256").update(sql).digest("hex");
+      const known = applied.find((row) => row.name === name);
+      if (known && known.hash !== hash)
+        throw new Error(`Applied migration changed: ${name}`);
+      if (known) continue;
+      await client.query(sql);
+      await client.query(
+        "INSERT INTO tx_schema_migrations (name, plane, hash) VALUES ($1, $2, $3)",
+        [name, plane, hash],
+      );
     }
+    await client.query("COMMIT");
   } finally {
-    await pool.end().catch(() => {});
+    // Postgres rolls back whatever was not committed when the connection ends.
+    await client.end();
   }
 }

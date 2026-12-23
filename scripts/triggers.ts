@@ -1,5 +1,5 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { causeCode } from "@tx-agent-kit/local-runtime/errors";
 
 /** Marks the last part of a migration: the trigger SQL of every domain. */
 const heading = "-- Triggers of every domain\n";
@@ -9,18 +9,11 @@ const heading = "-- Triggers of every domain\n";
  * triggers, so each migration ends with all of it.
  */
 export const readTriggers = async (domains: ReadonlyArray<string>) => {
-  const files = await Promise.all(
-    domains.map((domain) =>
-      readFile(
-        `packages/domains/${domain}/src/triggers.postgres.sql`,
-        "utf8",
-      ).catch((error) => {
-        if (causeCode(error) === "ENOENT") return "";
-        throw error;
-      }),
-    ),
-  );
-  return files.filter(Boolean).join("\n");
+  const files = domains
+    .map((domain) => `packages/domains/${domain}/src/triggers.postgres.sql`)
+    .filter((file) => existsSync(file));
+  const triggers = await Promise.all(files.map((file) => readFile(file, "utf8")));
+  return triggers.join("\n");
 };
 
 /** The trigger SQL that a migration ends with. */

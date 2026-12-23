@@ -751,9 +751,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
-      pg:
-        specifier: 'catalog:'
-        version: 8.23.1
 
   packages/tooling/http-vcr:
     dependencies:

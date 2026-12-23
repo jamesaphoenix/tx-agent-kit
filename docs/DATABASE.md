@@ -63,7 +63,9 @@ The three addresses have to name different databases, or different schemas throu
 pnpm test:integration
 ```
 
-`vitest.integration.config.ts` runs pure Node.js integration tests directly against real Postgres:
+Before the first test that needs a database, `scripts/test-postgres.ts` creates a control database and two shards and applies the migrations. After the last one it removes them. The databases are on:
 
-- When `TEST_POSTGRES_ADMIN_URL`, `TEST_POSTGRES_URL`, or `DATABASE_URL` is set (for example, the Postgres 17 service container in GitHub Actions), it uses `@tx-agent-kit/testing/postgres` (`createIsolatedTestSchema`) to create three disposable `test_*` schemas (`control`, `shard0`, `shard1`), applies real migrations, exposes `TEST_CONTROL_DB_URL`, `TEST_SHARD_0_URL`, and `TEST_SHARD_1_URL`, and drops all three schemas in `vitest.onClose(...)`.
-- When no external Postgres URL is configured, it starts an invocation-owned `postgres:17-alpine` Docker container (`scripts/test-postgres.ts`), creates `control_db`, `shard_0`, and `shard_1`, applies migrations, and tears down the container cleanly on exit.
+- a `postgres:17-alpine` container of this run, by default (needs Docker);
+- the server in `TEST_POSTGRES_ADMIN_URL`, when you set it. CI does. The user has to be allowed to create databases.
+
+Tests never touch the databases of `pnpm dev`, and never read `DATABASE_URL` or another setting of your shell. The same databases serve `pnpm test:worker` and `pnpm vitest run <file>`.
