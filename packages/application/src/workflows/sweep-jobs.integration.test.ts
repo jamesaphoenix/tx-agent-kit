@@ -7,6 +7,7 @@ import {
 } from "@domains/email/testing";
 import { connect, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
+import { workerContext } from "@tx-agent-kit/testing";
 import { expect, it } from "vitest";
 import { sweepUntilDone } from "./sweep-jobs";
 
@@ -19,11 +20,11 @@ it("works through every batch, even one that sends nothing", async () => {
   const email = (recipient: string, createdAt: number) =>
     db
       .insert(emailSends)
-      .values(createEmailSendsFactory({ tenantId, recipient, createdAt, status: "pending" }));
+      .values(createEmailSendsFactory(workerContext, { tenantId, recipient, createdAt, status: "pending" }));
 
   await db.batch([
     db.insert(emailPreferences).values(
-      createEmailPreferencesFactory({
+      createEmailPreferencesFactory(workerContext, {
         tenantId,
         recipient: "opted-out@example.test",
         unsubscribedAt: now,
@@ -33,7 +34,7 @@ it("works through every batch, even one that sends nothing", async () => {
     ...Array.from({ length: MORE_THAN_A_BATCH }, () => email("opted-out@example.test", now - 1000)),
     ...Array.from({ length: 5 }, () => email("reader@example.test", now)),
     ...Array.from({ length: MORE_THAN_A_BATCH }, () =>
-      db.insert(automations).values(createAutomationsFactory({ tenantId, nextRunAt: 0 })),
+      db.insert(automations).values(createAutomationsFactory(workerContext, { tenantId, nextRunAt: 0 })),
     ),
   ]);
   await env.SHARD_0.batch(

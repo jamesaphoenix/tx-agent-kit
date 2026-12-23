@@ -1,5 +1,6 @@
 import { attempt, connect, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
+import { workerContext } from "@tx-agent-kit/testing";
 import { sql } from "drizzle-orm";
 import { Effect, Queue } from "effect";
 import { expect, it } from "vitest";
@@ -9,7 +10,7 @@ import { createDomainEventsFactory } from "./testing";
 
 const db = connect(env.SHARD_0);
 const newEvent = () =>
-  createDomainEventsFactory({ id: crypto.randomUUID(), tenantId: "tenant" });
+  createDomainEventsFactory(workerContext, { id: crypto.randomUUID(), tenantId: "tenant" });
 
 /** Listens during the test. `woken` waits for the next call, `quiet` checks that none comes. */
 const listening = <E>(

@@ -1,7 +1,8 @@
 import {expect,it,vi} from "vitest";
 import {paidActions,BudgetPaused,type Meter} from "./metered";
 import {createMeteredActionsFactory} from "@domains/credits/testing";
-const row=()=>({...createMeteredActionsFactory({tenantId:"tenant",jobId:"job",actionId:"action"}),state:"reserved" as const,actualCredits:null,providerReference:null,providerCostUsd:null,result:null,completedAt:null,reconciledBy:null});
+import {workerContext} from "@tx-agent-kit/testing";
+const row=()=>({...createMeteredActionsFactory(workerContext, {tenantId:"tenant",jobId:"job",actionId:"action"}),state:"reserved" as const,actualCredits:null,providerReference:null,providerCostUsd:null,result:null,completedAt:null,reconciledBy:null});
 it("returns cached paid output without repeating the provider call",async()=>{
  const execute=vi.fn(async()=>({providerReference:"provider",providerCostUsd:"0.01",result:{ok:true}}));
  const meter:Meter=async()=>({type:"action",value:{...row(),state:"recorded",result:{cached:true}}});

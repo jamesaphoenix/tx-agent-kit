@@ -2,7 +2,7 @@ import { emailPreferencesFactory } from "@domains/email/testing";
 import { domainEvents } from "@domains/outbox/schema";
 import { connect, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
+import { sentryReports, TEST_SENTRY_DSN, workerContext } from "@tx-agent-kit/testing";
 import { and, eq } from "drizzle-orm";
 import { Schema } from "effect";
 import { assert, expect, it, vi } from "vitest";
@@ -294,7 +294,7 @@ it("adds opt-out links to the outgoing message only, and honours them", async ()
 
 it("still tells someone who unsubscribed about billing, with a link to it and none to opt out", async () => {
   const { actor, tenantId, email } = await fixture();
-  await emailPreferencesFactory.insert(connect(db), {
+  await emailPreferencesFactory.insert(workerContext, connect(db), {
     tenantId,
     recipient: email,
     unsubscribedAt: Date.now(),

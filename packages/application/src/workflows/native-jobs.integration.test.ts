@@ -4,7 +4,7 @@ import { Credits } from "@domains/credits";
 import { Outbox } from "@domains/outbox";
 import { NativeJobs } from "@domains/native-jobs";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
+import { sentryReports, TEST_SENTRY_DSN, workerContext } from "@tx-agent-kit/testing";
 import {
   connect,
   nativeEventId,
@@ -384,7 +384,7 @@ it("lets members inspect budgets while requiring an administrator for decisions"
   await connect(testEnv.CONTROL_DB)
     .insert(member)
     .values(
-      createMemberFactory({
+      createMemberFactory(workerContext, {
         organizationId: tenantId,
         userId: login.user.id,
         role: "member",

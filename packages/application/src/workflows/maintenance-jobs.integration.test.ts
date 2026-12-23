@@ -4,6 +4,7 @@ import {
 } from "@domains/outbox/testing";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { connect, run } from "@tx-agent-kit/runtime";
+import { workerContext } from "@tx-agent-kit/testing";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { pruneTransientRecords, recordOutboxProgress } from "./maintenance-jobs";
 
@@ -81,12 +82,12 @@ it("deletes an event a month after its delivery, and keeps one that still waits 
     status: "pending" | "accepted" | "dead",
     deliveredAt: number | null,
   ) => {
-    const event = await domainEventsFactory.insert(db, {
+    const event = await domainEventsFactory.insert(workerContext, db, {
       tenantId,
       createdAt: monthAgo,
       publishedAt: deliveredAt,
     });
-    await eventDeliveriesFactory.insert(db, {
+    await eventDeliveriesFactory.insert(workerContext, db, {
       tenantId,
       eventId: event.id,
       status,

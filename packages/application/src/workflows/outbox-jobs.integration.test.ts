@@ -11,7 +11,7 @@ import {
   type DomainError,
 } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
+import { sentryReports, TEST_SENTRY_DSN, workerContext } from "@tx-agent-kit/testing";
 import { eq } from "drizzle-orm";
 import { Effect, type Layer } from "effect";
 import { expect, it, vi } from "vitest";
@@ -95,7 +95,7 @@ const addEvent = async (
   await connect(database)
     .insert(domainEvents)
     .values(
-      createDomainEventsFactory({
+      createDomainEventsFactory(workerContext, {
         id,
         tenantId: event.tenantId,
         type: event.type,

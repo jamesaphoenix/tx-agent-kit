@@ -2,6 +2,8 @@
 
 Drizzle (`drizzle-orm@1.0.0-rc.4`) remains authoritative. Domain-owned `testing.ts` exports typed row builders created with `makeTableFactory` from `@tx-agent-kit/testing` through each domain's `/testing` entry point. Every registered table, including server-only tables in `schema.internal.ts`, requires a factory entry in `testFactories`. Relationship and tenant/workspace inputs are explicit (`required: [...]`); builders never silently create related rows. Pass overrides for deterministic scenarios.
 
+Every builder takes a factory context first, which numbers its ids and unique values: `userFactory.insert(workerContext, db, { email })`. `workerContext` has its own namespace in each Vitest worker, so workers can share a database. `makeFactoryContext({ namespace, start })` makes another one, for fixed values. A column without an override gets its declared default, then null if it may be null, then an example for its type and name. The database assigns serial and identity columns. A type without a rule throws: give that column a value in the factory's `defaults`.
+
 Run `pnpm factories:sync` after adding or changing tables to keep domain `testing.ts` builders in sync. The project checker (`pnpm lint:project`) enforces 100% table/factory parity and public `/testing` exports. Oxlint (`agent-kit/import-boundaries`) rejects testing imports from production code.
 
 ## Records

@@ -4,7 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { createTenantScenario } from "@tx-agent-kit/application/testing";
 import { closeTelemetry, connect, type AppEnv } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
+import { sentryReports, TEST_SENTRY_DSN, workerContext } from "@tx-agent-kit/testing";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { createServer } from "node:http";
@@ -86,7 +86,7 @@ it.effect("sends the email about a new event as soon as it is committed", () =>
     const before = recipients().length;
 
     yield* query(() =>
-      domainEventsFactory.insert(db, {
+      domainEventsFactory.insert(workerContext, db, {
         tenantId: organization.id,
         type: "feature.created",
       }),
@@ -108,7 +108,7 @@ it.effect("sends waiting emails although another step fails, and tells Sentry wh
         : accept(),
     );
     yield* query(() =>
-      emailSendsFactory.insert(db, {
+      emailSendsFactory.insert(workerContext, db, {
         tenantId: "tenant",
         recipient: "person@example.test",
         createdAt: Date.now(),
@@ -145,7 +145,7 @@ it.effect("finishes the email it is sending before it stops", () =>
     });
     const { recipients } = answerFetch(() => answered);
     yield* query(() =>
-      emailSendsFactory.insert(db, {
+      emailSendsFactory.insert(workerContext, db, {
         tenantId: "tenant",
         createdAt: Date.now(),
       }),
@@ -168,7 +168,7 @@ it.effect("keeps telling how far the outbox is behind while the delivery hangs",
   Effect.gen(function* () {
     const createdAt = Date.now() - DAY;
     yield* query(() =>
-      domainEventsFactory.insert(db, {
+      domainEventsFactory.insert(workerContext, db, {
         tenantId: "tenant",
         type: "feature.created",
         createdAt,

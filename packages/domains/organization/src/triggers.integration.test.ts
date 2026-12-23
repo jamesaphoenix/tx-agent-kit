@@ -2,6 +2,7 @@ import { user } from "@domains/auth/schema";
 import { createUserFactory } from "@domains/auth/testing";
 import { connect } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
+import { workerContext } from "@tx-agent-kit/testing";
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { member, organization } from "./schema";
@@ -11,15 +12,15 @@ const database = connect(env.CONTROL_DB);
 
 /** Creates an organization with one member per role. A member's id is its position in the list. */
 const organizationWith = async (...roles: ReadonlyArray<string>) => {
-  const { id } = createOrganizationFactory();
-  await database.insert(organization).values(createOrganizationFactory({ id }));
+  const { id } = createOrganizationFactory(workerContext);
+  await database.insert(organization).values(createOrganizationFactory(workerContext, { id }));
   for (const [index, role] of roles.entries()) {
-    const person = createUserFactory({
+    const person = createUserFactory(workerContext, {
       email: `${crypto.randomUUID()}@example.test`,
     });
     await database.insert(user).values(person);
     await database.insert(member).values(
-      createMemberFactory({
+      createMemberFactory(workerContext, {
         id: `${id}:${String(index)}`,
         organizationId: id,
         userId: person.id,

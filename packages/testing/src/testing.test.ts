@@ -1,17 +1,20 @@
-import { beforeEach, describe, expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import {
   bigint,
   boolean,
+  inet,
   integer,
   jsonb,
   pgEnum,
   pgTable,
+  serial,
   text,
   timestamp,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
   integer as sqliteInteger,
@@ -20,11 +23,10 @@ import {
 } from "drizzle-orm/sqlite-core";
 import {
   FactoryError,
+  makeFactoryContext,
   makeTableFactory,
-  nextTestId,
-  nextTestUuid,
-  resetFactorySequence,
   type DrizzleInsertDb,
+  type FactoryContext,
 } from "./index";
 
 const taskPriorityEnum = pgEnum("task_priority", ["low", "medium", "high"]);
@@ -72,19 +74,27 @@ const sqliteNotesTable = sqliteTable("notes", {
   createdAt: sqliteInteger("created_at", { mode: "timestamp_ms" }).notNull(),
 });
 
-describe("@tx-agent-kit/testing", () => {
-  beforeEach(() => {
-    resetFactorySequence();
-  });
+const newContext = (start?: number) =>
+  makeFactoryContext({ namespace: "t", ...(start === undefined ? {} : { start }) });
 
-  describe("sequence helpers", () => {
-    it("generates deterministic IDs and UUIDs after resetFactorySequence()", () => {
-      expect(nextTestId("org")).toBe("org_000001");
-      expect(nextTestId("org")).toBe("org_000002");
-      resetFactorySequence();
-      expect(nextTestId("org")).toBe("org_000001");
-      expect(nextTestUuid(1)).toBe("00000000-0000-4000-8000-000000000001");
-      expect(nextTestUuid(255)).toBe("00000000-0000-4000-8000-0000000000ff");
+describe("@tx-agent-kit/testing", () => {
+  describe("makeFactoryContext", () => {
+    const taskFactory = makeTableFactory(tasksTable);
+    const ids = (context: ReturnType<typeof newContext>) =>
+      taskFactory
+        .buildMany(context, 3, { tenantId: "tenant", organizationId: "org" })
+        .flatMap(({ id, title, contactEmail, slug, code }) => [id, title, contactEmail, slug, code]);
+
+    it("gives the same values for the same namespace and start", () => {
+      expect(ids(newContext())).toEqual(ids(newContext()));
+      expect(taskFactory.buildInsert(newContext(7)).title).toBe("title-t-7");
+    });
+
+    it("never gives two rows the same unique value, not even in two namespaces", () => {
+      const values = ["w1", "w2", "w11"].flatMap((namespace) =>
+        ids(makeFactoryContext({ namespace })),
+      );
+      expect(new Set(values).size).toBe(values.length);
     });
   });
 
@@ -94,13 +104,14 @@ describe("@tx-agent-kit/testing", () => {
         typeof tasksTable,
         "tenantId" | "organizationId"
       >(tasksTable, {
-        defaults: (seq) => ({
+        defaults: ({ seq }) => ({
           title: `Task #${seq}`,
           metadata: { source: "factory" },
         }),
       });
+      const context = newContext();
 
-      const insertRow = taskFactory.buildInsert({
+      const insertRow = taskFactory.buildInsert(context, {
         tenantId: "tenant_1",
         organizationId: "org_1",
       });
@@ -115,11 +126,11 @@ describe("@tx-agent-kit/testing", () => {
       expect(insertRow.completedAt).toBeNull();
 
       // Column-aware synthesis & defaults
-      expect(insertRow.id).toBe("00000000-0000-4000-8000-000000000001");
+      expect(insertRow.id).toMatch(/^[0-9a-f]{8}-0000-4000-8000-000000000001$/);
       expect(insertRow.title).toBe("Task #1");
-      expect(insertRow.contactEmail).toBe("test-1@example.test");
-      expect(insertRow.slug).toBe("tasks-1");
-      expect(insertRow.code.length).toBeLessThanOrEqual(8);
+      expect(insertRow.contactEmail).toBe("test-t-1@example.test");
+      expect(insertRow.slug).toBe("tasks-t-1");
+      expect(insertRow.code).toBe("code-t-1");
       expect(insertRow.status).toBe("open");
       expect(insertRow.priority).toBe("low");
       expect(insertRow.estimate).toBe(1);
@@ -137,7 +148,7 @@ describe("@tx-agent-kit/testing", () => {
       expect(decoded.assigneeId).toBeNull();
 
       // Nullable *Id can still be explicitly overridden
-      const assigned = taskFactory.buildRow({
+      const assigned = taskFactory.buildRow(context, {
         tenantId: "tenant_1",
         organizationId: "org_1",
         assigneeId: "user_99",
@@ -153,20 +164,83 @@ describe("@tx-agent-kit/testing", () => {
       const taskFactory = makeTableFactory(tasksTable);
       // code is varchar(8): the override type allows any string, the column does not.
       const overrides = { code: "longer than eight" };
-      expect(() => taskFactory.buildInsert(overrides)).toThrow();
-      expect(() => taskFactory.buildRow(overrides)).toThrow();
-      expect(() => taskFactory.buildMany(1, overrides)).toThrow();
+      expect(() => taskFactory.buildInsert(newContext(), overrides)).toThrow();
+      expect(() => taskFactory.buildRow(newContext(), overrides)).toThrow();
+      expect(() => taskFactory.buildMany(newContext(), 1, overrides)).toThrow();
+    });
+
+    it("leaves serial, identity and generated columns to the database, and numbers them in a finished row", () => {
+      // oxlint-disable-next-line agent-kit/domain-schema -- test-only table fixture
+      const countersFactory = makeTableFactory(pgTable("counters", {
+        serial: serial("serial"),
+        always: integer("always").generatedAlwaysAsIdentity(),
+        byDefault: integer("by_default").generatedByDefaultAsIdentity(),
+        double: integer("double").generatedAlwaysAs(sql`serial * 2`).notNull(),
+        name: text("name").notNull(),
+      }));
+      expect(countersFactory.buildInsert(newContext())).toEqual({ name: "name-t-1" });
+      expect(countersFactory.buildInsert(newContext(), { serial: 7 })).toEqual({
+        serial: 7,
+        name: "name-t-1",
+      });
+      expect(countersFactory.buildRow(newContext())).toEqual({
+        serial: 1,
+        always: 1,
+        byDefault: 1,
+        double: 1,
+        name: "name-t-1",
+      });
+    });
+
+    it("takes a declared default before null", () => {
+      // oxlint-disable-next-line agent-kit/domain-schema -- test-only table fixture
+      const flagsFactory = makeTableFactory(pgTable("flags", {
+        enabled: boolean("enabled").default(true),
+        label: text("label").$defaultFn(() => "from the function"),
+        createdAt: timestamp("created_at").defaultNow(),
+        note: text("note"),
+      }));
+      expect(flagsFactory.buildInsert(newContext())).toEqual({
+        enabled: true,
+        label: "from the function",
+        createdAt: null,
+        note: null,
+      });
+    });
+
+    it("throws for a column type it has no rule for, until the column gets a value", () => {
+      // oxlint-disable-next-line agent-kit/domain-schema -- test-only table fixture
+      const hostsTable = pgTable("hosts", { address: inet("address").notNull() });
+      expect(() => makeTableFactory(hostsTable).buildInsert(newContext())).toThrow(
+        'No rule makes a value for "hosts.address" (inet).',
+      );
+      const defaults = () => ({ address: "127.0.0.1" });
+      expect(makeTableFactory(hostsTable, { defaults }).buildInsert(newContext())).toEqual(defaults());
+    });
+
+    it("shortens the start of a value that must be short, and keeps its unique end", () => {
+      // oxlint-disable-next-line agent-kit/domain-schema -- test-only table fixture
+      const couponsFactory = makeTableFactory(pgTable("coupons", {
+        reference: varchar("reference", { length: 6 }).notNull(),
+        email: varchar("email", { length: 20 }).notNull(),
+        tags: text("tags").array().notNull(),
+      }));
+      expect(couponsFactory.buildInsert(newContext(12))).toEqual({
+        reference: "r-t-12",
+        email: "te-t-12@example.test",
+        tags: [],
+      });
     });
 
     it("supports tables with no required FKs and buildMany with static or per-index overrides", () => {
       const settingsFactory = makeTableFactory(settingsTable);
-      const single = settingsFactory.buildInsert();
-      expect(single.key).toBe("app_settings_key_000001");
+      const single = settingsFactory.buildInsert(newContext());
+      expect(single.key).toBe("key-t-1");
       expect(single.value).toEqual({});
       expect(typeof single.updatedAt).toBe("number");
       expect(single.updatedAt).toBeGreaterThan(1_700_000_000_000);
 
-      const batch = settingsFactory.buildMany(3, (index) => ({
+      const batch = settingsFactory.buildMany(newContext(), 3, (index) => ({
         key: `setting_${index}`,
       }));
       expect(batch.map((r) => r.key)).toEqual([
@@ -186,11 +260,11 @@ describe("@tx-agent-kit/testing", () => {
         required: ["tenantId", "organizationId"],
       });
 
-      const validA = byGeneric.buildInsert({
+      const validA = byGeneric.buildInsert(newContext(), {
         tenantId: "t1",
         organizationId: "o1",
       });
-      const validB = byConfig.buildInsert({
+      const validB = byConfig.buildInsert(newContext(), {
         tenantId: "t1",
         organizationId: "o1",
       });
@@ -198,20 +272,20 @@ describe("@tx-agent-kit/testing", () => {
       expect(validB.organizationId).toBe("o1");
 
       // Compile-time checks: omitting required FKs MUST be a TypeScript error
-      const _verifyCompileTimeChecks = (pgDb: NodePgDatabase) => {
+      const _verifyCompileTimeChecks = (context: FactoryContext, pgDb: NodePgDatabase) => {
         // @ts-expect-error -- missing required tenantId and organizationId
-        void byGeneric.buildInsert();
+        void byGeneric.buildInsert(context);
         // @ts-expect-error -- missing required organizationId
-        void byGeneric.buildInsert({ tenantId: "t1" });
+        void byGeneric.buildInsert(context, { tenantId: "t1" });
         // @ts-expect-error -- missing required organizationId on insert()
-        void byGeneric.insert(pgDb, { tenantId: "t1" });
+        void byGeneric.insert(context, pgDb, { tenantId: "t1" });
         // @ts-expect-error -- missing required tenantId via config.required
-        void byConfig.buildInsert({ organizationId: "o1" });
+        void byConfig.buildInsert(context, { organizationId: "o1" });
         // @ts-expect-error -- missing required overrides on buildMany()
-        void byConfig.buildMany(2);
+        void byConfig.buildMany(context, 2);
 
         // Valid call against NodePgDatabase
-        void byGeneric.insert(pgDb, { tenantId: "t1", organizationId: "o1" });
+        void byGeneric.insert(context, pgDb, { tenantId: "t1", organizationId: "o1" });
       };
       expect(typeof _verifyCompileTimeChecks).toBe("function");
     });
@@ -257,18 +331,19 @@ describe("@tx-agent-kit/testing", () => {
         };
 
         const settingsFactory = makeTableFactory(settingsTable);
+        const context = newContext();
         const one = yield* Effect.promise(() =>
-          settingsFactory.insert(mockDb, { key: "alpha" }),
+          settingsFactory.insert(context, mockDb, { key: "alpha" }),
         );
         expect(one.key).toBe("alpha");
 
         const many = yield* Effect.promise(() =>
-          settingsFactory.insertMany(mockDb, 2, (i) => ({ key: `batch_${i}` })),
+          settingsFactory.insertMany(context, mockDb, 2, (i) => ({ key: `batch_${i}` })),
         );
         expect(many.map((r) => r.key)).toEqual(["batch_0", "batch_1"]);
         expect(insertedRows).toHaveLength(3);
 
-        const viaEffect = yield* settingsFactory.insertEffect(mockDb, {
+        const viaEffect = yield* settingsFactory.insertEffect(context, mockDb, {
           key: "via_effect",
         });
         expect(viaEffect.key).toBe("via_effect");
@@ -282,11 +357,30 @@ describe("@tx-agent-kit/testing", () => {
           }),
         };
         const err = yield* Effect.flip(
-          settingsFactory.insertEffect(emptyDb, { key: "missing" }),
+          settingsFactory.insertEffect(context, emptyDb, { key: "missing" }),
         );
         expect(err).toBeInstanceOf(FactoryError);
         expect(err._tag).toBe("FactoryError");
         expect(err.table).toBe("app_settings");
+
+        // Anything else keeps the original error, with the code of the database.
+        const refused = Object.assign(new Error("duplicate key value"), { code: "23505" });
+        const refusingDb: DrizzleInsertDb<typeof settingsTable> = {
+          insert: () => ({
+            values: () => ({
+              returning: () => Promise.reject(new Error("Failed query", { cause: refused })),
+            }),
+          }),
+        };
+        const failed = yield* Effect.flip(
+          settingsFactory.insertEffect(context, refusingDb, { key: "taken" }),
+        );
+        expect(failed).toMatchObject({
+          _tag: "FactoryError",
+          table: "app_settings",
+          message: "Failed query",
+          cause: { message: "Failed query", cause: refused },
+        });
       }),
     );
   });

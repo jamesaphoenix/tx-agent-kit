@@ -1,4 +1,5 @@
 import { provideScoped, run } from "@tx-agent-kit/runtime";
+import { workerContext } from "@tx-agent-kit/testing";
 import { expect, it, vi } from "vitest";
 import { EmailPreferencePublicSchema } from "./api";
 import { createEmailSendsFactory } from "./testing";
@@ -10,7 +11,7 @@ import {
 
 it("omits unsubscribe bearer token from EmailPreferencePublicSchema", () => {
   expect("token" in EmailPreferencePublicSchema.fields).toBe(false);
-  const row = createEmailSendsFactory({ tenantId: "org-1" });
+  const row = createEmailSendsFactory(workerContext, { tenantId: "org-1" });
   expect(row.providerId).toBeNull();
 });
 

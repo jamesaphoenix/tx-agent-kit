@@ -1,5 +1,6 @@
 import { connect, failure, run, type DomainError } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
+import { workerContext } from "@tx-agent-kit/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
 import { expect, it, vi } from "vitest";
@@ -21,7 +22,7 @@ const outbox = () => {
   const add = async (
     options: { tenantId?: string; age?: number; publishedAt?: number } = {},
   ) => {
-    const event = createDomainEventsFactory({
+    const event = createDomainEventsFactory(workerContext, {
       id: crypto.randomUUID(),
       tenantId: options.tenantId ?? "tenant",
       type,

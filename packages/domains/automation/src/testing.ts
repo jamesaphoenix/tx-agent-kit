@@ -4,8 +4,8 @@ import { automationRuns, automations } from "./schema";
 
 export const automationsFactory = makeTableFactory(automations, {
   required: ["tenantId"],
-  defaults: (seq) => ({
-    name: `Test automation ${seq}`,
+  defaults: ({ unique }) => ({
+    name: `Test automation ${unique}`,
     action: "notification" as const,
     intervalMs: 60000,
     nextRunAt: Date.now() + 60000,

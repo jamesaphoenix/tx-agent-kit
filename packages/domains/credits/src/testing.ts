@@ -17,8 +17,8 @@ export const creditAccountsFactory = makeTableFactory(creditAccounts, {
 
 export const creditLedgerFactory = makeTableFactory(creditLedger, {
   required: ["tenantId"],
-  defaults: (seq) => ({
-    reference: `ref-${seq}`,
+  defaults: ({ unique }) => ({
+    reference: `ref-${unique}`,
     amount: 1,
     kind: "grant" as const,
   }),
