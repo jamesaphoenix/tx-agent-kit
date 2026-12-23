@@ -38,10 +38,10 @@ const listen = (database: DatabaseBinding, onEvent: () => void) =>
         return listener;
       }),
       (listener) =>
-        attempt(() => listener.end()).pipe(
-          Effect.timeoutOption("5 seconds"),
-          Effect.ignore,
-        ),
+        Effect.ignore(Effect.timeout(attempt(() => listener.end()), "5 seconds"), {
+          log: "Warn",
+          message: "The outbox listener did not close",
+        }),
     );
     yield* attempt(() => client.connect());
     const { rows } = yield* attempt(() =>

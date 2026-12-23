@@ -30,23 +30,26 @@ const patience = Schedule.min([
 
 const logFailure = (error: DomainError) => Effect.logWarning("Temporal failed", error);
 
+const close = (connection: Connection | NativeConnection) =>
+  Effect.ignore(attempt(() => connection.close()), {
+    log: "Warn",
+    message: "A connection to Temporal did not close",
+  });
+
 /** Connects, however long Temporal is down. A server can accept calls before its namespaces work. */
 const connect = <C extends Connection | NativeConnection>(
   open: () => Promise<C>,
   namespace: string,
 ) =>
   Effect.acquireRelease(
-    attempt(async () => {
-      const connection = await open();
-      try {
-        await connection.workflowService.describeNamespace({ namespace });
-        return connection;
-      } catch (error) {
-        await connection.close();
-        throw error;
-      }
+    Effect.gen(function* () {
+      const connection = yield* attempt(open);
+      yield* attempt(() =>
+        connection.workflowService.describeNamespace({ namespace }),
+      ).pipe(Effect.onError(() => close(connection)));
+      return connection;
     }).pipe(Effect.tapError(logFailure), Effect.retry(patience)),
-    (connection) => Effect.ignore(attempt(() => connection.close())),
+    close,
     { interruptible: true },
   );
 
@@ -64,6 +67,7 @@ const runWorker = (worker: Worker): Effect.Effect<never, DomainError> =>
             worker.shutdown();
             return stopped;
           }),
+          { log: "Warn", message: "A Temporal worker did not stop" },
         ),
       ),
     );
@@ -79,7 +83,10 @@ export const runTemporal = (
     const telemetry = yield* Effect.acquireRelease(
       Effect.sync(() => nativeTelemetry(env)),
       ({ shutdown }) =>
-        Effect.ignore(Effect.timeoutOption(attempt(shutdown), "5 seconds")),
+        Effect.ignore(Effect.timeout(attempt(shutdown), "5 seconds"), {
+          log: "Warn",
+          message: "The telemetry of Temporal did not close",
+        }),
     );
     Runtime.install({
       logger: temporalLogger(Effect.runSyncWith(yield* Effect.context<never>())),
