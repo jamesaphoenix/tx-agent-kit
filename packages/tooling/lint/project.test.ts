@@ -134,12 +134,12 @@ it("names each domain package after its folder and keeps the scope for domains",
 });
 
 it("keeps the services of domains out of what the application exports", () => {
-  class Credits extends Context.Service<Credits, { readonly balance: number }>()(
+  const Credits = Context.Service<{ readonly balance: number }>(
     "@domains/credits/service/Credits",
-  ) {}
-  class AuthService extends Context.Service<AuthService, { readonly user: string }>()(
+  );
+  const AuthService = Context.Service<{ readonly user: string }>(
     "@tx-agent-kit/application/platform/authentication/AuthService",
-  ) {}
+  );
   expect(
     checkApplicationEntry({ AuthService, limit: 6, sweep: () => [] }),
   ).toEqual([]);
