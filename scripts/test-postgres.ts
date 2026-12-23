@@ -24,7 +24,7 @@ const startServer = async () => {
   const name = `tx-agent-kit-test-${randomUUID()}`;
   const stop = () => {
     process.removeListener("exit", stop);
-    spawnSync("docker", ["rm", "--force", name], { timeout: 20_000 });
+    spawnSync("docker", ["rm", "--force", "--volumes", name], { timeout: 20_000 });
   };
   process.once("exit", stop);
   await docker(
@@ -45,7 +45,7 @@ const startServer = async () => {
 };
 
 /** New, migrated databases on the server in TEST_POSTGRES_ADMIN_URL, or else on one of our own. */
-const createDatabases = async () => {
+export const createDatabases = async () => {
   const adminUrl = process.env.TEST_POSTGRES_ADMIN_URL;
   const server = adminUrl ? { url: adminUrl, stop: () => {} } : await startServer();
   const run = `test_${randomUUID().slice(0, 8)}`;
