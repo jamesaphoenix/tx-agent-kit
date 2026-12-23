@@ -35,6 +35,18 @@ describe("web Sentry integration", () => {
     expect(init).not.toHaveBeenCalled();
   });
 
+  it("says why Sentry did not load", async () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue();
+    const blocked = new Error("blocked by an ad blocker");
+    _setWebSentryTestOverrides({
+      settings: { environment: "test", spotlight: true },
+      loader: () => Promise.reject(blocked),
+    });
+
+    expect(await initializeWebSentry()).toBe(false);
+    expect(warn).toHaveBeenCalledWith("Sentry did not load", blocked);
+  });
+
   it("names the environment and the commit, and knows people by their ID only", async () => {
     const init = vi.fn<(options: BrowserOptions) => void>();
     const setUser = vi.fn();

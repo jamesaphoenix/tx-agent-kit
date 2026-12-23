@@ -17,6 +17,6 @@ export const loadWebSettings = (): Promise<void> =>
     makeAppClient(window.location.origin).pipe(
       Effect.flatMap((client) => client.webSettings.getWebSettings()),
       Effect.map((settings) => answer(settings)),
-      Effect.ignore,
+      Effect.ignore({ log: "Warn", message: "No settings, so PostHog and Sentry get nothing" }),
     ),
   );

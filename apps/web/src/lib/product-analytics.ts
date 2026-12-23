@@ -156,13 +156,12 @@ function initializeProductAnalytics(): Promise<PostHogClient | null> {
   loading = (async () => {
     try {
       client = await loadClient();
-      return client;
-    } catch {
-      client = null;
-      return null;
+    } catch (error) {
+      console.warn("PostHog did not load", error);
     } finally {
       loading = null;
     }
+    return client;
   })();
 
   return loading;
@@ -207,12 +206,8 @@ function withClient(operation: (instance: PostHogClient) => void): void {
     if (!instance || generation !== identityGeneration) {
       return;
     }
-    try {
-      applyProductAnalyticsIdentity(instance);
-      operation(instance);
-    } catch {
-      // Analytics must never break application flows.
-    }
+    applyProductAnalyticsIdentity(instance);
+    operation(instance);
   })();
 }
 
@@ -256,18 +251,10 @@ export function syncProductAnalyticsIdentity(user: AnalyticsUser | null): void {
 }
 
 export function getSessionReplayUrl(): string | null {
-  if (!client) {
+  if (!client?.sessionRecordingStarted()) {
     return null;
   }
-  try {
-    if (!client.sessionRecordingStarted()) {
-      return null;
-    }
-    const url = client.get_session_replay_url();
-    return typeof url === "string" && url.trim().length > 0 ? url.trim() : null;
-  } catch {
-    return null;
-  }
+  return client.get_session_replay_url() || null;
 }
 
 export function _setProductAnalyticsTestOverrides(options: {

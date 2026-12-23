@@ -91,6 +91,22 @@ describe("web product analytics (PostHog + SDK-level replay gating)", () => {
     expect(getSessionReplayUrl()).toBeNull();
   });
 
+  it("says why PostHog did not load, and tries again with the next event", async () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue();
+    const fake = createFakePostHog();
+    const blocked = new Error("blocked by an ad blocker");
+    const loader = vi.fn(async () => fake.mock).mockRejectedValueOnce(blocked);
+    _setProductAnalyticsTestOverrides({ settings, loader });
+
+    captureProductEvent("first");
+    await flush();
+    expect(warn).toHaveBeenCalledWith("PostHog did not load", blocked);
+
+    captureProductEvent("second");
+    await flush();
+    expect(fake.mock.capture.mock.calls).toEqual([["second", undefined]]);
+  });
+
   it.each([
     AppRoute.Home(),
     AppRoute.Blog(),

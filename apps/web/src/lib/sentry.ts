@@ -71,8 +71,8 @@ export function initializeWebSentry(): Promise<boolean> {
       }
       sentryClient = mod;
       return mod;
-    } catch {
-      sentryClient = null;
+    } catch (error) {
+      console.warn("Sentry did not load", error);
       return null;
     } finally {
       loading = null;
@@ -84,14 +84,7 @@ export function initializeWebSentry(): Promise<boolean> {
 
 export function syncWebSentryUser(userId: string | null): void {
   desiredUserId = userId;
-  if (!sentryClient) {
-    return;
-  }
-  try {
-    sentryClient.setUser(userId !== null ? { id: userId } : null);
-  } catch {
-    // Error reporting must never disrupt UI state.
-  }
+  sentryClient?.setUser(userId !== null ? { id: userId } : null);
 }
 
 export function _setWebSentryTestOverrides(options: {
