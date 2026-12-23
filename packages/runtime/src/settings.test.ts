@@ -43,6 +43,17 @@ describe("readSettings", () => {
     });
   });
 
+  it("gives a local process no key that charges cards or sends emails, unless it asks for them", () => {
+    const keys = { STRIPE_SECRET_KEY: "sk_test_1", RESEND_API_KEY: "re_1" };
+    expect(readSettings(keys)).toEqual(localSettings);
+    expect(readSettings({ ...keys, LOCAL_EXTERNAL_EFFECTS: "false" })).toEqual({
+      ...localSettings,
+      LOCAL_EXTERNAL_EFFECTS: "false",
+    });
+    expect(readSettings({ ...keys, LOCAL_EXTERNAL_EFFECTS: "true" })).toMatchObject(keys);
+    expect(readSettings({ ...deployed, ...keys })).toMatchObject(keys);
+  });
+
   it.each([
     ["no environment", { ENVIRONMENT: undefined }, "ENVIRONMENT"],
     ["the local environment", { ENVIRONMENT: "local" }, "ENVIRONMENT"],

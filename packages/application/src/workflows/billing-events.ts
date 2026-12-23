@@ -370,12 +370,7 @@ const savedPaymentMethod = (tenantId: string) =>
 
 const rechargeSweep = (database: DatabaseBinding, env: EdgeEnv) =>
   Effect.gen(function* () {
-    if (
-      !env.STRIPE_SECRET_KEY ||
-      !env.STRIPE_TOPUP_PRICE_ID ||
-      (env.ENVIRONMENT === "local" && env.LOCAL_EXTERNAL_EFFECTS !== "true")
-    )
-      return { attempted: 0 };
+    if (!env.STRIPE_SECRET_KEY || !env.STRIPE_TOPUP_PRICE_ID) return { attempted: 0 };
     const credits = Number(env.STRIPE_TOPUP_CREDITS);
     const stripe = yield* StripePayments;
     if (!Number.isSafeInteger(credits) || credits <= 0) return { attempted: 0 };

@@ -110,13 +110,7 @@ it("enrolls matching event campaigns once, suppresses unsubscribed email and kee
     .spyOn(globalThis, "fetch")
     .mockRejectedValue(new Error("External effects forbidden"));
   try {
-    await run(
-      sendPendingEmails(env.SHARD_0, {
-        ...enabled,
-        RESEND_API_KEY: "test-unused",
-        EMAIL_FROM: "local@example.test",
-      }),
-    );
+    await run(sendPendingEmails(env.SHARD_0, enabled));
     expect(transport).not.toHaveBeenCalled();
   } finally {
     transport.mockRestore();
@@ -296,7 +290,6 @@ it("expires >23h pending emails, marks 4xx Resend failures failed, and continues
         env.SHARD_0,
         {
           ...enabled,
-          LOCAL_EXTERNAL_EFFECTS: "true",
           RESEND_API_KEY: "re_test_key",
           EMAIL_FROM: "noreply@example.test",
         },

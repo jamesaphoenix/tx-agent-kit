@@ -85,8 +85,6 @@ export class DevRuntime extends Context.Service<
               POSTGRES_SHARD_0_URL: databases.SHARD_0,
               POSTGRES_SHARD_1_URL: databases.SHARD_1,
               TEMPORAL_ENABLED: String(temporal === true),
-              LOCAL_EXTERNAL_EFFECTS:
-                process.env.LOCAL_EXTERNAL_EFFECTS ?? "false",
             };
             const webEnv = {
               API_URL: apiUrl,

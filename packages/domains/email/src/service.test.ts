@@ -16,11 +16,7 @@ it("omits unsubscribe bearer token from EmailPreferencePublicSchema", () => {
 
 it("reports previews, missing configuration and enabled email accurately", () => {
   expect(
-    emailDeliveryStatus({
-      ENVIRONMENT: "local",
-      RESEND_API_KEY: "unused",
-      EMAIL_FROM: "sender@example.test",
-    }).mode,
+    emailDeliveryStatus({ ENVIRONMENT: "local", EMAIL_FROM: "sender@example.test" }).mode,
   ).toBe("preview");
   expect(emailDeliveryStatus({ ENVIRONMENT: "prod" }).mode).toBe(
     "unconfigured",
@@ -28,7 +24,6 @@ it("reports previews, missing configuration and enabled email accurately", () =>
   expect(
     emailDeliveryStatus({
       ENVIRONMENT: "local",
-      LOCAL_EXTERNAL_EFFECTS: "true",
       RESEND_API_KEY: "unused",
       EMAIL_FROM: "sender@example.test",
     }).mode,

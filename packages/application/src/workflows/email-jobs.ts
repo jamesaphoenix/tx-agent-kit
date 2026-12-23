@@ -71,10 +71,7 @@ const sendEmail = (
       yield* settleSend(database, email, { status: "suppressed" });
       return "suppressed" as const;
     }
-    if (
-      env.ENVIRONMENT === "local" &&
-      (env.LOCAL_EXTERNAL_EFFECTS !== "true" || !env.RESEND_API_KEY)
-    ) {
+    if (env.ENVIRONMENT === "local" && !env.RESEND_API_KEY) {
       yield* Effect.logInfo("Local email preview", {
         to: email.recipient,
         subject: email.subject,

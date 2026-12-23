@@ -96,7 +96,6 @@ describe("Billing service port and schema projections", () => {
       Layer.provide(Layer.succeed(ControlDatabase, { client: fakeDb })),
       Layer.provide(
         Layer.succeed(BillingConfiguration, {
-          ENVIRONMENT: "prod",
           APP_URL: "https://app.test",
           STRIPE_SECRET_KEY: "sk_test_fake",
           STRIPE_PRICE_ID: "price_1",
@@ -171,7 +170,6 @@ describe("Billing service port and schema projections", () => {
       ),
       Layer.provide(
         Layer.succeed(BillingConfiguration, {
-          ENVIRONMENT: "prod",
           APP_URL: "https://app.test",
           STRIPE_SECRET_KEY: "sk_test_fake",
           STRIPE_TOPUP_PRICE_ID: "price_topup",

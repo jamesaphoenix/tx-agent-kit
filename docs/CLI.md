@@ -37,7 +37,7 @@ pnpm cli dev reset --yes
 
 `dev reset --yes` refuses to run while `pnpm dev` is active. It drops and recreates this worktree's Postgres schemas (`wt_<id>`) and forgets the test users and the saved context. Your code, configuration and remote profiles stay.
 
-Pending emails are locally previewed. Auth reset/invitation links appear in CLI stderr or dev logs; `email previews` lists stored organization outbox emails. Server-side local external effects require explicit `LOCAL_EXTERNAL_EFFECTS=true` plus provider credentials.
+A command sends no email and moves no money. `pnpm dev` does so only with `LOCAL_EXTERNAL_EFFECTS=true` and the provider's keys. Until then, reset and invitation links appear in the output of the CLI or `pnpm dev`, and `email previews` lists the stored emails of an organization.
 
 ## Worktrees and the web app
 

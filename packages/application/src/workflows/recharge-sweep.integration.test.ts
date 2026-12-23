@@ -15,7 +15,6 @@ const configured = {
   STRIPE_SECRET_KEY: "fixture",
   STRIPE_TOPUP_PRICE_ID: "price_fixture",
   STRIPE_TOPUP_CREDITS: "10",
-  LOCAL_EXTERNAL_EFFECTS: "true",
 };
 
 /** The only organization with automatic top-up on: below its threshold, with a saved card. */

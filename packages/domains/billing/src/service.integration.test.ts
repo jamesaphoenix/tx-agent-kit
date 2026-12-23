@@ -22,7 +22,6 @@ const withBilling = <A>(
           ),
           Layer.provide(
             Layer.succeed(BillingConfiguration, {
-              ENVIRONMENT: "prod",
               APP_URL: "https://app.test",
               STRIPE_SECRET_KEY: "sk_test_fake",
               STRIPE_PRICE_ID: "price_plan",

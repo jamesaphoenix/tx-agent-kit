@@ -14,15 +14,9 @@ import { EmailPreferencePublicSchema, EmailSendListQuery } from "./api";
 import { emailPreferences, emailSends } from "./schema";
 
 export function emailDeliveryStatus(
-  env: Pick<
-    EdgeEnv,
-    "ENVIRONMENT" | "LOCAL_EXTERNAL_EFFECTS" | "RESEND_API_KEY" | "EMAIL_FROM"
-  >,
+  env: Pick<EdgeEnv, "ENVIRONMENT" | "RESEND_API_KEY" | "EMAIL_FROM">,
 ) {
-  if (
-    env.ENVIRONMENT === "local" &&
-    (env.LOCAL_EXTERNAL_EFFECTS !== "true" || !env.RESEND_API_KEY)
-  )
+  if (env.ENVIRONMENT === "local" && !env.RESEND_API_KEY)
     return {
       mode: "preview" as const,
       message:

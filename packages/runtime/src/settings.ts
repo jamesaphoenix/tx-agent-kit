@@ -115,7 +115,8 @@ export const filledIn = (variables: Variables) =>
   );
 
 /**
- * Reads the settings of this process. A local one starts with nothing set; staging and prod have to
+ * Reads the settings of this process. A local one starts with nothing set, and gets the keys that
+ * charge cards and send emails only when LOCAL_EXTERNAL_EFFECTS is "true". Staging and prod have to
  * name their address and a secret of their own, so a forgotten setting stops the start.
  */
 export const readSettings = (variables: Variables = process.env): Settings => {
@@ -134,7 +135,9 @@ export const readSettings = (variables: Variables = process.env): Settings => {
     throw new Error(
       `Set AUTH_SECRET to at least 32 random characters when ENVIRONMENT is "${settings.ENVIRONMENT}".`,
     );
-  return settings;
+  if (!isLocal || settings.LOCAL_EXTERNAL_EFFECTS === "true") return settings;
+  const { STRIPE_SECRET_KEY: _payments, RESEND_API_KEY: _email, ...withoutKeys } = settings;
+  return withoutKeys;
 };
 
 /** Reads the three database addresses. None has a default: a guess could be another plane's data. */

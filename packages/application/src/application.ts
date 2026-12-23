@@ -42,15 +42,11 @@ export const createApplication = (
     trace?: TraceCarrier;
   } = {},
 ) => {
-  const resendApiKey =
-    env.ENVIRONMENT === "local" && env.LOCAL_EXTERNAL_EFFECTS !== "true"
-      ? undefined
-      : env.RESEND_API_KEY;
   const email =
     infrastructure.email ??
     emailDeliveryLayer({
       local: env.ENVIRONMENT === "local",
-      ...(resendApiKey !== undefined ? { apiKey: resendApiKey } : {}),
+      ...(env.RESEND_API_KEY !== undefined ? { apiKey: env.RESEND_API_KEY } : {}),
       ...(env.EMAIL_FROM !== undefined ? { from: env.EMAIL_FROM } : {}),
     });
   const cookiePrefix =

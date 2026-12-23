@@ -49,8 +49,6 @@ export class BillingConfiguration extends Context.Service<
   BillingConfiguration,
   Pick<
     EdgeEnv,
-    | "ENVIRONMENT"
-    | "LOCAL_EXTERNAL_EFFECTS"
     | "STRIPE_SECRET_KEY"
     | "STRIPE_PRICE_ID"
     | "STRIPE_TOPUP_PRICE_ID"
@@ -76,17 +74,6 @@ export class Billing extends Context.Service<Billing>()(
                 .from(subscriptions)
                 .where(eq(subscriptions.tenantId, tenantId)),
             );
-            if (
-              config.ENVIRONMENT === "local" &&
-              config.LOCAL_EXTERNAL_EFFECTS !== "true" &&
-              config.STRIPE_SECRET_KEY
-            )
-              return {
-                checkoutAvailable: false,
-                portalAvailable: false,
-                topupAvailable: false,
-                message: "External payments are disabled in local mode.",
-              };
             const available = billingCapabilities(
               {
                 ...(config.STRIPE_SECRET_KEY !== undefined
@@ -114,14 +101,6 @@ export class Billing extends Context.Service<Billing>()(
           mode: "checkout" | "portal" | "topup",
         ) =>
           Effect.gen(function* () {
-            if (
-              config.ENVIRONMENT === "local" &&
-              config.LOCAL_EXTERNAL_EFFECTS !== "true"
-            )
-              return yield* failure(
-                  "unavailable",
-                  "External payments are disabled in local mode.",
-                );
             const price =
               mode === "topup"
                 ? config.STRIPE_TOPUP_PRICE_ID
@@ -129,7 +108,7 @@ export class Billing extends Context.Service<Billing>()(
             if (!config.STRIPE_SECRET_KEY || (mode !== "portal" && !price))
               return yield* failure(
                   "unavailable",
-                  "Billing is not configured. Add the Stripe test credentials and price IDs.",
+                  "Billing is not configured. Add the Stripe key and price IDs. On your own machine, also set LOCAL_EXTERNAL_EFFECTS=true.",
                 );
             let [sub] = yield* attempt(() =>
               db

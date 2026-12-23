@@ -480,17 +480,7 @@ it("persists 3DS recovery when an injected payment provider fails in the typed c
     STRIPE_SECRET_KEY: "fixture",
     STRIPE_TOPUP_PRICE_ID: "price_fixture",
     STRIPE_TOPUP_CREDITS: "10",
-    LOCAL_EXTERNAL_EFFECTS: "true",
   };
-  await expect(
-    run(
-      sweepRecharge(
-        env.SHARD_0,
-        { ...configured, LOCAL_EXTERNAL_EFFECTS: "false" },
-        payments,
-      ),
-    ),
-  ).resolves.toEqual({ attempted: 0 });
   await expect(
     run(sweepRecharge(env.SHARD_0, configured, payments)),
   ).resolves.toEqual({ attempted: 1 });
@@ -611,7 +601,6 @@ it("avoids cross-shard polling, prevents processing double-claims, and unwedges 
     STRIPE_SECRET_KEY: "fixture",
     STRIPE_TOPUP_PRICE_ID: "price_fixture",
     STRIPE_TOPUP_CREDITS: "10",
-    LOCAL_EXTERNAL_EFFECTS: "true",
   };
 
   // Tenant resides on SHARD_0: sweeping SHARD_1 must NEVER poll Stripe for this tenant.
@@ -669,7 +658,6 @@ it("enforces the sliding cooldown, post-claim re-check, card-decline recovery, p
     STRIPE_SECRET_KEY: "fixture",
     STRIPE_TOPUP_PRICE_ID: "price_fixture",
     STRIPE_TOPUP_CREDITS: "10",
-    LOCAL_EXTERNAL_EFFECTS: "true",
   };
 
   // 1. Sliding cooldown: two claims less than 15 minutes apart must not both win.
@@ -978,7 +966,6 @@ it("recharges the organizations of both shards when they share a database", asyn
     STRIPE_SECRET_KEY: "fixture",
     STRIPE_TOPUP_PRICE_ID: "price_fixture",
     STRIPE_TOPUP_CREDITS: "10",
-    LOCAL_EXTERNAL_EFFECTS: "true",
   };
   const { app, actor, organization } = await run(
     createTenantScenario(sharedEnv, {
@@ -1018,7 +1005,6 @@ it("does not emit billing.payment_failed or flip preferences to failed on transi
     STRIPE_SECRET_KEY: "fixture",
     STRIPE_TOPUP_PRICE_ID: "price_fixture",
     STRIPE_TOPUP_CREDITS: "10",
-    LOCAL_EXTERNAL_EFFECTS: "true",
   };
 
   // 1. Transient stripe.customer failure must NOT flip status='failed' or emit billing.payment_failed.

@@ -135,7 +135,6 @@ describe("pnpm dev", () => {
       POSTGRES_SHARD_0_URL: url("shard_0"),
       POSTGRES_SHARD_1_URL: url("shard_1"),
       TEMPORAL_ENABLED: "true",
-      LOCAL_EXTERNAL_EFFECTS: "false",
     });
     // The web app gets no address with a password in it.
     expect(environments.web).toEqual({
