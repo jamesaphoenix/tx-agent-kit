@@ -98,4 +98,29 @@ describe("CreditsPage", () => {
         }).pipe(env.provide);
       }),
   );
+
+  it.effect("tells members that the credits of their account are frozen", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/credits",
+        billing: {
+          creditAccount: {
+            tenantId: "org-1",
+            balance: 0,
+            frozen: true,
+            spendCap: null,
+            createdAt: 1_700_000_000_000,
+            usedCredits: 80,
+          },
+        },
+      });
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(CreditsPage, {
+          tenantId: "org-1",
+          admin: false,
+        });
+        yield* play.expect(Locator.text("Credits frozen")).toExist();
+      }).pipe(env.provide);
+    }),
+  );
 });

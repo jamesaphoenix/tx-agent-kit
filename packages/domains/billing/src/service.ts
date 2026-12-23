@@ -65,6 +65,20 @@ export class Billing extends Context.Service<Billing>()(
       const { client: db } = yield* ControlDatabase;
       const config = yield* BillingConfiguration;
       const payments = yield* StripePayments;
+      /** A lost dispute counts too: that money is gone, and the credits it paid for are not. */
+      const hasOpenDispute = (tenantId: string) =>
+        attempt(() =>
+          db
+            .select({ status: billingDisputes.status })
+            .from(billingDisputes)
+            .where(eq(billingDisputes.tenantId, tenantId)),
+        ).pipe(
+          Effect.map((rows) =>
+            rows.some(
+              (d) => d.status !== "won" && d.status !== "warning_closed",
+            ),
+          ),
+        );
       return {
         capabilities: (tenantId: string) =>
           Effect.gen(function* () {
@@ -110,6 +124,11 @@ export class Billing extends Context.Service<Billing>()(
                   "unavailable",
                   "Billing is not configured. Add the Stripe key and price IDs. On your own machine, also set LOCAL_EXTERNAL_EFFECTS=true.",
                 );
+            if (mode === "topup" && (yield* hasOpenDispute(tenantId)))
+              return yield* failure(
+                "conflict",
+                "A payment is disputed, so new credits could not be used. Please contact support.",
+              );
             let [sub] = yield* attempt(() =>
               db
                 .select()
@@ -425,19 +444,7 @@ export class Billing extends Context.Service<Billing>()(
                 setWhere: sql`${billingDisputes.status} not in ('won','lost','warning_closed')`,
               }),
           ).pipe(Effect.asVoid),
-        hasOpenDispute: (tenantId: string) =>
-          attempt(() =>
-            db
-              .select({ status: billingDisputes.status })
-              .from(billingDisputes)
-              .where(eq(billingDisputes.tenantId, tenantId)),
-          ).pipe(
-            Effect.map((rows) =>
-              rows.some(
-                (d) => d.status !== "won" && d.status !== "warning_closed",
-              ),
-            ),
-          ),
+        hasOpenDispute,
         listEnabledRechargePreferences: () =>
           attempt(() =>
             db

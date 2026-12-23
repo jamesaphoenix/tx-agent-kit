@@ -203,13 +203,7 @@ export const applyStripeEvent = (
           tenantId: purchase.tenantId,
           status: dispute.status,
         });
-        const hasOpenDispute = yield* billing.hasOpenDispute(purchase.tenantId);
-        yield* inTenant(
-          env,
-          purchase.tenantId,
-          Credits.use((s) => s.syncFreezeState(hasOpenDispute)),
-          Credits.Live,
-        );
+        yield* settleDebt(env, purchase.tenantId);
         yield* notify(
           env,
           purchase.tenantId,
@@ -268,6 +262,18 @@ const findPurchase = (payment: string | { readonly id: string } | null) =>
     return yield* failure("invalid", "Credit purchase is not recorded yet");
   });
 
+/** Pays off refunded credits that were already used, and freezes or unfreezes the account. */
+const settleDebt = (env: EdgeEnv, tenantId: string) =>
+  Effect.gen(function* () {
+    const hasOpenDispute = yield* (yield* Billing).hasOpenDispute(tenantId);
+    yield* inTenant(
+      env,
+      tenantId,
+      Credits.use((s) => s.settleDebt(hasOpenDispute)),
+      Credits.Live,
+    );
+  });
+
 /** Add bought credits. Stripe can report one payment several times: it still counts once. */
 const recordTopup = (
   env: EdgeEnv,
@@ -291,12 +297,13 @@ const recordTopup = (
       amountCents <= 0
     )
       return yield* failure("invalid", "Invalid credit purchase");
-    yield* inTenant(
+    const { account } = yield* inTenant(
       env,
       tenantId,
       Credits.use((s) => s.grant(`stripe:${id}`, credits)),
       Credits.Live,
     );
+    if (account.frozen) yield* settleDebt(env, tenantId);
     const billing = yield* Billing;
     yield* billing.recordCreditPurchase({
       tenantId,

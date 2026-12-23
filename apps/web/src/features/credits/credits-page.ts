@@ -185,7 +185,7 @@ export const CreditsPage = Html.component({
               ? Alert(h, { variant: "destructive" }).children(
                   AlertTitle(h).children("Credits frozen"),
                   AlertDescription(h).children(
-                    "Credits are frozen while a payment dispute is reviewed.",
+                    "A payment was disputed, or was refunded after its credits had been used. After a refund, buying credits covers what is missing and unfreezes them.",
                   ),
                 )
               : undefined,

@@ -74,7 +74,7 @@ describe("credits on the selected database", () => {
     await run(id, (s) => s.grant("seed", 100));
     await expect(run(id, (s) => s.grant("seed", 200))).rejects.toThrow();
     expect((await run(id, (s) => s.account())).balance).toBe(100);
-    await run(id, (s) => s.freeze(true));
+    await run(id, (s) => s.settleDebt(true));
     await expect(run(id, (s) => s.reserve(id, 10, "test"))).rejects.toThrow();
   });
   it("adds up all usage, not only the rows that fit on one page", async () => {

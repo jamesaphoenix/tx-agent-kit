@@ -89,6 +89,17 @@ const fixture = async () => {
 };
 const event = (type: Stripe.Event.Type, data: object, created = 100) =>
   run(stripeEvent(type, data, created));
+/** What Stripe sends when Checkout has sold credits, at 10 cents each. */
+const creditsBought = (tenantId: string, paymentId: string, credits: number) =>
+  event("checkout.session.completed", {
+    id: `cs_${paymentId}`,
+    mode: "payment",
+    payment_status: "paid",
+    metadata: { kind: "credits", credits: String(credits) },
+    client_reference_id: tenantId,
+    payment_intent: paymentId,
+    amount_total: credits * 10,
+  });
 /** A Stripe that answers every payment lookup with this payment. */
 const stripeWithIntent = (intent: Partial<BillingPaymentIntent>) =>
   stripePaymentsTest({
@@ -318,37 +329,20 @@ it("adds the credits of an automatic top-up that an older version charged", asyn
       .balance,
   ).toBe(100);
 });
-it("records a spent-credit refund debt and freezes further usage without negative balance", async () => {
+it("freezes an account refunded for credits it has used, until new ones have paid for them", async () => {
   const { id, app, actor } = await fixture(),
     pi = "pi_" + id;
-  await run(
-    applyStripeEvent(
-      env,
-      await event("checkout.session.completed", {
-        id: "cs_" + id,
-        mode: "payment",
-        payment_status: "paid",
-        metadata: { kind: "credits", credits: "100" },
-        client_reference_id: id,
-        payment_intent: pi,
-        amount_total: 1000,
-      }),
-    ),
-  );
-  await run(
-    app.execute(
-      "reserveCredits",
-      { tenantId: id, id: "spent", amount: 80, operation: "test" },
-      actor,
-    ),
-  );
-  await run(
-    app.execute(
-      "commitCredits",
-      { tenantId: id, id: "spent", amount: 80 },
-      actor,
-    ),
-  );
+  const account = () =>
+    run(app.execute("getCreditAccount", { tenantId: id }, actor));
+  const spend = async (use: string, amount: number) => {
+    const input = { tenantId: id, id: use, amount };
+    await run(
+      app.execute("reserveCredits", { ...input, operation: "test" }, actor),
+    );
+    await run(app.execute("commitCredits", input, actor));
+  };
+  await run(applyStripeEvent(env, await creditsBought(id, pi, 100)));
+  await spend("before", 80);
   await run(
     applyStripeEvent(
       env,
@@ -359,9 +353,7 @@ it("records a spent-credit refund debt and freezes further usage without negativ
       }),
     ),
   );
-  expect(
-    await run(app.execute("getCreditAccount", { tenantId: id }, actor)),
-  ).toMatchObject({ balance: 0, frozen: true });
+  expect(await account()).toMatchObject({ balance: 0, frozen: true });
   expect(
     await env.SHARD_0.prepare(
       "SELECT entitlement,debited FROM credit_reversals WHERE tenant_id = ?",
@@ -369,6 +361,29 @@ it("records a spent-credit refund debt and freezes further usage without negativ
       .bind(id)
       .first(),
   ).toMatchObject({ entitlement: 100, debited: 20 });
+
+  // 80 credits are missing. The first purchase does not cover them.
+  await run(applyStripeEvent(env, await creditsBought(id, pi + "_2", 50)));
+  expect(await account()).toMatchObject({ balance: 0, frozen: true });
+  await run(applyStripeEvent(env, await creditsBought(id, pi + "_3", 100)));
+  expect(await account()).toMatchObject({ balance: 70, frozen: false });
+  // Stripe can report the same purchase again.
+  await run(applyStripeEvent(env, await creditsBought(id, pi + "_3", 100)));
+  expect(await account()).toMatchObject({ balance: 70, frozen: false });
+  await spend("after", 60);
+
+  // A later refund that the balance covers does not bring the old debt back.
+  await run(
+    applyStripeEvent(
+      env,
+      await event("charge.refunded", {
+        id: "ch_3" + id,
+        payment_intent: pi + "_3",
+        amount_refunded: 100,
+      }),
+    ),
+  );
+  expect(await account()).toMatchObject({ balance: 0, frozen: false });
 });
 it("records a repeated recharge delivery once without a stuck pending payment", async () => {
   const { id, app, actor } = await fixture();
@@ -400,30 +415,18 @@ it("records a repeated recharge delivery once without a stuck pending payment", 
 it("retains resolved dispute states after late creation and keeps lost disputes frozen", async () => {
   const { id, app, actor } = await fixture(),
     pi = "pi_" + id;
-  await run(
-    applyStripeEvent(
-      env,
-      await event("checkout.session.completed", {
-        id: "cs_" + id,
-        mode: "payment",
-        payment_status: "paid",
-        metadata: { kind: "credits", credits: "100" },
-        client_reference_id: id,
-        payment_intent: pi,
-        amount_total: 1000,
-      }),
-    ),
-  );
+  await run(applyStripeEvent(env, await creditsBought(id, pi, 100)));
   const dispute = {
     id: "dp_" + id,
     payment_intent: pi,
     status: "needs_response",
   };
   await run(applyStripeEvent(env, await event("charge.dispute.created", dispute)));
+  // This one was paid just before the dispute.
+  await run(applyStripeEvent(env, await creditsBought(id, pi + "_2", 100)));
   expect(
-    (await run(app.execute("getCreditAccount", { tenantId: id }, actor)))
-      .frozen,
-  ).toBe(true);
+    await run(app.execute("getCreditAccount", { tenantId: id }, actor)),
+  ).toMatchObject({ balance: 200, frozen: true });
   await run(
     applyStripeEvent(
       env,
