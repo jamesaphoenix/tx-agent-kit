@@ -3,8 +3,8 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Query, UiHttpApi } from "effect/ui";
 import {
   AuthClient,
-  AuthNullableSessionSchema,
   AuthRedirectResultSchema,
+  AuthSessionDataSchema,
   AuthSessionRecordSchema,
 } from "@/lib/auth-client";
 import { AppClient } from "@/lib/app-client";
@@ -23,7 +23,7 @@ import {
 export class SessionQuery extends Query.Service<SessionQuery>()(
   "auth/Session",
   {
-    success: AuthNullableSessionSchema,
+    success: Schema.NullOr(AuthSessionDataSchema),
     error: UiError,
     staleTime: "30 seconds",
     tags: [SessionTag],

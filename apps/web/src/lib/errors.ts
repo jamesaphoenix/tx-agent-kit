@@ -5,6 +5,7 @@ import { HttpApiClientError } from "effect/http-api";
 export class UiError extends Schema.TaggedError<UiError>()("UiError", {
   code: Schema.String,
   message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
 /** What a query or a command of this app can fail with. */
@@ -17,6 +18,7 @@ export type KnownClientError =
 const isHttpApiClientError = Schema.is(HttpApiClientError.HttpApiClientError);
 
 const unexpected = "Something went wrong. Please try again.";
+export const noAnswer = "The server did not answer. Check your connection and try again.";
 
 /** The sentence to show for a failure. The API's own errors come with one. */
 export function formatErrorMessage(error: KnownClientError): string {
@@ -28,7 +30,7 @@ export function formatErrorMessage(error: KnownClientError): string {
       ? "The service is temporarily unavailable. Please try again."
       : `This request was refused (HTTP ${status}).`;
   return kind === "TransportError"
-    ? "The server did not answer. Check your connection and try again."
+    ? noAnswer
     : "This page and the server do not understand each other. Reload the page and try again.";
 }
 

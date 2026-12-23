@@ -241,7 +241,6 @@ describe("An action that the server refuses", () => {
               id: "sess-2",
               token: "tok-other-device",
               updatedAt: "2026-10-01T12:00:00.000Z",
-              activeOrganizationId: "org-1",
             },
           ]),
       },
