@@ -3,15 +3,11 @@ import { failure } from "@tx-agent-kit/runtime";
 import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
 import { Effect, Latch, Queue } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
+import { vi } from "vitest";
 import { every, onWakeOrEvery, repeatedSteps } from "./loops";
 
 /** Lets the loops run until all of them wait. */
 const settle = TestClock.adjust(0);
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 it.effect("tells Sentry once that a step has failed five times in a row, and again only after it has worked", () =>
   Effect.gen(function* () {

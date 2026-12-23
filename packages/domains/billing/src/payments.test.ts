@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { StripePayments, stripePaymentsLayer } from "./payments";
 
 /** Answer Stripe requests with these bodies, repeating the last, and keep what the SDK really sent. */
@@ -13,10 +13,6 @@ const stripeAnswers = (...bodies: object[]) => {
   });
   return sent;
 };
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 it("finds the payment method Checkout saved last", async () => {
   const sent = stripeAnswers({

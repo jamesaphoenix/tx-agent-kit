@@ -1,10 +1,6 @@
 import { Cause, Effect } from "effect";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { processLogger } from "./process";
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 it("prints one line of JSON for a log of a deployed process, and never the error", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

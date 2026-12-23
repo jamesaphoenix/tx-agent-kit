@@ -67,7 +67,6 @@ const statuses = async (table: "event_deliveries" | "email_sends") => {
 
 /** Test files share one database and run one after another. */
 const removeWork = async () => {
-  vi.restoreAllMocks();
   for (const table of ["event_deliveries", "domain_events", "email_sends"])
     await env.SHARD_0.prepare(`DELETE FROM ${table}`).run();
 };

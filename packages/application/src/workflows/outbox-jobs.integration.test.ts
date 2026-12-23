@@ -14,7 +14,7 @@ import { env } from "@tx-agent-kit/runtime/testing";
 import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
 import { eq } from "drizzle-orm";
 import { Effect, type Layer } from "effect";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createApplication } from "../application";
 import { inTenant } from "../platform/context";
 import { NativeTenantServices } from "../platform/layers";
@@ -23,10 +23,6 @@ import { deliverTemporalEvents, deliverWorkerEvents } from "./outbox-jobs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const testEnv = { ...env, TEMPORAL_ENABLED: "true" };
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 /** An organization with 50 credits that asks for a job costing 3. */
 const fixture = async () => {

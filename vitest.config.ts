@@ -1,10 +1,11 @@
 import { defineConfig } from "vitest/config";
 
-/** Vitest makes the databases only when a test of such a project runs. */
+/** Vitest makes the databases only when a test of such a project runs. Its files share them. */
 const withDatabases = {
   globalSetup: ["./scripts/test-postgres.ts"],
-  setupFiles: ["./scripts/test-setup.ts"],
   fileParallelism: false,
+  // Without isolation the application loads once, not once for each file.
+  isolate: false,
   testTimeout: 60_000,
   hookTimeout: 60_000,
 };
@@ -12,6 +13,10 @@ const withDatabases = {
 // `pnpm test` runs unit, lint and web. `pnpm vitest run <file>` runs any one file.
 export default defineConfig({
   test: {
+    // What one test replaces is back in place for the next one. Every project below inherits this.
+    restoreMocks: true,
+    unstubEnvs: true,
+    unstubGlobals: true,
     projects: [
       {
         test: {

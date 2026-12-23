@@ -31,7 +31,6 @@ beforeAll(async () => {
 afterAll(() => temporal.teardown());
 afterEach(() => {
   delete registrations.rendering.broken;
-  vi.restoreAllMocks();
 });
 
 it("reports a failed job once, after its last retry", async () => {

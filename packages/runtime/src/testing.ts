@@ -22,12 +22,8 @@ const urls = inject("databases") ?? {
   SHARD_1: OFFLINE_URL,
 };
 
-const opened = openNodeAppEnv({ urls });
-
 /** Never holds a setting of the shell the tests run in, so no test can use somebody's real keys. */
-export const env = opened.env;
-
-export const closeTestDatabases = opened.dispose;
+export const { env } = openNodeAppEnv({ urls });
 
 /** The settings with which a process uses the databases of the running tests. */
 export const databaseVariables = {

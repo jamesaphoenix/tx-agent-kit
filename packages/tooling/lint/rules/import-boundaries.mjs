@@ -120,11 +120,7 @@ const rule = {
         specifier,
       )?.[1];
       let messageId;
-      const testFile =
-        /\.test\.[cm]?tsx?$/.test(path) ||
-        path.endsWith("/testing.ts") ||
-        path === "scripts/test-setup.ts" ||
-        path.startsWith("vitest.");
+      const testFile = /\.test\.[cm]?tsx?$/.test(path) || path.endsWith("/testing.ts");
       if (
         !testFile &&
         (/\/testing(?:$|\/|\.ts$)/.test(specifier) ||

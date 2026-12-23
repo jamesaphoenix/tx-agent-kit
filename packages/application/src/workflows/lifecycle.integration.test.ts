@@ -4,7 +4,7 @@ import { env } from "@tx-agent-kit/runtime/testing";
 import { TEST_SENTRY_DSN, sentryReports } from "@tx-agent-kit/testing";
 import { and, eq } from "drizzle-orm";
 import { Schema } from "effect";
-import { afterEach, assert, expect, it, vi } from "vitest";
+import { assert, expect, it, vi } from "vitest";
 import { createApplication } from "../application";
 import { applyStripeEvent } from "./billing-events";
 import { sendPendingEmails, sweepCampaigns } from "./email-jobs";
@@ -14,10 +14,6 @@ import { stripeEvent } from "../testing";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const db = env.SHARD_0;
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 const fixture = async () => {
   const app = createApplication(env);

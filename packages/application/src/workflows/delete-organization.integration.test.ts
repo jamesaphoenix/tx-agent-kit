@@ -3,13 +3,9 @@ import { Campaigns } from "@domains/email";
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createApplication } from "../application";
 import { inTenant } from "../platform/context";
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 const signUp = async () => {
   const app = createApplication(env);

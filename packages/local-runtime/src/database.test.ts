@@ -20,7 +20,6 @@ const run = <A, E>(use: (database: LocalDatabaseService) => Effect.Effect<A, E>)
 
 const roots: string[] = [];
 afterEach(async () => {
-  vi.unstubAllEnvs();
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true });
 });
