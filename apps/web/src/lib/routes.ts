@@ -8,6 +8,7 @@ const optPageSize = Schema.optional(
   Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 })),
 );
 
+/** A secret goes in `search`, never in the path: analytics and error reports leave `search` out. */
 export const AppRoute = Route.union(
   {
     // Public routes
@@ -28,11 +29,7 @@ export const AppRoute = Route.union(
     Changelog: Route.make("/changelog"),
     Terms: Route.make("/terms"),
     Privacy: Route.make("/privacy"),
-    UnsubscribeToken: Route.make("/unsubscribe/:token", {
-      params: { token: Schema.String },
-      search: { org: optString },
-    }),
-    UnsubscribeQuery: Route.make("/unsubscribe", {
+    Unsubscribe: Route.make("/unsubscribe", {
       search: { org: optString, token: optString },
     }),
     EmailFeedback: Route.make("/email/feedback", {
@@ -130,8 +127,7 @@ export const PUBLIC_ROUTE_TAGS: ReadonlySet<AppRouteTag> = new Set<AppRouteTag>(
   "Changelog",
   "Terms",
   "Privacy",
-  "UnsubscribeToken",
-  "UnsubscribeQuery",
+  "Unsubscribe",
   "EmailFeedback",
   "Device",
   "OAuthConsent",

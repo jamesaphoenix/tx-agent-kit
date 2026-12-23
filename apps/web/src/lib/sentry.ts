@@ -1,4 +1,6 @@
+import type * as Sentry from "@sentry/browser";
 import { project } from "@tx-agent-kit/config";
+import { withoutQuery } from "./address";
 import { firstText, readWebEnv } from "./web-env";
 
 export interface WebSentryEnv {
@@ -7,31 +9,19 @@ export interface WebSentryEnv {
   readonly spotlight: boolean;
 }
 
-interface SentryBrowserModule {
-  readonly init: (options: {
-    readonly dsn?: string;
-    readonly environment: string;
-    readonly sendDefaultPii: boolean;
-    readonly tracesSampleRate: number;
-    readonly spotlight?: boolean;
-    readonly beforeSend?: <T extends { readonly request?: { url?: string } }>(
-      event: T,
-    ) => T;
-  }) => void;
-  readonly setTag: (key: string, value: string) => void;
-  readonly setUser: (user: { readonly id: string } | null) => void;
-  readonly captureException: (
-    error: Error,
-    context?: { readonly tags?: Readonly<Record<string, string>> },
-  ) => string;
+interface SentryClient extends Pick<
+  typeof Sentry,
+  "setTag" | "setUser" | "captureException"
+> {
+  readonly init: (options: Sentry.BrowserOptions) => void;
 }
 
-type SentryLoader = () => Promise<SentryBrowserModule>;
+type SentryLoader = () => Promise<SentryClient>;
 
 let envOverride: WebSentryEnv | null = null;
 let loaderOverride: SentryLoader | null = null;
-let sentryClient: SentryBrowserModule | null = null;
-let loading: Promise<SentryBrowserModule | null> | null = null;
+let sentryClient: SentryClient | null = null;
+let loading: Promise<SentryClient | null> | null = null;
 let desiredUserId: string | null = null;
 
 function readWebSentryEnv(): WebSentryEnv {
@@ -57,15 +47,6 @@ export function isWebSentryConfigured(): boolean {
   return typeof env.dsn === "string" || env.spotlight;
 }
 
-function stripUrlQuery(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl);
-    return `${parsed.origin}${parsed.pathname}`;
-  } catch {
-    return rawUrl.split(/[?#]/u, 1)[0] ?? rawUrl;
-  }
-}
-
 export function initializeWebSentry(): Promise<boolean> {
   if (sentryClient) {
     return Promise.resolve(true);
@@ -80,18 +61,35 @@ export function initializeWebSentry(): Promise<boolean> {
   const env = readWebSentryEnv();
   loading = (async () => {
     try {
-      const mod: SentryBrowserModule = loaderOverride
+      const mod: SentryClient = loaderOverride
         ? await loaderOverride()
         : await import("@sentry/browser");
       mod.init({
         ...(env.dsn ? { dsn: env.dsn } : {}),
         environment: env.environment,
-        sendDefaultPii: false,
         tracesSampleRate: 0.1,
         ...(env.spotlight ? { spotlight: true } : {}),
+        dataCollection: {
+          userInfo: false,
+          cookies: false,
+          httpHeaders: false,
+          httpBodies: [],
+          urlQueryParams: false,
+        },
+        // `urlQueryParams` does not reach the addresses below.
+        beforeBreadcrumb: (breadcrumb) => {
+          const data = breadcrumb.data ?? {};
+          for (const name of ["url", "from", "to"]) {
+            if (typeof data[name] === "string") data[name] = withoutQuery(data[name]);
+          }
+          return breadcrumb;
+        },
         beforeSend: (event) => {
-          if (event.request && typeof event.request.url === "string") {
-            event.request.url = stripUrlQuery(event.request.url);
+          // An error without a stack names the page as its file.
+          for (const { stacktrace } of event.exception?.values ?? []) {
+            for (const frame of stacktrace?.frames ?? []) {
+              if (frame.filename) frame.filename = withoutQuery(frame.filename);
+            }
           }
           return event;
         },

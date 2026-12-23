@@ -38,7 +38,7 @@ const unsubscribeLinks = (env: EdgeEnv, tenantId: string, token: string) => {
   const secret = encodeURIComponent(token);
   const url = (path: string) => new URL(path, env.APP_URL).toString();
   return {
-    pageUrl: url(`/unsubscribe/${secret}?org=${tenant}`),
+    pageUrl: url(`/unsubscribe?org=${tenant}&token=${secret}`),
     headers: {
       "List-Unsubscribe": `<${url(`/api/unsubscribe/${tenant}/${secret}`)}>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",

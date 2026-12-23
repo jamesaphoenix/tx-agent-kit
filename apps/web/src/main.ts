@@ -8,7 +8,6 @@ import { App } from "@/app/app";
 import { StripeServiceLive } from "@/features/billing/stripe-mount";
 import { AuthClientLive } from "@/lib/auth-client";
 import { EdgeClientLive } from "@/lib/edge-client";
-import { initializeProductAnalytics } from "@/lib/product-analytics";
 import { initializeWebSentry } from "@/lib/sentry";
 import { AppServicesLayer } from "@/app/layers";
 import { AppRoute } from "@/lib/routes";
@@ -17,7 +16,6 @@ const rootElement = document.getElementById("root");
 
 if (rootElement) {
   void initializeWebSentry();
-  void initializeProductAnalytics();
   const ServicesLive = AppServicesLayer.pipe(
     Layer.provide(EdgeClientLive),
     Layer.provide(AuthClientLive),

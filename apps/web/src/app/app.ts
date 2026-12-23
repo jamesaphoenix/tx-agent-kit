@@ -56,19 +56,13 @@ const ClearTenantCommand = Command.make("app/ClearTenant", {}, () =>
 
 const TrackPageviewCommand = Command.make(
   "app/TrackPageview",
-  { args: { pathname: Schema.String, search: Schema.String } },
-  ({ pathname, search }) =>
+  { args: { route: AppRoute } },
+  ({ route }) =>
     Effect.sync(() => {
-      captureProductPageview(pathname, search);
+      captureProductPageview(route);
       return Component.noop;
     }),
 );
-
-function currentBrowserPathname(): string {
-  return typeof window !== "undefined" && window.location?.pathname
-    ? window.location.pathname
-    : "/";
-}
 
 const RefreshSessionCommand = Command.make("app/RefreshSession", {}, () =>
   SessionQuery.invalidate().pipe(Effect.as(Component.noop)),
@@ -107,12 +101,7 @@ export const App = Html.component({
       route: $.props.route,
       rawSearch: initialBrowserSearch,
       theme: "light" as const,
-    }).run(
-      TrackPageviewCommand.make({
-        pathname: currentBrowserPathname(),
-        search: initialBrowserSearch,
-      }),
-    );
+    }).run(TrackPageviewCommand.make({ route: $.props.route }));
   },
   head: ({ model }) => [
     Head.titleTemplate((title) =>
@@ -147,10 +136,7 @@ export const App = Html.component({
     AppMessage.match(message, {
       RouteChanged: ({ route, rawSearch }) => {
         const next = $.evolve({ route, rawSearch }).run(
-          TrackPageviewCommand.make({
-            pathname: currentBrowserPathname(),
-            search: rawSearch,
-          }),
+          TrackPageviewCommand.make({ route }),
         );
         if (isPublicRoute(route)) return next;
         const sessionResult = $.queries.session;
@@ -243,14 +229,7 @@ export const App = Html.component({
           return LegalPage(h, { props: { privacy: false } });
         case "Privacy":
           return LegalPage(h, { props: { privacy: true } });
-        case "UnsubscribeToken":
-          return UnsubscribePage(h, {
-            props: {
-              token: route.params.token,
-              orgId: route.search.org ?? "",
-            },
-          });
-        case "UnsubscribeQuery":
+        case "Unsubscribe":
           return UnsubscribePage(h, {
             props: {
               token: route.search.token ?? "",

@@ -269,7 +269,7 @@ it("adds opt-out links to the outgoing message only, and honours them", async ()
     .first<{ token: string }>();
   assert(stored);
   const { token } = stored;
-  expect(request?.text).toContain(`/unsubscribe/${token}?org=${tenantId}`);
+  expect(request?.text).toContain(`/unsubscribe?org=${tenantId}&token=${token}`);
   expect(request?.headers).toEqual({
     "List-Unsubscribe": `<${new URL(`/api/unsubscribe/${tenantId}/${token}`, env.APP_URL).toString()}>`,
     "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
