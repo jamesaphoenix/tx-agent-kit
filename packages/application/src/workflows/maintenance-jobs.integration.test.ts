@@ -1,7 +1,11 @@
+import {
+  domainEventsFactory,
+  eventDeliveriesFactory,
+} from "@domains/outbox/testing";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { run } from "@tx-agent-kit/runtime";
+import { connect, run } from "@tx-agent-kit/runtime";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { recordOutboxProgress } from "./maintenance-jobs";
+import { pruneTransientRecords, recordOutboxProgress } from "./maintenance-jobs";
 
 const MINUTE = 60_000;
 const now = 1_800_000_000_000;
@@ -67,4 +71,48 @@ it("is as far behind as the longest wait for the worker", async () => {
   expect(await minutesBehind()).toBe(12);
   await addEvent(20, { type: "native.job.created" });
   expect(await minutesBehind()).toBe(20);
+});
+
+it("deletes an event a month after its delivery, and keeps one that still waits or was given up", async () => {
+  const db = connect(env.SHARD_0);
+  const tenantId = crypto.randomUUID();
+  const monthAgo = Date.now() - 31 * 24 * 3_600_000;
+  const add = async (
+    status: "pending" | "accepted" | "dead",
+    deliveredAt: number | null,
+  ) => {
+    const event = await domainEventsFactory.insert(db, {
+      tenantId,
+      createdAt: monthAgo,
+      publishedAt: deliveredAt,
+    });
+    await eventDeliveriesFactory.insert(db, {
+      tenantId,
+      eventId: event.id,
+      status,
+      acceptedAt: deliveredAt,
+    });
+    return event.id;
+  };
+  await add("accepted", monthAgo);
+  const kept = [
+    await add("accepted", Date.now()),
+    await add("pending", null),
+    await add("dead", null),
+  ].sort();
+
+  await run(pruneTransientRecords(env.SHARD_0));
+
+  const { results: events } = await env.SHARD_0.prepare(
+    "SELECT id FROM domain_events WHERE tenant_id = ? ORDER BY id",
+  )
+    .bind(tenantId)
+    .all<{ id: string }>();
+  expect(events.map(({ id }) => id)).toEqual(kept);
+  const { results: deliveries } = await env.SHARD_0.prepare(
+    "SELECT event_id FROM event_deliveries WHERE tenant_id = ? ORDER BY event_id",
+  )
+    .bind(tenantId)
+    .all<{ event_id: string }>();
+  expect(deliveries.map(({ event_id }) => event_id)).toEqual(kept);
 });
