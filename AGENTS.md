@@ -231,7 +231,7 @@ Lint enforces most of these. When a check fails, fix the code.
 
 ## Tests and checks
 
-Write the failing test first. Run focused tests while you work, then lint and type-check once at the end. Tests live beside the code they cover; there is no root `tests/` directory.
+Write the failing test first. While you work, run single files of any kind with `pnpm vitest run <file>`. Lint and type-check once at the end. Tests live beside the code they cover; there is no root `tests/` directory.
 
 | Files | Covers | Command |
 | --- | --- | --- |

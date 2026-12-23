@@ -57,7 +57,7 @@ export default defineConfig({
       {
         test: {
           name: "hermetic",
-          include: ["{apps/worker,packages/local-runtime}/src/**/*.hermetic.test.ts"],
+          include: ["{apps,packages,scripts}/**/*.hermetic.test.ts"],
           fileParallelism: false,
           testTimeout: 120_000,
           hookTimeout: 120_000,

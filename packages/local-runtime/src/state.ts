@@ -5,13 +5,11 @@ import {
   Effect,
   FileSystem,
   Layer,
-  ManagedRuntime,
   Option,
   Path,
   Schema,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   LocalRuntimeError,
   WorktreeOwnershipError,
@@ -381,24 +379,3 @@ export class WorktreeState extends Context.Service<
     }),
   );
 }
-
-const nodeRuntime = ManagedRuntime.make(
-  WorktreeState.Live.pipe(Layer.provideMerge(NodeServices.layer)),
-);
-const runState = <A, E>(
-  use: (state: WorktreeStateService) => Effect.Effect<A, E>,
-): Promise<A> => nodeRuntime.runPromise(WorktreeState.use(use));
-
-// Promise versions for scripts, usable without loading this package's index.
-export const repositoryIdentity = (root: string) =>
-  runState((state) => state.repositoryIdentity(root));
-
-export const activeRuntime = (root: string) =>
-  runState((state) =>
-    state.readActiveRuntime(root).pipe(Effect.map(Option.getOrUndefined)),
-  );
-
-export const readWorktreeContext = (root: string) =>
-  runState((state) =>
-    state.readWorktreeContext(root).pipe(Effect.map(Option.getOrUndefined)),
-  );
