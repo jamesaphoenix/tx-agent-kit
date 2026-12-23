@@ -102,3 +102,43 @@ it("answers a null character with a 400, before the database can fail on it", as
     expect(await answer.json()).toMatchObject({ code: "invalid" });
   }
 });
+
+it("answers half an emoji and endless nesting with a 400 too", async () => {
+  const testEnv = { ...env, ENABLED_MODULES: "campaigns", TEMPORAL_ENABLED: "true" };
+  const { callApi, headers, tenantId } = await run(signIn(testEnv));
+  const post = (path: string, body: string) =>
+    callApi(`http://localhost:3310${path}`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body,
+    });
+  const createCampaign = (body: string) =>
+    post(
+      `/api/organizations/${tenantId}/campaigns`,
+      JSON.stringify({ name: "Hello", trigger: "x", steps: [{ delayMs: 0, subject: "Hi", body }] }),
+    );
+  const requestJob = (input: string) =>
+    post(
+      `/api/organizations/${tenantId}/native-jobs`,
+      `{"id":"film","target":"rendering","kind":"film","credits":1,"deadlineAt":${Date.now() + 60_000},"input":${input}}`,
+    );
+  const registerClient = (client_name: string) =>
+    post(
+      "/api/auth/oauth2/register",
+      JSON.stringify({ client_name, redirect_uris: ["https://example.test/callback"] }),
+    );
+  const half = "😀".slice(0, 1);
+
+  for (const answer of [
+    await createCampaign(half),
+    await requestJob(JSON.stringify({ title: half })),
+    await requestJob(`${'{"a":'.repeat(2000)}1${"}".repeat(2000)}`),
+    await registerClient(half),
+  ]) {
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toMatchObject({ code: "invalid" });
+  }
+  // The same requests are fine without the mistake.
+  expect((await createCampaign("😀")).status).toBe(200);
+  expect((await registerClient("😀")).ok).toBe(true);
+});

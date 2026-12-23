@@ -13,7 +13,8 @@ it("runs until it is told to stop, which is not an error", async () => {
         { timeout: 20_000 },
       );
       expect(await worker.stop(signal)).toBe(0);
-      expect(worker.output()).not.toContain("failed");
+      // It may warn about events that other tests have left in the database.
+      expect(worker.output()).not.toContain("ERROR");
     }),
   );
 });

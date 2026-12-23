@@ -1,8 +1,14 @@
 import { AuthDirectory } from "@domains/auth";
-import { Email, emailDeliveryStatus } from "@domains/email";
-import { required, type DomainError } from "@tx-agent-kit/runtime";
+import { Email, emailDeliveryStatus, INVALID_UNSUBSCRIBE_LINK } from "@domains/email";
+import { failure, required, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
-import { inControl, inTenant, type ApplicationContext, type SignedInContext } from "../../platform/context";
+import {
+  hasTenant,
+  inControl,
+  inTenant,
+  type ApplicationContext,
+  type SignedInContext,
+} from "../../platform/context";
 import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
 import * as contract from "./contract";
@@ -43,6 +49,11 @@ export const emailOperations = {
 
 export const emailPublicOperations = {
   unsubscribe: implement(contract.unsubscribe, (c, i) =>
-    email(c, i, (s) => s.unsubscribe(i.token).pipe(Effect.as({ ok: true }))),
+    Effect.gen(function* () {
+      const isKnown = yield* hasTenant(c.env, i.tenantId);
+      if (!isKnown) return yield* failure("not_found", INVALID_UNSUBSCRIBE_LINK);
+      yield* email(c, i, (s) => s.unsubscribe(i.token));
+      return { ok: true };
+    }),
   ),
 };

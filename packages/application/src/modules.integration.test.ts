@@ -260,4 +260,11 @@ it("cancels, pauses, reads and unsubscribes as often as asked, but only what exi
     expect(await run(request(id))).toEqual({ ok: true });
     expect(await run(request(id))).toEqual({ ok: true });
   }
+  // Nobody has checked the organization in this link, so a made-up one is no failure of ours.
+  await expect(
+    run(app.execute("unsubscribe", { tenantId: "no-such-id", token: preference.token })),
+  ).rejects.toMatchObject({
+    code: "not_found",
+    message: "This unsubscribe link is not valid.",
+  });
 });

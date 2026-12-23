@@ -12,6 +12,7 @@ export type TenantPlacement = Pick<
 export class Tenancy extends Context.Service<
   Tenancy,
   {
+    has: (tenantId: string) => Effect.Effect<boolean, DomainError>;
     resolve: (tenantId: string) => Effect.Effect<
       {
         placement: TenantPlacement;
@@ -30,18 +31,21 @@ export class Tenancy extends Context.Service<
     shards: Readonly<Record<string, DatabaseBinding>>,
   ) {
     const db = connect(control);
+    const find = (tenantId: string) =>
+      attempt(() =>
+        db
+          .select()
+          .from(tenantLocations)
+          .where(eq(tenantLocations.tenantId, tenantId))
+          .limit(1),
+      ).pipe(Effect.map(([row]) => row));
     return Layer.succeed(
       this,
       this.of({
+        has: (tenantId) => find(tenantId).pipe(Effect.map((row) => row !== undefined)),
         resolve: (tenantId) =>
           Effect.gen(function* () {
-            const [row] = yield* attempt(() =>
-              db
-                .select()
-                .from(tenantLocations)
-                .where(eq(tenantLocations.tenantId, tenantId))
-                .limit(1),
-            );
+            const row = yield* find(tenantId);
             if (!row || row.state !== "active")
               return yield* failure(
                   "unavailable",
