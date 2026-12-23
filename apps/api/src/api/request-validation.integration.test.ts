@@ -56,3 +56,32 @@ it("names a query field that is sent to an operation without any", async () => {
   // A stranger is asked to sign in, whatever else is wrong.
   expect((await callApi(`${organization}/credits?workspaceId=other`)).status).toBe(401);
 });
+
+it("answers an unknown path, method or content type with the fields that every error has", async () => {
+  const { callApi, headers, tenantId } = await run(signIn(env));
+  const features = `http://localhost:3310/api/organizations/${tenantId}/features`;
+  for (const answer of [
+    await callApi("http://localhost:3310/api/unknown"),
+    await callApi("http://localhost:3310/api/auth/unknown"),
+    await callApi(features, { method: "DELETE", headers }),
+  ]) {
+    expect(answer.status).toBe(404);
+    expect(await answer.json()).toEqual({
+      _tag: "NotFoundError",
+      code: "not_found",
+      message: expect.stringContaining("no such"),
+    });
+  }
+
+  const text = await callApi(features, {
+    method: "POST",
+    headers: { ...headers, "content-type": "text/plain" },
+    body: JSON.stringify({ title: "Dark mode", description: "" }),
+  });
+  expect(text.status).toBe(415);
+  expect(await text.json()).toEqual({
+    _tag: "ValidationError",
+    code: "invalid",
+    message: expect.stringContaining("text/plain"),
+  });
+});

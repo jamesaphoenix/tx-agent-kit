@@ -1,3 +1,5 @@
+import { failureResponse } from "@tx-agent-kit/runtime/errors";
+
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 const COMPACT_MAX_BODY_BYTES = 256 * 1024;
 
@@ -23,11 +25,7 @@ export async function withBoundedBody(
   maxBytes: number,
 ): Promise<Request | Response> {
   if (request.body === null) return request;
-  const tooLarge = () =>
-    Response.json(
-      { code: "too_large", message: "This request is too large." },
-      { status: 413 },
-    );
+  const tooLarge = () => failureResponse("invalid", "This request is too large.", 413);
   if (Number(request.headers.get("content-length")) > maxBytes) {
     await request.body.cancel();
     return tooLarge();

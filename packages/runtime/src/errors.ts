@@ -117,10 +117,9 @@ const encodeHttpError = Schema.encodeSync(Schema.Union(AppHttpErrors));
 export const failureResponse = (
   code: DomainErrorCode,
   message: string,
+  status: number = HTTP_STATUS[code],
 ): Response =>
-  Response.json(encodeHttpError(toHttpError(failure(code, message))), {
-    status: HTTP_STATUS[code],
-  });
+  Response.json(encodeHttpError(toHttpError(failure(code, message))), { status });
 
 function jsonCause<Cause>(cause: Cause): Schema.JsonObject | undefined {
   try {

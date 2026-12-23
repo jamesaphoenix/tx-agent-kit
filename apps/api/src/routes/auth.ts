@@ -13,6 +13,9 @@ type Auth = ReturnType<typeof createApplication>["auth"];
 async function runAuth(request: Request, url: URL, auth: Auth): Promise<Response> {
   try {
     const response = await auth.handler(request);
+    // The library answers a path that it does not know without the fields that every error has.
+    if (response.status === 404 && response.body === null)
+      return failureResponse("not_found", "There is no such sign-in route.");
     const signedOut = response.ok && url.pathname === "/api/auth/sign-out";
     // The library hides that it could not read or end a session: a sign-out still answers success,
     // and everything else 401. Reading the session once more shows it.

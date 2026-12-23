@@ -1,10 +1,8 @@
 import { createApplication } from "@tx-agent-kit/application";
 import { createMcpFetchHandler } from "@tx-agent-kit/mcp";
 import type { AppEnv } from "@tx-agent-kit/runtime";
-import { Context } from "effect";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { apiWebHandler } from "./api/handlers";
-import { RequestApp } from "./api/run-operation";
+import { handleOperation } from "./api/handlers";
 import { maxBodyBytesForPath, withBoundedBody } from "./middleware/body-limit";
 import { clientIpKey } from "./middleware/client-ip";
 import { localIdentity } from "./middleware/local-identity";
@@ -59,7 +57,7 @@ async function route(
   return (
     handleOAuthMetadata(request, url, env, app.auth) ??
     handleAuth(request, url, app.auth, caller) ??
-    apiWebHandler.handler(request, Context.make(RequestApp, app))
+    handleOperation(request, app)
   );
 }
 

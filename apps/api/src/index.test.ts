@@ -216,6 +216,11 @@ describe("Node HTTP API server", () => {
       body: "a".repeat(1024 * 1024 + 64),
     });
     expect(oversizedApi.status).toBe(413);
+    expect(await oversizedApi.json()).toEqual({
+      _tag: "ValidationError",
+      code: "invalid",
+      message: "This request is too large.",
+    });
 
     const oversizedWebhook = await fetch(`${server.url}/api/billing/webhook`, {
       method: "POST",

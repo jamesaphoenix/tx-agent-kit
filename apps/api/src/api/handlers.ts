@@ -1,5 +1,7 @@
+import type { createApplication } from "@tx-agent-kit/application";
 import { EdgeApi } from "@tx-agent-kit/application/api";
-import { FileSystem, Layer, Path, Scheduler } from "effect";
+import { failureResponse } from "@tx-agent-kit/runtime/errors";
+import { Context, FileSystem, Layer, Path, Scheduler } from "effect";
 import { Etag, HttpPlatform, HttpRouter } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { AuthenticationLive } from "./authentication";
@@ -20,6 +22,7 @@ import { notificationsHandlers } from "./notifications";
 import { invitesHandlers, membersHandlers, organizationsHandlers, permissionsHandlers, workspaceHandlers } from "./organization";
 import { jobsHandlers } from "./outbox";
 import { RequestValidationLive } from "./request-validation";
+import { RequestApp } from "./run-operation";
 // scaffold:api-handler-imports
 
 const SyncScheduler = Layer.succeed(
@@ -68,6 +71,17 @@ const ApiLayer = HttpApiBuilder.layer(EdgeApi).pipe(
   Layer.provideMerge(SyncScheduler),
 );
 
-export const apiWebHandler = HttpRouter.toWebHandler(ApiLayer, {
-  disableLogger: true,
-});
+const { handler } = HttpRouter.toWebHandler(ApiLayer, { disableLogger: true });
+
+/** Runs the operation that a request asks for. */
+export async function handleOperation(
+  request: Request,
+  app: ReturnType<typeof createApplication>,
+): Promise<Response> {
+  const response = await handler(request, Context.make(RequestApp, app));
+  // Effect refuses these two by itself, without the fields that every error has.
+  if (response.status === 404 && response.body === null)
+    return failureResponse("not_found", "There is no such operation.");
+  if (response.status === 415) return failureResponse("invalid", await response.text(), 415);
+  return response;
+}
