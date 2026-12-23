@@ -346,7 +346,10 @@ export class LocalDatabase extends Context.Service<
             Option.isSome(context) &&
             isOwnDatabase(value.value, context.value)
             ? value
-            : yield* notOurs(root, "Invalid worktree database ownership");
+            : yield* notOurs(
+                root,
+                "Invalid worktree database ownership. Delete state/worktree-postgres.json to give this checkout a schema of its own",
+              );
         });
 
       const ensureWorktreeDatabase = (root: string) =>
