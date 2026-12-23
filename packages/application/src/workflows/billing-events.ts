@@ -2,6 +2,7 @@ import {
   Billing,
   RECHARGE_COOLDOWN_MS,
   StripePayments,
+  isTopup,
   stripePaymentsLayer,
   topupMetadata,
   type BillingPaymentIntent,
@@ -142,7 +143,7 @@ export const applyStripeEvent = (
         if (
           session.mode === "payment" &&
           session.payment_status === "paid" &&
-          session.metadata?.kind === "credits"
+          isTopup(session.metadata)
         )
           yield* recordTopup(env, {
             id: reference(session.payment_intent),
@@ -226,11 +227,10 @@ export const applyStripeEvent = (
           yield* notify(env, sub.tenantId, event.id, "billing.payment_failed");
       } else if (event.type === "payment_intent.succeeded") {
         const intent = event.data.object;
-        if (intent.metadata.kind === "credits")
-          yield* recordTopup(env, intent);
+        if (isTopup(intent.metadata)) yield* recordTopup(env, intent);
       } else if (event.type === "payment_intent.payment_failed") {
         const { id, metadata } = event.data.object;
-        if (metadata.kind === "credits" && metadata.tenantId) {
+        if (isTopup(metadata) && metadata.tenantId) {
           const recharge = yield* billing.recharge(metadata.tenantId);
           // Events can arrive late, so act on what Stripe says now.
           if (recharge.pendingPaymentIntentId === id)
@@ -263,7 +263,7 @@ const findPurchase = (payment: string | { readonly id: string } | null) =>
     if (purchase) return purchase;
     const stripe = yield* StripePayments;
     const { metadata } = yield* stripe.intent(id);
-    if (metadata.kind !== "credits") return undefined;
+    if (!isTopup(metadata)) return undefined;
     // This event got here before the purchase did. Failing makes Stripe send it again.
     return yield* failure("invalid", "Credit purchase is not recorded yet");
   });

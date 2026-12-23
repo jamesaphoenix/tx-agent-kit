@@ -27,15 +27,19 @@ type BillingInvoice = Pick<
   "id" | "status" | "amount_paid" | "currency" | "hosted_invoice_url" | "created"
 >;
 
-/**
- * Our mark on a payment that buys credits. A refund or dispute only names the payment, and
- * Stripe no longer says which invoice it paid, so this is how we tell it from a subscription.
- */
+/** What we write on a payment that buys credits. `kind` is for people who look at it in Stripe. */
 export const topupMetadata = (tenantId: string, credits: number) => ({
   kind: "credits",
   tenantId,
   credits: String(credits),
 });
+
+/**
+ * Whether a payment bought credits. A refund or dispute only names the payment, and Stripe
+ * no longer says which invoice it paid, so this is how we tell it from a subscription.
+ */
+export const isTopup = (metadata: Stripe.Metadata | null) =>
+  metadata?.credits !== undefined;
 
 /** Provider capabilities used by Billing and recharge workflows. Ordinary tests replace this Layer. */
 export class StripePayments extends Context.Service<

@@ -299,6 +299,25 @@ it("adds the credits of a Checkout purchase once when two Stripe events report i
       .first<{ purchases: number }>(),
   ).toEqual({ purchases: 1 });
 });
+it("adds the credits of an automatic top-up that an older version charged", async () => {
+  const { id, app, actor } = await fixture();
+  await run(
+    applyStripeEvent(
+      env,
+      await event("payment_intent.succeeded", {
+        id: `pi_${id}`,
+        object: "payment_intent",
+        status: "succeeded",
+        amount_received: 1000,
+        metadata: { kind: "recharge", tenantId: id, credits: "100" },
+      }),
+    ),
+  );
+  expect(
+    (await run(app.execute("getCreditAccount", { tenantId: id }, actor)))
+      .balance,
+  ).toBe(100);
+});
 it("records a spent-credit refund debt and freezes further usage without negative balance", async () => {
   const { id, app, actor } = await fixture(),
     pi = "pi_" + id;
