@@ -58,7 +58,7 @@ async function route(
 
   return (
     handleOAuthMetadata(request, url, env, app.auth) ??
-    handleAuth(request, url, app.auth) ??
+    handleAuth(request, url, app.auth, caller) ??
     apiWebHandler.handler(request, Context.make(RequestApp, app))
   );
 }

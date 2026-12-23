@@ -205,7 +205,7 @@ printf 'POSTGRES_CONTROL_DB_URL=postgres://u:pw@db:5432/%s?sslmode=require&optio
         { encoding: "utf8" },
       );
       const expectedEnv = file.includes("staging") ? "staging" : "prod";
-      expect(out).toBe(`${expectedEnv}|true|false`);
+      expect(out).toBe(`${expectedEnv}|1|false`);
     }
   });
 });

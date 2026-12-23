@@ -53,7 +53,7 @@ The helper creates a checkout inside `<repository>/.worktrees/<branch>`, install
 
 Set a variable in front of the command to change something for one run, for example `ENABLED_MODULES=campaigns,automations pnpm dev`. `.env.example` lists every setting.
 
-While `pnpm dev` runs, the CLI calls its API instead of opening the database, after checking that the API belongs to this worktree.
+While `pnpm dev` runs, the CLI calls its API instead of opening the database, after checking that the API belongs to this worktree. It signs in for every command, so after three in a row the next one can take ten seconds longer: see [request limits](OPERATION-POLICY.md#request-limits).
 
 ## Discoverable, machine-readable commands
 

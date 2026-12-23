@@ -157,6 +157,9 @@ export const createAuth = (config: AuthConfig) => {
     // reports the failure instead.
     logger: { disabled: true },
     onAPIError: { throw: true },
+    // The library's limits for guessing at sign-in, for each IP address. Its general limit stays
+    // off: that one also refuses a client that asks slowly for long enough, like a waiting CLI.
+    rateLimit: { enabled: true, max: Infinity },
     database: drizzleAdapter(config.schemaOnly ? {} : connect(config.control), {
       provider: config.schemaOnly ?? authDatabaseProvider,
       schema: {

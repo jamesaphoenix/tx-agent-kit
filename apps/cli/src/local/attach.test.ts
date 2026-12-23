@@ -23,13 +23,17 @@ let root = "";
 let api: Server;
 /** What the API was asked for, with the login it was sent. */
 let requests: string[] = [];
+/** How many sign-ins the API refuses before it takes one. */
+let refusals = 0;
 
 /** A checkout in which `pnpm dev` runs, with an API that says it belongs to this worktree. */
 const runDevStack = async (worktreeId?: string) => {
   const { id, ports } = await ensureWorktreeContext(root);
   api = createServer((request, response) => {
     requests.push(`${request.method} ${request.url} ${request.headers.authorization ?? ""}`.trim());
-    const body = request.url?.startsWith("/api/auth/sign-in")
+    const isSignIn = request.url?.startsWith("/api/auth/sign-in");
+    const isRefused = isSignIn && refusals-- > 0;
+    const body = isSignIn
       ? { token: "session-token", user: { id: "user_1" } }
       : [
           {
@@ -41,7 +45,7 @@ const runDevStack = async (worktreeId?: string) => {
             updatedAt: null,
           },
         ];
-    response.writeHead(200, {
+    response.writeHead(isRefused ? 429 : 200, {
       "content-type": "application/json",
       "x-tx-worktree": worktreeId ?? id,
     });
@@ -73,6 +77,7 @@ const saveLogin = () =>
 
 beforeEach(async () => {
   requests = [];
+  refusals = 0;
   root = await realpath(await mkdtemp(join(tmpdir(), "cli-attach-")));
   execFileSync("git", ["init", "-q"], { cwd: root });
 });
@@ -87,6 +92,19 @@ it("works through the API of a running pnpm dev", async () => {
   expect(await listWorkspaces()).toMatchObject([{ id: "ws_1", name: "First" }]);
   expect(requests).toEqual([
     "GET /api/health",
+    "POST /api/auth/sign-in/email",
+    "GET /api/organizations/org_1/workspaces Bearer session-token",
+  ]);
+});
+
+it("waits when several commands in a row have used up the sign-ins", async () => {
+  await runDevStack();
+  await saveLogin();
+  refusals = 1;
+  expect(await listWorkspaces()).toMatchObject([{ id: "ws_1" }]);
+  expect(requests).toEqual([
+    "GET /api/health",
+    "POST /api/auth/sign-in/email",
     "POST /api/auth/sign-in/email",
     "GET /api/organizations/org_1/workspaces Bearer session-token",
   ]);

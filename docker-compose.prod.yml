@@ -60,7 +60,6 @@ services:
       ENVIRONMENT: prod
       PORT: '4000'
       HOST: 0.0.0.0
-      TRUST_PROXY: 'true'
       RELEASE_COMMIT: ${RELEASE_COMMIT:-dev}
       OTEL_SERVICE_NAME: tx-agent-kit-prod-api
       OTEL_SERVICE_VERSION: ${RELEASE_COMMIT:-dev}

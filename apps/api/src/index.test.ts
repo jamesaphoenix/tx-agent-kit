@@ -232,7 +232,7 @@ describe("Node HTTP API server", () => {
     expect(oversizedMcp.status).toBe(413);
   });
 
-  it("limits a caller by address, which a proxy tells only with TRUST_PROXY=true", async () => {
+  it("limits a caller by address, which the last of TRUST_PROXY proxies tells", async () => {
     const limitedAs = async (
       settings: Partial<AppEnv>,
       headers: Readonly<Record<string, string>>,
@@ -260,14 +260,16 @@ describe("Node HTTP API server", () => {
       );
       return seenKeys;
     };
+    // The caller made up the first address. Each proxy added the one it was called from.
     const forwarded = {
-      "x-forwarded-for": "198.51.100.1, 203.0.113.9",
+      "x-forwarded-for": "198.51.100.1, 203.0.113.9,::ffff:10.0.0.7",
       "x-real-ip": "198.51.100.2",
     };
     expect(await limitedAs({}, forwarded, "::ffff:10.0.0.5")).toEqual(["10.0.0.5"]);
-    expect(
-      await limitedAs({ TRUST_PROXY: "true" }, forwarded, "10.0.0.5"),
-    ).toEqual(["203.0.113.9"]);
+    expect(await limitedAs({ TRUST_PROXY: 0 }, forwarded, "10.0.0.5")).toEqual(["10.0.0.5"]);
+    expect(await limitedAs({ TRUST_PROXY: 1 }, forwarded, "10.0.0.5")).toEqual(["10.0.0.7"]);
+    expect(await limitedAs({ TRUST_PROXY: 2 }, forwarded, "10.0.0.5")).toEqual(["203.0.113.9"]);
+    expect(await limitedAs({ TRUST_PROXY: 1 }, {}, "10.0.0.5")).toEqual(["10.0.0.5"]);
     expect(await limitedAs({}, {}, "::FFFF:10.0.0.5")).toEqual(["10.0.0.5"]);
     expect(await limitedAs({}, {}, "2001:DB8::A1")).toEqual(["2001:db8::a1"]);
   });

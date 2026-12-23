@@ -31,7 +31,7 @@ beforeAll(async () => {
   );
   await writeFile(join(assetsDir, "robots.txt"), "User-agent: *\nAllow: /\n");
 
-  server = await startServer({ ...env, ASSETS_DIR: assetsDir });
+  server = await startServer({ ...env, ASSETS_DIR: assetsDir, TRUST_PROXY: 1 });
 });
 
 afterAll(async () => {
@@ -40,6 +40,12 @@ afterAll(async () => {
     await rm(assetsDir, { recursive: true, force: true });
   }
 });
+
+/** The proxy in front of the API tells a new address for each call, so none meets the sign-in limit. */
+const newAddress = () => {
+  const id = crypto.randomUUID();
+  return `2001:db8:${id.slice(0, 4)}:${id.slice(4, 8)}::1`;
+};
 
 const call = async (
   path: string,
@@ -53,6 +59,7 @@ const call = async (
       ...(body === undefined ? {} : { "content-type": "application/json" }),
       ...(cookie ? { cookie } : {}),
       origin: server.url,
+      "x-forwarded-for": newAddress(),
     },
   };
   if (body !== undefined) init.body = JSON.stringify(body);
@@ -255,6 +262,27 @@ it("immediately signs in a newly registered account and permits a subsequent ema
     password: "wrong-password-123",
   });
   expect(denied.status).toBe(401);
+});
+
+it("refuses a fourth wrong password within ten seconds, whatever address the visitor makes up", async () => {
+  const guess = async (visitor: string) => {
+    const response = await fetch(`${server.url}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: server.url,
+        "x-forwarded-for": `${newAddress()}, ${visitor}`,
+      },
+      body: '{"email":"nobody@example.test","password":"wrong-password-123"}',
+    });
+    return response.status;
+  };
+  const visitor = newAddress();
+  expect(await guess(visitor)).toBe(401);
+  expect(await guess(visitor)).toBe(401);
+  expect(await guess(visitor)).toBe(401);
+  expect(await guess(visitor)).toBe(429);
+  expect(await guess(newAddress())).toBe(401);
 });
 
 it("reports billing availability instead of offering broken checkout and portal actions", async () => {

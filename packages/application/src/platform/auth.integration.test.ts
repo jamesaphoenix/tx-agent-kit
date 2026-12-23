@@ -2,7 +2,7 @@ import { controlTables } from "@domains/organization";
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Schema } from "effect";
-import { assert, expect, it } from "vitest";
+import { assert, expect, it, vi } from "vitest";
 import { createApplication } from "../application";
 import { createAuth } from "./auth";
 const signup = async (app: ReturnType<typeof createApplication>) => {
@@ -81,6 +81,37 @@ it("redeems a device code once into a real session and rejects client substituti
       },
     }),
   ).rejects.toThrow();
+});
+it("keeps answering a CLI that waits for its approval, however often it asks", async () => {
+  const app = createApplication(env);
+  const start = await app.auth.api.deviceCode({
+    body: { client_id: "tx-agent-kit-cli" },
+  });
+  const answers = new Set<string>();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    for (let asked = 0; asked < 150; asked++) {
+      vi.advanceTimersByTime(5_000);
+      const response = await app.auth.handler(
+        new Request(env.APP_URL + "/api/auth/device/token", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            client_id: "tx-agent-kit-cli",
+            device_code: start.device_code,
+            grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+          }),
+        }),
+      );
+      const { error } = await Schema.decodeUnknownPromise(
+        Schema.Struct({ error: Schema.optionalKey(Schema.String) }),
+      )(await response.json());
+      answers.add(error ?? `HTTP ${response.status}`);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+  expect([...answers]).toEqual(["authorization_pending"]);
 });
 it("delivers reset and invitation links, changes passwords and accepts only the invited account", async () => {
   const emails: {

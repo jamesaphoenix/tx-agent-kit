@@ -28,6 +28,7 @@ describe("readSettings", () => {
       readSettings({
         ...deployed,
         LIFECYCLE_EMAILS: "off",
+        TRUST_PROXY: "2",
         STRIPE_SECRET_KEY: " sk_test_1\n",
         RESEND_API_KEY: "",
         SENTRY_DSN: undefined,
@@ -39,6 +40,7 @@ describe("readSettings", () => {
       AUTH_SECRET: deployed.AUTH_SECRET,
       DEFAULT_SHARD: "shard-1",
       LIFECYCLE_EMAILS: "off",
+      TRUST_PROXY: 2,
       STRIPE_SECRET_KEY: "sk_test_1",
     });
   });
@@ -61,6 +63,8 @@ describe("readSettings", () => {
     ["no address", { APP_URL: "" }, "APP_URL"],
     ["no secret", { AUTH_SECRET: undefined }, "AUTH_SECRET"],
     ["no shard", { DEFAULT_SHARD: undefined }, "DEFAULT_SHARD"],
+    ["proxies that are not counted", { TRUST_PROXY: "true" }, "TRUST_PROXY"],
+    ["fewer than no proxies", { TRUST_PROXY: "-1" }, "TRUST_PROXY"],
   ])("does not start a deployed process with %s", (_case, change, name) => {
     expect(() => readSettings({ ...deployed, ...change })).toThrow(name);
   });

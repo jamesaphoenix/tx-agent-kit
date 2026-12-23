@@ -17,8 +17,10 @@ export const SettingsSchema = Schema.Struct({
 
   /** The folder with the built web app. */
   ASSETS_DIR: optional,
-  /** "true" when every request comes through a proxy, which then says who the caller is. */
-  TRUST_PROXY: optional,
+  /** How many proxies every request comes through. Each one says who called it. */
+  TRUST_PROXY: Schema.optionalKey(
+    Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+  ),
   RELEASE_COMMIT: optional,
   WORKTREE_ID: optional,
   /** The optional modules to switch on, separated by commas. */

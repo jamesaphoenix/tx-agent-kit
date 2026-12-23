@@ -20,6 +20,16 @@ Presets include future eligible operations. Combine both for read and write. A n
 
 Every invocation authenticates the original credential again and checks current membership, role, organisation, workspace and enabled module. Organisation keys remain bound to their organisation and cannot invoke global private operations. A user or agent can manage keys when both their role and credential grant allow it. Child keys use the same user identity and organisation. They cannot exceed the parent's symbolic grants: a finite list of today's operations cannot delegate a live preset with future authority. Revoking a role or credential applies to later invocations even after discovery.
 
+## Request limits
+
+| Requests | Allowed for each IP address |
+| --- | --- |
+| Signing in or up, and changing a password or an email address | 3 in 10 seconds |
+| Asking for a password reset | 3 in a minute |
+| All requests except `GET` together | 1,000 a minute |
+
+A request over a limit gets a 429. Better Auth keeps the first two, and a few more for OAuth and device login. Change one under `rateLimit` in `packages/application/src/platform/auth.ts`: `customRules: { "/sign-in/email": { window: 60, max: 10 } }` allows ten sign-ins a minute. The last limit is `RATE_LIMITER` in `packages/runtime/src/env.ts`. Every API process counts for itself. Behind a proxy the API finds a visitor's IP address with [`TRUST_PROXY`](DEPLOYMENT.md#proxies-in-front-of-the-api).
+
 ## Discovery and generation
 
 Authenticated `GET /api/capabilities?tenantId=...&workspaceId=...` returns permitted business operation metadata. Missing context produces `requires_context`; denied, disabled and API-excluded operations are omitted. Invalid supplied context fails rather than appearing empty. Organisation keys default to their bound organisation. `allowed` describes authorisation, not resource existence, funds or business success.

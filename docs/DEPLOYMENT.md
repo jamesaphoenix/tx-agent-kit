@@ -22,6 +22,12 @@ docker build --target worker --build-arg RELEASE_COMMIT="$(git rev-parse HEAD)" 
 
 `scripts/deploy/ci/check-image.sh tx-agent-kit-api:local` then runs the image against an empty throwaway Postgres: it migrates, starts the API and the worker, opens the site, signs up and stops both. CI does the same on every pull request.
 
+## Proxies in front of the API
+
+The API speaks plain HTTP, so something in front of it has to end HTTPS: a load balancer, a tunnel or a CDN. `TRUST_PROXY` says how many of them a request passes, which is 1 in both env templates and 0 when it is not set. Each must add the address it was called from to `X-Forwarded-For`. That is where the API finds the IP address that the [request limits](OPERATION-POLICY.md#request-limits) count by.
+
+With a number that is too low, all visitors share one count. With one that is too high, or a way around the proxies, a visitor can make up an address and escape the limits.
+
 ## Content-addressed image inputs
 
 `scripts/deploy/compute-image-inputs.mjs` (`image-inputs-v2`) hashes `Dockerfile`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `package.json`, root build configs, `packages/db/migrations/postgres/**`, and the source files of every workspace package that a target needs, for a target (`api`, `worker`, or `all`) directly from the git tree while excluding docs and tests. This produces deterministic image tags (`img-<12hex>`) so documentation or test-only commits avoid unnecessary rebuilds. `RELEASE_COMMIT` is injected at runtime by Compose rather than mutating immutable `:img-<hash>` image tags.

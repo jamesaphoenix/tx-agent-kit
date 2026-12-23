@@ -28,7 +28,7 @@ async function runAuth(request: Request, url: URL, auth: Auth): Promise<Response
 }
 
 /** Hands /api/auth to Better Auth, except the paths our own operations replace. */
-export function handleAuth(request: Request, url: URL, auth: Auth) {
+export function handleAuth(request: Request, url: URL, auth: Auth, caller: string) {
   if (url.pathname.startsWith("/api/auth/api-key/"))
     return failureResponse(
       "forbidden",
@@ -42,6 +42,9 @@ export function handleAuth(request: Request, url: URL, auth: Auth) {
       "forbidden",
       "Use the organization application API for management operations.",
     );
-  if (url.pathname.startsWith("/api/auth/")) return runAuth(request, url, auth);
-  return undefined;
+  if (!url.pathname.startsWith("/api/auth/")) return undefined;
+  const headers = new Headers(request.headers);
+  // Better Auth limits sign-in by the address in this header, where a visitor can write anything.
+  headers.set("x-forwarded-for", caller);
+  return runAuth(new Request(request, { headers }), url, auth);
 }
