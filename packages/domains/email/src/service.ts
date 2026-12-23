@@ -2,6 +2,7 @@ import {
   attempt,
   Database,
   failure,
+  fromCause,
   type DomainError,
   type AppEnv,
   recordColumns,
@@ -12,6 +13,7 @@ import type { ListQueryInput } from "@tx-agent-kit/query";
 import { and, eq } from "drizzle-orm";
 import { Console, Context, Effect, Layer } from "effect";
 import { EmailPreferencePublicSchema, EmailSendListQuery } from "./api";
+import { sendWithResend } from "./resend";
 import { emailPreferences, emailSends } from "./schema";
 
 export function emailDeliveryStatus(
@@ -141,20 +143,11 @@ export const emailDeliveryLayer = (
           });
           return;
         }
-        if (!config.apiKey || !config.from)
-          return yield* failure("invalid", "Email delivery is not configured");
-        const response = yield* attempt(() =>
-          transport("https://api.resend.com/emails", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${config.apiKey}`,
-              "Content-Type": "application/json",
-              "Idempotency-Key": key,
-            },
-            body: JSON.stringify({ from: config.from, to, subject, text }),
-          }),
+        const { apiKey, from } = config;
+        if (!apiKey || !from)
+          return yield* failure("unavailable", "Email delivery is not configured");
+        yield* sendWithResend({ apiKey, from }, { key, to, subject, text }, transport).pipe(
+          Effect.mapError(fromCause),
         );
-        if (!response.ok)
-          return yield* failure("invalid", `Email delivery failed: ${response.status}`);
       }),
   });

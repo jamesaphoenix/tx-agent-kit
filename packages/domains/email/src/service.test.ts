@@ -68,7 +68,7 @@ it("previews locally and propagates email provider failures instead of reporting
         { local: false, apiKey: "unused", from: "sender@example.test" },
         "link",
       ),
-    ).rejects.toThrow("Email delivery failed");
+    ).rejects.toMatchObject({ code: "unavailable", cause: { status: 403 } });
   } finally {
     fetchSpy.mockRestore();
     log.mockRestore();

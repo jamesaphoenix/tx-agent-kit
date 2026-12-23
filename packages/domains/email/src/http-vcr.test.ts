@@ -14,8 +14,8 @@ it("replays the real email adapter's success and rejection contracts without a p
    const request=new Request(input);expect(request.headers.get("idempotency-key")).toMatch(/^invite:/);expect(await request.json()).toEqual({from:"sender@example.test",to:"recipient@example.test",subject:"Invite",text:"Fixture invite"});
    return calls++===0?Response.json({id:"provider-fixture"}):Response.json({message:"Forbidden"},{status:403});
   }});
-  await deliver(recording.fetch,"invite:success");await expect(deliver(recording.fetch,"invite:failure")).rejects.toMatchObject({code:"invalid"});await recording.save();
+  await deliver(recording.fetch,"invite:success");await expect(deliver(recording.fetch,"invite:failure")).rejects.toMatchObject({code:"unavailable"});await recording.save();
   const replay=await createHttpVcr({path,mode:"replay",origins:["https://api.resend.com"]});
-  await deliver(replay.fetch,"invite:success");await expect(deliver(replay.fetch,"invite:failure")).rejects.toMatchObject({code:"invalid"});replay.assertComplete();expect(calls).toBe(2);
+  await deliver(replay.fetch,"invite:success");await expect(deliver(replay.fetch,"invite:failure")).rejects.toMatchObject({code:"unavailable"});replay.assertComplete();expect(calls).toBe(2);
  }finally{await rm(root,{recursive:true,force:true});}
 });

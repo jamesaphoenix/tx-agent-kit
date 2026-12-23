@@ -422,7 +422,9 @@ it("stops at the first email when Resend rejects the API key, and keeps every em
   ];
   const transport = vi
     .spyOn(globalThis, "fetch")
-    .mockImplementation(async () => new Response("{}", { status: 401 }));
+    .mockImplementation(async () =>
+      Response.json({ message: "API key is invalid" }, { status: 401 }),
+    );
   await expect(
     run(
       sendPendingEmails(
@@ -439,8 +441,53 @@ it("stops at the first email when Resend rejects the API key, and keeps every em
   ).rejects.toMatchObject({
     code: "unavailable",
     message: "Resend rejected the API key",
+    cause: { message: expect.stringContaining("API key is invalid") },
   });
   expect(transport).toHaveBeenCalledTimes(1);
   for (const id of waiting)
     expect(await emailStatus(id)).toEqual({ status: "pending" });
+});
+
+it("goes on after an email that was not sent, keeps it when another try makes sense, and says why", async () => {
+  const { tenantId, email } = await fixture();
+  const answers = [
+    () => Response.json({ message: "Invalid recipient" }, { status: 422 }),
+    () => new Response("upstream unavailable", { status: 503 }),
+    () => {
+      throw new Error("read ECONNRESET");
+    },
+    () => Response.json({ id: "email-fixture" }),
+  ];
+  const start = Date.now() - 1000;
+  const ids: string[] = [];
+  for (const position of answers.keys())
+    ids.push(await queueEmail(tenantId, email, start + position));
+  const { live } = resend();
+  vi.mocked(fetch).mockImplementation(async (_url, init) => {
+    const id = new Headers(init?.headers).get("idempotency-key") ?? "";
+    return answers[ids.indexOf(id)]();
+  });
+  const errors = vi.spyOn(console, "error").mockReturnValue(undefined);
+  const warnings = vi.spyOn(console, "warn").mockReturnValue(undefined);
+
+  const result = await run(logging(live)(sendPendingEmails(db, live, tenantId)));
+
+  expect(result).toEqual({ sent: 1, dropped: 1, skipped: 0 });
+  const { results } = await db
+    .prepare("SELECT status, provider_id FROM email_sends WHERE tenant_id = ? ORDER BY created_at")
+    .bind(tenantId)
+    .all();
+  expect(results).toEqual([
+    { status: "failed", provider_id: null },
+    { status: "pending", provider_id: null },
+    { status: "pending", provider_id: null },
+    { status: "sent", provider_id: "email-fixture" },
+  ]);
+  expect(errors.mock.calls).toEqual([
+    [expect.stringMatching(/Resend refused an email for good.*answered 422.*Invalid recipient/)],
+  ]);
+  expect(warnings.mock.calls).toEqual([
+    [expect.stringMatching(/the next sweep tries again.*answered 503: upstream unavailable/)],
+    [expect.stringMatching(/the next sweep tries again.*read ECONNRESET/)],
+  ]);
 });
