@@ -60,13 +60,16 @@ Both workflows run on GitHub-hosted `ubuntu-latest` runners with explicit job ti
 OP_VAULT=<vault> op run --env-file=deploy/env/staging.env.template -- pnpm db:migrate staging
 ```
 
-or with the image itself:
+`pnpm run setup doctor --environment staging --connect`, run the same way, checks the settings first. See [SETUP](SETUP.md#check-an-environment).
+
+You can also migrate with the image itself. Fill in the template first, without the lines that are commented out, because `op inject` would look up their references too:
 
 ```sh
-docker compose -f docker-compose.staging.yml run --rm --no-deps api ./node_modules/.bin/tsx scripts/migrate.ts staging
+grep -v '^#' deploy/env/staging.env.template | OP_VAULT=<vault> op inject -f -o .env.staging
+docker run --rm --env-file .env.staging <api image> ./node_modules/.bin/tsx scripts/migrate.ts staging
 ```
 
-`pnpm run setup doctor --environment staging --connect`, run the same way, checks the settings first. See [SETUP](SETUP.md#check-an-environment).
+The compose files need that file as well. They read its path from `DEPLOY_ENV_FILE` in your shell, and the two images and their commit from `API_IMAGE`, `WORKER_IMAGE` and `RELEASE_COMMIT`. The release workflow prints the images, and passes these three to `DEPLOY_COMMAND`. Delete the file when the new version runs, because it holds every secret as plain text.
 
 ## Stripe
 

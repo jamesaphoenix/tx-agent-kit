@@ -27,7 +27,7 @@ A new project starts with one `init` migration for each plane. If local data was
 
 ## Local development
 
-`pnpm infra:ensure`, `pnpm worktree:create`, and `pnpm worktree setup <branch>` start a single repository-owned Docker Postgres 17 container (`tx-agent-kit-shared-<project>`) with `control_db`, `shard_0`, and `shard_1` databases, and provision a dedicated schema (`wt_<id>`) and restricted login role per Git worktree. See [worktree isolation](WORKTREES.md).
+`pnpm infra:ensure`, `pnpm worktree:create <branch>`, and `pnpm worktree setup <branch>` start a single repository-owned Docker Postgres 17 container (`tx-agent-kit-shared-<project>`) with `control_db`, `shard_0`, and `shard_1` databases, and provision a dedicated schema (`wt_<id>`) and restricted login role per Git worktree. See [worktree isolation](WORKTREES.md).
 
 ```sh
 pnpm infra:ensure          # start shared Postgres, provision worktree schemas, apply migrations

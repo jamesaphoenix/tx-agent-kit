@@ -228,6 +228,42 @@ writeFileSync(option("-o"), template.replace(/op:[\\w/]+/, () => process.env.SEC
     expect(out).toBe(`${secret}\n${secret}\n`);
   });
 
+  it("does not look up a reference that is commented out", () => {
+    const work = makeTempDir("tx-source-env-comment-");
+    const envFile = join(work, ".env.template");
+    writeFileSync(
+      envFile,
+      `# SENTRY_DSN=op://vault/staging/SENTRY_DSN
+  # Indented: op://vault/staging/SENTRY_DSN
+AUTH_SECRET=op://vault/staging/AUTH_SECRET
+`,
+    );
+    // The real one knows no comments either, and fails when one field is missing.
+    writeFileSync(
+      join(work, "op"),
+      `#!/usr/bin/env bash
+template="$(cat)"
+[[ "$template" != *SENTRY_DSN* ]] || { echo "no such field" >&2; exit 1; }
+printf '%s\n' "\${template/op:*AUTH_SECRET/resolved}" > "$3"
+`,
+      { mode: 0o755 },
+    );
+    const out = execFileSync(
+      "bash",
+      ["-c", `source "${sourceEnvScript}" && source_env "${envFile}" && printf '%s' "$AUTH_SECRET"`],
+      {
+        env: {
+          ...process.env,
+          PATH: `${work}:${process.env.PATH ?? ""}`,
+          OP_SERVICE_ACCOUNT_TOKEN: "test-token",
+          TX_SOURCE_ENV_NO_CACHE: "1",
+        },
+        encoding: "utf8",
+      },
+    );
+    expect(out).toBe("resolved");
+  });
+
   it("can parse deploy/env/staging.env.template and prod.env.template with literal fallback without syntax errors", () => {
     for (const file of [
       join(repoRoot, "deploy/env/staging.env.template"),

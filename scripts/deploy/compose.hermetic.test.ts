@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
@@ -44,6 +44,14 @@ describe.each(["staging", "prod"])("docker-compose.%s.yml", (environment) => {
     compose("run", "--rm", "--no-deps", "--no-TTY", ...args);
 
   afterAll(() => compose("down"));
+
+  it("requires no variable that the deployment guide does not name", async () => {
+    const file = await readFile(`docker-compose.${environment}.yml`, "utf8");
+    const guide = await readFile("docs/DEPLOYMENT.md", "utf8");
+    const required = Array.from(file.matchAll(/\$\{(\w+):\?/g), ([, name]) => name);
+    expect(required).not.toEqual([]);
+    expect(required.filter((name) => !guide.includes(`\`${name}\``))).toEqual([]);
+  });
 
   it.each(["api", "worker"])(
     "gives the %s a secret exactly as it was rendered",

@@ -165,8 +165,9 @@ source_env() {
 
   local op_err=""
   local op_status=0
+  # `op inject` looks up a reference in a comment too, and fails when that field does not exist.
   # The quotes let __load_env_file_safely tell a value's own quotes from those of the file.
-  op_err="$(sed -E 's/=(op:[^[:space:]]+)/="\1"/' "$env_file" |
+  op_err="$(sed -E '/^[[:space:]]*#/d; s/=(op:[^[:space:]]+)/="\1"/' "$env_file" |
     HOME="$isolated_home" op inject -o "$resolved" -f 2>&1 >/dev/null)" || op_status=$?
   rm -rf "$isolated_home" >/dev/null 2>&1 || true
 
