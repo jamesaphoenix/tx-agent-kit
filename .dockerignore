@@ -6,6 +6,6 @@
 **/.DS_Store
 
 # Local logins, tokens and keys must not reach a build layer.
-state
-.env
-.env.*
+**/state
+**/.env*
+**/.dev.vars*
