@@ -315,6 +315,30 @@ describe("App session handling", () => {
       }),
   );
 
+  it.effect("switches the organization of this tab when the session cannot remember it", () =>
+    Effect.gen(function* () {
+      const env = makeWebTestEnv({
+        url: "/settings/members",
+        api: { organizations: twoOrganizations },
+        auth: {
+          setActiveOrganization: () =>
+            Effect.fail(new UiError({ code: "NoAnswer", message: "No connection." })),
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.change(
+          HtmlLocator.role("combobox", { name: "Switch organization" }),
+          "org-2",
+        );
+        yield* play.expect(activeOrgName).toExist();
+        yield* play.expect(Locator.text("Your choice was not saved")).toExist();
+        yield* play.expect(Locator.text("No connection.")).toExist();
+      }).pipe(env.provide);
+    }),
+  );
+
   it.effect("sends feedback from any signed-in page", () =>
     Effect.gen(function* () {
       const env = makeWebTestEnv({ url: "/settings/profile" });

@@ -199,6 +199,7 @@ const AuthAppEvents = UiSchema.TaggedEnum({
 
 const AuthAppMessage = UiSchema.TaggedEnum({
   SelectedOrganization: { orgId: Schema.String },
+  RememberFailed: { message: Schema.String },
   SyncedRouteOrg: { orgId: Schema.NullOr(Schema.String) },
   ToggledTheme: {},
   RequestedSignOut: {},
@@ -264,7 +265,10 @@ export const AuthenticatedApp = Html.component({
         }).pipe(
           Command.match({
             onSuccess: () => Component.noop,
-            onFailure: () => Component.noop,
+            onFailure: (error) =>
+              AuthAppMessage.RememberFailed({
+                message: formatErrorMessage(error),
+              }),
           }),
         );
         const selected = $.evolve({ selectedOrgId: orgId });
@@ -285,6 +289,15 @@ export const AuthenticatedApp = Html.component({
               )
             : selected.run(remember);
       },
+      RememberFailed: ({ message: description }) =>
+        $.send(
+          ToastProvider,
+          toast.error({
+            id: "remember-failed",
+            title: "Your choice was not saved",
+            description,
+          }),
+        ),
       SyncedRouteOrg: ({ orgId }) =>
         orgId !== null ? $.evolve({ selectedOrgId: orgId }) : $.model,
       ToggledTheme: () => $.emit(AuthAppEvents.ToggledTheme()),
