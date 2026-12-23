@@ -37,6 +37,9 @@ export function emailDeliveryStatus(
   };
 }
 
+/** Says the same about a wrong organization as about a wrong token, so a stranger learns neither. */
+export const INVALID_UNSUBSCRIBE_LINK = "This unsubscribe link is not valid.";
+
 export class Email extends Context.Service<Email>()("@domains/email/service/Email", {
   make: Effect.gen(function* () {
     const { tenantId, tenantClient: db } = yield* Database;
@@ -101,7 +104,7 @@ export class Email extends Context.Service<Email>()("@domains/email/service/Emai
             .returning({ id: emailPreferences.id }),
         ).pipe(
           Effect.flatMap((rows) =>
-            required(rows[0], "This unsubscribe link is not valid."),
+            required(rows[0], INVALID_UNSUBSCRIBE_LINK),
           ),
         ),
     };

@@ -39,6 +39,13 @@ export const authorize = (
     );
   });
 
+/** Ask this first about an ID that nobody has checked: `resolveTenant` reports an unknown one as a failure of ours. */
+export const hasTenant = (env: DatabaseEnv, tenantId: string) =>
+  provideScoped(
+    Tenancy.use((s) => s.has(tenantId)),
+    Tenancy.live(env.CONTROL_DB, shardBindings(env)),
+  );
+
 export const resolveTenant = (env: DatabaseEnv, tenantId: string) =>
   provideScoped(
     Tenancy.use((s) => s.resolve(tenantId)),
