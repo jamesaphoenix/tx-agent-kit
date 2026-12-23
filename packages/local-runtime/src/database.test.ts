@@ -126,7 +126,7 @@ describe("the shared server", () => {
     stop: (root: string) => run((database) => database.stopSharedDatabase(root)),
   };
 
-  it.each(["ensure", "reset", "remove", "stop"] as const)(
+  it.each(["ensure", "reset", "remove"] as const)(
     "is left alone by %s when its container belongs to something else",
     async (name) => {
       const { root } = await worktree();
@@ -146,16 +146,6 @@ describe("the shared server", () => {
       await expect(change(root)).rejects.toThrow(
         "Invalid shared Postgres origin ownership",
       );
-  });
-
-  it("needs no stop when its container or its descriptor is gone", async () => {
-    const { root, sharedFile } = await worktree();
-    const calls = await fakeDocker(root, 'echo "Error: No such object: x" >&2; exit 1');
-    await changes.stop(root);
-    expect(await calls()).toBe("inspect\n");
-    await rm(sharedFile);
-    await changes.stop(root);
-    expect(await calls()).toBe("inspect\n");
   });
 
   it("keeps its password out of errors", async () => {

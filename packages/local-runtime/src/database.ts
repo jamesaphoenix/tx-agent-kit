@@ -442,9 +442,15 @@ export class LocalDatabase extends Context.Service<
       const stopSharedDatabase = (root: string) =>
         infra.withSharedLock(root, "postgres", (identity) =>
           Effect.gen(function* () {
-            const server = yield* readServer(identity);
-            if (Option.isSome(server) && (yield* hasContainer(identity)))
-              yield* docker("stop", server.value.container);
+            // Fails in a copied project folder.
+            yield* readServer(identity);
+            // Found by its label, so that it also stops when the descriptor is gone.
+            const label = `${LABEL}=${ownerLabel(identity)}`;
+            const running = yield* docker("ps", "--quiet", "--filter", `label=${label}`).pipe(
+              // Docker is off or not installed, so nothing runs in it.
+              Effect.orElseSucceed(() => ""),
+            );
+            if (running !== "") yield* docker("stop", ...running.split("\n"));
           }),
         );
 

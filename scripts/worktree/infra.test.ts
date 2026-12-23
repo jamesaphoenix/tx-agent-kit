@@ -1,13 +1,14 @@
-import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lock } from "proper-lockfile";
-import { afterEach, expect, it } from "vitest";
-import { ensureWorktreeContext } from "@tx-agent-kit/local-runtime";
+import { afterEach, expect, it, vi } from "vitest";
+import { ensureWorktreeContext, repositoryIdentity } from "@tx-agent-kit/local-runtime";
 import { stopSharedInfrastructure } from "./infra";
 import { git } from "./lifecycle";
 
 let root = "";
+const stopped = { stopped: true, dataRetained: true };
 
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
@@ -43,7 +44,6 @@ it("stops shared infrastructure only when no worktree uses it", async () => {
   }
 
   // After a restart of the computer, another program can have the process id that was saved.
-  const stopped = { stopped: true, dataRetained: true };
   expect(await stopSharedInfrastructure(root)).toEqual(stopped);
 
   // Right after a kill the lock still counts, but nobody renews it any more.
@@ -52,5 +52,27 @@ it("stops shared infrastructure only when no worktree uses it", async () => {
   const nineSecondsAgo = Date.now() / 1_000 - 9;
   await mkdir(left);
   await utimes(left, nineSecondsAgo, nineSecondsAgo);
+  expect(await stopSharedInfrastructure(root)).toEqual(stopped);
+});
+
+it("stops every container with this repository's label, and none when Docker is off", async () => {
+  root = await mkdtemp(join(tmpdir(), "node-shared-stop-"));
+  await git(root, ["init", "-b", "main"]);
+  const { project, primary } = await repositoryIdentity(root);
+  const docker = join(root, "docker");
+  const calls = join(root, "calls");
+  await writeFile(
+    docker,
+    `#!/bin/sh\necho "$*" >> "${calls}"\n[ "$1" = stop ] || printf 'one\\ntwo\\n'\n`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv("PATH", `${root}:${process.env.PATH}`);
+  // No file under state/ names them, as after somebody deleted it.
+  expect(await stopSharedInfrastructure(root)).toEqual(stopped);
+  expect(await readFile(calls, "utf8")).toBe(
+    `ps --quiet --filter label=tx-agent-kit.shared=${project}:${primary}\nstop one two\n`,
+  );
+
+  await writeFile(docker, "#!/bin/sh\nexit 1\n");
   expect(await stopSharedInfrastructure(root)).toEqual(stopped);
 });
