@@ -1,7 +1,21 @@
 import type { createApplication } from "@tx-agent-kit/application";
 import { AppApi } from "@tx-agent-kit/application/api";
-import { failureResponse } from "@tx-agent-kit/runtime/errors";
-import { Context, FileSystem, Layer, Path, Scheduler } from "effect";
+import {
+  AppHttpErrors,
+  failureResponse,
+  fromCause,
+  type DomainError,
+} from "@tx-agent-kit/runtime/errors";
+import {
+  Cause,
+  Context,
+  ErrorReporter,
+  FileSystem,
+  Layer,
+  Path,
+  Scheduler,
+  Schema,
+} from "effect";
 import { Etag, HttpPlatform, HttpRouter } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { AuthenticationLive } from "./authentication";
@@ -75,12 +89,26 @@ const ApiLayer = HttpApiBuilder.layer(AppApi).pipe(
 
 const { handler } = HttpRouter.toWebHandler(ApiLayer, { disableLogger: true });
 
-/** Runs the operation that a request asks for. */
+const isAnswer = Schema.is(Schema.Union(AppHttpErrors));
+
+/** Runs the operation that a request asks for, and throws what goes wrong on our side. */
 export async function handleOperation(
   request: Request,
   app: ReturnType<typeof createApplication>,
 ): Promise<Response> {
-  const response = await handler(request, Context.make(RequestApp, app));
+  // Effect turns a failure of ours into an empty 500, and tells only its reporters the reason.
+  const failures: DomainError[] = [];
+  const reporter = ErrorReporter.make(({ cause }) => {
+    const error = Cause.squash(cause);
+    if (!isAnswer(error)) failures.push(fromCause(error));
+  });
+  const response = await handler(
+    request,
+    Context.make(RequestApp, app).pipe(
+      Context.add(ErrorReporter.CurrentErrorReporters, new Set([reporter])),
+    ),
+  );
+  if (failures.length > 0) throw failures[0];
   // Effect refuses these two by itself, without the fields that every error has.
   if (response.status === 404 && response.body === null)
     return failureResponse("not_found", "There is no such operation.");

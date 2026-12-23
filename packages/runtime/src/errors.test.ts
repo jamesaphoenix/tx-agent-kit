@@ -7,6 +7,7 @@ import {
   failureResponse,
   fromCause,
   toHttpError,
+  unavailableResponse,
 } from "./errors";
 
 describe("the errors of the API", () => {
@@ -18,7 +19,6 @@ describe("the errors of the API", () => {
     ["module_disabled", "ModuleDisabledError", 404],
     ["conflict", "ConflictError", 409],
     ["rate_limited", "RateLimitError", 429],
-    ["unavailable", "UnavailableError", 503],
   ] as const)("answers %s with %s and status %i", async (code, tag, status) => {
     const response = failureResponse(code, "What went wrong.");
     expect(response.status).toBe(status);
@@ -33,6 +33,16 @@ describe("the errors of the API", () => {
       Schema.is(error)(toHttpError(failure(code, ""))),
     );
     expect(HttpError?.ast.annotations?.httpApiStatus).toBe(status);
+  });
+
+  it("tell a caller only that something of ours failed, and never what", async () => {
+    const response = unavailableResponse();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      _tag: "UnavailableError",
+      code: "unavailable",
+      message: "The service is temporarily unavailable. Please try again.",
+    });
   });
 
   it("has one error for each code", () => {

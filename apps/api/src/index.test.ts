@@ -7,6 +7,7 @@ import {
 } from "@tx-agent-kit/runtime";
 import { offlineDatabase } from "@tx-agent-kit/runtime/testing";
 import { Effect } from "effect";
+import Stripe from "stripe";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
@@ -362,7 +363,8 @@ describe("Node HTTP API server", () => {
     ["/api/auth/sign-out", {}, signedIn],
     ["/api/auth/list-sessions", undefined, signedIn],
     ["/api/organizations", undefined, { "x-api-key": "org_key-of-somebody" }],
-  ])("answers 503 when the database fails during %s, and quotes nothing", async (path, body, headers) => {
+    ["/v1/private/feedback/summary", undefined, { authorization: "Bearer feedback-token" }],
+  ])("answers 503 when the database fails during %s, and only the log says why", async (path, body, headers) => {
     const report = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
     const prints = (["log", "warn", "error"] as const).map((level) =>
       vi.spyOn(console, level).mockReturnValue(undefined),
@@ -370,6 +372,8 @@ describe("Node HTTP API server", () => {
     const handler = createApiFetchHandler(
       makeUnitEnv({
         CONTROL_DB: offlineDatabase(),
+        ENVIRONMENT: "staging",
+        FEEDBACK_API_TOKEN: "feedback-token",
         SENTRY_DSN: "https://public@sentry.test/1",
       }),
     );
@@ -393,7 +397,49 @@ describe("Node HTTP API server", () => {
     expect(report).toHaveBeenCalledTimes(1);
     const written = inspect([report, ...prints].map((spy) => spy.mock.calls), { depth: null });
     expect(written).toContain("HTTP 503 on");
-    expect(written).not.toMatch(/somebody|Failed query|Better Auth/);
+    expect(written).toContain("connect ECONNREFUSED 127.0.0.1:1");
+    expect(written).not.toContain("somebody");
+  });
+
+  it.each([
+    {
+      problem: "the database is down",
+      signedWith: "whsec_right",
+      status: 503,
+      reason: /event customer\.created could not be processed.*connect ECONNREFUSED/s,
+    },
+    {
+      problem: "it is signed with another secret",
+      signedWith: "whsec_wrong",
+      status: 400,
+      reason: /Is STRIPE_WEBHOOK_SECRET right\?.*No signatures found/s,
+    },
+  ])("says why it did not take a Stripe event when $problem", async ({ signedWith, status, reason }) => {
+    const print = vi.spyOn(console, "error").mockReturnValue(undefined);
+    const payload = JSON.stringify({ id: "evt_1", object: "event", type: "customer.created" });
+    const signature = await new Stripe("sk_test_unused").webhooks.generateTestHeaderStringAsync({
+      payload,
+      secret: signedWith,
+      cryptoProvider: Stripe.createSubtleCryptoProvider(),
+    });
+    const handler = createApiFetchHandler(
+      makeUnitEnv({
+        CONTROL_DB: offlineDatabase(),
+        ENVIRONMENT: "staging",
+        STRIPE_SECRET_KEY: "sk_test_unused",
+        STRIPE_WEBHOOK_SECRET: "whsec_right",
+      }),
+    );
+    const response = await handler(
+      new Request("http://127.0.0.1:4000/api/billing/webhook", {
+        method: "POST",
+        headers: { "stripe-signature": signature },
+        body: payload,
+      }),
+    );
+    expect(response.status).toBe(status);
+    expect(print.mock.calls).toHaveLength(1);
+    expect(print.mock.calls[0][0]).toMatch(reason);
   });
 
   it("supports HEAD /health with 200 and empty body", async () => {

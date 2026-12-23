@@ -1,5 +1,5 @@
 import type { createApplication } from "@tx-agent-kit/application";
-import { failureResponse } from "@tx-agent-kit/runtime/errors";
+import { failure, failureResponse } from "@tx-agent-kit/runtime/errors";
 
 const allowedOrganizationPaths = new Set([
   "/api/auth/organization/create",
@@ -9,25 +9,22 @@ const allowedOrganizationPaths = new Set([
 
 type Auth = ReturnType<typeof createApplication>["auth"];
 
-/** Runs Better Auth, and answers 503 for every failure inside it. */
+/** Runs Better Auth, and throws every failure inside it. */
 async function runAuth(request: Request, url: URL, auth: Auth): Promise<Response> {
-  try {
-    const response = await auth.handler(request);
-    // The library answers a path that it does not know without the fields that every error has.
-    if (response.status === 404 && response.body === null)
-      return failureResponse("not_found", "There is no such sign-in route.");
-    const signedOut = response.ok && url.pathname === "/api/auth/sign-out";
-    // The library hides that it could not read or end a session: a sign-out still answers success,
-    // and everything else 401. Reading the session once more shows it.
-    const session =
-      signedOut || response.status === 401
-        ? await auth.api.getSession({ headers: request.headers })
-        : null;
-    if (response.status < 500 && !(signedOut && session)) return response;
-  } catch {
-    // The error quotes the failed query, so it goes no further.
+  const response = await auth.handler(request);
+  // The library answers a path that it does not know without the fields that every error has.
+  if (response.status === 404 && response.body === null)
+    return failureResponse("not_found", "There is no such sign-in route.");
+  if (response.status >= 500)
+    throw failure("unavailable", `Sign-in answered ${response.status}: ${await response.text()}`);
+  const signedOut = response.ok && url.pathname === "/api/auth/sign-out";
+  // The library hides that it could not read or end a session: a sign-out still answers success, and
+  // everything else 401. Reading the session once more shows it.
+  if (signedOut || response.status === 401) {
+    const session = await auth.api.getSession({ headers: request.headers });
+    if (signedOut && session) throw failure("unavailable", "The sign-out did not end the session.");
   }
-  return failureResponse("unavailable", "Sign-in is unavailable.");
+  return response;
 }
 
 /** Hands /api/auth to Better Auth, except the paths our own operations replace. */

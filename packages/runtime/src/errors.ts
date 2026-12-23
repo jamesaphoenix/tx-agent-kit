@@ -121,13 +121,27 @@ export const toHttpError = ({ code, message }: DomainError): AppError =>
 
 const encodeHttpError = Schema.encodeSync(Schema.Union(AppHttpErrors));
 
-/** Answers a failure outside the typed API in the same shape as the API's own errors. */
+/**
+ * Answers a mistake of the caller outside the typed API, in the same shape as the API's own errors.
+ * A failure of ours is not for a handler to answer: it throws, and `observeHttp` does the rest.
+ */
 export const failureResponse = (
-  code: DomainErrorCode,
+  code: Exclude<DomainErrorCode, "unavailable">,
   message: string,
   status: number = HTTP_STATUS[code],
 ): Response =>
   Response.json(encodeHttpError(toHttpError(failure(code, message))), { status });
+
+/** What a caller hears of a failure of ours. The reason is in the log. */
+export const unavailableResponse = (status: number = HTTP_STATUS.unavailable): Response =>
+  Response.json(
+    encodeHttpError(
+      new UnavailableError({
+        message: "The service is temporarily unavailable. Please try again.",
+      }),
+    ),
+    { status },
+  );
 
 /** Turns whatever something else threw into a failure of ours, which keeps it as its cause. */
 export const fromCause = <Cause>(cause: Cause): DomainError =>

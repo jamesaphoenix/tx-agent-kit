@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { failureResponse } from "@tx-agent-kit/runtime/errors";
+import { unavailableResponse } from "@tx-agent-kit/runtime/errors";
 import { expect, it, vi } from "vitest";
 import { loadWebSettings, webSettings } from "./web-settings";
 
@@ -7,7 +7,7 @@ it("has the settings once the API has answered", async () => {
   const settings = { environment: "staging", spotlight: false };
   const now = () => Promise.race([webSettings, Promise.resolve("waiting")]);
 
-  vi.stubGlobal("fetch", async () => failureResponse("unavailable", "Please try again."));
+  vi.stubGlobal("fetch", async () => unavailableResponse());
   await loadWebSettings();
   expect(await now()).toBe("waiting");
 

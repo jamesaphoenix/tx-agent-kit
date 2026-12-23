@@ -6,8 +6,10 @@ import {
   fromCause,
   observe,
   traceCarrier,
+  unavailableResponse,
   type DomainError,
   type TelemetryConfig,
+  type TraceCarrier,
 } from "@tx-agent-kit/runtime";
 import {
   operations,
@@ -72,10 +74,22 @@ export function httpRoute(request: Request) {
 class HttpFailure extends Data.TaggedError("HttpFailure")<{
   readonly message: string;
   readonly cause: DomainError | undefined;
-  readonly response: Response;
+  readonly status: number;
+  readonly trace: TraceCarrier | null;
 }> {
   readonly code = "unavailable";
 }
+
+/** Tells the caller the trace of their request, for when they ask us about it. */
+const withTrace = ({ body, status, headers }: Response, trace: TraceCarrier | null) => {
+  const traced = new Headers(headers);
+  if (trace) {
+    traced.set("traceparent", trace.traceparent);
+    traced.set("x-request-id", trace.traceparent.split("-")[1]);
+  }
+  return new Response(body, { status, headers: traced });
+};
+
 const ERROR_CODE_BY_STATUS: ReadonlyMap<number, string> = new Map([
   [400, "invalid"],
   [401, "unauthorized"],
@@ -137,7 +151,8 @@ const measure = (
     }).pipe(Effect.result);
     const response = Result.match(answer, {
       onSuccess: (response) => response,
-      onFailure: ({ code, message }) => failureResponse(code, message),
+      onFailure: ({ code, message }) =>
+        code === "unavailable" ? unavailableResponse() : failureResponse(code, message),
     });
     const { status } = response;
     const attributes = {
@@ -159,33 +174,22 @@ const measure = (
       Date.now() - started,
     );
 
-    const withTrace = ({ body, headers }: Response) => {
-      const traced = new Headers(headers);
-      if (carrier) {
-        traced.set("traceparent", carrier.traceparent);
-        traced.set("x-request-id", carrier.traceparent.split("-")[1]);
-      }
-      return new Response(body, { status, headers: traced });
-    };
+    const reason = Result.isFailure(answer) ? answer.failure : undefined;
     if (status < 500) {
       yield* (status < 400
         ? Effect.logDebug("HTTP request completed")
-        : Effect.logWarning("HTTP request rejected")
+        : Effect.logWarning("HTTP request rejected", reason)
       ).pipe(Effect.annotateLogs(attributes));
-      return withTrace(response);
+      return withTrace(response, carrier);
     }
 
     const { body } = response;
     if (body !== null) yield* Effect.promise(() => body.cancel().catch(() => {}));
     const failed = new HttpFailure({
       message: `HTTP ${status} on ${method} ${route}`,
-      cause: Result.isFailure(answer) ? answer.failure : undefined,
-      response: withTrace(
-        failureResponse(
-          "unavailable",
-          "The service is temporarily unavailable. Please try again.",
-        ),
-      ),
+      cause: reason,
+      status,
+      trace: carrier,
     });
     yield* Effect.logError("HTTP request failed", failed).pipe(
       Effect.annotateLogs(attributes),
@@ -205,7 +209,9 @@ const measure = (
   });
   return Effect.runPromise(
     observe(program, "http.request", config, traceCarrier(request.headers)).pipe(
-      Effect.catchTag("HttpFailure", ({ response }) => Effect.succeed(response)),
+      Effect.catchTag("HttpFailure", ({ status, trace }) =>
+        Effect.succeed(withTrace(unavailableResponse(status), trace)),
+      ),
     ),
   );
 };

@@ -2,9 +2,11 @@
 // the data that it quotes. A failed query, for example, quotes the session token it looked for.
 import { Cause, Predicate } from "effect";
 
-/** Masks keys, passwords, tokens and email addresses in a text. */
+/** Masks keys, passwords, tokens and email addresses in a text, and what a failed query looked for. */
 export const redactTelemetry = (value: string): string =>
   value
+    // Drizzle ends the text of a failed query with its parameters.
+    .replace(/\nparams: .*/s, "")
     .replace(/(bearer\s+)[^\s]+/gi, "$1[REDACTED]")
     .replace(
       /((?:api[_-]?key|secret|password|token)\s*[:=]\s*)[^\s,}]+/gi,
@@ -25,10 +27,7 @@ const messageOf = <Thrown>(thrown: Thrown): string => {
   // JSON.parse and a database (SQLSTATE class 22) quote the text that they could not read.
   const quotesInput =
     thrown instanceof SyntaxError || /^22\w{3}$/.test(textOf(thrown, "code") ?? "");
-  // Drizzle ends the text of a failed query with its parameters.
-  return redactTelemetry(
-    (quotesInput ? message.replace(/".*"/s, '"…"') : message).replace(/\nparams: .*/s, ""),
-  );
+  return redactTelemetry(quotesInput ? message.replace(/".*"/s, '"…"') : message);
 };
 
 const copyOf = <Thrown>(thrown: Thrown, causes: number): Error => {

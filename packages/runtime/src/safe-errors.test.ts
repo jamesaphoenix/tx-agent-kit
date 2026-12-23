@@ -84,6 +84,10 @@ it("masks keys and addresses in any text, but not the path of a package", () => 
   expect(redactTelemetry("Bearer abc token=xyz password=secret ada@example.test")).toBe(
     "Bearer [REDACTED] token=[REDACTED] password=[REDACTED] [EMAIL]",
   );
+  // Better Auth logs the message of an error as a text.
+  expect(redactTelemetry(`Introspection error: ${duplicate.message}`)).toBe(
+    'Introspection error: Failed query: insert into "user" ("email") values ($1)',
+  );
   const path = "/app/node_modules/.pnpm/drizzle-orm@1.0.0-rc.4/node_modules/drizzle-orm/index.js:1:2";
   expect(redactTelemetry(path)).toBe(path);
   expect(redactTelemetry("x".repeat(9000))).toHaveLength(4096);

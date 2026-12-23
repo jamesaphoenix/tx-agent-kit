@@ -63,8 +63,7 @@ it("refuses a larger request, and reads no more of it", async () => {
 });
 
 it("refuses a request that breaks off, as a fault of the caller", async () => {
-  const response = await sendStream(
-    new ReadableStream({ pull: (controller) => controller.error(new Error("connection lost")) }),
-  );
-  expect(response.status).toBe(400);
+  const lost = new Error("connection lost");
+  const broken = new ReadableStream({ pull: (controller) => controller.error(lost) });
+  await expect(sendStream(broken)).rejects.toMatchObject({ code: "invalid", cause: lost });
 });

@@ -11,7 +11,6 @@ import { FeedbackTriageUpdateRequestSchema } from "@tx-agent-kit/application/api
 import {
   failure,
   failureResponse,
-  fromCause,
   observe,
   run,
   traceCarrier,
@@ -119,21 +118,16 @@ export async function handlePrivateFeedback(
 
   const { pathname, searchParams } = new URL(request.url);
   const carrier = traceCarrier(request.headers);
-  try {
-    const answer = reads.get(pathname);
-    if (answer)
-      return request.method === "GET"
-        ? await run(answer(env, searchParams, carrier))
-        : methodNotAllowed("GET");
-    const item = TRIAGE_PATH.exec(pathname);
-    if (item) {
-      if (request.method !== "PATCH") return methodNotAllowed("PATCH");
-      const path = { source: item[1], id: item[2] };
-      return await run(triage(env, await request.text(), path, carrier));
-    }
-    return failureResponse("not_found", "There is no such feedback route.");
-  } catch (error) {
-    const { code, message } = fromCause(error);
-    return failureResponse(code, message);
+  const answer = reads.get(pathname);
+  if (answer)
+    return request.method === "GET"
+      ? run(answer(env, searchParams, carrier))
+      : methodNotAllowed("GET");
+  const item = TRIAGE_PATH.exec(pathname);
+  if (item) {
+    if (request.method !== "PATCH") return methodNotAllowed("PATCH");
+    const path = { source: item[1], id: item[2] };
+    return run(triage(env, await request.text(), path, carrier));
   }
+  return failureResponse("not_found", "There is no such feedback route.");
 }

@@ -103,14 +103,22 @@ it.each([
   });
   expect(lines[0]).not.toContain("private-token");
 });
-it("tells the caller about a mistake of their own that a handler throws", async () => {
+it("tells the caller about a mistake of their own that a handler throws, and the log why", async () => {
+  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
   const response = await observeHttp(
     new Request("https://test/api/organizations"),
     {},
     async () => {
-      throw failure("conflict", "This name is taken.");
+      throw failure("conflict", "This name is taken.", new Error("duplicate key"));
     },
   );
+  const lines = log.mock.calls.map(([line]) => String(line));
+  log.mockRestore();
+  expect(lines).toHaveLength(1);
+  expect(JSON.parse(lines[0])).toMatchObject({
+    message: "HTTP request rejected",
+    error: expect.stringMatching(/This name is taken\..*duplicate key/s),
+  });
   expect(response.status).toBe(409);
   expect(await response.json()).toEqual({
     _tag: "ConflictError",

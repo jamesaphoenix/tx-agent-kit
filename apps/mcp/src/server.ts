@@ -10,7 +10,7 @@ import {
   type McpToolDefinition,
 } from "@tx-agent-kit/application/api";
 import { project } from "@tx-agent-kit/config";
-import { failureResponse } from "@tx-agent-kit/runtime/errors";
+import { failure, failureResponse } from "@tx-agent-kit/runtime/errors";
 import { Option, Result, Schema } from "effect";
 import {
   ToolArguments,
@@ -23,7 +23,7 @@ let derived: ReturnType<typeof deriveMcpTools> | undefined;
 /** Every tool. They are derived from the operations once, when somebody first asks for them. */
 const allTools = () => (derived ??= deriveMcpTools());
 
-const decodeCapabilities = Schema.decodeOption(
+const decodeCapabilities = Schema.decodeResult(
   Schema.fromJsonString(Schema.Array(CapabilitySchema)),
 );
 const decodeArguments = Schema.decodeUnknownOption(ToolArguments);
@@ -59,19 +59,20 @@ export async function discoverTools({
       signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
     }),
   );
+  if (response.status >= 500) {
+    await response.body?.cancel();
+    throw failure("unavailable", `The API did not list its tools (${response.status}).`);
+  }
   if (!response.ok) return { ok: false, response };
   const capabilities = decodeCapabilities(await response.text());
-  if (Option.isNone(capabilities))
-    return {
-      ok: false,
-      response: failureResponse(
-        "unavailable",
-        "The API did not say what the caller may do.",
-        502,
-      ),
-    };
+  if (Result.isFailure(capabilities))
+    throw failure(
+      "unavailable",
+      "The API did not say what the caller may do.",
+      capabilities.failure,
+    );
   const allowed = new Set(
-    capabilities.value
+    capabilities.success
       .filter(({ surfaces }) => surfaces.includes("mcp"))
       .map(({ id }) => id),
   );

@@ -57,12 +57,29 @@ it("offers and calls the tools of one organization over stdin and stdout", async
   expect(headers.get("authorization")).toBe("Bearer key");
 });
 
-it("tells the agent that the API refused", async () => {
-  const refusing = {
-    ...fakeApi(),
+it.each([
+  {
+    problem: "refuses",
     fetch: async () => new Response(null, { status: 401 }),
-  };
-  const agent = await connect({}, refusing);
-  expect((await agent.send("tools/list")).failed).toBe(true);
+    told: "The API did not list its tools (401)",
+  },
+  {
+    problem: "cannot be reached",
+    fetch: () =>
+      Promise.reject(
+        new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED 127.0.0.1:4000") }),
+      ),
+    told: "fetch failed: connect ECONNREFUSED 127.0.0.1:4000",
+  },
+  {
+    problem: "gives another answer",
+    fetch: async () => new Response("<html>"),
+    told: "The API did not say what the caller may do.",
+  },
+])("tells the agent when the API $problem", async ({ fetch, told }) => {
+  const agent = await connect({}, { ...fakeApi(), fetch });
+  const reply = await agent.send("tools/list");
+  expect(reply.failed).toBe(true);
+  expect(reply.text).toContain(told);
   await agent.close();
 });

@@ -316,6 +316,10 @@ export const logging =
       ),
     );
 
+/** Logs to the same places from outside a program, such as from the callback of a library. */
+export const writeLog = (config: TelemetryConfig, entry: Effect.Effect<void>): Promise<void> =>
+  Effect.runPromise(logging(config)(entry));
+
 /**
  * Traces an operation and counts its calls, its failures and its time. It logs nothing, because
  * whoever handles a failure does. The metric labels are names from our code: never an ID or an input.

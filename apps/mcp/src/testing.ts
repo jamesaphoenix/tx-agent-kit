@@ -50,7 +50,7 @@ const decodeReply = Schema.decodeUnknownSync(
           ),
         }),
       ),
-      error: Schema.optional(Schema.Json),
+      error: Schema.optional(Schema.Struct({ message: Schema.String })),
     }),
   ),
 );
@@ -61,6 +61,6 @@ export const readReply = (json: string) => {
   return {
     tools: result?.tools?.map(({ name }) => name),
     failed: error !== undefined || result?.isError === true,
-    text: result?.content?.[0]?.text,
+    text: result?.content?.[0]?.text ?? error?.message,
   };
 };

@@ -104,6 +104,20 @@ describe("the caller", () => {
   });
 });
 
+it("fails, and says why, when the API does not answer with its operations", async () => {
+  await expect(post({ fetch: async () => new Response("{}") })).rejects.toMatchObject({
+    code: "unavailable",
+    message: "The API did not say what the caller may do.",
+    cause: { _tag: "SchemaError" },
+  });
+  await expect(
+    post({ fetch: async () => new Response(null, { status: 503 }) }),
+  ).rejects.toMatchObject({
+    code: "unavailable",
+    message: "The API did not list its tools (503).",
+  });
+});
+
 it("refuses other websites and batches before it calls the API", async () => {
   const api = fakeApi();
   for (const origin of ["https://evil.example.test", ""]) {

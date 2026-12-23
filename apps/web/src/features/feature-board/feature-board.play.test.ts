@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "@effect/vitest";
-import { failureResponse } from "@tx-agent-kit/runtime/errors";
+import { unavailableResponse } from "@tx-agent-kit/runtime/errors";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
@@ -206,7 +206,7 @@ describe("FeaturesPage", () => {
               req.method === "POST" &&
               req.pathname.endsWith("/features/feat-fail/vote")
             ) {
-              return failureResponse("unavailable", "Vote service temporarily unavailable.");
+              return unavailableResponse();
             }
             return new Response(null, { status: 418 });
           },

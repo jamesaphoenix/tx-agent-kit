@@ -1,5 +1,5 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { filledIn, type Variables } from "@tx-agent-kit/runtime";
+import { errorText, filledIn, type Variables } from "@tx-agent-kit/runtime";
 import type { Readable, Writable } from "node:stream";
 import { buildServer, discoverTools, type ApiAccess } from "./server";
 
@@ -8,6 +8,9 @@ export interface StdioOptions {
   readonly stdout?: Writable;
   readonly fetch?: ApiAccess["fetch"];
 }
+
+/** An agent only gets to read the message of an error, so the reason has to be a part of it. */
+const explain = <Thrown>(error: Thrown) => Promise.reject(new Error(errorText(error)));
 
 /**
  * Serves the tools over stdin and stdout. API_URL is the API to use, and MCP_AUTH_TOKEN an API key
@@ -26,7 +29,7 @@ export async function startMcpStdioServer(
       "content-type": "application/json",
       ...(MCP_AUTH_TOKEN ? { authorization: `Bearer ${MCP_AUTH_TOKEN}` } : {}),
     }),
-    fetch,
+    fetch: (request) => fetch(request).catch(explain),
     pinned: {
       tenantId: MCP_TENANT_ID,
       workspaceId: MCP_WORKSPACE_ID,
@@ -35,7 +38,7 @@ export async function startMcpStdioServer(
   };
 
   const server = buildServer(api, async () => {
-    const discovered = await discoverTools(api);
+    const discovered = await discoverTools(api).catch(explain);
     if (discovered.ok) return discovered.tools;
     await discovered.response.body?.cancel();
     throw new Error(

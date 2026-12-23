@@ -1,7 +1,7 @@
 import type { createApplication, Implementation } from "@tx-agent-kit/application";
 import { Principal } from "@tx-agent-kit/application/api";
 import { continueTrace, traceCarrier, type DomainError } from "@tx-agent-kit/runtime";
-import { UnavailableError, toHttpError } from "@tx-agent-kit/runtime/errors";
+import { failure, toHttpError } from "@tx-agent-kit/runtime/errors";
 import { Context, Effect } from "effect";
 import { HttpServerRequest } from "effect/http";
 
@@ -15,19 +15,21 @@ export const RequestApp = Context.Reference<Application | undefined>(
 export const requestApp = Effect.flatMap(RequestApp, (app) =>
   app
     ? Effect.succeed(app)
-    : Effect.fail(
-        new UnavailableError({ message: "Application context unavailable." }),
-      ),
+    : Effect.die(failure("unavailable", "The request came without its application.")),
 );
+
+/** Answers what the caller did wrong. What we did wrong gets out, for `handleOperation` to throw. */
+export const answerMistakes = <A, R>(program: Effect.Effect<A, DomainError, R>) =>
+  Effect.catch(program, (error) =>
+    error.code === "unavailable" ? Effect.die(error) : Effect.fail(toHttpError(error)),
+  );
 
 /** Uses the application as a part of the request's trace. */
 const inRequest = <A>(use: (app: Application) => Effect.Effect<A, DomainError>) =>
   Effect.gen(function* () {
     const app = yield* requestApp;
     const { headers } = yield* HttpServerRequest.HttpServerRequest;
-    return yield* continueTrace(use(app), traceCarrier(new Headers(headers))).pipe(
-      Effect.mapError(toHttpError),
-    );
+    return yield* answerMistakes(continueTrace(use(app), traceCarrier(new Headers(headers))));
   });
 
 export const runPublic = <Input, Output>(

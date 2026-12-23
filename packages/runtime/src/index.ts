@@ -24,6 +24,7 @@ export {
   DomainError,
   failure,
   failureResponse,
+  unavailableResponse,
   fromCause,
   required,
 } from "./errors";
@@ -119,6 +120,7 @@ export { isLocalhostUrl } from "./url";
 
 export {
   observe,
+  writeLog,
   continueTrace,
   currentTrace,
   traceCarrier,

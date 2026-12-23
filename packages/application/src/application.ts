@@ -7,6 +7,7 @@ import {
   observe,
   provideScoped,
   run,
+  writeLog,
   type Actor,
   type DomainError,
   type AppEnv,
@@ -49,6 +50,7 @@ export const createApplication = (
       ? `tx-${env.WORKTREE_ID}`
       : undefined;
   const auth = createAuth({
+    log: (entry) => void writeLog(env, entry),
     isLocal: env.ENVIRONMENT === "local",
     control: env.CONTROL_DB,
     operationScopes: operations

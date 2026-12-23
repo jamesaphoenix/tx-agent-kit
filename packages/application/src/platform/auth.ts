@@ -23,10 +23,12 @@ import {
   organization as organizationPlugin,
 } from "better-auth/plugins";
 import type { Table } from "drizzle-orm";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Predicate, Schema } from "effect";
 import { AuthGuards } from "./auth-guards";
 import { hashPassword, verifyPassword } from "./auth-password";
 interface AuthOptions {
+  /** Takes what the library logs. */
+  log?: (entry: Effect.Effect<void>) => void;
   /** On a developer's machine nobody guesses passwords, and the CLI signs in for every command. */
   isLocal?: boolean;
   cookiePrefix?: string;
@@ -118,6 +120,22 @@ const organizationRoles = {
   admin:organizationAccess.newRole({...adminAc.statements,apiKey:keyAdministrator}),
   member:organizationAccess.newRole({...memberAc.statements,apiKey:[]}),
 };
+/**
+ * The library answers some failures by itself, such as a sign-up that could not be saved, and tells
+ * only its logger why. Without an error, it is about a mistake of the visitor.
+ */
+const libraryLog =
+  (write: (entry: Effect.Effect<void>) => void) =>
+  <Part>(_level: string, ...parts: readonly Part[]) => {
+    const details = parts.map((part) =>
+      Predicate.hasProperty(part, "error") ? part.error : part,
+    );
+    const log = details.some((detail) => detail instanceof Error)
+      ? Effect.logError
+      : Effect.logWarning;
+    write(log("Better Auth:", ...details));
+  };
+
 export const createAuth = (config: AuthConfig) => {
   const guards = config.schemaOnly
     ? undefined
@@ -153,9 +171,9 @@ export const createAuth = (config: AuthConfig) => {
     ...(config.cookiePrefix ? { advanced: { cookiePrefix: config.cookiePrefix } } : {}),
     baseURL: config.baseURL,
     basePath: "/api/auth",
-    // The library's log quotes a failed query with its session token or email address. The API
-    // reports the failure instead.
-    logger: { disabled: true },
+    logger: config.log
+      ? { level: "error", log: libraryLog(config.log) }
+      : { disabled: true },
     onAPIError: { throw: true },
     // The library's limits for guessing at sign-in, for each IP address. Its general limit stays
     // off: that one also refuses a client that asks slowly for long enough, like a waiting CLI.

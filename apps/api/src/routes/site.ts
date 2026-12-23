@@ -1,5 +1,7 @@
 import { pageKind } from "@tx-agent-kit/config";
 import type { AppEnv } from "@tx-agent-kit/runtime";
+import { failure } from "@tx-agent-kit/runtime/errors";
+import { Option, Predicate, Schema } from "effect";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 
@@ -31,6 +33,13 @@ function contentTypeFor(filePath: string): string {
   );
 }
 
+const decodePath = Schema.decodeOption(Schema.StringFromUriComponent);
+
+/** What the file system answers for an address that a visitor made up. */
+const NO_SUCH_FILE = new Set(["ENOENT", "ENOTDIR", "ENAMETOOLONG"]);
+const isNoSuchFile = <Thrown>(error: Thrown): boolean =>
+  Predicate.hasProperty(error, "code") && NO_SUCH_FILE.has(String(error.code));
+
 async function readSafeFile(
   assetsDir: string,
   relativePath: string,
@@ -57,8 +66,9 @@ async function readSafeFile(
     }
     const data = await readFile(realCandidate);
     return { bytes: data, size: data.byteLength, filePath: realCandidate };
-  } catch {
-    return null;
+  } catch (error) {
+    if (isNoSuchFile(error)) return null;
+    throw error;
   }
 }
 
@@ -79,15 +89,14 @@ export async function handleSite(
     });
   }
 
-  let decodedPath: string;
-  try {
-    decodedPath = decodeURIComponent(url.pathname);
-  } catch {
+  const decoded = decodePath(url.pathname);
+  if (Option.isNone(decoded)) {
     return new Response("Bad Request", {
       status: 400,
       headers: { "content-type": "text/plain" },
     });
   }
+  const decodedPath = decoded.value;
 
   if (
     decodedPath.includes("\0") ||
@@ -162,15 +171,8 @@ export async function handleSite(
   if (!file) {
     file = await readSafeFile(assetsDir, "index.html", headOnly);
   }
-  if (!file) {
-    return new Response("Frontend assets not built", {
-      status: 404,
-      headers: {
-        "content-type": "text/plain",
-        "x-content-type-options": "nosniff",
-      },
-    });
-  }
+  if (!file)
+    throw failure("unavailable", `There is no index.html in ${assetsDir}. Build the web app first.`);
 
   const headers = new Headers({
     "content-type": "text/html; charset=utf-8",
