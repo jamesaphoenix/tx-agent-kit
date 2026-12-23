@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Layer, Option } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DevRuntime,
   LocalDatabase,
@@ -38,6 +38,7 @@ const startDev = async (options: {
   const events: string[] = [];
   const environments: Record<string, Readonly<Record<string, string>>> = {};
   const saved: DevelopmentRuntime[] = [];
+  const print = vi.spyOn(console, "log").mockReturnValue(undefined);
   const happens = (event: string) => Effect.sync(() => void events.push(event));
   const services = Layer.mergeAll(
     Layer.mock(ProjectChoices, {
@@ -95,15 +96,17 @@ const startDev = async (options: {
       Effect.provide(DevRuntime.Live.pipe(Layer.provide(services))),
     ),
   );
-  return { events, environments, saved, failure };
+  return { events, environments, saved, failure, printed: print.mock.calls.flat().join("\n") };
 };
 
 describe("pnpm dev", () => {
   it("seeds and builds before it starts anything, and is ready once the API answers", async () => {
-    const { events, environments, saved, failure } = await startDev({
+    const { events, environments, saved, failure, printed } = await startDev({
       exits: { web: Effect.as(Effect.sleep("20 millis"), 0) },
     });
     expect(failure).toBeUndefined();
+    expect(printed).toContain("http://localhost:3310");
+    expect(printed).toContain("Sign in with the email and password in state/postgres/owner-context.json");
     expect(events).toEqual([
       "lock state/dev",
       "run pnpm --silent cli dev seed --all",

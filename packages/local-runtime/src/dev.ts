@@ -1,4 +1,4 @@
-import { Context, Effect, FileSystem, Layer, Option, Path } from "effect";
+import { Console, Context, Effect, FileSystem, Layer, Option, Path } from "effect";
 import { ProjectChoices } from "./choices.ts";
 import { LocalDatabase } from "./database.ts";
 import {
@@ -8,7 +8,7 @@ import {
 } from "./errors.ts";
 import { LocalInfra } from "./infra.ts";
 import { ProcessSupervisor } from "./process.ts";
-import { LocalSeed } from "./seed.ts";
+import { LocalSeed, localStateDir } from "./seed.ts";
 import { WorktreeState, worktreeSettings, worktreeUrls } from "./state.ts";
 
 export interface StartDevRuntimeOptions {
@@ -148,11 +148,15 @@ export class DevRuntime extends Context.Service<
               () => state.removeActiveRuntime(root).pipe(Effect.ignore),
             );
 
-            yield* Effect.sync(() => {
-              process.stdout.write(
-                `Web: ${webUrl} | API: ${apiUrl} | MCP: ${webUrl}/mcp | DevTools MCP: ${devtoolsMcpUrl} | Schema: ${context.schema} | CLI attaches to this worktree.\n`,
-              );
-            });
+            yield* Console.log(
+              [
+                `Web:          ${webUrl}`,
+                `API:          ${apiUrl}`,
+                `MCP:          ${webUrl}/mcp`,
+                `DevTools MCP: ${devtoolsMcpUrl}`,
+                `Sign in with the email and password in ${path.join(path.relative(root, localStateDir(root)), "owner-context.json")}`,
+              ].join("\n"),
+            );
 
             // Wait until any supervised child exits (or SIGINT/SIGTERM interrupts this scope).
             const firstExit = yield* Effect.raceAll(exits);

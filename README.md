@@ -14,7 +14,7 @@ pnpm dev
 
 Setup asks whether you want Temporal and where telemetry goes. Agents run the same setup with flags: see [setup](docs/SETUP.md).
 
-`pnpm dev` creates the database with an owner, an admin and a member account, starts the API, the worker and the web app, and prints their addresses. The web app defaults to `http://localhost:3310` and the API to `http://127.0.0.1:4000`.
+`pnpm dev` creates the database with an owner, an admin and a member account, starts the API, the worker and the web app, and prints their addresses and where the logins are. The web app defaults to `http://localhost:3310` and the API to `http://127.0.0.1:4000`.
 
 The CLI works without a server:
 
