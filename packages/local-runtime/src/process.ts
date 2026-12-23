@@ -104,14 +104,34 @@ const didNotStart = (program: string) => (error: PlatformError.PlatformError) =>
     message: `Failed to start ${program}: ${error.message}`,
   });
 
-/** Held until the scope closes. The library also releases it when the process exits. */
+/** A command can hold several locks and lose them together. It says so only once. */
+let hasLostLock = false;
+
+/**
+ * Held until the scope closes. The library also releases it when the process exits. A process that
+ * lost its lock stops in the same way as on Ctrl-C.
+ */
 export const withFileLock = (
   target: string,
   { staleMs = 10_000, timeoutMs = 60_000 }: FileLockOptions = {},
 ): Effect.Effect<void, LockError, Scope> =>
   Effect.acquireRelease(
     Effect.tryPromise({
-      try: () => lock(target, { realpath: false, retries: 0, stale: staleMs }),
+      try: () =>
+        lock(target, {
+          realpath: false,
+          retries: 0,
+          stale: staleMs,
+          // The default throws, which ends the process and leaves what it started running.
+          onCompromised: () => {
+            if (hasLostLock) return;
+            hasLostLock = true;
+            console.error(
+              `Stopping, because another command took the lock on ${target} while this one was paused or the computer slept.`,
+            );
+            process.kill(process.pid, "SIGTERM");
+          },
+        }),
       catch: (cause) =>
         new LockError({ target, code: causeCode(cause), message: causeMessage(cause) }),
     }).pipe(

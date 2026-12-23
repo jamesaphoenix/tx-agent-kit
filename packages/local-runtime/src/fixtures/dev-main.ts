@@ -1,15 +1,18 @@
-// Runs a supervised child with stopOnHangup until a signal arrives; see process.test.ts.
+// Holds locks and supervises a child until something stops it, as `pnpm dev` does; see process.test.ts.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import { Effect, FileSystem } from "effect";
 import { LocalRuntimeLive, ProcessSupervisor, stopOnHangup } from "../index.ts";
 
-const [pidFile] = process.argv.slice(2);
-if (pidFile === undefined) throw new Error("usage: hangup-main.ts <pid-file>");
+const [pidFile, ...directories] = process.argv.slice(2);
+if (pidFile === undefined)
+  throw new Error("usage: dev-main.ts <pid-file> <directories to lock>");
 
 stopOnHangup();
 Effect.scoped(
   Effect.gen(function* () {
     const proc = yield* ProcessSupervisor;
+    for (const directory of directories)
+      yield* proc.acquireDirectoryLock(directory, { staleMs: 2_000 });
     const child = yield* proc.spawnSupervised(
       "sleeper",
       process.execPath,
