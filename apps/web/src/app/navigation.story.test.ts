@@ -12,7 +12,6 @@ import {
   getNavItems,
   isNavItemActive,
   NAV_ITEMS,
-  navItemToRoute,
 } from "./navigation";
 import { SettingsLayout } from "./settings-layout";
 import { PageShell } from "./shell";
@@ -66,15 +65,9 @@ describe("Navigation and page shell", () => {
     expect(ids).toContain("settings-api-keys");
     expect(ids).toContain("settings-mcp");
 
-    const apiKeys = NAV_ITEMS.find((item) => item.id === "settings-api-keys");
-    expect(apiKeys?.path).toBe("/settings/api-keys");
-    expect(apiKeys ? navItemToRoute(apiKeys)._tag : undefined).toBe(
-      "SettingsApiKeys",
-    );
-
-    const mcp = NAV_ITEMS.find((item) => item.id === "settings-mcp");
-    expect(mcp?.path).toBe("/settings/mcp");
-    expect(mcp ? navItemToRoute(mcp)._tag : undefined).toBe("SettingsMcp");
+    const paths = NAV_ITEMS.map((item) => AppRoute.print(item.route));
+    expect(paths).toContain("/settings/api-keys");
+    expect(paths).toContain("/settings/mcp");
 
     // Org admin (isAdmin: true, isSystemAdmin: false) must NOT see Product admin.
     const orgAdminItems = getNavItems({

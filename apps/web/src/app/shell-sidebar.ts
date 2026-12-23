@@ -43,7 +43,7 @@ function renderSidebarNavList(
                 ),
               )
               .attrs({
-                href: item.path,
+                href: AppRoute.print(item.route),
                 "aria-current": active ? "page" : undefined,
                 "data-nav-item": item.id,
               })

@@ -10,7 +10,7 @@ import { SettingsOrganizationPage } from "@/features/organization/organization-p
 import { SettingsWorkspacesPage } from "@/features/organization/workspaces-page";
 import { AppRoute } from "@/lib/routes";
 import { LazyBillingPage, lazyFallback } from "./lazy-pages";
-import { getNavItems, navItemToRoute } from "./navigation";
+import { getNavItems } from "./navigation";
 import { SettingsLayout } from "./settings-layout";
 
 const SettingsRouterMessage = UiSchema.TaggedEnum({
@@ -40,9 +40,7 @@ export const SettingsRouteView = Html.component({
           (item) => item.id === itemId,
         );
         if (!found) return $.model;
-        return $.run(
-          Router.push(AppRoute, navItemToRoute(found)).pipe(Command.asNoop),
-        );
+        return $.run(Router.push(AppRoute, found.route).pipe(Command.asNoop));
       },
     }),
   view: (h) => {
