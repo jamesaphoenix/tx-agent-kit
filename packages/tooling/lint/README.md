@@ -43,6 +43,8 @@ The root `.oxlintrc.json` loads `plugin.mjs`. Custom rules visit the AST already
 | `typescript/method-signature-style`     | `error`                         | Write `save: (note: Note) => void`, not `save(note: Note): void`. TypeScript lets the method form accept an implementation that takes fewer inputs |
 | `typescript/no-unsafe-*`                | `error`                         | Type-aware: a value typed `any` by a library cannot be returned, assigned, passed, called or read in production code. Tests are exempt because Vitest matchers return `any` |
 | `agent-kit/no-type-escapes`             | `error`                         | No written type predicate, `!` on a declaration, overload or `declare`, and no import that reaches Effect's `cast` or `hole`. `packages/query/src/narrow.ts` holds the only predicates |
+| `agent-kit/no-swallowed-errors`         | `error`                         | Every error is named (`catchTag`, `catchIf`, a check of its code), passed on or logged. No `catch {}`, no handler that takes no error, no `Effect.ignore` without `log`, `Effect.option` or `Effect.orElseSucceed`. Tests are no exception |
+| `eslint/preserve-caught-error`          | `error`                         | An error thrown in a `catch` has the caught one as its `cause` |
 
 Each custom rule has a co-located `*.test.ts` using Oxlint's native RuleTester. `plugin.test.ts` also invokes the real CLI with the real configuration against disposable files, proving registration, diagnostics, native-rule scope and nested-directory execution. Preserve these assertions when changing enforcement.
 
@@ -56,7 +58,7 @@ Use `pnpm exec tsx packages/tooling/lint/sync-factories.ts --fix` to automatical
 
 Domain directories are discovered at invocation time and memoized per repo root. Newly scaffolded domains receive the same rules and ownership checks without editing a domain-name allowlist. Root configuration and tooling are copied into newly scaffolded projects.
 
-The rules about types and data have no exceptions. `configuration.test.ts` fails when an override in `.oxlintrc.json` names one of them.
+The rules about types, data and errors have no exceptions. `configuration.test.ts` fails when an override in `.oxlintrc.json` names one of them.
 
 ## Protecting the rules
 

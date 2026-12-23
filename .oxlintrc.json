@@ -28,6 +28,8 @@
     "agent-kit/effect-ui": "error",
     "agent-kit/effect-platform-io": "error",
     "agent-kit/max-file-lines": "error",
+    "agent-kit/no-swallowed-errors": "error",
+    "eslint/preserve-caught-error": "error",
     "typescript/consistent-type-assertions": [
       "error",
       {

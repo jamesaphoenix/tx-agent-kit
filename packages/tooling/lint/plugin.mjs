@@ -14,6 +14,7 @@ import maxFileLines from "./rules/max-file-lines.mjs";
 import noPerRequestRouterBuild from "./rules/no-per-request-router-build.mjs";
 import noRawDbOutsideDomains from "./rules/no-raw-db-outside-domains.mjs";
 import noRawSql from "./rules/no-raw-sql.mjs";
+import noSwallowedErrors from "./rules/no-swallowed-errors.mjs";
 import noTypeEscapes from "./rules/no-type-escapes.mjs";
 import noUnknown from "./rules/no-unknown.mjs";
 import observedCallback from "./rules/observed-callback.mjs";
@@ -39,6 +40,7 @@ export default {
     "no-per-request-router-build": noPerRequestRouterBuild,
     "no-raw-db-outside-domains": noRawDbOutsideDomains,
     "no-raw-sql": noRawSql,
+    "no-swallowed-errors": noSwallowedErrors,
     "no-type-escapes": noTypeEscapes,
     "no-unknown": noUnknown,
     "observed-callback": observedCallback,

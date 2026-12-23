@@ -12,7 +12,7 @@ const overridesOf = (names: ReadonlyArray<string>): ReadonlyArray<{ files: strin
     names.some((name) => name in override.rules),
   );
 
-it("has no exceptions to the rules about types and data", () => {
+it("has no exceptions to the rules about types, data and errors", () => {
   const absolute = {
     "typescript/consistent-type-assertions": ["error", { assertionStyle: "never" }],
     "typescript/no-non-null-assertion": "error",
@@ -21,6 +21,8 @@ it("has no exceptions to the rules about types and data", () => {
     "agent-kit/no-type-escapes": "error",
     "agent-kit/schema-decoders": "error",
     "agent-kit/no-raw-sql": "error",
+    "agent-kit/no-swallowed-errors": "error",
+    "eslint/preserve-caught-error": "error",
   };
   expect(config.rules).toMatchObject(absolute);
   expect(overridesOf(Object.keys(absolute))).toEqual([]);
