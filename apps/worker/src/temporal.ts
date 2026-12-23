@@ -124,6 +124,8 @@ export const runTemporal = (
           ),
           activities: activities(env, target),
           maxConcurrentActivityTaskExecutions: jobsAtOnce[target],
+          // Without this, Temporal cuts off running jobs, and their paid calls, at once.
+          shutdownGraceTime: "50 seconds",
           plugins: telemetry.plugins,
         }),
       ).pipe(Effect.flatMap(runWorker), Effect.tapError(logFailure));

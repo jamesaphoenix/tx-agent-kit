@@ -52,6 +52,7 @@ const organizationWithCredits = async () => {
         | {
             target: "agent-runtime";
             kind: string;
+            input?: { milliseconds: number };
             billing: {
               mode: "metered";
               budgetCredits: number;
@@ -147,6 +148,22 @@ it("ends the workflow of a job that is cancelled, and gives back what it did not
     for await (const workflow of running)
       expect.fail(`${workflow.workflowId} still runs`);
   });
+});
+
+it("finishes the paid calls of a running job when a deployment stops the worker", async () => {
+  const organization = await organizationWithCredits();
+  await organization.request({
+    ...metered,
+    input: { milliseconds: 1000 },
+    billing: { ...metered.billing, budgetCredits: 30 },
+  });
+  await vi.waitFor(
+    async () => expect((await organization.budget()).actions).toHaveLength(1),
+    { timeout: 30_000, interval: 100 },
+  );
+  expect(await worker.stop()).toBe(0);
+  worker = startWorker(variables());
+  await organization.reaches("succeeded", 82);
 });
 
 it("tells Sentry and ends with an error when it cannot run its Temporal workers", async () => {

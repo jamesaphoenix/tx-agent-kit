@@ -11,7 +11,7 @@ The root `Dockerfile` produces two targets from one build:
 
 Both contain only the packages that the API and the worker need, and run as the user `node`.
 
-On `SIGTERM` both finish what they are doing: the API answers its open requests, and the worker ends the steps and jobs that are running. That takes a minute at most, so the compose files give a container 70 seconds (`stop_grace_period`). Another platform needs the same. A process that was told to stop ends with exit code 0.
+On `SIGTERM` both finish what they are doing: the API answers its open requests, and the worker ends the steps and jobs that are running. A job gets 50 seconds to finish. That makes a minute at most, so the compose files give a container 70 seconds (`stop_grace_period`). Another platform needs the same. A process that was told to stop ends with exit code 0.
 
 Build locally:
 
