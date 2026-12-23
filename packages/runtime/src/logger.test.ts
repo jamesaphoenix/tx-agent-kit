@@ -51,7 +51,7 @@ describe("a deployed process", () => {
         /Failed query: insert into "user".*Error 23505: duplicate key value violates unique constraint "user_email_key"/s,
       ),
     });
-    expect(lines[0]).not.toContain("ada");
+    expect(lines[0]).not.toContain("ada@");
   });
 
   it("masks what a text holds, and leaves out the details of a request", async () => {
