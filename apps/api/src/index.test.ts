@@ -208,32 +208,18 @@ describe("Node HTTP API server", () => {
     },
   );
 
-  it("enforces strict request body size caps with 413 Payload Too Large", async () => {
-    const oversizedApi = await fetch(`${server.url}/api/organizations`, {
+  it("refuses a request over a megabyte", async () => {
+    const response = await fetch(`${server.url}/api/organizations`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: "a".repeat(1024 * 1024 + 64),
+      body: "a".repeat(1024 * 1024 + 1),
     });
-    expect(oversizedApi.status).toBe(413);
-    expect(await oversizedApi.json()).toEqual({
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({
       _tag: "ValidationError",
       code: "invalid",
       message: "This request is too large.",
     });
-
-    const oversizedWebhook = await fetch(`${server.url}/api/billing/webhook`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "b".repeat(256 * 1024 + 64),
-    });
-    expect(oversizedWebhook.status).toBe(413);
-
-    const oversizedMcp = await fetch(`${server.url}/mcp`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "c".repeat(256 * 1024 + 64),
-    });
-    expect(oversizedMcp.status).toBe(413);
   });
 
   it("limits a caller by address, which the last of TRUST_PROXY proxies tells", async () => {
@@ -423,54 +409,5 @@ describe("Node HTTP API server", () => {
     );
     expect(directHead.status).toBe(200);
     expect(directHead.body).toBeNull();
-  });
-
-  it("enforces maxBodyBytesForPath (413) on direct createApiFetchHandler Web Request calls", async () => {
-    const handler = createApiFetchHandler(
-      makeUnitEnv({
-        STRIPE_SECRET_KEY: "sk_test_unused",
-        STRIPE_WEBHOOK_SECRET: "whsec_unused",
-      }),
-    );
-
-    const oversizedWebhook = await handler(
-      new Request("http://127.0.0.1/api/billing/webhook", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "w".repeat(256 * 1024 + 1),
-      }),
-    );
-    expect(oversizedWebhook.status).toBe(413);
-
-    let streamCancelled = false;
-    const oversizedStream = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        controller.enqueue(new Uint8Array(64 * 1024));
-      },
-      cancel() {
-        streamCancelled = true;
-      },
-    });
-    // Node needs duplex for a stream body; the DOM RequestInit type does not list it yet.
-    const streamingInit = {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: oversizedStream,
-      duplex: "half",
-    };
-    const streamingOversizedMcp = await handler(
-      new Request("http://127.0.0.1/mcp", streamingInit),
-    );
-    expect(streamingOversizedMcp.status).toBe(413);
-    expect(streamCancelled).toBe(true);
-
-    const oversizedApi = await handler(
-      new Request("http://127.0.0.1/api/organizations", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "a".repeat(1024 * 1024 + 1),
-      }),
-    );
-    expect(oversizedApi.status).toBe(413);
   });
 });

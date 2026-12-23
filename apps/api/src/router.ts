@@ -2,7 +2,7 @@ import { createApplication } from "@tx-agent-kit/application";
 import { handleMcp } from "@tx-agent-kit/mcp";
 import type { AppEnv } from "@tx-agent-kit/runtime";
 import { handleOperation } from "./api/handlers";
-import { maxBodyBytesForPath, withBoundedBody } from "./middleware/body-limit";
+import { withBoundedBody } from "./middleware/body-limit";
 import { clientIpKey } from "./middleware/client-ip";
 import { localIdentity } from "./middleware/local-identity";
 import { rateLimit } from "./middleware/rate-limit";
@@ -59,13 +59,8 @@ export function createApiFetchHandler(
   return async (request, { remoteAddress } = {}) => {
     const health = handleHealth(request, env);
     if (health) return localIdentity(health, env);
-    const bounded = await withBoundedBody(
-      request,
-      maxBodyBytesForPath(new URL(request.url).pathname),
-    );
-    if (bounded instanceof Response) return localIdentity(bounded, env);
-    const response = await observeHttp(bounded, env, (traced) =>
-      route(traced, env, app, remoteAddress),
+    const response = await observeHttp(request, env, (traced) =>
+      withBoundedBody(traced, (bounded) => route(bounded, env, app, remoteAddress)),
     );
     return localIdentity(response, env);
   };

@@ -1,46 +1,30 @@
 import { failureResponse } from "@tx-agent-kit/runtime/errors";
 
-const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
-const COMPACT_MAX_BODY_BYTES = 256 * 1024;
+/** Enough for any JSON. Let a browser send files to the file storage itself. */
+const MAX_BODY_BYTES = 1024 * 1024;
 
-export function maxBodyBytesForPath(pathname: string): number {
-  if (
-    pathname === "/api/billing/webhook" ||
-    pathname.startsWith("/v1/private/feedback/") ||
-    pathname === "/v1/email/feedback" ||
-    pathname === "/mcp" ||
-    pathname.startsWith("/mcp/")
-  ) {
-    return COMPACT_MAX_BODY_BYTES;
-  }
-  return DEFAULT_MAX_BODY_BYTES;
-}
-
-/**
- * The same request with its body in memory, or the refusal of a body over the limit. One caller can
- * then not fill the memory.
- */
+/** Reads the body before anything else, and refuses a larger one, so that no caller fills the memory. */
 export async function withBoundedBody(
   request: Request,
-  maxBytes: number,
-): Promise<Request | Response> {
-  if (request.body === null) return request;
-  const tooLarge = () => failureResponse("invalid", "This request is too large.", 413);
-  if (Number(request.headers.get("content-length")) > maxBytes) {
-    await request.body.cancel();
-    return tooLarge();
-  }
-  const chunks: Uint8Array[] = [];
+  handle: (request: Request) => Promise<Response>,
+): Promise<Response> {
+  if (request.body === null) return handle(request);
   let size = 0;
-  // Returning from this loop cancels the rest of the body.
-  for await (const chunk of request.body) {
-    size += chunk.byteLength;
-    if (size > maxBytes) return tooLarge();
-    chunks.push(chunk);
-  }
-  return new Request(request.url, {
-    method: request.method,
-    headers: request.headers,
-    ...(size > 0 ? { body: Buffer.concat(chunks) } : {}),
+  const counted = new TransformStream<Uint8Array, Uint8Array>({
+    transform: (chunk, controller) => {
+      size += chunk.byteLength;
+      if (size > MAX_BODY_BYTES) controller.terminate();
+      else controller.enqueue(chunk);
+    },
   });
+  // Undefined when the caller hangs up halfway. That is no failure of ours, so it raises no alert.
+  const body = await new Response(request.body.pipeThrough(counted))
+    .arrayBuffer()
+    .catch(() => undefined);
+  if (size > MAX_BODY_BYTES) return failureResponse("invalid", "This request is too large.", 413);
+  if (!body) return failureResponse("invalid", "This request did not arrive completely.");
+  const { url, method, headers } = request;
+  // Cloudflare passes on the body of a GET too, but a new request may not have one.
+  const hasBody = size > 0 && method !== "GET" && method !== "HEAD";
+  return handle(new Request(url, { method, headers, body: hasBody ? body : null }));
 }

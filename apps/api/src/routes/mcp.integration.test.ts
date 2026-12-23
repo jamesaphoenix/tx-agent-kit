@@ -216,3 +216,8 @@ it("counts a tool call once against the limit of its caller", async () => {
   expect(counted).toEqual(["local"]);
   expect((await createWorkspace("Support")).status).toBe(429);
 });
+
+it("refuses a call over a megabyte before it asks who is calling", async () => {
+  const response = await post("", { body: "a".repeat(1024 * 1024 + 1) });
+  expect(response.status).toBe(413);
+});
