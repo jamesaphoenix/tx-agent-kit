@@ -1,6 +1,6 @@
 import { user } from "@domains/auth";
 import { attempt, type DatabaseClient } from "@tx-agent-kit/runtime";
-import { eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, sql, type AnyColumn } from "drizzle-orm";
 import { Effect } from "effect";
 import type {
   FeedbackResponseRate,
@@ -32,9 +32,15 @@ export const makeUnifiedFeedbackLoader = (db: DatabaseClient) => {
     app: string,
     since: FeedbackSinceWindow,
     redactPii: boolean,
+    /** Leaves out every other item. */
+    itemId?: string,
   ) =>
     Effect.gen(function* () {
       const from = sinceThresholdMs(since) ?? 0;
+      const isItem = (id: AnyColumn) =>
+        itemId === undefined ? undefined : eq(id, itemId);
+      const wanted = (time: AnyColumn, id: AnyColumn) =>
+        and(gte(time, from), isItem(id));
 
       const [
         triageRows,
@@ -44,37 +50,45 @@ export const makeUnifiedFeedbackLoader = (db: DatabaseClient) => {
         cancellationRows,
         ratingRows,
       ] = yield* Effect.all([
-        attempt(() => db.select().from(feedbackTriageStates)),
+        attempt(() =>
+          db
+            .select()
+            .from(feedbackTriageStates)
+            .where(isItem(feedbackTriageStates.itemId)),
+        ),
         attempt(() =>
           db
             .select({ row: feedbackRequests, voteCount, profile })
             .from(feedbackRequests)
             .leftJoin(user, eq(user.id, feedbackRequests.userId))
-            .where(gte(feedbackRequests.createdAt, from)),
+            .where(wanted(feedbackRequests.createdAt, feedbackRequests.id)),
         ),
         attempt(() =>
           db
             .select({ row: feedbackReports, profile })
             .from(feedbackReports)
             .leftJoin(user, eq(user.id, feedbackReports.userId))
-            .where(gte(feedbackReports.createdAt, from)),
+            .where(wanted(feedbackReports.createdAt, feedbackReports.id)),
         ),
         attempt(() =>
           db
             .select({ row: feedbackEmailResponses, profile })
             .from(feedbackEmailResponses)
             .leftJoin(user, eq(user.id, feedbackEmailResponses.userId))
-            .where(gte(feedbackEmailResponses.updatedAt, from)),
+            .where(wanted(feedbackEmailResponses.updatedAt, feedbackEmailResponses.id)),
         ),
         attempt(() =>
           db
             .select({ row: feedbackCancellationDetails, profile })
             .from(feedbackCancellationDetails)
             .leftJoin(user, eq(user.id, feedbackCancellationDetails.userId))
-            .where(gte(feedbackCancellationDetails.updatedAt, from)),
+            .where(wanted(feedbackCancellationDetails.updatedAt, feedbackCancellationDetails.id)),
         ),
         attempt(() =>
-          db.select().from(feedbackRatings).where(gte(feedbackRatings.updatedAt, from)),
+          db
+            .select()
+            .from(feedbackRatings)
+            .where(wanted(feedbackRatings.updatedAt, feedbackRatings.id)),
         ),
       ]);
 

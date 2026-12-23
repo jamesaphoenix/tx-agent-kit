@@ -26,6 +26,7 @@ import {
   sinceThresholdMs,
   computeFeedbackRankings,
   buildFeedbackSummary,
+  decodeFeedbackCursor,
   filterAndPaginateFeedbackItems,
   normalizeOptionalText,
 } from "./hub-analytics";
@@ -375,6 +376,15 @@ export class FeedbackHubService extends Context.Service<FeedbackHubService>()(
 
         listItems: (input: FeedbackHubListInput) =>
           Effect.gen(function* () {
+            if (
+              input.cursor !== undefined &&
+              decodeFeedbackCursor(input.cursor) === null
+            ) {
+              return yield* failure(
+                "invalid",
+                "This cursor cannot be read. Ask for the first page again.",
+              );
+            }
             const since = input.since ?? "30d";
             const redactPii = input.redactPii ?? false;
             const { items } = yield* loadUnifiedData(
@@ -434,30 +444,22 @@ export class FeedbackHubService extends Context.Service<FeedbackHubService>()(
               );
             }
 
-            const existingRows = yield* attempt(() =>
-              db
-                .select()
-                .from(feedbackTriageStates)
-                .where(
-                  and(
-                    eq(feedbackTriageStates.source, input.source),
-                    eq(feedbackTriageStates.itemId, id),
-                  ),
-                )
-                .limit(1),
+            // The answer has no app name in it, so none is given.
+            const { items } = yield* loadUnifiedData("", "all", false, id);
+            const item = yield* required(
+              items.find((entry) => entry.source === input.source),
+              "Feedback item not found.",
             );
-            const existing = existingRows[0];
 
-            const nextStatus: FeedbackTriageStatus =
-              input.patch.status ?? existing?.status ?? "new";
+            const nextStatus = input.patch.status ?? item.status;
             const nextNote =
               input.patch.triageNote !== undefined
                 ? normalizeOptionalText(input.patch.triageNote)
-                : (existing?.triageNote ?? null);
+                : item.triageNote;
             const nextLinear =
               input.patch.linearIssueUrl !== undefined
                 ? normalizeOptionalText(input.patch.linearIssueUrl)
-                : (existing?.linearIssueUrl ?? null);
+                : item.linearIssueUrl;
             const now = Date.now();
 
             yield* attempt(() =>

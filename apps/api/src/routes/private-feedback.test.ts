@@ -498,6 +498,28 @@ describe("Private Feedback API, Email Feedback routes, and Stripe cancellation c
     expect((await call(path)).status).toBe(400);
   });
 
+  it.each([
+    ["redactPII", "items?redactPII=true", {}],
+    ["Since", "rankings?Since=7d", {}],
+    [
+      "triagenote",
+      "items/support_report/rep-1",
+      { method: "PATCH", body: JSON.stringify({ status: "reviewed", triagenote: "Lost" }) },
+    ],
+    [
+      "id",
+      "items/support_report/rep-1",
+      { method: "PATCH", body: JSON.stringify({ status: "reviewed", id: "rep-2" }) },
+    ],
+  ])("names %s, a field that it does not know", async (field, path, init) => {
+    const response = await call(path, init);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: "invalid",
+      message: expect.stringContaining(`["${field}"]`),
+    });
+  });
+
   it("refuses a search text or cursor that is too long", async () => {
     expect((await call(`items?q=${"a".repeat(200)}`)).status).toBe(200);
     expect((await call(`items?q=${"a".repeat(201)}`)).status).toBe(400);

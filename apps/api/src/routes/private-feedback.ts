@@ -3,9 +3,11 @@ import {
   getPrivateFeedbackSummary,
   listPrivateFeedbackItems,
   operationsById,
+  refuseUnknownFields,
   updatePrivateFeedbackTriage,
   verifyFeedbackApiToken,
 } from "@tx-agent-kit/application";
+import { FeedbackTriageUpdateRequestSchema } from "@tx-agent-kit/application/api";
 import {
   failure,
   failureResponse,
@@ -27,7 +29,7 @@ const read = <Input, Output>(
   input: Schema.Decoder<Input>,
   call: (env: AppEnv, input: Input) => Effect.Effect<Output, DomainError>,
 ) => {
-  const decode = Schema.decodeEffect(Schema.toCodecStringTree(input));
+  const decode = Schema.decodeEffect(Schema.toCodecStringTree(input), refuseUnknownFields);
   return (env: AppEnv, query: URLSearchParams, carrier: TraceCarrier | undefined) =>
     // An empty value counts as not given.
     decode(Object.fromEntries([...query].filter(([, value]) => value !== ""))).pipe(
@@ -68,7 +70,10 @@ const TRIAGE_PATH = /^\/v1\/private\/feedback\/items\/([^/]+)\/([^/]+)$/;
 const decodePath = Schema.decodeEffect(
   Schema.Struct({ source: Schema.StringFromUriComponent, id: Schema.StringFromUriComponent }),
 );
-const decodeBody = Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject));
+const decodeBody = Schema.decodeEffect(
+  Schema.fromJsonString(FeedbackTriageUpdateRequestSchema),
+  refuseUnknownFields,
+);
 const decodeTriage = Schema.decodeUnknownEffect(operationsById.updateAdminFeedbackTriage.input);
 
 const triage = (

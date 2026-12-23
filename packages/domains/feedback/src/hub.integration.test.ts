@@ -2,6 +2,7 @@ import { ControlDatabase, connect } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Layer } from "effect";
 import { expect, it } from "vitest";
+import { FEEDBACK_HUB_SOURCES, type FeedbackTriageUpdateRequest } from "./api";
 import { FeedbackHubService } from "./hub";
 
 const layer = FeedbackHubService.Live.pipe(
@@ -45,6 +46,56 @@ it("counts and pages every report, with the name of who sent it", async () => {
   } while (cursor !== undefined);
   expect(seen.sort()).toEqual(people.sort());
 });
+
+it("does not start over for a cursor that it cannot read", async () => {
+  await expect(
+    hub((s) => s.listItems({ app: "test", cursor: "broken" })),
+  ).rejects.toMatchObject({ code: "invalid" });
+});
+
+it("keeps the status that an item shows when only a note is added", async () => {
+  const id = crypto.randomUUID();
+  const title = `Dark mode ${id}`;
+  await env.CONTROL_DB.prepare(
+    "INSERT INTO feedback_requests (id, user_id, title, status, created_at) VALUES (?, ?, ?, 'done', ?)",
+  )
+    .bind(id, id, title, Date.now())
+    .run();
+  const shown = async () =>
+    (await hub((s) => s.listItems({ app: "test", q: title }))).items;
+  const triage = (patch: FeedbackTriageUpdateRequest) =>
+    hub((s) =>
+      s.updateTriage({ source: "feature_request", id, patch, updatedBy: null }),
+    );
+  expect(await shown()).toMatchObject([{ id, status: "resolved" }]);
+
+  await triage({ triageNote: "Shipped" });
+  expect(await shown()).toMatchObject([
+    { id, status: "resolved", triageNote: "Shipped" },
+  ]);
+  await triage({ status: "ignored" });
+  await triage({ triageNote: "Not now" });
+  expect(await shown()).toMatchObject([
+    { id, status: "ignored", triageNote: "Not now" },
+  ]);
+});
+
+it.each(FEEDBACK_HUB_SOURCES)(
+  "refuses to triage a %s that does not exist",
+  async (source) => {
+    const id = crypto.randomUUID();
+    await expect(
+      hub((s) =>
+        s.updateTriage({
+          source,
+          id,
+          patch: { status: "resolved" },
+          updatedBy: null,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+  },
+);
 
 it("ranks by every rating", async () => {
   const target = crypto.randomUUID();

@@ -29,7 +29,7 @@ The Private Feedback API (`/v1/private/feedback/*`) and token-only email feedbac
 
 ## Private Feedback API Contract
 
-Every endpoint requires `Authorization: Bearer <FEEDBACK_API_TOKEN>`, verified in constant time with SHA-256 + `crypto.timingSafeEqual`. Without a `FEEDBACK_API_TOKEN` this API is switched off and answers HTTP `404` (`module_disabled`). A missing or wrong header gets HTTP `401`.
+Every endpoint requires `Authorization: Bearer <FEEDBACK_API_TOKEN>`, verified in constant time with SHA-256 + `crypto.timingSafeEqual`. Without a `FEEDBACK_API_TOKEN` this API is switched off and answers HTTP `404` (`module_disabled`). A missing or wrong header gets HTTP `401`. A field it does not know, or a cursor it cannot read, gets HTTP `400`.
 
 - `GET /v1/private/feedback/summary?since=7d|30d|90d|all&redactPii=true|false`
   Returns totals by status/sentiment/source, response-rate scorecard, top reasons, and latest negative highlights.
@@ -38,7 +38,7 @@ Every endpoint requires `Authorization: Bearer <FEEDBACK_API_TOKEN>`, verified i
 - `GET /v1/private/feedback/rankings?since=7d|30d|90d|all`
   Returns `kind: "ratings"` with per-target vote counts, average rating, positive rate (`>= 4`), 1 to 5 distribution, reason tag counts, and rolling 7-day stats.
 - `PATCH /v1/private/feedback/items/:source/:id`
-  Updates `status` (`new|reviewed|resolved|ignored`), `triageNote`, and `linearIssueUrl`.
+  Updates `status` (`new|reviewed|resolved|ignored`), `triageNote`, and `linearIssueUrl`. What you leave out stays as the item shows it. An item that does not exist gets HTTP `404`.
 
 ## Generating 1-Click Email Feedback Links
 
