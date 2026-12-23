@@ -247,6 +247,7 @@ Write the failing test first. While you work, run single files of any kind with 
 - Run Stryker only through `pnpm test:mutation`, which uses separate processes. In Stryker's default threads, a test that changes `HOME` still writes to your real home folder.
 - After changing an operation, run `pnpm exec tsx scripts/generate-agent-instructions.ts`. Never edit `docs/generated` by hand.
 - After changing setup, database scoping, native routing or worktree cleanup, also run `pnpm test:hermetic`.
+- After changing a scaffolder or its templates, also run `pnpm test:scaffold`. It adds three domains to a fresh clone and runs every check on the result.
 - Replace external providers with test Layers or recorded HTTP ([http-vcr](packages/tooling/http-vcr/README.md)). Ordinary tests need no `pnpm dev` and no credentials.
 
 ## Local worktrees

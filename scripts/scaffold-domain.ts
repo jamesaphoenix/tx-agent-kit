@@ -145,66 +145,47 @@ await writeFile(
     ),
 );
 
-const fixture = fields
-  .map(
-    (f) =>
-      `${f.key}: ${f.type === "text" ? "'example'" : f.type === "boolean" ? "true" : "1"}`,
-  )
-  .join(", ");
+const values = (text: string, integer: number, boolean: boolean) => {
+  const example = { text: JSON.stringify(text), integer, boolean };
+  return fields.map(({ key, type }) => `${key}: ${example[type]}`).join(", ");
+};
+const isInWorkspace = scope === "workspace";
 
 await put(
   `${feature}/operations.integration.test.ts`,
-  `import { env } from "@tx-agent-kit/runtime/testing";
+  `import { run } from "@tx-agent-kit/runtime";
+import { env } from "@tx-agent-kit/runtime/testing";
 import { expect, it } from "vitest";
-import { run } from "@tx-agent-kit/runtime";
-import { createApplication } from "../../application";
+import { createTenantScenario } from "../../testing";
 
-it("${name}: authenticated CRUD validates scope and empty updates", async () => {
-  const app = createApplication(env);
-  const login = await app.auth.api.signUpEmail({
-    body: {
-      email: crypto.randomUUID() + "@example.test",
-      name: "Builder",
-      password: "scaffold-test-password-123",
-    },
-  });
-  const actor = {
-    userId: login.user.id,
-    headers: new Headers({ authorization: "Bearer " + login.token }),
-  };
-  const org = await run(
-    app.execute(
-      "createOrganization",
-      { name: "Scaffold test", slug: crypto.randomUUID() },
-      actor,
-    ),
+it("${name}: a member creates, changes and removes a row, only in their own ${scope}", async () => {
+  const { app, actor, organization${isInWorkspace ? ", workspaces" : ""} } = await run(
+    createTenantScenario(env, { email: \`\${crypto.randomUUID()}@example.test\` }),
   );
-  ${scope === "workspace" ? 'const teams = await run(app.execute("listWorkspaces", { tenantId: org.id }, actor));' : ""}
-  const context = {
-    tenantId: org.id${scope === "workspace" ? ",\n    workspaceId: teams[0].id" : ""},
-  };
+  const scope = { tenantId: organization.id${isInWorkspace ? ", workspaceId: workspaces[0].id" : ""} };
+  const list = () => run(app.execute("${id}_list", scope, actor));
+
   const row = await run(
-    app.execute("${id}_create", { ...context, ${fixture} }, actor),
+    app.execute("${id}_create", { ...scope, ${values("example", 1, true)} }, actor),
   );
-  expect(
-    (await run(app.execute("${id}_list", context, actor))).items.map(
-      (r) => r.id,
-    ),
-  ).toContain(row.id);
+  expect((await list()).items).toEqual([row]);
+
+  const change = { ${values("changed", 2, false)} };
+  await run(app.execute("${id}_update", { ...scope, id: row.id, ...change }, actor));
+  expect((await list()).items).toEqual([{ ...row, ...change }]);
   await expect(
-    run(app.execute("${id}_list", { ...context, tenantId: "foreign" }, actor)),
-  ).rejects.toMatchObject({ code: "forbidden" });
-  await expect(
-    run(app.execute("${id}_update", { ...context, id: row.id }, actor)),
+    run(app.execute("${id}_update", { ...scope, id: row.id }, actor)),
   ).rejects.toMatchObject({ code: "invalid" });
-  ${scope === "workspace" ? `await expect(run(app.execute("${id}_list", { ...context, workspaceId: "foreign" }, actor))).rejects.toMatchObject({ code: "not_found" });` : ""}
-  await run(
-    app.execute("${id}_update", { ...context, id: row.id, ${fixture} }, actor),
-  );
-  await run(app.execute("${id}_remove", { ...context, id: row.id }, actor));
-  expect((await run(app.execute("${id}_list", context, actor))).items).toEqual(
-    [],
-  );
+
+  await expect(
+    run(app.execute("${id}_list", { ...scope, tenantId: "foreign" }, actor)),
+  ).rejects.toMatchObject({ code: "forbidden" });
+${isInWorkspace ? `  await expect(
+    run(app.execute("${id}_list", { ...scope, workspaceId: "foreign" }, actor)),
+  ).rejects.toMatchObject({ code: "not_found" });
+` : ""}
+  await run(app.execute("${id}_remove", { ...scope, id: row.id }, actor));
+  expect((await list()).items).toEqual([]);
 });`,
 );
 
