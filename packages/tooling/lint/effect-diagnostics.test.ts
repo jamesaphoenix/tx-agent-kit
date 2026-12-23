@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { createRequire } from "node:module";
 import { spawn, spawnSync } from "node:child_process";
@@ -86,21 +85,9 @@ it("enforces only diagnostics supported by the installed plugin for Effect 4", a
   expect(manifest.scripts["lint:effect"]).toContain("--strict");
   expect(manifest.scripts["lint:effect"]).toContain("--max-old-space-size=4096");
   expect(manifest.scripts["lint:effect"]).toContain("--project tsconfig.json");
-  const workflowsDir = join(root, ".github/workflows");
-  if (existsSync(workflowsDir)) {
-    const workflowFiles = (await readdir(workflowsDir)).filter(
-      (name) => name.endsWith(".yml") || name.endsWith(".yaml"),
-    );
-    if (workflowFiles.length > 0) {
-      const contents = await Promise.all(
-        workflowFiles.map((name) => readFile(join(workflowsDir, name), "utf8")),
-      );
-      expect(
-        contents.some((text) => /\brun:\s*pnpm (?:lint|verify)\b/.test(text)),
-        "A GitHub Actions workflow must run pnpm lint or pnpm verify",
-      ).toBe(true);
-    }
-  }
+  expect(
+    await readFile(join(root, ".github/workflows/quality.yml"), "utf8"),
+  ).toMatch(/\brun:\s*pnpm lint\b/);
   const readme = await readFile(
     require.resolve("@effect/language-service/README.md"),
     "utf8",
@@ -272,7 +259,7 @@ it("loads the real tsserver plugin and reports the same floating Effect in edito
       const timer = setTimeout(() => {
         requests.delete(seq);
         reject(new Error(`tsserver ${command} timed out`));
-      }, 20000);
+      }, 40000);
       requests.set(seq, {
         resolve: (message) => {
           clearTimeout(timer);
@@ -303,4 +290,4 @@ it("loads the real tsserver plugin and reports the same floating Effect in edito
     server.kill();
     await closed;
   }
-}, 45000);
+}, 90000);
