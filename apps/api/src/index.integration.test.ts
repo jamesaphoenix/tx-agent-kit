@@ -1,5 +1,5 @@
 import { makeEdgeClient } from "@tx-agent-kit/application/api";
-import type { JsonValue } from "@tx-agent-kit/runtime";
+import { createInMemoryRateLimiter, run, type JsonValue } from "@tx-agent-kit/runtime";
 import {
   databaseVariables,
   env,
@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApiFetchHandler } from "./router";
-import { startServer } from "./testing";
+import { signIn, startServer } from "./testing";
 
 let server: Awaited<ReturnType<typeof startServer>>;
 let assetsDir: string;
@@ -283,6 +283,35 @@ it("refuses a fourth wrong password within ten seconds, whatever address the vis
   expect(await guess(visitor)).toBe(401);
   expect(await guess(visitor)).toBe(429);
   expect(await guess(newAddress())).toBe(401);
+});
+
+it("refuses an API key that has used up its requests for the minute, and no other key", async () => {
+  const { callApi, client, tenantId } = await run(
+    signIn({ ...env, API_KEY_RATE_LIMITER: createInMemoryRateLimiter({ limit: 2 }) }),
+  );
+  const createKey = Effect.map(
+    client.keys.createApiKey({
+      params: { tenantId },
+      payload: { name: "Reports", expiresIn: 86400, operations: ["api:read"] },
+    }),
+    ({ key }) => key,
+  );
+  const [busy, quiet] = await run(Effect.all([createKey, createKey]));
+  const read = (key: string) =>
+    callApi(`http://localhost:3310/api/organizations/${tenantId}/workspaces`, {
+      headers: { "x-api-key": key },
+    });
+
+  expect((await read(busy)).status).toBe(200);
+  expect((await read(busy)).status).toBe(200);
+  const refused = await read(busy);
+  expect(refused.status).toBe(429);
+  expect(await refused.json()).toEqual({
+    _tag: "RateLimitError",
+    code: "rate_limited",
+    message: "This API key has made too many requests. Wait a minute and try again.",
+  });
+  expect((await read(quiet)).status).toBe(200);
 });
 
 it("reports billing availability instead of offering broken checkout and portal actions", async () => {

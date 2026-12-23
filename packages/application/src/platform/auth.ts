@@ -198,7 +198,8 @@ export const createAuth = (config: AuthConfig) => {
         defaultPrefix: "org_",
         references: "organization",
         enableMetadata: true,
-        rateLimit: { enabled: true, maxRequests: 1000, timeWindow: 60000 },
+        // Its count only starts again after a pause, so it refuses a key that is never idle.
+        rateLimit: { enabled: false },
       }),
       deviceAuthorization({
         verificationUri: "/device",

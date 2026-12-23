@@ -45,6 +45,7 @@ export interface AppEnv extends DatabaseEnv, Settings {
   readonly BUCKET: ObjectStore;
   readonly KV: KeyValueStore;
   readonly RATE_LIMITER?: RateLimiter;
+  readonly API_KEY_RATE_LIMITER?: RateLimiter;
 }
 
 export type EdgeEnv = AppEnv;
@@ -250,6 +251,7 @@ export function openNodeAppEnv({
       BUCKET: createMemoryObjectStore(),
       KV: createMemoryKv(),
       RATE_LIMITER: createInMemoryRateLimiter(),
+      API_KEY_RATE_LIMITER: createInMemoryRateLimiter(),
       ...localSettings,
       ...overrides,
     },

@@ -1,5 +1,7 @@
+import { apikey } from "@domains/auth/schema";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { run, type Actor } from "@tx-agent-kit/runtime";
+import { connect, run, type Actor } from "@tx-agent-kit/runtime";
+import { eq } from "drizzle-orm";
 import { assert, expect, it } from "vitest";
 import { createApplication } from "../application";
 import { operations } from "../operations";
@@ -97,6 +99,18 @@ it("keeps an API key in its own organization, even when its creator belongs to a
       run(app.execute(operation, { tenantId: other.id }, principal)),
     ).rejects.toMatchObject(refusal);
   }
+});
+it("accepts an API key that has made a request every few seconds for hours", async () => {
+  const { app, key } = await setup();
+  const { created } = await key(["api:read"]);
+  // What a thousand such requests leave behind when Better Auth counts them.
+  await connect(env.CONTROL_DB)
+    .update(apikey)
+    .set({ requestCount: 1000, lastRequest: new Date() })
+    .where(eq(apikey.id, created.id));
+  await expect(
+    run(app.authenticate(new Headers({ "x-api-key": created.key }))),
+  ).resolves.toMatchObject({ credential: "key" });
 });
 it("permits scoped key management but prevents finite-to-live and cross-organization delegation", async () => {
   const { app, org, key } = await setup();

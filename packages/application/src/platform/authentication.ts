@@ -18,7 +18,7 @@ export class AuthService extends Context.Service<
 >()("@tx-agent-kit/application/platform/authentication/AuthService") {}
 export const authenticationLayer = (
   auth: Auth,
-  env: Pick<EdgeEnv, "APP_URL">,
+  env: Pick<EdgeEnv, "APP_URL" | "API_KEY_RATE_LIMITER">,
 ) =>
   Layer.succeed(AuthService, {
     authenticate: (headers) =>
@@ -39,16 +39,21 @@ export const authenticationLayer = (
           // object, and otherwise a text.
           if (typeof verified.error?.message === "object")
             return yield* failure("unavailable", "The API key could not be checked.");
-          if (
-            !verified.valid ||
-            !verified.key ||
-            typeof verified.key.metadata?.createdBy !== "string"
-          )
+          const { key } = verified;
+          if (!verified.valid || !key || typeof key.metadata?.createdBy !== "string")
             return undefined;
+          const counted = yield* attempt(() =>
+            env.API_KEY_RATE_LIMITER?.limit({ key: key.id }),
+          );
+          if (counted?.success === false)
+            return yield* failure(
+              "rate_limited",
+              "This API key has made too many requests. Wait a minute and try again.",
+            );
           return {
-            userId: verified.key.metadata.createdBy,
-            keyTenantId: verified.key.referenceId,
-            permissions: verified.key.permissions?.api ?? [],
+            userId: key.metadata.createdBy,
+            keyTenantId: key.referenceId,
+            permissions: key.permissions?.api ?? [],
             credential: "key" as const,
             headers,
           };

@@ -22,13 +22,14 @@ Every invocation authenticates the original credential again and checks current 
 
 ## Request limits
 
-| Requests | Allowed for each IP address |
+| Requests | Allowed |
 | --- | --- |
-| Signing in or up, and changing a password or an email address | 3 in 10 seconds |
-| Asking for a password reset | 3 in a minute |
-| All requests except `GET` together | 1,000 a minute |
+| Signing in or up, and changing a password or an email address | 3 in 10 seconds for each IP address |
+| Asking for a password reset | 3 in a minute for each IP address |
+| All requests except `GET` together | 1,000 a minute for each IP address |
+| All requests with an API key, where an MCP tool call makes two | 1,000 a minute for each key |
 
-A request over a limit gets a 429. Better Auth keeps the first two, and a few more for OAuth and device login. Change one under `rateLimit` in `packages/application/src/platform/auth.ts`: `customRules: { "/sign-in/email": { window: 60, max: 10 } }` allows ten sign-ins a minute. The last limit is `RATE_LIMITER` in `packages/runtime/src/env.ts`. Every API process counts for itself. Behind a proxy the API finds a visitor's IP address with [`TRUST_PROXY`](DEPLOYMENT.md#proxies-in-front-of-the-api).
+A request over a limit gets a 429. Better Auth keeps the first two, and a few more for OAuth and device login. Change one under `rateLimit` in `packages/application/src/platform/auth.ts`: `customRules: { "/sign-in/email": { window: 60, max: 10 } }` allows ten sign-ins a minute. The last two are `RATE_LIMITER` and `API_KEY_RATE_LIMITER` in `packages/runtime/src/env.ts`. Every API process counts for itself. Behind a proxy the API finds a visitor's IP address with [`TRUST_PROXY`](DEPLOYMENT.md#proxies-in-front-of-the-api).
 
 ## Discovery and generation
 
