@@ -57,6 +57,7 @@ const FeedbackMessage = UiSchema.TaggedEnum({
   ClickedVote: { id: Schema.String },
   ChangedStatus: { id: Schema.String, status: FeedbackStatusSchema },
   ActionSucceeded: { text: Schema.String, resetFeedback: Schema.Boolean, resetComment: Schema.Boolean },
+  FormFailed: { message: Schema.String },
   ActionFailed: { message: Schema.String },
 });
 
@@ -160,7 +161,7 @@ export const FeedbackPage = Html.component({
                   resetComment: false,
                 }),
               onFailure: (err) =>
-                FeedbackMessage.ActionFailed({
+                FeedbackMessage.FormFailed({
                   message: formatErrorMessage(err),
                 }),
             }),
@@ -237,15 +238,17 @@ export const FeedbackPage = Html.component({
           ...(resetFeedback ? { title: "", description: "", cursor: undefined } : {}),
           ...(resetComment ? { commentBody: "" } : {}),
         }),
-      ActionFailed: ({ message: error }) =>
+      FormFailed: ({ message: formError }) =>
+        $.evolve({ submitting: false, formError }),
+      ActionFailed: ({ message: description }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "feedback-error",
             title: "Feedback request failed",
-            description: error,
+            description,
           }),
-        ).evolve({ submitting: false, formError: error }),
+        ).evolve({ submitting: false }),
     }),
   view: (h, model) => {
     const authed =

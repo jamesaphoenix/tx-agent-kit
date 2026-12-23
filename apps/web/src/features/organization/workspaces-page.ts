@@ -26,6 +26,7 @@ const WorkspacesMessage = UiSchema.TaggedEnum({
   SubmittedRename: { id: Schema.String },
   ConfirmedDelete: { id: Schema.String },
   Succeeded: { text: Schema.String },
+  FormFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 });
 
@@ -76,18 +77,19 @@ export const SettingsWorkspacesPage = Html.component({
               onSuccess: () =>
                 WorkspacesMessage.Succeeded({ text: "Workspace created." }),
               onFailure: (err) =>
-                WorkspacesMessage.Failed({ message: formatErrorMessage(err) }),
+                WorkspacesMessage.FormFailed({
+                  message: formatErrorMessage(err),
+                }),
             }),
           ),
         );
       },
       StartedRename: ({ id, currentName }) =>
-        $.evolve({ editingId: id, renameValue: currentName, error: "" }),
+        $.evolve({ editingId: id, renameValue: currentName }),
       UpdatedRenameValue: ({ value }) => $.evolve({ renameValue: value }),
       SubmittedRename: ({ id }) => {
         const name = $.model.renameValue.trim();
-        if (!name) return $.evolve({ error: "Workspace name is required." });
-        return $.evolve({ busy: true, error: "" }).run(
+        return $.evolve({ busy: true }).run(
           UpdateWorkspaceCommand.make({
             params: { tenantId: $.props.tenantId, id },
             payload: { name },
@@ -125,15 +127,16 @@ export const SettingsWorkspacesPage = Html.component({
           editingId: null,
           renameValue: "",
         }),
-      Failed: ({ message: error }) =>
+      FormFailed: ({ message: error }) => $.evolve({ busy: false, error }),
+      Failed: ({ message: description }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "ws-error",
             title: "Workspace action failed",
-            description: error,
+            description,
           }),
-        ).evolve({ busy: false, error }),
+        ).evolve({ busy: false }),
     }),
   view: (h, model) =>
     h.section.class("space-y-6").children(
@@ -234,7 +237,10 @@ export const SettingsWorkspacesPage = Html.component({
                               onUpdate: ({ value }) =>
                                 WorkspacesMessage.UpdatedRenameValue({ value }),
                               class: "max-w-xs",
-                            }).attr("aria-label", "Rename workspace"),
+                            }).attrs({
+                              "aria-label": "Rename workspace",
+                              required: "",
+                            }),
                             Button(h, {
                               size: "sm",
                               props: { disabled: model.busy, type: "submit" },

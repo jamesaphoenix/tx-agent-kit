@@ -36,6 +36,7 @@ const CampaignsMessage = UiSchema.TaggedEnum({
     resetForm: Schema.Boolean,
     enrolledCampaignId: Schema.optional(Schema.String),
   },
+  FormFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 });
 
@@ -124,16 +125,15 @@ export const CampaignsPage = Html.component({
                   resetForm: true,
                 }),
               onFailure: (err) =>
-                CampaignsMessage.Failed({ message: formatErrorMessage(err) }),
+                CampaignsMessage.FormFailed({
+                  message: formatErrorMessage(err),
+                }),
             }),
           ),
         );
       },
       SubmittedEnroll: ({ campaignId }) => {
         const email = ($.model.enrollEmailByCampaign[campaignId] ?? "").trim();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          return $.evolve({ formError: "Enter a valid recipient email." });
-        }
         return $.evolve({ submitting: true }).run(
           EnrollCampaignCommand.make({
             params: { tenantId: $.props.tenantId, id: campaignId },
@@ -189,15 +189,17 @@ export const CampaignsPage = Html.component({
             : {}),
         });
       },
-      Failed: ({ message: error }) =>
+      FormFailed: ({ message: formError }) =>
+        $.evolve({ submitting: false, formError }),
+      Failed: ({ message: description }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "camp-error",
             title: "Campaign error",
-            description: error,
+            description,
           }),
-        ).evolve({ submitting: false, formError: error }),
+        ).evolve({ submitting: false }),
     }),
   view: (h, model) => {
     const moduleDisabled = isModuleDisabledFailure(h.queries.campaigns);
@@ -343,6 +345,7 @@ export const CampaignsPage = Html.component({
                                   class: "max-w-xs",
                                 }).attrs({
                                   type: "email",
+                                  required: "",
                                   "aria-label": `Recipient email for ${camp.name}`,
                                   placeholder: "recipient@example.com",
                                 }),

@@ -28,6 +28,7 @@ const AutomationsMessage = UiSchema.TaggedEnum({
   SelectedHistory: { id: Schema.String },
   ChangedHistoryPage: { cursor: Schema.String },
   Succeeded: { text: Schema.String, resetForm: Schema.Boolean },
+  FormFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 });
 
@@ -106,7 +107,9 @@ export const AutomationsPage = Html.component({
                   resetForm: true,
                 }),
               onFailure: (err) =>
-                AutomationsMessage.Failed({ message: formatErrorMessage(err) }),
+                AutomationsMessage.FormFailed({
+                  message: formatErrorMessage(err),
+                }),
             }),
           ),
         );
@@ -144,15 +147,17 @@ export const AutomationsPage = Html.component({
           formError: "",
           ...(resetForm ? { name: "", minutes: "60", cursor: undefined } : {}),
         }),
-      Failed: ({ message: error }) =>
+      FormFailed: ({ message: formError }) =>
+        $.evolve({ submitting: false, formError }),
+      Failed: ({ message: description }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "auto-error",
             title: "Automation error",
-            description: error,
+            description,
           }),
-        ).evolve({ submitting: false, formError: error }),
+        ).evolve({ submitting: false }),
     }),
   view: (h, model) => {
     const moduleDisabled = isModuleDisabledFailure(h.queries.automations);

@@ -5,7 +5,6 @@ import { CommandFormView } from "@/components/shared/command-form";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { ListView, QueryView } from "@/components/shared/query-view";
 import { PageHeader, SectionCard } from "@/components/shared/section-card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -56,6 +55,7 @@ const NativeJobsMessage = UiSchema.TaggedEnum({
   ConfirmedCancelJob: { jobId: Schema.String },
   ClickedReplayDelivery: { id: Schema.String },
   Succeeded: { text: Schema.String },
+  FormFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 });
 
@@ -175,7 +175,9 @@ export const NativeJobsPage = Html.component({
                   text: "Budget approved and job resumed.",
                 }),
               onFailure: (err) =>
-                NativeJobsMessage.Failed({ message: formatErrorMessage(err) }),
+                NativeJobsMessage.FormFailed({
+                  message: formatErrorMessage(err),
+                }),
             }),
           ),
         );
@@ -223,7 +225,9 @@ export const NativeJobsPage = Html.component({
                   text: "Verified usage reconciled.",
                 }),
               onFailure: (err) =>
-                NativeJobsMessage.Failed({ message: formatErrorMessage(err) }),
+                NativeJobsMessage.FormFailed({
+                  message: formatErrorMessage(err),
+                }),
             }),
           ),
         );
@@ -267,15 +271,16 @@ export const NativeJobsPage = Html.component({
           actualCredits: "",
           evidence: "",
         }),
-      Failed: ({ message: error }) =>
+      FormFailed: ({ message: error }) => $.evolve({ busy: false, error }),
+      Failed: ({ message: description }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "nj-error",
             title: "Native job action failed",
-            description: error,
+            description,
           }),
-        ).evolve({ busy: false, error }),
+        ).evolve({ busy: false }),
     }),
   view: (h, model) => {
     const activeJob =
@@ -290,11 +295,6 @@ export const NativeJobsPage = Html.component({
         description:
           "Track rendering and agent-runtime jobs, metered budgets, and event deliveries.",
       }),
-      model.error
-        ? Alert(h, { variant: "destructive" }).children(
-            AlertDescription(h).children(model.error),
-          )
-        : undefined,
       SectionCard(
         h,
         {
@@ -455,6 +455,7 @@ export const NativeJobsPage = Html.component({
                         {
                           submitting: model.busy,
                           submitLabel: "Reconcile verified usage",
+                          error: model.error,
                           onSubmit: NativeJobsMessage.SubmittedReconcile({
                             jobId: activeJob.id,
                           }),

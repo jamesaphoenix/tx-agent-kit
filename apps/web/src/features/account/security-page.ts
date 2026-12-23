@@ -21,6 +21,7 @@ const SecurityMessage = UiSchema.TaggedEnum({
   SubmittedPassword: {},
   ClickedRevokeSession: { token: Schema.String },
   Succeeded: { text: Schema.String, resetPassword: Schema.Boolean },
+  FormFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 });
 
@@ -72,7 +73,8 @@ export const SettingsSecurityPage = Html.component({
                   text: "Password updated. Other devices have been signed out.",
                   resetPassword: true,
                 }),
-              onFailure: (err) => SecurityMessage.Failed({ message: err.message }),
+              onFailure: (err) =>
+                SecurityMessage.FormFailed({ message: err.message }),
             }),
           ),
         );
@@ -99,15 +101,16 @@ export const SettingsSecurityPage = Html.component({
           error: "",
           ...(resetPassword ? { currentPassword: "", newPassword: "" } : {}),
         }),
-      Failed: ({ message: error }) =>
+      FormFailed: ({ message: error }) => $.evolve({ busy: false, error }),
+      Failed: ({ message: description }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "sec-error",
             title: "Security update failed",
-            description: error,
+            description,
           }),
-        ).evolve({ busy: false, error }),
+        ).evolve({ busy: false }),
     }),
   view: (h, model) =>
     h.section.class("space-y-6").children(

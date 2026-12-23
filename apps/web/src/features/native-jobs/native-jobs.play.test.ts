@@ -5,40 +5,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { makeWebTestEnv, type EdgeTestState } from "@/testing";
 import { NativeJobsPage } from "./native-jobs-page";
-
-const job: EdgeTestState["nativeJobs"][number] = {
-  id: "nj-1",
-  tenantId: "org-1",
-  target: "agent-runtime",
-  kind: "research.report",
-  input: { topic: "q4" },
-  status: "awaiting_approval",
-  credits: 500,
-  billingMode: "metered",
-  pricingPolicyId: "pol-1",
-  checkpoint: null,
-  deadlineAt: 1_780_000_000_000,
-  result: null,
-  createdAt: 1_700_000_000_000,
-  completedAt: null,
-};
-
-const budget: EdgeTestState["nativeBudgets"][string]["budget"] = {
-  tenantId: "org-1",
-  jobId: "nj-1",
-  limitCredits: 500,
-  spentCredits: 450,
-  allocatedCredits: 500,
-  revision: 1,
-  status: "awaiting_approval",
-  policy: {
-    id: "pol-1",
-    creditsPerUsd: "1000",
-    markupBasisPoints: 1500,
-  },
-  deadlineAt: 1_780_000_000_000,
-  createdAt: 1_700_000_000_000,
-};
+import { budgetRequest, waitingBudget, waitingJob } from "./testing";
 
 const delivery: EdgeTestState["nativeDeliveries"][number] = {
   id: "del-1",
@@ -59,12 +26,12 @@ describe("Native jobs", () => {
         url: "/native-jobs",
         edge: {
           nativeJobs: Array.from({ length: 30 }, (_, index) => ({
-            ...job,
+            ...waitingJob,
             id: `nj-${index}`,
             kind: `report.${index}`,
           })),
           nativeBudgets: {
-            "nj-29": { budget: { ...budget, jobId: "nj-29" }, actions: [], requests: [] },
+            "nj-29": { budget: { ...waitingBudget, jobId: "nj-29" }, actions: [], requests: [] },
           },
           nativeDeliveries: Array.from({ length: 30 }, (_, index) => ({
             ...delivery,
@@ -105,10 +72,10 @@ describe("Native jobs", () => {
         const env = makeWebTestEnv({
           url: "/native-jobs",
           edge: {
-            nativeJobs: [job],
+            nativeJobs: [waitingJob],
             nativeBudgets: {
               "nj-1": {
-                budget,
+                budget: waitingBudget,
                 actions: [
                   {
                     tenantId: "org-1",
@@ -126,20 +93,7 @@ describe("Native jobs", () => {
                     completedAt: 1_700_000_060_000,
                   },
                 ],
-                requests: [
-                  {
-                    tenantId: "org-1",
-                    id: "breq-1",
-                    jobId: "nj-1",
-                    expectedRevision: 1,
-                    requestedBudgetCredits: 1200,
-                    status: "pending",
-                    approvedBudgetCredits: null,
-                    decidedBy: null,
-                    createdAt: 1_700_000_090_000,
-                    decidedAt: null,
-                  },
-                ],
+                requests: [budgetRequest],
               },
             },
             nativeDeliveries: [delivery],

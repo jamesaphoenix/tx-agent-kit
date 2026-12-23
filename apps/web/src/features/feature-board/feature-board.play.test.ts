@@ -174,7 +174,7 @@ describe("FeaturesPage", () => {
   );
 
   it.effect(
-    "rolls back optimistic votedIds on CommandFailed while preserving prior succeeded votes",
+    "takes a failed vote back and keeps the ones that succeeded",
     () =>
       Effect.gen(function* () {
         const env = makeWebTestEnv({
@@ -232,9 +232,6 @@ describe("FeaturesPage", () => {
           yield* play.click(failBtn);
           yield* play.expect(failBtn).toHaveText("Upvote");
           yield* play.expect(okBtn).toHaveText("Voted");
-          yield* play
-            .expect(Locator.text("Vote service temporarily unavailable."))
-            .toExist();
         }).pipe(env.provide);
       }),
   );

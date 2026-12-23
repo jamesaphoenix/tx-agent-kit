@@ -59,7 +59,8 @@ const FeaturesMessage = UiSchema.TaggedEnum({
   VotedFeature: {},
   ChangedFeatureStatus: { id: Schema.String, status: FeatureStatus },
   UpdatedFeatureStatus: {},
-  CommandFailed: {
+  FormFailed: { message: Schema.String },
+  Failed: {
     message: Schema.String,
     rollbackVoteId: Schema.optional(Schema.String),
   },
@@ -149,7 +150,7 @@ export const FeaturesPage = Html.component({
             Command.match({
               onSuccess: () => FeaturesMessage.CreatedFeature(),
               onFailure: (err) =>
-                FeaturesMessage.CommandFailed({
+                FeaturesMessage.FormFailed({
                   message: formatErrorMessage(err),
                 }),
             }),
@@ -180,7 +181,7 @@ export const FeaturesPage = Html.component({
             Command.match({
               onSuccess: () => FeaturesMessage.VotedFeature(),
               onFailure: (err) =>
-                FeaturesMessage.CommandFailed({
+                FeaturesMessage.Failed({
                   message: formatErrorMessage(err),
                   ...(!alreadyVoted ? { rollbackVoteId: id } : {}),
                 }),
@@ -202,9 +203,7 @@ export const FeaturesPage = Html.component({
             Command.match({
               onSuccess: () => FeaturesMessage.UpdatedFeatureStatus(),
               onFailure: (err) =>
-                FeaturesMessage.CommandFailed({
-                  message: formatErrorMessage(err),
-                }),
+                FeaturesMessage.Failed({ message: formatErrorMessage(err) }),
             }),
           ),
         ),
@@ -216,24 +215,18 @@ export const FeaturesPage = Html.component({
             title: "Feature status updated.",
           }),
         ),
-      CommandFailed: ({ message: error, rollbackVoteId }) =>
+      FormFailed: ({ message: formError }) =>
+        $.evolve({ submitting: false, formError }),
+      Failed: ({ message: description, rollbackVoteId }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "feature-error",
             title: "Feature action failed",
-            description: error,
+            description,
           }),
         ).evolve({
-          submitting: false,
-          formError: error,
-          ...(rollbackVoteId !== undefined
-            ? {
-                votedIds: $.model.votedIds.filter(
-                  (votedId) => votedId !== rollbackVoteId,
-                ),
-              }
-            : {}),
+          votedIds: $.model.votedIds.filter((id) => id !== rollbackVoteId),
         }),
     }),
   view: (h, model) => {

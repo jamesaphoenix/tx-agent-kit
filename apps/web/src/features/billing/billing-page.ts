@@ -68,7 +68,6 @@ export const BillingPage = Html.component({
     enabledDraft: Schema.NullOr(Schema.Boolean),
     thresholdDraft: Schema.NullOr(Schema.String),
     limitDraft: Schema.NullOr(Schema.String),
-    actionError: Schema.String,
     rechargeError: Schema.String,
     confirmError: Schema.String,
     cardFormOpen: Schema.Boolean,
@@ -113,7 +112,6 @@ export const BillingPage = Html.component({
       enabledDraft: null,
       thresholdDraft: null,
       limitDraft: null,
-      actionError: "",
       rechargeError: "",
       confirmError: "",
       cardFormOpen: false,
@@ -127,7 +125,7 @@ export const BillingPage = Html.component({
   update: ($, message) =>
     BillingMessage.match(message, {
       ClickedCheckout: () =>
-        $.evolve({ busyAction: true, actionError: "" }).run(
+        $.evolve({ busyAction: true }).run(
           BillingCheckoutCommand.make({
             params: { tenantId: $.props.tenantId },
           }).pipe(
@@ -139,7 +137,7 @@ export const BillingPage = Html.component({
           ),
         ),
       ClickedPortal: () =>
-        $.evolve({ busyAction: true, actionError: "" }).run(
+        $.evolve({ busyAction: true }).run(
           BillingPortalCommand.make({
             params: { tenantId: $.props.tenantId },
           }).pipe(
@@ -151,7 +149,7 @@ export const BillingPage = Html.component({
           ),
         ),
       ClickedTopup: () =>
-        $.evolve({ busyAction: true, actionError: "" }).run(
+        $.evolve({ busyAction: true }).run(
           BillingTopupCommand.make({
             params: { tenantId: $.props.tenantId },
           }).pipe(
@@ -162,17 +160,10 @@ export const BillingPage = Html.component({
             }),
           ),
         ),
-      RedirectReady: ({ url }) => {
-        if (!url.startsWith("https://")) {
-          return $.evolve({
-            busyAction: false,
-            actionError: "Invalid billing URL.",
-          });
-        }
-        return $.evolve({ busyAction: false, actionError: "" }).run(
+      RedirectReady: ({ url }) =>
+        $.evolve({ busyAction: false }).run(
           Router.Load.make({ href: url }).pipe(Command.asNoop),
-        );
-      },
+        ),
       ToggledRechargeEnabled: ({ checked }) =>
         $.evolve({ enabledDraft: checked, rechargeError: "" }),
       UpdatedThreshold: ({ value }) =>
@@ -268,24 +259,17 @@ export const BillingPage = Html.component({
           .run(FollowPaymentCommand.make({ tenantId: $.props.tenantId })),
       ConfirmFailed: ({ message: confirmError }) =>
         $.evolve({ busyAction: false, confirmError }),
-      ActionFailed: ({ message: error }) =>
+      ActionFailed: ({ message: description }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "billing-error",
             title: "Billing error",
-            description: error,
+            description,
           }),
-        ).evolve({ busyAction: false, actionError: error }),
-      RechargeFailed: ({ message: error }) =>
-        $.send(
-          ToastProvider,
-          toast.error({
-            id: "recharge-error",
-            title: "Automatic recharge error",
-            description: error,
-          }),
-        ).evolve({ busyAction: false, rechargeError: error }),
+        ).evolve({ busyAction: false }),
+      RechargeFailed: ({ message: rechargeError }) =>
+        $.evolve({ busyAction: false, rechargeError }),
     }),
   view: (h, model) => {
     const caps =
@@ -358,7 +342,6 @@ export const BillingPage = Html.component({
         PlanAndPayments(h, {
           capabilities: caps,
           busy: model.busyAction,
-          error: model.actionError,
           onCheckout: BillingMessage.ClickedCheckout(),
           onPortal: BillingMessage.ClickedPortal(),
           onTopup: BillingMessage.ClickedTopup(),

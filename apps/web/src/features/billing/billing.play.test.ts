@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "@effect/vitest";
-import { failureResponse } from "@tx-agent-kit/runtime/errors";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { Mount } from "effect/ui";
@@ -88,42 +87,6 @@ describe("BillingPage", () => {
         yield* play.click(button("Save recharge settings"));
         expect(env.billing.recharge.threshold).toBe(2500);
         expect(env.billing.recharge.monthlyLimitCents).toBe(25000);
-      }).pipe(env.provide);
-    }),
-  );
-
-  it.effect("shows a failed checkout beside its buttons only", () =>
-    Effect.gen(function* () {
-      const env = makeWebTestEnv({
-        url: "/billing",
-        billing: {
-          subscription: [],
-          billingCapabilities: {
-            checkoutAvailable: true,
-            portalAvailable: false,
-            topupAvailable: true,
-            message: null,
-          },
-          recharge,
-        },
-        customResponder: (req) =>
-          req.pathname.endsWith("/billing/checkout")
-            ? failureResponse("unavailable", "Stripe checkout offline.")
-            : new Response(null, { status: 418 }),
-      });
-
-      yield* Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(BillingPage, props);
-
-        yield* play.click(button("Choose a plan"));
-        yield* play
-          .expect(
-            Locator.text("Stripe checkout offline.").pipe(
-              Locator.inside(Locator.attr("data-slot", "billing-action-error")),
-            ),
-          )
-          .toExist();
-        yield* play.expect(Locator.text("Stripe checkout offline.")).toHaveCount(1);
       }).pipe(env.provide);
     }),
   );

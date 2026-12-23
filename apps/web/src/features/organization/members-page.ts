@@ -47,6 +47,7 @@ const MembersMessage = UiSchema.TaggedEnum({
     role: Schema.Literals(["member", "admin"]),
   },
   Succeeded: { text: Schema.String, resetInvite: Schema.Boolean },
+  FormFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 });
 
@@ -130,7 +131,7 @@ export const SettingsMembersPage = Html.component({
                   resetInvite: true,
                 }),
               onFailure: (err) =>
-                MembersMessage.Failed({ message: formatErrorMessage(err) }),
+                MembersMessage.FormFailed({ message: formatErrorMessage(err) }),
             }),
           ),
         );
@@ -229,15 +230,16 @@ export const SettingsMembersPage = Html.component({
           error: "",
           ...(resetInvite ? { inviteEmail: "", inviteWorkspaceId: "" } : {}),
         }),
-      Failed: ({ message: error }) =>
+      FormFailed: ({ message: error }) => $.evolve({ busy: false, error }),
+      Failed: ({ message: description }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "members-error",
             title: "Member action failed",
-            description: error,
+            description,
           }),
-        ).evolve({ busy: false, error }),
+        ).evolve({ busy: false }),
     }),
   view: (h, model) => {
     const workspaces =

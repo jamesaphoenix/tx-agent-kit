@@ -37,6 +37,7 @@ Add a component with `pnpm --filter @tx-agent-kit/web exec shadcn add @shadcn-ef
 - `Command` handles keyboard search and grouped results. `DropdownMenu`, `Avatar`, `Badge` and `Kbd` handle identity, menus, status and shortcuts.
 - `Tabs` separates account profile, security and sessions, preserving hash URLs.
 - `Empty`, `Alert`, `FieldError`, `Sonner`, `Skeleton` and `AlertDialog` handle empty states, failures, toast notifications, loading placeholders and asynchronous destructive confirmations.
+- Say why something failed once. A form shows it below its own fields; any other action shows it in a toast. `apps/web/src/app/failures.play.test.ts` checks this for every page in its table, so add a page that has a form.
 - Keep semantic page headings, native form submission and `Router` navigation. Use Tailwind for the workbench layout and preserve its full-screen, square outer surface.
 
 Billing groups subscription and credit balances, payment actions, spending limits and automatic recharge into separate cards. Fields use explicit labels with consistent gaps, and controls stack on mobile.

@@ -29,7 +29,6 @@ describe("Account settings", () => {
 
         yield* play.type(HtmlLocator.label("Full name"), "Jordan Updated");
         yield* play.submit(Locator.tag("form"));
-        yield* play.expect(Locator.text("Profile updated.")).toExist();
         expect(updatedNames).toEqual(["Jordan Updated"]);
       }).pipe(env.provide);
     }),

@@ -145,15 +145,8 @@ export const CreditsPage = Html.component({
           ToastProvider,
           toast.success({ id: "spend-cap-saved", title: "Spend cap saved." }),
         ).evolve({ submittingCap: false, capError: "" }),
-      CapFailed: ({ message: error }) =>
-        $.send(
-          ToastProvider,
-          toast.error({
-            id: "spend-cap-error",
-            title: "Unable to save spend cap",
-            description: error,
-          }),
-        ).evolve({ submittingCap: false, capError: error }),
+      CapFailed: ({ message: capError }) =>
+        $.evolve({ submittingCap: false, capError }),
       // A cursor belongs to one search, filter and order, so each change starts at the first page.
       UpdatedSearch: ({ value }) => $.evolve({ search: value, cursor: undefined }),
       PickedKind: ({ value }) => $.evolve({ kind: value, cursor: undefined }),

@@ -26,6 +26,7 @@ const OrgSettingsMessage = UiSchema.TaggedEnum({
   ConfirmedTransfer: {},
   ConfirmedDelete: {},
   Succeeded: { text: Schema.String, deleted: Schema.Boolean },
+  FormFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 });
 
@@ -88,7 +89,9 @@ export const SettingsOrganizationPage = Html.component({
                   deleted: false,
                 }),
               onFailure: (err) =>
-                OrgSettingsMessage.Failed({ message: formatErrorMessage(err) }),
+                OrgSettingsMessage.FormFailed({
+                  message: formatErrorMessage(err),
+                }),
             }),
           ),
         );
@@ -137,15 +140,16 @@ export const SettingsOrganizationPage = Html.component({
           ? step.run(AppNavigation.Dashboard.replace().pipe(Command.asNoop))
           : step;
       },
-      Failed: ({ message: error }) =>
+      FormFailed: ({ message: error }) => $.evolve({ busy: false, error }),
+      Failed: ({ message: description }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "org-error",
             title: "Organization action failed",
-            description: error,
+            description,
           }),
-        ).evolve({ busy: false, error }),
+        ).evolve({ busy: false }),
     }),
   view: (h, model) => {
     const orgName =

@@ -1,13 +1,11 @@
 import type { BillingCapabilitiesValue } from "@tx-agent-kit/application/api";
 import type { Html } from "effect/ui/html";
 import { SectionCard } from "@/components/shared/section-card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
 export interface PlanAndPaymentsOptions<Msg> {
   readonly capabilities: BillingCapabilitiesValue | undefined;
   readonly busy: boolean;
-  readonly error: string;
   readonly onCheckout: Msg;
   readonly onPortal: Msg;
   readonly onTopup: Msg;
@@ -44,10 +42,5 @@ export function PlanAndPayments<Msg>(
         onPress: options.onTopup,
       }).children("Buy credits"),
     ),
-    options.error
-      ? Alert(h, { variant: "destructive" })
-          .attr("data-slot", "billing-action-error")
-          .children(AlertDescription(h).children(options.error))
-      : undefined,
   );
 }

@@ -205,7 +205,7 @@ export const PageShell = Html.component({
                       ),
                     }),
                   ),
-                h.div
+                h.main
                   .class("min-h-0 flex-1 overflow-y-auto")
                   .attr("data-app-page", "true")
                   .children(h.slots.content),
