@@ -20,7 +20,6 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "effect": "catalog:",
-    "lucide": "^1.86.0",
     "posthog-js": "^1.467.3",
     "shadcn": "^4.21.0",
     "tailwind-merge": "^3.6.0",

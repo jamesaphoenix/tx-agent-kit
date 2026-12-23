@@ -123,9 +123,6 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.1.2000
-      prettier:
-        specifier: ^3.6.2
-        version: 3.8.1
       proper-lockfile:
         specifier: ^4.1.2
         version: 4.1.2
@@ -234,9 +231,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
-      lucide:
-        specifier: ^1.86.0
-        version: 1.94.0
       posthog-js:
         specifier: ^1.467.3
         version: 1.467.3
@@ -4081,9 +4075,6 @@ packages:
 
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
-
-  lucide@1.94.0:
-    resolution: {integrity: sha512-6a4rhydWOAAtbpOF2hZ8ngxpKsTk7Cy6M7KUcDVp+FZgSp13HvSsOAr8DMZoboFz4rwC/PnDe2A8LCsLkiV53A==}
 
   magic-string@1.5.1:
     resolution: {integrity: sha512-moag5MKy0yEu7j9XCuhob2sKCCnflNEAS3hIDi1Pra8zmU+V+A2rLXYzIvibdYWyAXW6ZPhYBMcgGsweR+uEWA==}
@@ -8358,8 +8349,6 @@ snapshots:
   lru-cache@5.1.1:
     dependencies:
       yallist: 3.1.1
-
-  lucide@1.94.0: {}
 
   magic-string@1.5.1:
     dependencies:

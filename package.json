@@ -79,7 +79,6 @@
     "effect": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "prettier": "^3.6.2",
     "proper-lockfile": "^4.1.2",
     "typescript": "catalog:",
     "vitest": "catalog:"
