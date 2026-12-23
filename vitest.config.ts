@@ -6,6 +6,8 @@ const withDatabases = {
   fileParallelism: false,
   // Without isolation the application loads once, not once for each file.
   isolate: false,
+  // After the projects that use every core, when one command runs files of both kinds.
+  sequence: { groupOrder: 1 },
   testTimeout: 60_000,
   hookTimeout: 60_000,
 };
