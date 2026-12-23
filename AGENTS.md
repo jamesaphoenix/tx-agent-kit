@@ -209,7 +209,7 @@ Lint enforces most of these. When a check fails, fix the code.
 
 **Shape**
 
-- Search existing exports before adding a helper. Browser-safe helpers go in `@tx-agent-kit/runtime/{errors,json,url}` or `@tx-agent-kit/config`. Merge two functions only when their behaviour and errors match.
+- Search existing exports before adding a helper. Helpers that the web app needs too go in `@tx-agent-kit/runtime/errors`, `@tx-agent-kit/query` or `@tx-agent-kit/config`. Merge two functions only when their behaviour and errors match.
 - Files stay under 800 lines of code, or 2,000 for tests and composition roots.
 - If a new capability has no obvious home, have 2-3 subagents propose competing layouts and build the simplest.
 
