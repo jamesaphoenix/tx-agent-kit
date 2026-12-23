@@ -254,7 +254,6 @@ export function isGlobalInput(filePath) {
     return true;
   }
   if (normalized.startsWith("packages/tooling/lint/")) return true;
-  if (normalized.startsWith("database/")) return true;
   if (normalized.startsWith(".github/")) return true;
   return false;
 }
