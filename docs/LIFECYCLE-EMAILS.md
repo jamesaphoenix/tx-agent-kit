@@ -12,7 +12,7 @@ Lifecycle emails ship enabled in every new app. They are plain-text, owner-only 
 ## Where things live
 
 - **Definitions and copy:** `packages/domains/email/src/lifecycle.ts`. This is the only copy: nothing is synced to the database, so edits reach live enrollments and deleting a campaign ends its enrollments.
-- **Enrollment and exits:** `Campaigns.applyLifecycleEvent`, called by `enrollEventCampaigns` for each delivered event. Exits run before enrollments.
+- **Enrollment and exits:** `Campaigns.applyLifecycleEvent`, which `packages/application/src/workflows/event-jobs.ts` calls for each delivered event. Exits run before enrollments.
 - **Rendering and eligibility:** `packages/application/src/workflows/lifecycle-jobs.ts`.
 - **Sweep and sending:** `packages/application/src/workflows/email-jobs.ts`.
 
@@ -24,7 +24,8 @@ No long-running workflow holds a timer. A delay is `email_enrollments.next_step_
 - Names, ownership and feedback links are resolved when a step is due. Someone who no longer owns the organization receives nothing further.
 - Delayed steps to one person are at least 24 hours apart across lifecycle campaigns. Immediate steps are exempt.
 - An immediate lifecycle email replaces the generic "Your organization has an update" email for owners. The in-app notification still appears.
-- Once a recipient has an opt-out token, every outgoing email carries an unsubscribe link and RFC 8058 one-click headers. The token is added at send time and never stored in `email_sends`.
+- Once a recipient has an opt-out token, their emails carry an unsubscribe link and RFC 8058 one-click headers. The token is added at send time and never stored in `email_sends`.
+- Billing news, such as a failed payment, also goes to owners and administrators who have unsubscribed, and carries no unsubscribe link. `email_sends.transactional` marks these emails.
 - `billing.subscription_started` is recorded once per Stripe subscription, only within 7 days of its creation, so deploying this to an app with existing subscribers does not email them.
 - `organization.created` is recorded by the `createOrganization` operation. Calling Better Auth's organization endpoint directly does not record it.
 

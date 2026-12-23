@@ -1,507 +1,181 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { NodeServices } from "@effect/platform-node";
-import { Cause, Context, Effect, Exit, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { describe, expect, it } from "vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { Effect, Layer, Option } from "effect";
+import { describe, expect, it, vi } from "vitest";
 import {
   DevRuntime,
+  LocalDatabase,
   LocalInfra,
   LocalSeed,
   LockError,
   ProcessSupervisor,
-  ReadinessTimeoutError,
+  ProjectChoices,
   WorktreeState,
   type DevelopmentRuntime,
-  type LocalInfraService,
-  type LocalSeedService,
-  type ProcessSupervisorService,
-  type WorktreeStateService,
+  type WorktreeContext,
 } from "./index";
 
-const override = <I, S extends object>(
-  service: Context.Key<I, S>,
-  patch: Partial<S>,
-): Layer.Layer<I, never, I> =>
-  Layer.effect(service, Effect.map(service, (live) => ({ ...live, ...patch })));
+const root = "/nowhere/checkout";
+const id = "a".repeat(24);
+const context: WorktreeContext = {
+  version: 1,
+  id,
+  project: "project",
+  root,
+  primary: root,
+  schema: `wt_${id}`,
+  token: "b".repeat(64),
+  ports: { api: 4000, web: 3310, devtoolsMcp: 4789 },
+};
+const url = (database: string) => `postgres://wt:secret@127.0.0.1:55432/${database}`;
 
-// Not LocalRuntimeLive: it contains DevRuntime.Live, and layers are memoised by reference, so
-// the DevRuntime under test would be built once with the live services instead of the overrides.
-const liveServices = Layer.mergeAll(LocalInfra.Live, LocalSeed.Live).pipe(
-  Layer.provideMerge(Layer.mergeAll(WorktreeState.Live, ProcessSupervisor.Live)),
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)),
-);
-
-describe("DevRuntime lock ordering & Node supervision", () => {
-  it("acquires the directory lock before checking active runtime, seeding, building, or spawning Node processes", async () => {
-    const root = await mkdtemp(join(tmpdir(), "local-runtime-dev-lock-"));
-    try {
-      const events: string[] = [];
-      const spawnedLabels: string[] = [];
-
-      const stateMock: Partial<WorktreeStateService> = {
-        repositoryRoot: () => Effect.succeed(root),
-        readExecutionConfiguration: () =>
-          Effect.succeed({
-            version: 1 as const,
-            temporal: false,
-            environments: {},
-          }),
-        readActiveRuntime: () => {
-          events.push("readActiveRuntime");
-          return Effect.succeed(Option.none());
-        },
-        writeActiveRuntime: () => Effect.void,
-        removeActiveRuntime: () => Effect.void,
-      };
-
-      const infraMock: Partial<LocalInfraService> = {
-        ensureWorktreeContext: () =>
-          Effect.succeed({
-            version: 1 as const,
-            id: "a".repeat(24),
-            project: "proj",
-            root,
-            primary: root,
-            prefix: "tx-proj-aaaa",
-            schema: `wt_${"a".repeat(24)}`,
-            token: "b".repeat(64),
-            ports: { api: 4000, web: 3310, dispatcher: 14311, devtoolsMcp: 4779 },
-          }),
-        configureLocalPostgresEnv: () => {
-          events.push("configureLocalPostgresEnv");
-          return Effect.succeed({
-            CONTROL_DB: "postgres://wt_a:secret@127.0.0.1:55432/control_db",
-            SHARD_0: "postgres://wt_a:secret@127.0.0.1:55432/shard_0",
-            SHARD_1: "postgres://wt_a:secret@127.0.0.1:55432/shard_1",
-          });
-        },
-        waitForLocalEndpoint: (url: string) => {
-          events.push(`waitForLocalEndpoint:${url}`);
-          return Effect.fail(
-            new ReadinessTimeoutError({
-              label: "local-endpoint",
-              url,
-              message: "Simulated readiness stop for lock-order test",
-            }),
-          );
-        },
-      };
-
-      const seedMock: Partial<LocalSeedService> = {
-        ensureLocalSecrets: () => {
-          events.push("ensureLocalSecrets");
-          return Effect.succeed({
-            path: join(root, "state/postgres/dev.env"),
-            authSecret: "a".repeat(64),
-          });
-        },
-      };
-
-      let failLock = false;
-      const processMock: Partial<ProcessSupervisorService> = {
-        acquireDirectoryLock: (dir: string) => {
-          events.push(`acquireDirectoryLock:${dir.slice(root.length + 1)}`);
-          if (failLock) {
-            return Effect.fail(
-              new LockError({
-                target: dir,
-                code: "ELOCKED",
-                message: "Lock file is already being held",
-              }),
-            );
-          }
-          return Effect.void;
-        },
-        runCommand: (program: string, args: readonly string[]) => {
-          events.push(`runCommand:${program} ${args.join(" ")}`);
-          return Effect.void;
-        },
-        spawnSupervised: (label: string, program: string, args: readonly string[]) => {
-          events.push(`spawnSupervised:${label}:${program} ${args[0] ?? ""}`);
-          spawnedLabels.push(label);
-          return Effect.succeed({
-            label,
-            pid: 12345,
-            waitExit: Effect.never,
-          });
-        },
-      };
-
-      const layer = DevRuntime.Live.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            override(WorktreeState, stateMock),
-            override(LocalInfra, infraMock),
-            override(LocalSeed, seedMock),
-            override(ProcessSupervisor, processMock),
-            NodeServices.layer,
-          ),
+/** Runs `pnpm dev` with everything outside it replaced, and says what it did in which order. */
+const startDev = async (options: {
+  /** How a process ends by itself. The others keep running. */
+  readonly exits?: Readonly<Record<string, Effect.Effect<number>>>;
+  readonly apiReady?: Effect.Effect<void>;
+  /** What another one in this checkout holds: its lock, and once it is ready its record. */
+  readonly other?: "starting" | "ready";
+}) => {
+  const events: string[] = [];
+  const environments: Record<string, Readonly<Record<string, string>>> = {};
+  const saved: DevelopmentRuntime[] = [];
+  const print = vi.spyOn(console, "log").mockReturnValue(undefined);
+  const happens = (event: string) => Effect.sync(() => void events.push(event));
+  const services = Layer.mergeAll(
+    Layer.mock(ProjectChoices, {
+      read: () => Effect.succeed({ temporal: true, telemetry: {} }),
+    }),
+    Layer.mock(WorktreeState, {
+      readActiveRuntime: () =>
+        Effect.succeed(
+          options.other === "ready"
+            ? Option.some({ root, pid: 1, startedAt: "", services: [] })
+            : Option.none(),
         ),
-        Layer.provide(liveServices),
-      );
+      writeActiveRuntime: (_root, runtime) =>
+        Effect.andThen(
+          happens("save runtime.json"),
+          Effect.sync(() => void saved.push(runtime)),
+        ),
+      removeActiveRuntime: () => happens("remove runtime.json"),
+    }),
+    Layer.mock(LocalInfra, {
+      ensureWorktreeContext: () => Effect.succeed(context),
+      waitForLocalEndpoint: (endpoint, worktreeId) =>
+        Effect.andThen(
+          happens(`wait for ${endpoint} of ${worktreeId}`),
+          options.apiReady ?? Effect.void,
+        ),
+    }),
+    Layer.mock(LocalDatabase, {
+      databaseUrls: () =>
+        Effect.as(happens("read the database addresses"), {
+          CONTROL_DB: url("control_db"),
+          SHARD_0: url("shard_0"),
+          SHARD_1: url("shard_1"),
+        }),
+    }),
+    Layer.mock(LocalSeed, {
+      ensureAuthSecret: () => Effect.succeed("auth-secret"),
+    }),
+    Layer.mock(ProcessSupervisor, {
+      acquireDirectoryLock: (directory) =>
+        options.other === "starting"
+          ? Effect.fail(
+              new LockError({ target: directory, code: "ELOCKED", message: "It is held" }),
+            )
+          : happens(`lock ${directory.slice(root.length + 1)}`),
+      runCommand: (program, args) => happens(`run ${program} ${args.join(" ")}`),
+      spawnSupervised: (label, _program, _args, { env = {} } = {}) =>
+        Effect.as(happens(`start ${label}`), {
+          label,
+          pid: 1,
+          waitExit: options.exits?.[label] ?? Effect.never,
+        }).pipe(Effect.tap(() => Effect.sync(() => void (environments[label] = env)))),
+    }),
+    NodeServices.layer,
+  );
+  const failure = await Effect.runPromise(
+    DevRuntime.use((dev) => dev.startDevRuntime({ root })).pipe(
+      Effect.match({ onSuccess: () => undefined, onFailure: (error) => error }),
+      Effect.timeout("5 seconds"),
+      Effect.provide(DevRuntime.Live.pipe(Layer.provide(services))),
+    ),
+  );
+  return { events, environments, saved, failure, printed: print.mock.calls.flat().join("\n") };
+};
 
-      const exit = await Effect.runPromiseExit(
-        Effect.gen(function* () {
-          const dev = yield* DevRuntime;
-          return yield* dev.startDevRuntime({ root });
-        }).pipe(Effect.provide(layer)),
-      );
-
-      expect(Exit.isFailure(exit)).toBe(true);
-      expect(spawnedLabels).toEqual(["api", "web"]);
-      expect(events).toEqual([
-        "acquireDirectoryLock:state/dev",
-        "readActiveRuntime",
-        "ensureLocalSecrets",
-        "runCommand:pnpm --silent cli dev seed --all",
-        "configureLocalPostgresEnv",
-        "acquireDirectoryLock:state",
-        "runCommand:pnpm build",
-        "spawnSupervised:api:pnpm exec",
-        "spawnSupervised:web:pnpm --filter",
-        "waitForLocalEndpoint:http://127.0.0.1:4000",
-      ]);
-
-      // Verify lock contention fails before seeding/building ever runs.
-      events.length = 0;
-      failLock = true;
-
-      const contendedExit = await Effect.runPromiseExit(
-        Effect.gen(function* () {
-          const dev = yield* DevRuntime;
-          return yield* dev.startDevRuntime({ root });
-        }).pipe(Effect.provide(layer)),
-      );
-
-      expect(Exit.isFailure(contendedExit)).toBe(true);
-      if (Exit.isFailure(contendedExit)) {
-        expect(Cause.squash(contendedExit.cause)).toMatchObject({
-          _tag: "LockError",
-          code: "ELOCKED",
-        });
-      }
-      expect(events).toEqual([
-        "acquireDirectoryLock:state/dev",
-        "readActiveRuntime",
-      ]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+describe("pnpm dev", () => {
+  it("seeds and builds before it starts anything, and is ready once the API answers", async () => {
+    const { events, environments, saved, failure, printed } = await startDev({
+      exits: { web: Effect.as(Effect.sleep("20 millis"), 0) },
+    });
+    expect(failure).toBeUndefined();
+    expect(printed).toContain("http://localhost:3310");
+    expect(printed).toContain("Sign in with the email and password in state/postgres/owner-context.json");
+    expect(events).toEqual([
+      "lock state/dev",
+      "remove runtime.json",
+      "run pnpm --silent cli dev seed --all",
+      "read the database addresses",
+      "run pnpm build",
+      "start api",
+      "start worker",
+      "start web",
+      `wait for http://127.0.0.1:4000 of ${id}`,
+      "save runtime.json",
+      "remove runtime.json",
+    ]);
+    expect(saved).toEqual([
+      {
+        root,
+        pid: process.pid,
+        startedAt: expect.any(String),
+        services: ["api", "worker", "web"],
+      },
+    ]);
+    expect(environments.worker).toEqual(environments.api);
+    expect(environments.api).toMatchObject({
+      ENVIRONMENT: "local",
+      APP_URL: "http://localhost:3310",
+      AUTH_SECRET: "auth-secret",
+      WORKTREE_ID: id,
+      PORT: "4000",
+      POSTGRES_CONTROL_DB_URL: url("control_db"),
+      POSTGRES_SHARD_0_URL: url("shard_0"),
+      POSTGRES_SHARD_1_URL: url("shard_1"),
+      TEMPORAL_ENABLED: "true",
+    });
+    // The web app gets no address with a password in it.
+    expect(environments.web).toEqual({
+      API_URL: "http://127.0.0.1:4000",
+      EFFECT_UI_DEVTOOLS_PORT: "4789",
+    });
   });
 
-  it("fails immediately when api exits during startup instead of waiting for the 45s endpoint timeout", async () => {
-    const root = await mkdtemp(join(tmpdir(), "local-runtime-dev-crash-"));
-    try {
-      const stateMock: Partial<WorktreeStateService> = {
-        repositoryRoot: () => Effect.succeed(root),
-        readExecutionConfiguration: () =>
-          Effect.succeed({
-            version: 1 as const,
-            temporal: false,
-            environments: {},
-          }),
-        readActiveRuntime: () => Effect.succeed(Option.none()),
-        writeActiveRuntime: () => Effect.void,
-        removeActiveRuntime: () => Effect.void,
-      };
-
-      const infraMock: Partial<LocalInfraService> = {
-        ensureWorktreeContext: () =>
-          Effect.succeed({
-            version: 1 as const,
-            id: "a".repeat(24),
-            project: "proj",
-            root,
-            primary: root,
-            prefix: "tx-proj-aaaa",
-            schema: `wt_${"a".repeat(24)}`,
-            token: "b".repeat(64),
-            ports: { api: 4000, web: 3310, dispatcher: 14311, devtoolsMcp: 4781 },
-          }),
-        configureLocalPostgresEnv: () =>
-          Effect.succeed({
-            CONTROL_DB: "postgres://wt_a:secret@127.0.0.1:55432/control_db",
-            SHARD_0: "postgres://wt_a:secret@127.0.0.1:55432/shard_0",
-            SHARD_1: "postgres://wt_a:secret@127.0.0.1:55432/shard_1",
-          }),
-        // Never resolves: if DevRuntime did not race against apiProc.waitExit this test would hang.
-        waitForLocalEndpoint: () => Effect.never,
-      };
-
-      const seedMock: Partial<LocalSeedService> = {
-        ensureLocalSecrets: () =>
-          Effect.succeed({
-            path: join(root, "state/postgres/dev.env"),
-            authSecret: "a".repeat(64),
-          }),
-      };
-
-      const processMock: Partial<ProcessSupervisorService> = {
-        acquireDirectoryLock: () => Effect.void,
-        runCommand: () => Effect.void,
-        spawnSupervised: (label: string) =>
-          Effect.succeed({
-            label,
-            pid: 12345,
-            waitExit: label === "api" ? Effect.succeed(1) : Effect.never,
-          }),
-      };
-
-      const layer = DevRuntime.Live.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            override(WorktreeState, stateMock),
-            override(LocalInfra, infraMock),
-            override(LocalSeed, seedMock),
-            override(ProcessSupervisor, processMock),
-            NodeServices.layer,
-          ),
-        ),
-        Layer.provide(liveServices),
-      );
-
-      const startedAt = Date.now();
-      const exit = await Effect.runPromiseExit(
-        Effect.gen(function* () {
-          const dev = yield* DevRuntime;
-          return yield* dev.startDevRuntime({ root, skipSeed: true });
-        }).pipe(Effect.provide(layer)),
-      );
-      const elapsedMs = Date.now() - startedAt;
-
-      expect(Exit.isFailure(exit)).toBe(true);
-      expect(elapsedMs).toBeLessThan(5_000);
-      if (Exit.isFailure(exit)) {
-        expect(Cause.squash(exit.cause)).toMatchObject({
-          _tag: "ProcessFailedError",
-          program: "api",
-          exitCode: 1,
-        });
-      }
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+  // Asking for the lock takes it away from one that is paused, which then has to stop.
+  it("does nothing while another one runs in this checkout, and leaves its lock alone", async () => {
+    const starting = await startDev({ other: "starting" });
+    expect(starting.failure).toMatchObject({ _tag: "LockError", code: "ELOCKED" });
+    expect(starting.events).toEqual([]);
+    const ready = await startDev({ other: "ready" });
+    expect(ready.failure).toMatchObject({ code: "ALREADY_RUNNING" });
+    expect(ready.events).toEqual([]);
   });
 
-  it("uses lock-allocated devtoolsMcp port and writes password-redacted postgresUrls to runtime manifest", async () => {
-    const root = await mkdtemp(join(tmpdir(), "local-runtime-dev-manifest-"));
-    try {
-      let writtenRuntime: DevelopmentRuntime | undefined;
-      let capturedApiEnv: Readonly<Record<string, string>> | undefined;
-      let capturedWebEnv: Readonly<Record<string, string>> | undefined;
-
-      const stateMock: Partial<WorktreeStateService> = {
-        repositoryRoot: () => Effect.succeed(root),
-        readExecutionConfiguration: () =>
-          Effect.succeed({
-            version: 1 as const,
-            temporal: false,
-            environments: {},
-          }),
-        readActiveRuntime: () => Effect.succeed(Option.none()),
-        writeActiveRuntime: (_r: string, runtime: DevelopmentRuntime) =>
-          Effect.sync(() => {
-            writtenRuntime = runtime;
-          }),
-        removeActiveRuntime: () => Effect.void,
-      };
-
-      const infraMock: Partial<LocalInfraService> = {
-        ensureWorktreeContext: () =>
-          Effect.succeed({
-            version: 1 as const,
-            id: "a".repeat(24),
-            project: "proj",
-            root,
-            primary: root,
-            prefix: "tx-proj-aaaa",
-            schema: `wt_${"a".repeat(24)}`,
-            token: "b".repeat(64),
-            ports: { api: 4000, web: 3310, dispatcher: 14311, devtoolsMcp: 4789 },
-          }),
-        configureLocalPostgresEnv: () =>
-          Effect.succeed({
-            CONTROL_DB: "postgres://wt_a:supersecretpw@127.0.0.1:55432/control_db",
-            SHARD_0: "postgres://wt_a:supersecretpw@127.0.0.1:55432/shard_0",
-            SHARD_1: "postgres://wt_a:supersecretpw@127.0.0.1:55432/shard_1",
-          }),
-        waitForLocalEndpoint: () => Effect.void,
-      };
-
-      const seedMock: Partial<LocalSeedService> = {
-        ensureLocalSecrets: () =>
-          Effect.succeed({
-            path: join(root, "state/postgres/dev.env"),
-            authSecret: "a".repeat(64),
-          }),
-      };
-
-      const processMock: Partial<ProcessSupervisorService> = {
-        acquireDirectoryLock: () => Effect.void,
-        runCommand: () => Effect.void,
-        spawnSupervised: (
-          label: string,
-          _program: string,
-          _args: readonly string[],
-          opts?: { readonly env?: Readonly<Record<string, string>> | undefined },
-        ) =>
-          Effect.sync(() => {
-            if (label === "api") {
-              capturedApiEnv = opts?.env;
-            }
-            if (label === "web") {
-              capturedWebEnv = opts?.env;
-            }
-            return {
-              label,
-              pid: 12345,
-              // Clean exit code 0 after manifest is written so startDevRuntime finishes cleanly.
-              waitExit:
-                label === "web"
-                  ? Effect.sleep("20 millis").pipe(Effect.as(0))
-                  : Effect.never,
-            };
-          }),
-      };
-
-      const layer = DevRuntime.Live.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            override(WorktreeState, stateMock),
-            override(LocalInfra, infraMock),
-            override(LocalSeed, seedMock),
-            override(ProcessSupervisor, processMock),
-            NodeServices.layer,
-          ),
-        ),
-        Layer.provide(liveServices),
-      );
-
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const dev = yield* DevRuntime;
-          return yield* dev.startDevRuntime({ root, skipSeed: true });
-        }).pipe(Effect.provide(layer)),
-      );
-
-      expect(capturedWebEnv?.EFFECT_UI_DEVTOOLS_PORT).toBe("4789");
-      expect(capturedApiEnv?.POSTGRES_CONTROL_DB_URL).toBe(
-        "postgres://wt_a:supersecretpw@127.0.0.1:55432/control_db",
-      );
-      expect(capturedApiEnv?.CONTROL_DATABASE_URL).toBe(
-        "postgres://wt_a:supersecretpw@127.0.0.1:55432/control_db",
-      );
-      expect(capturedApiEnv?.SHARD_0_DATABASE_URL).toBe(
-        "postgres://wt_a:supersecretpw@127.0.0.1:55432/shard_0",
-      );
-      expect(capturedApiEnv?.SHARD_1_DATABASE_URL).toBe(
-        "postgres://wt_a:supersecretpw@127.0.0.1:55432/shard_1",
-      );
-      expect(writtenRuntime?.devtoolsMcpPort).toBe(4789);
-      expect(writtenRuntime?.devtoolsMcpUrl).toBe("http://127.0.0.1:4789/mcp");
-      expect(writtenRuntime?.postgresUrls).toEqual({
-        CONTROL_DB: "postgres://wt_a:***@127.0.0.1:55432/control_db",
-        SHARD_0: "postgres://wt_a:***@127.0.0.1:55432/shard_0",
-        SHARD_1: "postgres://wt_a:***@127.0.0.1:55432/shard_1",
+  it.each(["api", "worker", "web"])(
+    "stops at once when the %s process ends before the API answers",
+    async (label) => {
+      const { failure, saved } = await startDev({
+        exits: { [label]: Effect.succeed(2) },
+        apiReady: Effect.never,
       });
-      expect(JSON.stringify(writtenRuntime)).not.toContain("supersecretpw");
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("fails immediately when web or worker exits during startup instead of waiting for endpoint timeout", async () => {
-    const root = await mkdtemp(join(tmpdir(), "local-runtime-dev-web-crash-"));
-    try {
-      const stateMock: Partial<WorktreeStateService> = {
-        repositoryRoot: () => Effect.succeed(root),
-        readExecutionConfiguration: () =>
-          Effect.succeed({
-            version: 1 as const,
-            temporal: false,
-            environments: {},
-          }),
-        readActiveRuntime: () => Effect.succeed(Option.none()),
-        writeActiveRuntime: () => Effect.void,
-        removeActiveRuntime: () => Effect.void,
-      };
-
-      const infraMock: Partial<LocalInfraService> = {
-        ensureWorktreeContext: () =>
-          Effect.succeed({
-            version: 1 as const,
-            id: "a".repeat(24),
-            project: "proj",
-            root,
-            primary: root,
-            prefix: "tx-proj-aaaa",
-            schema: `wt_${"a".repeat(24)}`,
-            token: "b".repeat(64),
-            ports: { api: 4000, web: 3310, dispatcher: 14311, devtoolsMcp: 4791 },
-          }),
-        configureLocalPostgresEnv: () =>
-          Effect.succeed({
-            CONTROL_DB: "postgres://wt_a:secret@127.0.0.1:55432/control_db",
-            SHARD_0: "postgres://wt_a:secret@127.0.0.1:55432/shard_0",
-            SHARD_1: "postgres://wt_a:secret@127.0.0.1:55432/shard_1",
-          }),
-        waitForLocalEndpoint: () => Effect.never,
-      };
-
-      const seedMock: Partial<LocalSeedService> = {
-        ensureLocalSecrets: () =>
-          Effect.succeed({
-            path: join(root, "state/postgres/dev.env"),
-            authSecret: "a".repeat(64),
-          }),
-      };
-
-      const processMock: Partial<ProcessSupervisorService> = {
-        acquireDirectoryLock: () => Effect.void,
-        runCommand: () => Effect.void,
-        spawnSupervised: (label: string) =>
-          Effect.succeed({
-            label,
-            pid: 12345,
-            waitExit: label === "web" ? Effect.succeed(2) : Effect.never,
-          }),
-      };
-
-      const layer = DevRuntime.Live.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            override(WorktreeState, stateMock),
-            override(LocalInfra, infraMock),
-            override(LocalSeed, seedMock),
-            override(ProcessSupervisor, processMock),
-            NodeServices.layer,
-          ),
-        ),
-        Layer.provide(liveServices),
-      );
-
-      const startedAt = Date.now();
-      const exit = await Effect.runPromiseExit(
-        Effect.gen(function* () {
-          const dev = yield* DevRuntime;
-          return yield* dev.startDevRuntime({ root, skipSeed: true });
-        }).pipe(Effect.provide(layer)),
-      );
-      const elapsedMs = Date.now() - startedAt;
-
-      expect(Exit.isFailure(exit)).toBe(true);
-      expect(elapsedMs).toBeLessThan(5_000);
-      if (Exit.isFailure(exit)) {
-        expect(Cause.squash(exit.cause)).toMatchObject({
-          _tag: "ProcessFailedError",
-          program: "web",
-          exitCode: 2,
-        });
-      }
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
+      expect(failure).toMatchObject({
+        _tag: "ProcessFailedError",
+        program: label,
+        exitCode: 2,
+      });
+      expect(saved).toEqual([]);
+    },
+  );
 });

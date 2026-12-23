@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { isJsonObject, isReadonlyArray } from "@tx-agent-kit/runtime";
 import type { Operation } from "@tx-agent-kit/application";
 import type { JsonObject, JsonValue } from "@tx-agent-kit/runtime";
@@ -86,10 +86,6 @@ export function operationExample(operation: Operation): {
     return {};
   };
   const value = jsonObject(example(document));
-  try {
-    Schema.decodeUnknownSync(operation.input)(value);
-    return { inputSchema: document, example: value };
-  } catch {
-    return { inputSchema: document };
-  }
+  const isValid = Option.isSome(Schema.decodeUnknownOption(operation.input)(value));
+  return { inputSchema: document, ...(isValid ? { example: value } : {}) };
 }

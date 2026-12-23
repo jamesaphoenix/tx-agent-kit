@@ -3,10 +3,16 @@ import { expect, it } from "vitest";
 import { assertLocalEndpoint } from "./local-endpoint";
 it("rejects a generic or foreign healthy server before credentials are forwarded", async () => {
   let identity = "foreign",
-    redirected = false;
+    redirected = false,
+    ready = true;
   const server = createServer((_request, response) => {
     if (redirected) {
       response.writeHead(302, { location: "/other" });
+      response.end();
+      return;
+    }
+    if (!ready) {
+      response.writeHead(503);
       response.end();
       return;
     }
@@ -24,6 +30,8 @@ it("rejects a generic or foreign healthy server before credentials are forwarded
     );
     identity = "owned";
     await assertLocalEndpoint(endpoint, "owned");
+    ready = false;
+    await expect(assertLocalEndpoint(endpoint, "owned")).rejects.toThrow("HTTP 503");
     redirected = true;
     await expect(assertLocalEndpoint(endpoint, "owned")).rejects.toThrow();
     await expect(

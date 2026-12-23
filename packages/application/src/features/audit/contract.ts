@@ -1,5 +1,4 @@
-import { AuditLogSchema } from "@domains/audit/api";
-import { Schema } from "effect";
+import { AuditLogListQuery, AuditLogSchema } from "@domains/audit/api";
 import { listContract, READ, tenantParams } from "../../platform/contract";
 
 export const listAuditLog = listContract({
@@ -10,5 +9,6 @@ export const listAuditLog = listContract({
   access: "admin",
   effects: READ,
   params: tenantParams,
-  output: Schema.Array(AuditLogSchema),
+  query: AuditLogListQuery,
+  item: AuditLogSchema,
 });

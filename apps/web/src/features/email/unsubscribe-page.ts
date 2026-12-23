@@ -55,7 +55,8 @@ export const UnsubscribePage = Html.component({
       { backHref: AppRoute.Home.href(), backLabel: "Back home" },
       PageHeader(h, {
         title: "Email preferences",
-        description: "Confirm to unsubscribe from organization emails.",
+        description:
+          "Confirm to unsubscribe from organization emails. Owners and administrators still get emails about billing.",
       }),
       h.div.class("mt-6 space-y-4").children(
         model.error

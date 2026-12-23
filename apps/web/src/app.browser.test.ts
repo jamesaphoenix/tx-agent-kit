@@ -5,26 +5,22 @@ import { test } from "node:test";
 import { Schema } from "effect";
 import { chromium } from "playwright";
 
-const RuntimeManifest = Schema.Struct({
-  root: Schema.String,
-  web: Schema.String,
-});
+const Worktree = Schema.Struct({ ports: Schema.Struct({ web: Schema.Int }) });
 
 const root = resolve(import.meta.dirname, "../../..");
 
-async function readRuntime(): Promise<typeof RuntimeManifest.Type> {
-  const raw = await readFile(resolve(root, "state/runtime.json"), "utf8");
-  const parsed = Schema.decodeSync(Schema.fromJsonString(RuntimeManifest))(raw);
-  assert.equal(parsed.root, root);
-  assert.ok(["localhost", "127.0.0.1"].includes(new URL(parsed.web).hostname));
-  return parsed;
+/** The web app that `pnpm dev` serves in this checkout. */
+async function readWebUrl(): Promise<string> {
+  const raw = await readFile(resolve(root, "state/worktree.json"), "utf8");
+  const { ports } = Schema.decodeSync(Schema.fromJsonString(Worktree))(raw);
+  return `http://localhost:${ports.web}`;
 }
 
 test(
   "Effect UI SaaS smoke journey: landing, sign-up, onboarding, Cmd+K, /settings/api-keys, and mobile drawer",
   { timeout: 90_000 },
   async () => {
-    const runtime = await readRuntime();
+    const web = await readWebUrl();
     const screenshots = resolve(root, "state/ui-verification");
     await mkdir(screenshots, { recursive: true });
 
@@ -41,13 +37,13 @@ test(
 
     try {
       // 1. Public landing page renders cleanly without errors.
-      await page.goto(runtime.web);
+      await page.goto(web);
       await page.getByRole("heading", { level: 1 }).waitFor();
 
       // 2. Sign up -> onboarding -> workspace dashboard.
       const runId = Date.now();
       const orgName = `Smoke Review ${runId}`;
-      await page.goto(`${runtime.web}/sign-up`);
+      await page.goto(`${web}/sign-up`);
       await page.getByLabel("Full name").fill("Smoke Reviewer");
       await page
         .getByLabel("Email address")

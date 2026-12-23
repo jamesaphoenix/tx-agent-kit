@@ -1,6 +1,6 @@
 import { user } from "@domains/auth";
 import { attempt, type DatabaseClient } from "@tx-agent-kit/runtime";
-import { desc, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, sql, type AnyColumn } from "drizzle-orm";
 import { Effect } from "effect";
 import type {
   FeedbackResponseRate,
@@ -23,33 +23,24 @@ import {
 
 /** Loads every feedback source and maps the rows onto one item shape, newest first. */
 export const makeUnifiedFeedbackLoader = (db: DatabaseClient) => {
-  const lookupUsers = (userIds: ReadonlyArray<string>) =>
-    Effect.gen(function* () {
-      const uniqueIds = [...new Set(userIds.filter((id) => id.length > 0))];
-      const map = new Map<
-        string,
-        { readonly email: string; readonly name: string }
-      >();
-      if (uniqueIds.length === 0) return map;
-      const rows = yield* attempt(() =>
-        db
-          .select({ id: user.id, email: user.email, name: user.name })
-          .from(user)
-          .where(inArray(user.id, uniqueIds)),
-      );
-      for (const row of rows) {
-        map.set(row.id, { email: row.email, name: row.name });
-      }
-      return map;
-    });
+  const profile = { email: user.email, name: user.name };
+  const voteCount = sql<number>`(select count(*) from feedback_votes where request_id = feedback_requests.id)`.mapWith(
+    Number,
+  );
 
   const loadUnifiedData = (
     app: string,
     since: FeedbackSinceWindow,
     redactPii: boolean,
+    /** Leaves out every other item. */
+    itemId?: string,
   ) =>
     Effect.gen(function* () {
-      const threshold = sinceThresholdMs(since);
+      const from = sinceThresholdMs(since) ?? 0;
+      const isItem = (id: AnyColumn) =>
+        itemId === undefined ? undefined : eq(id, itemId);
+      const wanted = (time: AnyColumn, id: AnyColumn) =>
+        and(gte(time, from), isItem(id));
 
       const [
         triageRows,
@@ -59,115 +50,51 @@ export const makeUnifiedFeedbackLoader = (db: DatabaseClient) => {
         cancellationRows,
         ratingRows,
       ] = yield* Effect.all([
-        attempt(() => db.select().from(feedbackTriageStates)),
         attempt(() =>
-          threshold !== null
-            ? db
-                .select({
-                  id: feedbackRequests.id,
-                  userId: feedbackRequests.userId,
-                  title: feedbackRequests.title,
-                  description: feedbackRequests.description,
-                  status: feedbackRequests.status,
-                  createdAt: feedbackRequests.createdAt,
-                  voteCount:
-                    sql<number>`(select count(*) from feedback_votes where request_id = feedback_requests.id)`.mapWith(
-                      Number,
-                    ),
-                })
-                .from(feedbackRequests)
-                .where(gte(feedbackRequests.createdAt, threshold))
-                .orderBy(desc(feedbackRequests.createdAt))
-                .limit(500)
-            : db
-                .select({
-                  id: feedbackRequests.id,
-                  userId: feedbackRequests.userId,
-                  title: feedbackRequests.title,
-                  description: feedbackRequests.description,
-                  status: feedbackRequests.status,
-                  createdAt: feedbackRequests.createdAt,
-                  voteCount:
-                    sql<number>`(select count(*) from feedback_votes where request_id = feedback_requests.id)`.mapWith(
-                      Number,
-                    ),
-                })
-                .from(feedbackRequests)
-                .orderBy(desc(feedbackRequests.createdAt))
-                .limit(500),
+          db
+            .select()
+            .from(feedbackTriageStates)
+            .where(isItem(feedbackTriageStates.itemId)),
         ),
         attempt(() =>
-          threshold !== null
-            ? db
-                .select()
-                .from(feedbackReports)
-                .where(gte(feedbackReports.createdAt, threshold))
-                .orderBy(desc(feedbackReports.createdAt))
-                .limit(500)
-            : db
-                .select()
-                .from(feedbackReports)
-                .orderBy(desc(feedbackReports.createdAt))
-                .limit(500),
+          db
+            .select({ row: feedbackRequests, voteCount, profile })
+            .from(feedbackRequests)
+            .leftJoin(user, eq(user.id, feedbackRequests.userId))
+            .where(wanted(feedbackRequests.createdAt, feedbackRequests.id)),
         ),
         attempt(() =>
-          threshold !== null
-            ? db
-                .select()
-                .from(feedbackEmailResponses)
-                .where(gte(feedbackEmailResponses.updatedAt, threshold))
-                .orderBy(desc(feedbackEmailResponses.updatedAt))
-                .limit(500)
-            : db
-                .select()
-                .from(feedbackEmailResponses)
-                .orderBy(desc(feedbackEmailResponses.updatedAt))
-                .limit(500),
+          db
+            .select({ row: feedbackReports, profile })
+            .from(feedbackReports)
+            .leftJoin(user, eq(user.id, feedbackReports.userId))
+            .where(wanted(feedbackReports.createdAt, feedbackReports.id)),
         ),
         attempt(() =>
-          threshold !== null
-            ? db
-                .select()
-                .from(feedbackCancellationDetails)
-                .where(gte(feedbackCancellationDetails.updatedAt, threshold))
-                .orderBy(desc(feedbackCancellationDetails.updatedAt))
-                .limit(500)
-            : db
-                .select()
-                .from(feedbackCancellationDetails)
-                .orderBy(desc(feedbackCancellationDetails.updatedAt))
-                .limit(500),
+          db
+            .select({ row: feedbackEmailResponses, profile })
+            .from(feedbackEmailResponses)
+            .leftJoin(user, eq(user.id, feedbackEmailResponses.userId))
+            .where(wanted(feedbackEmailResponses.updatedAt, feedbackEmailResponses.id)),
         ),
         attempt(() =>
-          threshold !== null
-            ? db
-                .select()
-                .from(feedbackRatings)
-                .where(gte(feedbackRatings.updatedAt, threshold))
-                .orderBy(desc(feedbackRatings.updatedAt))
-                .limit(2000)
-            : db
-                .select()
-                .from(feedbackRatings)
-                .orderBy(desc(feedbackRatings.updatedAt))
-                .limit(2000),
+          db
+            .select({ row: feedbackCancellationDetails, profile })
+            .from(feedbackCancellationDetails)
+            .leftJoin(user, eq(user.id, feedbackCancellationDetails.userId))
+            .where(wanted(feedbackCancellationDetails.updatedAt, feedbackCancellationDetails.id)),
+        ),
+        attempt(() =>
+          db
+            .select()
+            .from(feedbackRatings)
+            .where(wanted(feedbackRatings.updatedAt, feedbackRatings.id)),
         ),
       ]);
 
       const triageMap = new Map(
         triageRows.map((row) => [`${row.source}:${row.itemId}`, row]),
       );
-
-      const userIds: string[] = [];
-      for (const row of requestRows) userIds.push(row.userId);
-      for (const row of reportRows) {
-        if (row.userId) userIds.push(row.userId);
-      }
-      for (const row of emailRows) userIds.push(row.userId);
-      for (const row of cancellationRows) {
-        if (row.userId) userIds.push(row.userId);
-      }
-      const usersById = yield* lookupUsers(userIds);
 
       const applyIdentity = (email: string | null, name: string | null) => ({
         actorEmail: redactPii ? redactFeedbackEmail(email) : email,
@@ -176,9 +103,8 @@ export const makeUnifiedFeedbackLoader = (db: DatabaseClient) => {
 
       const items: PrivateFeedbackItem[] = [];
 
-      for (const row of requestRows) {
+      for (const { row, voteCount, profile } of requestRows) {
         const triage = triageMap.get(`feature_request:${row.id}`);
-        const profile = usersById.get(row.userId);
         items.push({
           id: row.id,
           app,
@@ -200,14 +126,13 @@ export const makeUnifiedFeedbackLoader = (db: DatabaseClient) => {
           details: row.description.trim().length > 0 ? row.description : null,
           context: {
             requestStatus: row.status,
-            voteCount: row.voteCount,
+            voteCount,
           },
         });
       }
 
-      for (const row of reportRows) {
+      for (const { row, profile } of reportRows) {
         const triage = triageMap.get(`support_report:${row.id}`);
-        const profile = row.userId ? usersById.get(row.userId) : undefined;
         const sentiment: FeedbackSentiment =
           row.category === "bug" ? "negative" : "neutral";
         items.push({
@@ -239,9 +164,8 @@ export const makeUnifiedFeedbackLoader = (db: DatabaseClient) => {
         });
       }
 
-      for (const row of emailRows) {
+      for (const { row, profile } of emailRows) {
         const triage = triageMap.get(`email_exit:${row.id}`);
-        const profile = usersById.get(row.userId);
         const sentiment: FeedbackSentiment =
           row.source === "check_in" && row.reason === "going_great"
             ? "positive"
@@ -271,12 +195,11 @@ export const makeUnifiedFeedbackLoader = (db: DatabaseClient) => {
         });
       }
 
-      for (const row of cancellationRows) {
+      for (const { row, profile } of cancellationRows) {
         if (row.feedback === null && row.comment === null) {
           continue;
         }
         const triage = triageMap.get(`stripe_cancel:${row.id}`);
-        const profile = row.userId ? usersById.get(row.userId) : undefined;
         items.push({
           id: row.id,
           app,
@@ -306,12 +229,12 @@ export const makeUnifiedFeedbackLoader = (db: DatabaseClient) => {
       }
 
       const cancellationsAnswered = cancellationRows.filter(
-        (row) => row.feedback !== null || row.comment !== null,
+        ({ row }) => row.feedback !== null || row.comment !== null,
       ).length;
       const emailWithDetails = emailRows.filter(
-        (row) => row.details !== null && row.details.trim().length > 0,
+        ({ row }) => row.details !== null && row.details.trim().length > 0,
       ).length;
-      const reportsTriaged = reportRows.filter((row) => {
+      const reportsTriaged = reportRows.filter(({ row }) => {
         const triage = triageMap.get(`support_report:${row.id}`);
         const status = triage?.status ?? row.status;
         return status !== "new";

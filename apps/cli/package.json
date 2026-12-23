@@ -9,10 +9,10 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@tx-agent-kit/application": "workspace:*",
+    "@tx-agent-kit/config": "workspace:*",
     "@tx-agent-kit/local-runtime": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
-    "effect": "catalog:",
-    "proper-lockfile": "^4.1.2"
+    "effect": "catalog:"
   },
   "scripts": {
     "cli": "pnpm -w cli"

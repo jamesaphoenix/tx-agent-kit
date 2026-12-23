@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 import { git } from "./lifecycle";
 const exec = promisify(execFile);
 it("creates from the caller's exact HEAD when invoked inside another feature worktree", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-create-base-"));
+  const root = await mkdtemp(join(tmpdir(), "create-base-"));
   try {
     await git(root, ["init", "-b", "main"]);
     await git(root, ["config", "user.email", "test@example.test"]);

@@ -8,16 +8,10 @@ const INTERNAL_SCHEMA_SUBPATH =
 const PUBLIC_API_SUBPATH = /^@(?:tx-agent-kit|domains)\/[^/]+\/api$/;
 const BROWSER_SAFE_SUBPATHS = new Set([
   "@tx-agent-kit/runtime/errors",
-  "@tx-agent-kit/runtime/json",
-  "@tx-agent-kit/runtime/url",
 ]);
 const PUBLIC_SERVER_SUBPATHS = new Set([
-  "@tx-agent-kit/query/drizzle",
+  "@tx-agent-kit/runtime/process",
   "@tx-agent-kit/runtime/schema",
-  // Barrel-free local-runtime modules. Scripts that vitest.integration.config.ts loads run under
-  // Node's own ESM loader, which cannot resolve the runtime barrel's extensionless imports.
-  "@tx-agent-kit/local-runtime/errors",
-  "@tx-agent-kit/local-runtime/state",
 ]);
 /** Apps whose bundles run in the browser. */
 const BROWSER_APP = /^apps\/web\//;
@@ -125,11 +119,7 @@ const rule = {
         specifier,
       )?.[1];
       let messageId;
-      const testFile =
-        /\.test\.[cm]?tsx?$/.test(path) ||
-        path.endsWith("/testing.ts") ||
-        path === "scripts/test-setup.ts" ||
-        path.startsWith("vitest.");
+      const testFile = /\.test\.[cm]?tsx?$/.test(path) || path.endsWith("/testing.ts");
       if (
         !testFile &&
         (/\/testing(?:$|\/|\.ts$)/.test(specifier) ||
@@ -147,9 +137,7 @@ const rule = {
       const isBrowserSafe = BROWSER_SAFE_SUBPATHS.has(specifier);
       const isInternalSchemaSubpath = INTERNAL_SCHEMA_SUBPATH.test(specifier);
       const isPublicServerSubpath = PUBLIC_SERVER_SUBPATHS.has(specifier);
-      const isTestingSubpath =
-        specifier === "@tx-agent-kit/testing/postgres" ||
-        /^@(?:tx-agent-kit|domains)\/[^/]+\/testing$/.test(specifier);
+      const isTestingSubpath = /^@(?:tx-agent-kit|domains)\/[^/]+\/testing$/.test(specifier);
 
       const domain = appSource
         ? importedDomain(specifier, domainPackages, testFile)
@@ -166,7 +154,6 @@ const rule = {
         !isBrowserSafe &&
         (specifier === "drizzle-orm" ||
           specifier.startsWith("drizzle-orm/") ||
-          specifier === "@tx-agent-kit/query/drizzle" ||
           (packageName && serverPackages.has(packageName)))
       )
         messageId = "client";

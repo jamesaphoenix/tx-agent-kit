@@ -147,7 +147,7 @@ const openMeteredJob = (budgetCredits: number) =>
 const resumeEvent = (jobId: string, reference: string) =>
   Effect.gen(function* () {
     const eventId = yield* Effect.promise(() =>
-      nativeResumeEventId(jobId, reference, tenantId),
+      nativeResumeEventId(tenantId, jobId, reference),
     );
     const [event] = yield* Outbox.use((outbox) => outbox.get(eventId));
     return event ?? null;
@@ -176,7 +176,6 @@ describe("metered budget approval", () => {
         const request = yield* metering.requestIncrease(jobId, 15);
         const early = yield* Effect.result(
           approveNativeBudget({
-            tenantId,
             jobId,
             requestId: request.id,
             expectedRevision: request.expectedRevision,
@@ -186,7 +185,6 @@ describe("metered budget approval", () => {
         );
         yield* nativeJobs.checkpoint(jobId, { step: 1 }, true);
         const approved = yield* approveNativeBudget({
-          tenantId,
           jobId,
           requestId: request.id,
           expectedRevision: request.expectedRevision,
@@ -195,9 +193,9 @@ describe("metered budget approval", () => {
         });
         return {
           early: early._tag === "Failure" ? early.failure.code : "approved",
-          budget: approved.budget.status,
+          budget: approved.status,
           job: (yield* nativeJobs.get(jobId)).status,
-          resumeEventId: approved.resumeEventId,
+          resumeEvent: (yield* resumeEvent(jobId, request.id))?.type,
         };
       }),
     );
@@ -205,7 +203,7 @@ describe("metered budget approval", () => {
       early: "conflict",
       budget: "active",
       job: "ready",
-      resumeEventId: expect.any(String),
+      resumeEvent: "native.resumed",
     });
   });
 });
@@ -232,7 +230,6 @@ describe("metered budget rejection", () => {
     if (paused._tag === "Failure") throw paused.failure;
     const { jobId, request } = paused.success;
     const approval = {
-      tenantId,
       jobId,
       requestId: request.id,
       expectedRevision: request.expectedRevision,
@@ -271,7 +268,6 @@ describe("metered usage reconciliation", () => {
         const claim = yield* startAction(jobId, "call-1");
         const reconciled = yield* Effect.result(
           reconcileNativeUsage({
-            tenantId,
             jobId,
             actionId: "call-1",
             actualCredits: 0,
@@ -307,8 +303,7 @@ describe("metered usage reconciliation", () => {
         const jobId = yield* openMeteredJob(10);
         yield* startAction(jobId, "call-1");
         yield* NativeJobs.use((jobs) => jobs.cancel(jobId));
-        const { budget } = yield* reconcileNativeUsage({
-          tenantId,
+        const budget = yield* reconcileNativeUsage({
           jobId,
           actionId: "call-1",
           actualCredits: 3,

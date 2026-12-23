@@ -97,13 +97,6 @@ export function appPackageNames(root) {
   return names;
 }
 
-export function clearDomainNamesCache() {
-  appPackagesCache.clear();
-  domainNamesCache.clear();
-  domainPackagesCache.clear();
-  repoRootCache.clear();
-}
-
 /**
  * Identify the owning workspace unit for a repo-relative POSIX path.
  * Returns undefined for repo-root configuration files outside workspace dirs.

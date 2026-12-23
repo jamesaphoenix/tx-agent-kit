@@ -1,7 +1,7 @@
-import { EdgeApi } from "@tx-agent-kit/application/api";
+import { AppApi } from "@tx-agent-kit/application/api";
 import { Layer, Schema } from "effect";
 import { UiHttpApi } from "effect/ui";
-import { EdgeClient } from "@/lib/edge-client";
+import { AppClient } from "@/lib/app-client";
 import {
   AdminFeedbackTag,
   EmailFeedbackTag,
@@ -12,12 +12,10 @@ import {
 export class FeedbackQuery extends UiHttpApi.QueryService<FeedbackQuery>()(
   "feedback/List",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "feedbackPublic",
     endpoint: "listFeedback",
-    args: {},
-    request: () => ({ query: {} }),
     staleTime: "30 seconds",
     tags: [FeedbackTag],
   },
@@ -26,8 +24,8 @@ export class FeedbackQuery extends UiHttpApi.QueryService<FeedbackQuery>()(
 export class FeedbackAccessQuery extends UiHttpApi.QueryService<FeedbackAccessQuery>()(
   "feedback/Access",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "feedback",
     endpoint: "getFeedbackAccess",
     staleTime: "1 minute",
@@ -38,12 +36,10 @@ export class FeedbackAccessQuery extends UiHttpApi.QueryService<FeedbackAccessQu
 export class FeedbackCommentsQuery extends UiHttpApi.QueryService<FeedbackCommentsQuery>()(
   "feedback/Comments",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "feedbackPublic",
     endpoint: "listFeedbackComments",
-    args: { id: Schema.String },
-    request: ({ id }) => ({ params: { id } }),
     staleTime: "15 seconds",
     tags: [FeedbackCommentsTag],
   },
@@ -52,8 +48,8 @@ export class FeedbackCommentsQuery extends UiHttpApi.QueryService<FeedbackCommen
 export class CreateFeedbackCommand extends UiHttpApi.CommandService<CreateFeedbackCommand>()(
   "feedback/Create",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "feedback",
     endpoint: "createFeedback",
     invalidates: () => [FeedbackTag, AdminFeedbackTag],
@@ -63,8 +59,8 @@ export class CreateFeedbackCommand extends UiHttpApi.CommandService<CreateFeedba
 export class VoteFeedbackCommand extends UiHttpApi.CommandService<VoteFeedbackCommand>()(
   "feedback/Vote",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "feedback",
     endpoint: "voteFeedback",
     invalidates: () => [FeedbackTag],
@@ -74,8 +70,8 @@ export class VoteFeedbackCommand extends UiHttpApi.CommandService<VoteFeedbackCo
 export class UnvoteFeedbackCommand extends UiHttpApi.CommandService<UnvoteFeedbackCommand>()(
   "feedback/Unvote",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "feedback",
     endpoint: "unvoteFeedback",
     invalidates: () => [FeedbackTag],
@@ -85,8 +81,8 @@ export class UnvoteFeedbackCommand extends UiHttpApi.CommandService<UnvoteFeedba
 export class SetFeedbackStatusCommand extends UiHttpApi.CommandService<SetFeedbackStatusCommand>()(
   "feedback/SetStatus",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "feedback",
     endpoint: "feedbackStatus",
     invalidates: () => [FeedbackTag, AdminFeedbackTag],
@@ -96,8 +92,8 @@ export class SetFeedbackStatusCommand extends UiHttpApi.CommandService<SetFeedba
 export class CommentFeedbackCommand extends UiHttpApi.CommandService<CommentFeedbackCommand>()(
   "feedback/Comment",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "feedback",
     endpoint: "commentFeedback",
     invalidates: () => [FeedbackCommentsTag],
@@ -107,8 +103,8 @@ export class CommentFeedbackCommand extends UiHttpApi.CommandService<CommentFeed
 export class SubmitFeedbackReportCommand extends UiHttpApi.CommandService<SubmitFeedbackReportCommand>()(
   "feedback/SubmitReport",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "feedback",
     endpoint: "submitFeedbackReport",
     invalidates: () => [AdminFeedbackTag],
@@ -118,8 +114,8 @@ export class SubmitFeedbackReportCommand extends UiHttpApi.CommandService<Submit
 export class UpsertFeedbackRatingCommand extends UiHttpApi.CommandService<UpsertFeedbackRatingCommand>()(
   "feedback/UpsertRating",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "feedback",
     endpoint: "upsertFeedbackRating",
     invalidates: () => [AdminFeedbackTag],
@@ -129,8 +125,8 @@ export class UpsertFeedbackRatingCommand extends UiHttpApi.CommandService<Upsert
 export class EmailFeedbackSessionQuery extends UiHttpApi.QueryService<EmailFeedbackSessionQuery>()(
   "feedback/EmailSession",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "feedbackPublic",
     endpoint: "getEmailFeedbackSession",
     args: { token: Schema.String },
@@ -143,8 +139,8 @@ export class EmailFeedbackSessionQuery extends UiHttpApi.QueryService<EmailFeedb
 export class SubmitEmailFeedbackCommand extends UiHttpApi.CommandService<SubmitEmailFeedbackCommand>()(
   "feedback/EmailSubmit",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "feedbackPublic",
     endpoint: "submitEmailFeedback",
     invalidates: () => [EmailFeedbackTag, AdminFeedbackTag],

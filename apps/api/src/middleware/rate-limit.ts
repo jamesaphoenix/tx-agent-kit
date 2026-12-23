@@ -1,4 +1,5 @@
 import type { AppEnv } from "@tx-agent-kit/runtime";
+import { failureResponse } from "@tx-agent-kit/runtime/errors";
 
 /** Limits writes per caller. Returns a response only when the caller is over the limit. */
 export async function rateLimit(
@@ -12,5 +13,8 @@ export async function rateLimit(
   const { success } = await env.RATE_LIMITER.limit({ key });
   return success
     ? undefined
-    : Response.json({ error: "Too many requests" }, { status: 429 });
+    : failureResponse(
+        "rate_limited",
+        "Too many requests. Wait a minute and try again.",
+      );
 }

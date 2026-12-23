@@ -1,5 +1,5 @@
 import { controlTables } from "@domains/organization";
-import { run } from "@tx-agent-kit/runtime";
+import { authDatabaseProvider, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Schema } from "effect";
 import { expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { createAuth } from "./auth";
 import type { ApplicationContext } from "./context";
 import { implement } from "./operation";
 import { rootBodyContract, WRITE } from "./contract";
+import type { RequestFields } from "./request";
 
 const testContract = rootBodyContract("POST", {
   id: "test",
@@ -25,19 +26,27 @@ it("validates input before invoking business logic and rejects invalid adapter r
   const context: ApplicationContext = {
     env,
     auth: createAuth({
-      schemaOnly: true,
+      schemaOnly: authDatabaseProvider,
       organizationSchema: controlTables,
       secret: "operation-test-secret-not-a-runtime-secret",
       baseURL: "http://localhost:3310",
     }),
+    policyCatalog: [],
   };
-  await expect(run(operation.execute(context, { count: "wrong" }))).rejects.toMatchObject({
+  const execute = (fields: RequestFields) =>
+    run(Effect.flatMap(operation.decode(fields), (call) => call.run(context)));
+  await expect(execute({ count: "wrong" })).rejects.toMatchObject({
     code: "invalid",
+  });
+  await expect(execute({ count: 1, cuont: 2 })).rejects.toMatchObject({
+    code: "invalid",
+    message: expect.stringContaining("cuont"),
   });
   expect(handler).not.toHaveBeenCalled();
   handler.mockReturnValue(Effect.succeed({ count: NaN }));
-  await expect(run(operation.execute(context, { count: 1 }))).rejects.toMatchObject({
+  await expect(execute({ count: 1 })).rejects.toMatchObject({
     code: "unavailable",
+    cause: { message: expect.stringContaining('["count"]') },
   });
 });
 

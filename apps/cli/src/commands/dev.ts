@@ -1,10 +1,7 @@
 import {
   LOCAL_PERSONAS,
   LocalDoctor,
-  LocalRuntimeError,
   WorktreeState,
-  isLocalPersona,
-  type LocalPersona,
   type RuntimeStatusSnapshot,
 } from "@tx-agent-kit/local-runtime";
 import { Effect } from "effect";
@@ -14,88 +11,28 @@ import { emitCommandOutput } from "../output";
 import { rootBaseCommand } from "../root";
 import { reportDoctor } from "./doctor-report";
 
-interface DevStatusPayload extends RuntimeStatusSnapshot {
-  readonly running: boolean;
-  readonly services: readonly {
-    readonly name: string;
-    readonly kind: "api" | "worker" | "web" | "mcp";
-    readonly running: boolean;
-    readonly url: string | null;
-  }[];
-  readonly ports: {
-    readonly api: number;
-    readonly web: number;
-    readonly dispatcher: number;
-    readonly devtoolsMcp: number | null;
-  } | null;
-}
-
-const buildDevStatusPayload = (
-  snapshot: RuntimeStatusSnapshot,
-): DevStatusPayload => ({
-  ...snapshot,
-  running: snapshot.runtime !== null,
-  services: snapshot.runtime
-    ? [
-        ...snapshot.workers.map((name) => ({
-          name,
-          kind: name === "api" ? ("api" as const) : ("worker" as const),
-          running: true,
-          url: name === "api" ? snapshot.apiUrl : null,
-        })),
-        {
-          name: "web",
-          kind: "web" as const,
-          running: true,
-          url: snapshot.webUrl,
-        },
-        ...(snapshot.devtoolsMcpUrl
-          ? [
-              {
-                name: "devtools-mcp",
-                kind: "mcp" as const,
-                running: true,
-                url: snapshot.devtoolsMcpUrl,
-              },
-            ]
-          : []),
-      ]
-    : [],
-  ports: snapshot.worktree
-    ? {
-        api: snapshot.worktree.ports.api,
-        web: snapshot.worktree.ports.web,
-        dispatcher: snapshot.worktree.ports.dispatcher,
-        devtoolsMcp: snapshot.devtoolsMcpPort,
-      }
-    : null,
-});
-
-const formatDevStatusHuman = (status: DevStatusPayload): string => {
-  const lines = [
-    `Status:          ${status.running ? "running" : "stopped"}`,
+const formatDevStatusHuman = (status: RuntimeStatusSnapshot): string =>
+  [
+    `Status:          ${status.runtime ? "running" : "stopped"}`,
+    `Services:        ${status.runtime?.services.join(", ") ?? "none"}`,
     `Root:            ${status.root}`,
     `Postgres Schema: ${status.postgresSchema ?? "not provisioned"}`,
     `API URL:         ${status.apiUrl ?? "not configured"}`,
     `Web URL:         ${status.webUrl ?? "not configured"}`,
-    `DevTools MCP:    ${status.devtoolsMcpUrl ?? "not running"}`,
-    `Services:        ${status.services.length > 0 ? status.services.map((s) => s.name).join(", ") : "none"}`,
+    `DevTools MCP:    ${status.devtoolsMcpUrl ?? "not configured"}`,
     `Persona:         ${status.persona} (seeded: ${status.seeded ? "yes" : "no"})`,
     `Organization:    ${status.organization ?? "none"}`,
     `Workspace:       ${status.workspace ?? "none"}`,
-  ];
-  return lines.join("\n");
-};
+  ].join("\n");
 
 const devStatusCommand = Command.make("status", {}, () =>
   Effect.gen(function* () {
-    // Strictly read-only: only reads config and state manifests, never seeds or mutates storage.
     const shared = yield* rootBaseCommand;
     const state = yield* WorktreeState;
+    const doctor = yield* LocalDoctor;
     const root = yield* state.repositoryRoot();
-    const snapshot = yield* state.readStatusSnapshot(root, shared.persona);
-    const payload = buildDevStatusPayload(snapshot);
-    yield* emitCommandOutput("dev status", payload, shared, formatDevStatusHuman);
+    const snapshot = yield* doctor.readStatusSnapshot(root, shared.persona);
+    yield* emitCommandOutput("dev status", snapshot, shared, formatDevStatusHuman);
   }),
 ).pipe(
   Command.withDescription(
@@ -117,32 +54,11 @@ const devSeedCommand = Command.make(
       const state = yield* WorktreeState;
       const exec = yield* CliExecution;
       const root = yield* state.repositoryRoot();
-      let personas: readonly LocalPersona[];
-      if (config.all) {
-        personas = LOCAL_PERSONAS;
-      } else {
-        if (!isLocalPersona(shared.persona)) {
-          return yield* new LocalRuntimeError({
-              code: "INVALID_PERSONA",
-              message: "Expected owner, admin or member persona.",
-            });
-        }
-        personas = [shared.persona];
-      }
-      const seeded = yield* exec.seedPersonas(root, personas);
-      const primary = seeded[seeded.length - 1];
-      yield* emitCommandOutput(
-        "dev seed",
-        {
-          mode: "local",
-          root,
-          seeded,
-          persona: primary?.persona ?? shared.persona,
-          organization: primary?.organization ?? null,
-          workspace: primary?.workspace ?? null,
-        },
-        shared,
+      const seeded = yield* exec.seedPersonas(
+        root,
+        config.all ? LOCAL_PERSONAS : [shared.persona],
       );
+      yield* emitCommandOutput("dev seed", { root, seeded }, shared);
     }),
 ).pipe(
   Command.withDescription(

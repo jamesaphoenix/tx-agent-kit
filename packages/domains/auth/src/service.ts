@@ -1,28 +1,9 @@
-import { ControlDatabase, attempt } from "@tx-agent-kit/runtime";
+import { ControlDatabase, attempt, recordColumns } from "@tx-agent-kit/runtime";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import type { ApiKeyPublic, UserPublic } from "./api";
-import { controlTables, user } from "./schema";
-import { apikey, internalControlTables } from "./schema.internal";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _authDtoParity: [
-  CheckDtoParity<UserPublic, typeof user.$inferSelect>,
-  CheckDtoParity<
-    ApiKeyPublic,
-    Pick<
-      typeof apikey.$inferSelect,
-      "id" | "name" | "prefix" | "expiresAt" | "enabled" | "createdAt"
-    >
-  >,
-] = [
-  [true, true],
-  [true, true],
-];
-void _authDtoParity;
+import { ApiKeyPublicSchema } from "./api";
+import { apikey, controlTables, user } from "./schema";
+import { internalControlTables } from "./schema.internal";
 
 /** Combined Better Auth Drizzle adapter schema owned by the auth domain. */
 export const authAdapterSchema = {
@@ -55,28 +36,14 @@ export class AuthDirectory extends Context.Service<AuthDirectory>()(
         listApiKeys: (tenantId: string) =>
           attempt(() =>
             db
-              .select({
-                id: apikey.id,
-                name: apikey.name,
-                prefix: apikey.prefix,
-                expiresAt: apikey.expiresAt,
-                enabled: apikey.enabled,
-                createdAt: apikey.createdAt,
-              })
+              .select(recordColumns(apikey, ApiKeyPublicSchema))
               .from(apikey)
               .where(eq(apikey.referenceId, tenantId)),
           ),
         findApiKey: (tenantId: string, id: string) =>
           attempt(() =>
             db
-              .select({
-                id: apikey.id,
-                name: apikey.name,
-                prefix: apikey.prefix,
-                expiresAt: apikey.expiresAt,
-                enabled: apikey.enabled,
-                createdAt: apikey.createdAt,
-              })
+              .select(recordColumns(apikey, ApiKeyPublicSchema))
               .from(apikey)
               .where(and(eq(apikey.id, id), eq(apikey.referenceId, tenantId)))
               .limit(1),

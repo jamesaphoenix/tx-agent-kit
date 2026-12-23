@@ -65,23 +65,6 @@ export default defineConfig(({ command }) => {
     {
       name: "public-development-metadata",
       apply: "serve",
-      configureServer(server) {
-        server.middlewares.use((request, response, next) => {
-          const url = new URL(request.url ?? "/", "http://local");
-          if (
-            url.pathname === "/journal" ||
-            url.pathname.startsWith("/journal/")
-          ) {
-            response.writeHead(308, {
-              location:
-                url.pathname.replace(/^\/journal/, "/blog") + url.search,
-            });
-            response.end();
-            return;
-          }
-          next();
-        });
-      },
       transformIndexHtml(_html, ctx) {
         const path = (ctx.originalUrl ?? ctx.path).split("?")[0];
         const page = publicPages.find((item) => item.path === path);

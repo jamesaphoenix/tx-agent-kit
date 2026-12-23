@@ -1,55 +1,37 @@
-import { Schema } from "effect";
-import { defineListQuery, Filter } from "@tx-agent-kit/query";
-import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
+import { createSelectSchema } from "drizzle-orm/effect-schema";
+import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
+import { auditLog, notifications } from "./schema";
 
-export const AuditLogSchema = Schema.Struct({
-  id: Schema.String,
-  tenantId: Schema.String,
-  actorId: Schema.String,
-  action: Schema.String,
-  resourceId: Schema.String,
-  createdAt: Schema.Int,
+export const AuditLogSchema = publicRecord(createSelectSchema(auditLog), {
+  public: ["id", "tenantId", "actorId", "action", "resourceId", "createdAt"],
+  private: [],
 });
-export type AuditLog = typeof AuditLogSchema.Type;
 
-export const NotificationSchema = Schema.Struct({
-  id: Schema.String,
-  tenantId: Schema.String,
-  userId: Schema.String,
-  title: Schema.String,
-  readAt: Schema.NullOr(Schema.Int),
-  createdAt: Schema.Int,
-});
-export type NotificationItem = typeof NotificationSchema.Type;
-
-/** Transitional alias for Wave 1 compatibility; prefer NotificationSchema. */
-export const Notification = NotificationSchema;
+export const NotificationSchema = publicRecord(
+  createSelectSchema(notifications),
+  {
+    public: ["id", "tenantId", "userId", "title", "readAt", "createdAt"],
+    private: [],
+  },
+);
 
 export const AuditLogListQuery = defineListQuery({
-  name: "audit.logs",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "action", "id"],
   filters: {
-    actorId: Filter.text(),
-    action: Filter.text(),
-    resourceId: Filter.text(),
-    createdAt: Filter.number(),
+    actorId: Filter.text,
+    action: Filter.text,
+    resourceId: Filter.text,
+    createdAt: Filter.integer,
   },
 });
 
-export const AuditLogPageSchema = AuditLogListQuery.PageSchema(AuditLogSchema);
-
 export const NotificationListQuery = defineListQuery({
-  name: "audit.notifications",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "id"],
   filters: {
-    title: Filter.text(),
-    createdAt: Filter.number(),
+    title: Filter.text,
+    readAt: Filter.nullable,
+    createdAt: Filter.integer,
   },
 });
-
-export const NotificationPageSchema =
-  NotificationListQuery.PageSchema(NotificationSchema);
-
-export const AuditErrors = AppHttpErrors;

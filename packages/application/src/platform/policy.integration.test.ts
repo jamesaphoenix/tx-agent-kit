@@ -1,10 +1,12 @@
+import { apikey } from "@domains/auth/schema";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { run, type Actor } from "@tx-agent-kit/runtime";
-import { assert, expect, it } from "vitest";
+import { connect, run, type Actor, type AppEnv } from "@tx-agent-kit/runtime";
+import { eq } from "drizzle-orm";
+import { assert, expect, it, vi } from "vitest";
 import { createApplication } from "../application";
 import { operations } from "../operations";
-const setup = async () => {
-  const app = createApplication(env);
+const setup = async (settings: Partial<AppEnv> = {}) => {
+  const app = createApplication({ ...env, ...settings });
   const login = await app.auth.api.signUpEmail({
     body: {
       name: "Policy",
@@ -77,11 +79,57 @@ it("discovers contextual rights and applies live presets and exact scopes to key
     run(app.execute("listWorkspaces", { tenantId: org.id }, explicit.actor)),
   ).rejects.toMatchObject({ code: "forbidden" });
 });
+it("keeps an API key in its own organization, even when its creator belongs to another", async () => {
+  const { app, actor, key } = await setup();
+  const other = await run(
+    app.execute(
+      "createOrganization",
+      { name: "Other", slug: crypto.randomUUID() },
+      actor,
+    ),
+  );
+  const { actor: principal } = await key(["api:read"]);
+  const refusal = {
+    code: "forbidden",
+    message: "This API key belongs to another organization.",
+  };
+  for (const operation of ["getCreditAccount", "getCapabilities"] as const) {
+    await run(app.execute(operation, { tenantId: other.id }, actor));
+    await expect(
+      run(app.execute(operation, { tenantId: other.id }, principal)),
+    ).rejects.toMatchObject(refusal);
+  }
+});
+it("accepts an API key that has made a request every few seconds for hours", async () => {
+  const { app, key } = await setup();
+  const { created } = await key(["api:read"]);
+  // What a thousand such requests leave behind when Better Auth counts them.
+  await connect(env.CONTROL_DB)
+    .update(apikey)
+    .set({ requestCount: 1000, lastRequest: new Date() })
+    .where(eq(apikey.id, created.id));
+  await expect(
+    run(app.authenticate(new Headers({ "x-api-key": created.key }))),
+  ).resolves.toMatchObject({ credential: "key" });
+});
+it("answers a call with an API key, and says so, when the session of the call cannot be deleted", async () => {
+  const { app, org, key } = await setup({ ENVIRONMENT: "staging" });
+  const { actor } = await key(["api:read"]);
+  const { internalAdapter } = await app.auth.$context;
+  vi.spyOn(internalAdapter, "deleteSession").mockRejectedValue(new Error("connection reset"));
+  const print = vi.spyOn(console, "warn").mockReturnValue(undefined);
+
+  await run(app.execute("listMembers", { tenantId: org.id }, actor));
+
+  expect(print.mock.calls).toEqual([
+    [expect.stringMatching(/session of an API call was not deleted.*connection reset/)],
+  ]);
+});
 it("permits scoped key management but prevents finite-to-live and cross-organization delegation", async () => {
   const { app, org, key } = await setup();
   const finite = await key(["op:createApiKey", "op:getCreditAccount"]);
   await expect(key(["api:read"], finite.actor)).rejects.toMatchObject({
-    code: "invalid",
+    code: "forbidden",
   });
   const child = await key(["op:getCreditAccount"], finite.actor);
   expect(
@@ -92,7 +140,11 @@ it("permits scoped key management but prevents finite-to-live and cross-organiza
     ).tenantId,
   ).toBe(org.id);
   await expect(key(["op:listWorkspaces"], finite.actor)).rejects.toMatchObject({
+    code: "forbidden",
+  });
+  await expect(key(["listWorkspaces"])).rejects.toMatchObject({
     code: "invalid",
+    message: expect.stringContaining('"listWorkspaces"'),
   });
   const live = await key(["api:write", "api:read"]);
   expect((await key(["api:read"], live.actor)).created.key).toBeTruthy();
@@ -105,27 +157,6 @@ it("permits scoped key management but prevents finite-to-live and cross-organiza
       ),
     ),
   ).rejects.toMatchObject({ code: "forbidden" });
-  const legacy = await app.auth.api.createApiKey({
-    body: {
-      configId: "organization",
-      organizationId: org.id,
-      userId: live.actor.userId,
-      name: "Legacy",
-      permissions: { api: ["getCreditAccount"] },
-      metadata: { createdBy: live.actor.userId },
-    },
-  });
-  const principal = await run(
-    app.authenticate(new Headers({ authorization: `Bearer ${legacy.key}` })),
-  );
-  assert.exists(principal);
-  expect(
-    (
-      await run(
-        app.execute("getCreditAccount", { tenantId: org.id }, principal),
-      )
-    ).tenantId,
-  ).toBe(org.id);
 });
 it("rechecks current role after discovery, including owner and system administrator restrictions", async () => {
   const { app, actor, org } = await setup();
@@ -164,7 +195,7 @@ it("rechecks current role after discovery, including owner and system administra
   const members = await run(
     app.execute("listMembers", { tenantId: org.id }, actor),
   );
-  const adminMember = members.find((row) => row.userId === admin.userId);
+  const adminMember = members.items.find((row) => row.userId === admin.userId);
   assert.exists(adminMember);
   await app.auth.api.updateMemberRole({
     headers: actor.headers,

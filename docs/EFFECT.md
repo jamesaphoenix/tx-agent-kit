@@ -31,11 +31,11 @@ export class Credits extends Context.Service<Credits>()(
 
 The snippet illustrates the pattern; the real service includes atomic financial operations and `runListQuery` cursor pagination. Pure calculations and row builders stay ordinary functions. Avoid a service or Layer per individual use case. Split a substantial implementation into another domain file when it has its own capability or dependencies (for example `metering.ts`, `campaigns.ts`, or `payments.ts`).
 
-`ControlDatabase` supplies the control Drizzle Postgres client. `Database` supplies typed control/tenant clients and the tenant id. Postgres pools are opened through `openNodeAppEnv` / `openDatabaseBindings` and disposed cleanly at the server, CLI, or test boundary. Ordinary `.select().from(typedTable)` infers selected columns and nullability. Runtime schemas validate transport values; migrations and real Postgres tests verify constraints.
+`ControlDatabase` supplies the control Drizzle Postgres client. `Database` supplies typed control/tenant clients and the tenant id. `openNodeAppEnv` opens the Postgres pools, and its `dispose` closes them when a process, a CLI command or a test ends. Ordinary `.select().from(typedTable)` infers selected columns and nullability. Runtime schemas validate transport values; migrations and real Postgres tests verify constraints.
 
 `ControlDatabase` intentionally requires only the control client. Better Auth's account and organization callbacks can run before a tenant has been selected or placed in a shard. `AuthGuards` therefore depends on `ControlDatabase`; requiring `Database` there would force callbacks to fabricate a tenant ID and shard. Domain services that access tenant data require the tenant-scoped `Database` capability.
 
-Layers have three owners: the domain keeps its open service Layer beside the service; `packages/application` composes reusable service graphs and cross-domain dependencies; app entry points supply concrete bindings, provider configuration and resource lifecycles. Shared database provisioning helpers live in `@tx-agent-kit/runtime` and can be used by every entry point. Keep API/CLI/Worker startup details out of the reusable service graph. MCP calls the API through a service binding and does not build its own database graph. `makeApplicationLayer()` is the shared invocation-scoping helper; its callers supply the bindings and selected tenant.
+Layers have three owners: the domain keeps its open service Layer beside the service; `packages/application` composes reusable service graphs and cross-domain dependencies; app entry points supply concrete bindings, provider configuration and resource lifecycles. Keep how the API, the CLI and the worker start out of the reusable service graph. The MCP tools call the API and have no database of their own.
 
 ## Application composition
 
@@ -53,7 +53,9 @@ const result = await run(program);
 
 The awaited `run()` (or `Effect.runPromise` / `NodeRuntime.runMain`) belongs at an app or test entry point. Application programs themselves compose Effects. Feature handlers call one domain service or a workflow. `implement()` types each handler from its contract, and validates raw user/API input and every result. `createApplication().execute()` and `invoke()` reauthenticate the real credential and check current permissions before running a handler.
 
-Expected failures use the typed `DomainError` channel (`Schema.TaggedError` / `Data.TaggedError`). Because Effect 4 tagged errors are yieldable, fail directly with `return yield* failure("invalid", "...")` rather than wrapping in `Effect.fail(...)`. Vendor Promise calls enter through `attempt()`, which preserves typed failures and provider causes. Recover with `Effect.catch` or `Effect.catchTag`; JavaScript `try/catch` around `yield*` does not recover typed Effect failures. Recoverable Stripe errors retain payment-intent details for 3DS and reconciliation. HTTP (`EdgeApi`) translates failures into typed `AppHttpErrors` status schemas, while Better Auth callbacks translate them into the vendor's `APIError`. Effects run at those boundaries only.
+Expected failures use the typed `DomainError` channel (`Schema.TaggedError` / `Data.TaggedError`). Because Effect 4 tagged errors are yieldable, fail directly with `return yield* failure("invalid", "...")` rather than wrapping in `Effect.fail(...)`. Calls to a database or a vendor go through `attempt()`, which keeps the original error as the cause. Recover from an error that you name, with `Effect.catchTag` or `Effect.catchIf`, and let every other one pass: [Errors](OBSERVABILITY.md#errors) has the rules. JavaScript `try/catch` around `yield*` does not recover typed Effect failures. Recoverable Stripe errors retain payment-intent details for 3DS and reconciliation. Better Auth callbacks translate failures into the vendor's `APIError`. Effects run at those boundaries only.
+
+Every error the API sends has the same three fields: `_tag`, `code` and `message`. `packages/runtime/src/errors.ts` has one class and one HTTP status for each `DomainErrorCode`. `toHttpError()` turns a failure into its class, and `failureResponse()` answers in the same shape outside the typed API, for example from the rate limiter. A body that is too large (413) or of a type that the operation does not take (415) is `invalid` as well. A database or provider that does not answer is `unavailable` (503), never `unauthorized`: a client that gets a 401 may sign the person out.
 
 ## Real infrastructure and substitutions
 
@@ -70,15 +72,15 @@ const email = Layer.succeed(EmailDelivery, {
 const app = createApplication(env, { email });
 ```
 
-Production composition uses `emailDeliveryLayer()` with configured Resend transport. Recharge uses the `StripePayments` capability: application composition supplies `stripePaymentsLayer()`, while tests supply a recording or failing Layer against the real local database. `rechargeSweep()` keeps its provider requirement open; `sweepRecharge()` is the composition convenience used by Workers.
+Production composition uses `emailDeliveryLayer()` with configured Resend transport. Recharge uses the `StripePayments` capability: application composition supplies `stripePaymentsLayer()`, while tests supply a recording or failing Layer against the real local database. `rechargeSweep()` keeps its provider requirement open; `sweepRecharge()`, which the worker runs, provides it.
 
 ## Test placement
 
 | Scope | Location | Infrastructure |
 | --- | --- | --- |
 | Pure rule or provider serialization | Beside the owning rule/service, `*.test.ts` | Explicit recording/failing Layer or `@tx-agent-kit/http-vcr` |
-| Domain persistence, migrations and concurrency | Beside the domain service, `service.integration.test.ts` | Pure Node.js and isolated Postgres schemas (`test_*`) |
-| Frontend UI flows and component stories | Beside the page/component, `*.play.test.ts` / `*.story.test.ts` | `@effect/vitest`, `HtmlPlay` / `HtmlScene` / `Story`, `makeWebTestEnv` in happy-dom (no Worker/DB) |
+| Domain persistence, migrations and concurrency | Beside the domain service, `service.integration.test.ts` | Pure Node.js and new, migrated Postgres databases |
+| Frontend UI flows and component stories | Beside the page/component, `*.play.test.ts` / `*.story.test.ts` | `@effect/vitest`, `HtmlPlay` / `HtmlScene` / `Story`, `makeWebTestEnv` in happy-dom (no server or database) |
 | Cross-domain use case | Beside the application workflow, `*.integration.test.ts` | Real local services plus substituted external providers |
 | Production container build | `Dockerfile` and `scripts/deploy/compute-image-inputs.mjs` | Multi-stage Node 24 build and content-addressed image hash |
 | Critical browser journey | Beside the app source, `*.browser.test.ts` | Real local API, Playwright browser and controlled fixtures |
@@ -86,13 +88,13 @@ Production composition uses `emailDeliveryLayer()` with configured Resend transp
 
 A test can span several boundaries and still belong beside the entry point that owns the observable behavior. It need not exercise every scenario through HTTP: test orchestration directly where HTTP adds no relevant behavior. Shared harness utilities contain setup and cleanup, while product assertions stay with their owner. There is no root `tests/` directory.
 
-`pnpm test:integration` runs pure Node integration tests against isolated `test_*` Postgres schemas (`@tx-agent-kit/testing/postgres`) when `TEST_POSTGRES_ADMIN_URL`, `TEST_POSTGRES_URL`, or `DATABASE_URL` is set, or starts and removes an invocation-owned `postgres:17-alpine` Docker container (`scripts/test-postgres.ts`). Neither path uses developer data or live credentials. See [database setup](DATABASE.md). Tests never reuse persistent worktree state or need a running dev server, and dispose owned resources cleanly in `vitest.onClose(...)`. Live provider success still requires separate staging validation.
+Tests that need a database get three new ones for each run, never a developer's data (see [database setup](DATABASE.md)). They need no running dev server, no worktree state and no live credentials. Live provider success still requires separate staging validation.
 
 ## Frontend testing without background infrastructure
 
 `pnpm test:frontend` runs real `effect/ui` pages, `shadcn-effect` components, reactive queries/commands, and routing in happy-dom using `@effect/vitest`, `effect/ui/html/testing` (`HtmlPlay`, `HtmlScene`, `HtmlLocator`), and `effect/ui/testing` (`Locator`, `Story`).
 
-The shared test harness lives in `apps/web/src/testing.ts` (`makeWebTestEnv`), with assertions co-located beside each page or component. `makeWebTestEnv` wires `TestHost`, `TestHtmlHost`, `TestGlobalEvents`, `TestAnimationFrames`, an in-memory `Router`, `EdgeClientTest` (decoding through the real `EdgeApi` contract), `AuthClientTest`, and `StripeServiceTest` into a single explicitly scoped Layer (`env.provide`). Each test starts with fresh deterministic state and disposes all scopes and listeners automatically on completion. These tests never start a database, a dev server, or provider connections, and test layers are blocked from production code by Oxlint.
+The shared test harness lives in `apps/web/src/testing.ts` (`makeWebTestEnv`), with assertions co-located beside each page or component. `makeWebTestEnv` wires `TestHost`, `TestHtmlHost`, `TestGlobalEvents`, `TestAnimationFrames`, an in-memory `Router`, `AppClientTest` (decoding through the real `AppApi` contract), `AuthClientTest`, and `StripeServiceTest` into a single explicitly scoped Layer (`env.provide`). Each test starts with fresh deterministic state and disposes all scopes and listeners automatically on completion. These tests never start a database, a dev server, or provider connections, and test layers are blocked from production code by Oxlint.
 
 Loading states, empty/error states, form validation and submission, pagination/filtering, navigation, notifications, and scoped mounts (such as `StripeMount`) belong here. Native services and bundled entry-point tests still prove authorization, real persistence, migrations and platform bindings. Browser journeys (`pnpm test:browser`) prove the actual browser/runtime integration.
 
@@ -100,11 +102,11 @@ Worker Postgres activities receive the narrow `DatabaseEnv` capability, resolve 
 
 ## Concrete internal types
 
-`unknown` is restricted to reviewed incoming user/API declarations that decode data with an Effect Schema immediately. Do not assert types (`as T`, `!`, `any`) or check fields by hand: a schema, a narrowing check or a better declaration proves the type. Operation handlers, services, results, persisted JSON, activity contracts and test fixtures carry concrete types. Dynamic JSON uses `JsonValue` or `JsonObject`, which reject functions, undefined values and non-JSON objects at validation. Project handlers should refine those JSON inputs into their own job contracts.
+The type `unknown` is banned everywhere, and so are `any`, `!` and assertions such as `as T`. Data from outside is `Schema.Json` until an Effect Schema has decoded it. Do not check fields by hand: a schema, a narrowing check or a better declaration proves the type. Operation handlers, services, results, persisted JSON, activity contracts and test fixtures carry concrete types. Dynamic JSON uses `JsonValue` or `JsonObject`, which reject functions, undefined values and non-JSON objects at validation. Project handlers should refine those JSON inputs into their own job contracts.
 
-The operation catalog preserves each definition's input/output schema and derives the union of actual results for dynamic command lookup. Generic UI helpers retain their caller's result type instead of erasing it. Provider errors become typed `DomainError` failures with JSON-compatible causes. Native completion API requests decode status and result before calling services.
+The operation catalog keeps each operation's own input and output type, also when a caller only has an id. Generic UI helpers retain their caller's result type instead of erasing it. Native completion API requests decode status and result before calling services.
 
-`agent-kit/validated-input` rejects explicit `unknown` declarations, arrays, aliases, returns, assertions and `Schema.Unknown` in all source and tests. Its reviewed decoder list, declaration position, explanatory comment and decoder check limit exceptions to raw input slots. This is an AST rule, not general data-flow analysis: decoder changes still require boundary tests. Vendor libraries keep their own generic schema/database constraints; the starter does not redefine those constraints as internal payload types.
+Libraries keep their own generic constraints; the starter does not repeat those as types for its own data.
 
 ## Strict TypeScript and Effect 4 editor/CI diagnostics
 

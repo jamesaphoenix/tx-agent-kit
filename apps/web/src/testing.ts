@@ -18,47 +18,46 @@ import { AppServicesLayer } from "@/app/layers";
 import { AppRoute } from "@/lib/routes";
 import { AuthClientTest, defaultTestSession } from "./testing/auth-client";
 import {
-  createDefaultEdgeTestState,
-  EdgeClientTest,
-  type EdgeTestRequest,
-  type EdgeTestResponder,
-  type EdgeTestState,
+  createDefaultAppTestState,
+  AppClientTest,
+  type AppTestRequest,
+  type AppTestResponder,
+  type AppTestState,
   type FeatureStatusValue,
-} from "./testing/edge-client";
-import { errorResponse, jsonResponse } from "./testing/responses";
+} from "./testing/app-client";
+import { jsonResponse } from "./testing/responses";
 
 export {
   AuthClientTest,
-  createDefaultEdgeTestState,
+  createDefaultAppTestState,
   defaultTestSession,
-  EdgeClientTest,
-  errorResponse,
+  AppClientTest,
   jsonResponse,
-  type EdgeTestRequest,
-  type EdgeTestResponder,
-  type EdgeTestState,
+  type AppTestRequest,
+  type AppTestResponder,
+  type AppTestState,
   type FeatureStatusValue,
 };
 
 export interface WebTestEnvOptions {
   readonly url?: string | undefined;
-  readonly edge?: Partial<EdgeTestState> | undefined;
+  readonly api?: Partial<AppTestState> | undefined;
   readonly billing?: Partial<BillingTestState> | undefined;
-  readonly customResponder?: EdgeTestResponder | undefined;
+  readonly customResponder?: AppTestResponder | undefined;
   readonly auth?: Partial<AuthClientShape> | undefined;
   readonly stripe?: Partial<StripeServiceShape> | undefined;
 }
 
 /**
  * Builds a deterministic Effect UI test layer backed by TestHost, TestHtmlHost,
- * TestGlobalEvents, TestAnimationFrames, in-memory Router, real EdgeApi client
- * decoding against EdgeClientTest, AuthClientTest, and StripeServiceTest.
+ * TestGlobalEvents, TestAnimationFrames, in-memory Router, real AppApi client
+ * decoding against AppClientTest, AuthClientTest, and StripeServiceTest.
  */
 export function makeWebTestEnv(options: WebTestEnvOptions = {}) {
   const history = Router.memoryHistory(options.url ?? "/dashboard");
   const billing = createBillingTestState(options.billing);
   // 418 means "not mine": the test's own responder first, then each feature, then the shared fake API.
-  const edge = EdgeClientTest(options.edge, async (request) => {
+  const api = AppClientTest(options.api, async (request) => {
     const custom = await options.customResponder?.(request);
     if (custom !== undefined && custom.status !== 418) return custom;
     return (
@@ -69,7 +68,7 @@ export function makeWebTestEnv(options: WebTestEnvOptions = {}) {
   const stripeLayer = StripeServiceTest(options.stripe);
 
   const servicesLayer = AppServicesLayer.pipe(
-    Layer.provide(edge.layer),
+    Layer.provide(api.layer),
     Layer.provide(authLayer),
     Layer.provideMerge(stripeLayer),
   );
@@ -90,12 +89,19 @@ export function makeWebTestEnv(options: WebTestEnvOptions = {}) {
       ),
     );
 
+  /** The query string of every request to the list at the end of this path, oldest first. */
+  const listRequests = (path: string) =>
+    api.requests
+      .filter((request) => request.method === "GET" && request.pathname.endsWith(path))
+      .map((request) => Object.fromEntries(request.searchParams));
+
   return {
     layer,
     provide,
     history,
-    state: edge.state,
+    state: api.state,
     billing,
-    requests: edge.requests,
+    requests: api.requests,
+    listRequests,
   };
 }

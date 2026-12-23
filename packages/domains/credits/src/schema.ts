@@ -61,6 +61,7 @@ export const creditReservations = table(
   (t) => [
     primaryKey({ columns: [t.tenantId, t.id] }),
     index("reservation_tenant_expiry_idx").on(t.tenantId, t.state, t.expiresAt),
+    index("reservation_expiry_idx").on(t.state, t.expiresAt),
     check("reservation_amount_positive", sql`${t.amount} > 0`),
   ],
 );
@@ -133,6 +134,37 @@ export const budgetRequests = table(
   ],
 );
 
+export const meteredActions = table(
+  "metered_actions",
+  {
+    tenantId: text("tenant_id").notNull(),
+    jobId: text("job_id").notNull(),
+    actionId: text("action_id").notNull(),
+    operation: text("operation").notNull(),
+    maxCredits: integer("max_credits").notNull(),
+    state: text("state", {
+      enum: ["reserved", "started", "recorded", "uncertain", "released"],
+    }).notNull(),
+    claimToken: text("claim_token").notNull(),
+    actualCredits: integer("actual_credits"),
+    reconciledBy: text("reconciled_by"),
+    providerReference: text("provider_reference"),
+    providerCostUsd: text("provider_cost_usd"),
+    result: json("result").$type<
+      import("effect").Schema.JsonObject
+    >(),
+    createdAt: integer("created_at").notNull(),
+    completedAt: integer("completed_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.jobId, t.actionId] }),
+    check(
+      "action_bounds",
+      sql`${t.maxCredits} > 0 AND (${t.actualCredits} IS NULL OR (${t.actualCredits} >= 0 AND ${t.actualCredits} <= ${t.maxCredits}))`,
+    ),
+  ],
+);
+
 export const tenantTables = {
   creditAccounts,
   creditLedger,
@@ -140,4 +172,5 @@ export const tenantTables = {
   usageRecords,
   jobBudgets,
   budgetRequests,
+  meteredActions,
 };

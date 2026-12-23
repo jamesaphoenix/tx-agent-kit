@@ -7,8 +7,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "effect": "catalog:",
-    "drizzle-orm": "catalog:",
     "@domains/auth": "workspace:*",
     "@domains/organization": "workspace:*",
     "@domains/tenancy": "workspace:*",

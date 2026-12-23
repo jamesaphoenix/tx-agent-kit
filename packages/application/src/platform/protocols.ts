@@ -15,12 +15,6 @@ export const protocolRoutes = [
     authentication: "Stripe signature",
     reason: "Signed provider callbacks",
   },
-  {
-    path: "/api/internal/native/*",
-    authentication:
-      "Native bridge shared secret and canonical event validation",
-    reason: "Native worker protocol",
-  },
   { path: "/api/health", authentication: "Public", reason: "Health probe" },
   {
     path: "/api/identity",

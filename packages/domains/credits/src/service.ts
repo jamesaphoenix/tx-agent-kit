@@ -4,112 +4,27 @@ import {
   sqlGreatestFunction,
   Database,
   attempt,
-  authDatabaseProvider,
   failure,
   required,
   type DomainError,
-} from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
   runListQuery,
-} from "@tx-agent-kit/query/drizzle";
-import { and, desc, eq } from "drizzle-orm";
+} from "@tx-agent-kit/runtime";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { and, eq, sum } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
   CreditLedgerListQuery,
   UsageRecordListQuery,
   positiveAmount,
-  type BudgetRequestRecord,
-  type CreditAccountRecord,
-  type JobBudgetRecord,
-  type LedgerEntryRecord,
-  type MeteredActionPublic,
-  type ReservationRecord,
-  type UsageRecordItem,
 } from "./api";
 import {
-  budgetRequests,
   creditAccounts,
   creditLedger,
   creditReservations,
-  jobBudgets,
   usageRecords,
 } from "./schema";
-import {
-  budgetFundings,
-  creditReversals,
-  meteredActions,
-} from "./schema.internal";
+import { budgetFundings } from "./schema.internal";
 
-type CheckDtoParity<
-  Dto,
-  Row extends Dto,
-  Omitted extends keyof Row = never,
-> = [
-  Exclude<keyof Row, Omitted> extends keyof Dto ? true : never,
-  keyof Dto extends Exclude<keyof Row, Omitted> ? true : never,
-];
-const _creditsDtoParity: [
-  CheckDtoParity<CreditAccountRecord, typeof creditAccounts.$inferSelect>,
-  CheckDtoParity<LedgerEntryRecord, typeof creditLedger.$inferSelect>,
-  CheckDtoParity<ReservationRecord, typeof creditReservations.$inferSelect>,
-  CheckDtoParity<UsageRecordItem, typeof usageRecords.$inferSelect>,
-  CheckDtoParity<JobBudgetRecord, typeof jobBudgets.$inferSelect>,
-  CheckDtoParity<BudgetRequestRecord, typeof budgetRequests.$inferSelect>,
-  CheckDtoParity<
-    MeteredActionPublic,
-    typeof meteredActions.$inferSelect,
-    "claimToken"
-  >,
-] = [
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-];
-void _creditsDtoParity;
-
-const CreditLedgerTableQuery = defineTableListQuery(creditLedger, {
-  name: CreditLedgerListQuery.name,
-  id: creditLedger.id,
-  defaultSort: CreditLedgerListQuery.defaultSort,
-  sortable: {
-    createdAt: creditLedger.createdAt,
-    amount: creditLedger.amount,
-    kind: creditLedger.kind,
-    id: creditLedger.id,
-  },
-  filters: {
-    kind: {
-      column: creditLedger.kind,
-      filter: Filter.enum(["grant", "reserve", "settle", "release", "refund"]),
-    },
-    reference: { column: creditLedger.reference, filter: Filter.text() },
-    amount: { column: creditLedger.amount, filter: Filter.number() },
-    createdAt: { column: creditLedger.createdAt, filter: Filter.number() },
-  },
-});
-
-const UsageRecordTableQuery = defineTableListQuery(usageRecords, {
-  name: UsageRecordListQuery.name,
-  id: usageRecords.id,
-  defaultSort: UsageRecordListQuery.defaultSort,
-  sortable: {
-    createdAt: usageRecords.createdAt,
-    amount: usageRecords.amount,
-    operation: usageRecords.operation,
-    id: usageRecords.id,
-  },
-  filters: {
-    operation: { column: usageRecords.operation, filter: Filter.text() },
-    amount: { column: usageRecords.amount, filter: Filter.number() },
-    createdAt: { column: usageRecords.createdAt, filter: Filter.number() },
-  },
-});
 // Only these trigger aborts are business conflicts. Anything else (a dropped
 // connection, a timeout) is transient, so callers must retry rather than give up.
 const creditTriggerAborts = [
@@ -118,10 +33,16 @@ const creditTriggerAborts = [
   "spend cap exceeded",
   "reservation requires ledger debit",
 ];
-const batchFailure = (conflictMessage: string) => (error: DomainError) =>
-  creditTriggerAborts.some((reason) => error.message.includes(reason))
+const batchFailure = (conflictMessage: string) => (error: DomainError) => {
+  const { cause } = error;
+  return cause instanceof Error &&
+    creditTriggerAborts.some((reason) => cause.message.includes(reason))
     ? failure("conflict", conflictMessage)
-    : failure("unavailable", "Credit ledger is unavailable; retry");
+    : error;
+};
+
+/** Credits of an account that were refunded after they had been used. */
+const debt = `COALESCE((SELECT SUM(entitlement) - SUM(debited) FROM credit_reversals WHERE credit_reversals.tenant_id = credit_accounts.tenant_id), 0)`;
 
 export class Credits extends Context.Service<Credits>()(
   "@domains/credits/service/Credits",
@@ -147,9 +68,16 @@ export class Credits extends Context.Service<Credits>()(
       const validate = (amount: number) =>
         Effect.try({
           try: () => positiveAmount(amount),
-          catch: () =>
-            failure("invalid", "Credits must be positive safe integers"),
+          catch: (error) =>
+            failure("invalid", "Credits must be positive safe integers", error),
         });
+      /** Takes what a reversal debits off the balance. */
+      const debitReversal = (id: string) =>
+        tenant
+          .prepare(
+            `INSERT INTO credit_ledger (id,tenant_id,reference,amount,kind,created_at) SELECT id,tenant_id,id,-debited,'refund',created_at FROM credit_reversals WHERE id = ? AND tenant_id = ? ON CONFLICT DO NOTHING`,
+          )
+          .bind(id, tenantId);
       const getReservation = (id: string) =>
         attempt(() =>
           db
@@ -469,16 +397,12 @@ export class Credits extends Context.Service<Credits>()(
                     now,
                     tenantId,
                   ),
+                debitReversal(id),
                 tenant
                   .prepare(
-                    `INSERT INTO credit_ledger (id,tenant_id,reference,amount,kind,created_at) SELECT id,tenant_id,id,-debited,'refund',created_at FROM credit_reversals WHERE id = ? AND tenant_id = ? ON CONFLICT DO NOTHING`,
+                    `UPDATE credit_accounts SET frozen = TRUE WHERE tenant_id = ? AND ${debt} > 0`,
                   )
-                  .bind(id, tenantId),
-                tenant
-                  .prepare(
-                    `UPDATE credit_accounts SET frozen = TRUE WHERE tenant_id = ? AND EXISTS (SELECT 1 FROM credit_reversals WHERE tenant_id = ? AND entitlement > debited)`,
-                  )
-                  .bind(tenantId, tenantId),
+                  .bind(tenantId),
               ]),
             );
             return yield* account();
@@ -543,80 +467,56 @@ export class Credits extends Context.Service<Credits>()(
             const changes = results[1]?.meta?.changes ?? 0;
             return { released: changes > 0 };
           }),
-        ledger: () =>
-          attempt(() =>
-            db
-              .select()
-              .from(creditLedger)
-              .where(eq(creditLedger.tenantId, tenantId))
-              .orderBy(desc(creditLedger.createdAt))
-              .limit(100),
-          ),
         ledgerPage: (
           input: ListQueryInput<typeof CreditLedgerListQuery> = {},
         ) =>
-          runListQuery(db, creditLedger, CreditLedgerTableQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(creditLedger.tenantId, tenantId)],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
-          ),
-        usage: () =>
-          attempt(() =>
-            db
-              .select()
-              .from(usageRecords)
-              .where(eq(usageRecords.tenantId, tenantId))
-              .orderBy(desc(usageRecords.createdAt))
-              .limit(100),
+          runListQuery(
+            db,
+            creditLedger,
+            CreditLedgerListQuery,
+            input,
+            eq(creditLedger.tenantId, tenantId),
           ),
         usagePage: (
           input: ListQueryInput<typeof UsageRecordListQuery> = {},
         ) =>
-          runListQuery(db, usageRecords, UsageRecordTableQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(usageRecords.tenantId, tenantId)],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+          runListQuery(
+            db,
+            usageRecords,
+            UsageRecordListQuery,
+            input,
+            eq(usageRecords.tenantId, tenantId),
           ),
-        freeze: (frozen: boolean) =>
+        /** All credits this organization ever used. */
+        usedCredits: () =>
           attempt(() =>
             db
-              .update(creditAccounts)
-              .set({ frozen })
-              .where(eq(creditAccounts.tenantId, tenantId)),
-          ),
-        syncFreezeState: (hasOpenDispute: boolean) =>
-          Effect.gen(function* () {
-            const debt = yield* attempt(() =>
-              db
-                .select({
-                  entitlement: creditReversals.entitlement,
-                  debited: creditReversals.debited,
-                })
-                .from(creditReversals)
-                .where(eq(creditReversals.tenantId, tenantId)),
+              .select({ total: sum(usageRecords.amount).mapWith(Number) })
+              .from(usageRecords)
+              .where(eq(usageRecords.tenantId, tenantId)),
+          ).pipe(Effect.map(([row]) => row?.total ?? 0)),
+        /** Pays off the debt from the balance. A rest of it, or a disputed payment, freezes the account. */
+        settleDebt: (hasOpenDispute: boolean) =>
+          Effect.suspend(() => {
+            const id = `${tenantId}:debt:${crypto.randomUUID()}`;
+            const frozen = hasOpenDispute ? "TRUE" : `(${debt} > 0)`;
+            return attempt(() =>
+              tenant.batch([
+                tenant
+                  .prepare(
+                    `INSERT INTO credit_reversals (id,tenant_id,purchase_reference,entitlement,debited,created_at)
+    SELECT ?,tenant_id,'debt',0,${sqlLeastFunction}(balance,${debt}),? FROM credit_accounts WHERE tenant_id = ? AND balance > 0 AND ${debt} > 0`,
+                  )
+                  .bind(id, Date.now(), tenantId),
+                debitReversal(id),
+                tenant
+                  .prepare(
+                    `UPDATE credit_accounts SET frozen = ${frozen} WHERE tenant_id = ?`,
+                  )
+                  .bind(tenantId),
+              ]),
             );
-            const frozen =
-              hasOpenDispute || debt.some((r) => r.entitlement > r.debited);
-            yield* attempt(() =>
-              db
-                .update(creditAccounts)
-                .set({ frozen })
-                .where(eq(creditAccounts.tenantId, tenantId)),
-            );
-            return { frozen };
-          }),
+          }).pipe(Effect.asVoid),
         setSpendCap: (spendCap: number | null) =>
           Effect.gen(function* () {
             if (spendCap !== null) yield* validate(spendCap);

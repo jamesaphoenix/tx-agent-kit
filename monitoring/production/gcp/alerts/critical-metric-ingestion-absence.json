@@ -1,7 +1,7 @@
 {
   "displayName": "[CRITICAL] tx-agent-kit - Metric Ingestion Absent",
   "documentation": {
-    "content": "## Metric Ingestion Absence Critical Alert\n\n**Severity:** CRITICAL\n\nNo datapoints have been received for `http_server_requests_total` for 10+ minutes. This indicates the OTel Collector has stopped exporting, GMP ingestion has failed, or the API itself is down.\n\n### How this works\nThe alert fires when `absent(rate(http_server_requests_total[5m])) == 1`, meaning the core HTTP request counter has no active series.\n\n### Triage\n1. Check if the API container is running and healthy (`/health`).\n2. Check OTel Collector logs for OTLP receive or GMP export errors.\n3. Verify GMP ingestion: `gcloud monitoring metrics list --filter='metric.type=~\"prometheus.googleapis.com/(http_server|application)_.*\"'`.\n4. Confirm `OTEL_EXPORTER_OTLP_ENDPOINT` and `ENVIRONMENT` are configured in the deployed Compose stack.\n5. Run `pnpm observability:canary --gcp` to verify traces, logs, and `application_invocations_total` end to end.\n\n### Reference\nSee `docs/OBSERVABILITY.md` and `docs/DEPLOYMENT.md`.",
+    "content": "## Metric Ingestion Absence Critical Alert\n\n**Severity:** CRITICAL\n\nNo memory reading of the API container has been received for 10+ minutes. This indicates the OTel Collector has stopped exporting, GMP ingestion has failed, or the API container is down.\n\n### How this works\nThe Collector reads the memory of every container each 30 seconds, however quiet the product is. The alert fires when `absent(container_memory_percent_ratio{container_name=~\".*api.*\"})` holds. Request counters cannot be used here: they have no series until a request arrives.\n\n### Triage\n1. Check if the API container is running and healthy (`/health`).\n2. Check OTel Collector logs for OTLP receive or GMP export errors.\n3. Verify GMP ingestion: `gcloud monitoring metrics list --filter='metric.type=~\"prometheus.googleapis.com/(http_server|application)_.*\"'`.\n4. Confirm `OTEL_EXPORTER_OTLP_ENDPOINT` and `ENVIRONMENT` are configured in the deployed Compose stack.\n5. Run `pnpm observability:canary --gcp` to verify traces, logs, and `application_invocations_total` end to end.\n\n### Reference\nSee `docs/OBSERVABILITY.md` and `docs/DEPLOYMENT.md`.",
     "mimeType": "text/markdown",
     "subject": "[CRITICAL] Core metrics have stopped ingesting"
   },
@@ -12,9 +12,9 @@
   },
   "conditions": [
     {
-      "displayName": "No http_server_requests_total datapoints for 10m",
+      "displayName": "No memory reading of the API container for 10m",
       "conditionPrometheusQueryLanguage": {
-        "query": "absent(rate(http_server_requests_total[5m])) == 1",
+        "query": "absent(container_memory_percent_ratio{container_name=~\".*api.*\"})",
         "duration": "600s",
         "evaluationInterval": "60s",
         "alertRule": "metric_ingestion_absent_critical",

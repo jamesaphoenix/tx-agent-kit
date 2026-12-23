@@ -1,133 +1,89 @@
-import { createServer, type Server } from "node:http";
-import { nodeRequestToWebRequest, writeWebResponseToNode } from "./node-http";
-import { createApiFetchHandler, type ApiEnv } from "./router";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
+import type { AppEnv, Variables } from "@tx-agent-kit/runtime";
+import { Effect, Layer, Option } from "effect";
+import {
+  Headers,
+  HttpServer,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
+import { createServer } from "node:http";
+import type { Socket } from "node:net";
+import { createApiFetchHandler } from "./router";
 
-const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
-
-export interface ApiServerHandle {
-  readonly server: Server;
+export interface ListenAddress {
   readonly port: number;
   readonly host: string;
-  readonly url: string;
-  readonly close: () => Promise<void>;
 }
 
-function shutdownTimeoutMs(): number {
-  const raw = Number(
-    process.env.TX_CLI_SHUTDOWN_TIMEOUT_MS ?? DEFAULT_SHUTDOWN_TIMEOUT_MS,
+/** Hosting platforms choose the port with PORT; HOST limits the server to one network interface. */
+export const readListenAddress = (
+  variables: Variables = process.env,
+): ListenAddress => {
+  const port = Number(variables.PORT || 4000);
+  if (!Number.isInteger(port) || port < 0 || port > 65535)
+    throw new Error(`PORT is not a port number: ${variables.PORT}`);
+  return { port, host: variables.HOST || "0.0.0.0" };
+};
+
+/**
+ * Answers HTTP requests until its scope closes. It then takes no new ones and finishes the open
+ * ones. Port 0 picks a free port.
+ */
+export const apiServer = (env: AppEnv, address: ListenAddress) => {
+  const handle = createApiFetchHandler(env);
+  const { host, protocol } = new URL(env.APP_URL);
+  const server = createServer({
+    headersTimeout: 15_000,
+    requestTimeout: 60_000,
+    // Longer than the minute after which load balancers drop an idle connection.
+    keepAliveTimeout: 65_000,
+  });
+  /** The connections that have not brought a request yet. */
+  const unused = new Set<Socket>();
+  server.on("connection", (socket) => {
+    unused.add(socket);
+    socket.once("close", () => unused.delete(socket));
+  });
+
+  const answer = Effect.gen(function* () {
+    const received = yield* HttpServerRequest.HttpServerRequest;
+    unused.delete(NodeHttpServerRequest.toIncomingMessage(received).socket);
+    // The address of a request starts with ours. A caller could otherwise change it, path included,
+    // with a made-up Host header.
+    const request = yield* HttpServerRequest.toWeb(
+      received.modify({
+        headers: Headers.set(received.headers, "host", host),
+        protocol: protocol === "https:" ? "https" : "http",
+      }),
+    );
+    const response = HttpServerResponse.fromWeb(
+      yield* Effect.promise(() =>
+        handle(request, {
+          remoteAddress: Option.getOrUndefined(received.remoteAddress),
+        }),
+      ),
+    );
+    // A stopping server would wait for another request on this connection.
+    return server.listening
+      ? response
+      : HttpServerResponse.setHeader(response, "connection", "close");
+  });
+
+  // A stop would wait for these too. They get a second, as a request may already be on its way.
+  const closeUnused = Effect.sync(() => {
+    for (const socket of unused) socket.destroy();
+  }).pipe(Effect.delay("1 second"), Effect.forkDetach);
+
+  return HttpServer.serve(answer).pipe(
+    Layer.merge(Layer.effectDiscard(Effect.addFinalizer(() => closeUnused))),
+    Layer.provideMerge(
+      NodeHttpServer.layerServer(() => server, {
+        ...address,
+        // What an open request gets when the server stops. The process ends itself after a minute.
+        gracefulShutdownTimeout: "55 seconds",
+      }),
+    ),
   );
-  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_SHUTDOWN_TIMEOUT_MS;
-}
-
-/** Start the Node.js HTTP API server. Pass `port: 0` for an ephemeral port in tests. */
-export async function startApiServer(
-  env: ApiEnv,
-  options?: { readonly port?: number; readonly host?: string },
-): Promise<ApiServerHandle> {
-  const host = options?.host ?? env.HOST ?? "127.0.0.1";
-  const requestedPort = options?.port ?? env.PORT ?? 4000;
-  let boundOrigin = `http://${host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host}:${requestedPort}`;
-  const handler = createApiFetchHandler(env);
-
-  const server = createServer((req, res) => {
-    void (async () => {
-      try {
-        const converted = await nodeRequestToWebRequest(
-          req,
-          boundOrigin,
-          env.APP_URL,
-        );
-        if (!converted.ok) {
-          if (converted.status === 413) {
-            req.pause();
-          }
-          if (!res.headersSent) {
-            res.writeHead(converted.status, {
-              "content-type": "application/json",
-              ...(converted.status === 413 ? { connection: "close" } : {}),
-            });
-          }
-          if (!res.writableEnded && !res.destroyed) {
-            res.end(JSON.stringify({ error: converted.error }), () => {
-              if (converted.status === 413) {
-                req.socket?.end();
-                const timer = setTimeout(() => {
-                  req.destroy();
-                }, 50);
-                timer.unref?.();
-              }
-            });
-          } else if (converted.status === 413) {
-            req.destroy();
-          }
-          return;
-        }
-        const webResponse = await handler(converted.request, {
-          remoteAddress: req.socket.remoteAddress,
-        });
-        await writeWebResponseToNode(
-          webResponse,
-          res,
-          (req.method ?? "GET").toUpperCase(),
-        );
-      } catch (error) {
-        console.error("Unhandled HTTP server error", error);
-        if (!res.headersSent) {
-          res.writeHead(500, { "content-type": "application/json" });
-        }
-        if (!res.writableEnded && !res.destroyed) {
-          res.end(
-            JSON.stringify({
-              code: "unavailable",
-              message: "The service is temporarily unavailable.",
-            }),
-          );
-        }
-      }
-    })();
-  });
-  server.headersTimeout = 15_000;
-  server.requestTimeout = 60_000;
-  server.keepAliveTimeout = 65_000;
-
-  await new Promise<void>((resolveListen, rejectListen) => {
-    server.once("error", rejectListen);
-    server.listen(requestedPort, host, () => {
-      server.off("error", rejectListen);
-      resolveListen();
-    });
-  });
-
-  const address = server.address();
-  const port =
-    typeof address === "object" && address !== null ? address.port : requestedPort;
-  const connectHost = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
-  boundOrigin = `http://${connectHost}:${port}`;
-
-  let closePromise: Promise<void> | undefined;
-  const close = (): Promise<void> => {
-    if (closePromise) return closePromise;
-    const timeoutMs = shutdownTimeoutMs();
-    closePromise = new Promise<void>((resolveClose, rejectClose) => {
-      const forceTimer = setTimeout(() => {
-        server.closeAllConnections?.();
-      }, timeoutMs);
-      forceTimer.unref?.();
-      server.close((error) => {
-        clearTimeout(forceTimer);
-        if (error) rejectClose(error);
-        else resolveClose();
-      });
-      server.closeIdleConnections?.();
-    });
-    return closePromise;
-  };
-
-  return {
-    server,
-    port,
-    host,
-    url: boundOrigin,
-    close,
-  };
-}
+};

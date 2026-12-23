@@ -9,19 +9,19 @@ import {
   PrivateFeedbackRankingsResponseSchema,
   PrivateFeedbackSummaryResponseSchema,
 } from "@domains/feedback/api";
-import { OrganizationSchema } from "@domains/organization/api";
+import { AllOrganizationsListQuery, OrganizationSchema } from "@domains/organization/api";
 import { Schema } from "effect";
 import {
   ApiId,
   bodyContract,
   READ,
-  rootContract,
+  rootListContract,
   rootQueryContract,
   signedInGroup,
   WRITE_IDEMPOTENT,
 } from "../../platform/contract";
 
-export const adminOrganizations = rootContract("GET", {
+export const adminOrganizations = rootListContract({
   id: "adminOrganizations",
   group: "admin",
   command: "admin organizations",
@@ -29,7 +29,8 @@ export const adminOrganizations = rootContract("GET", {
   access: "systemAdmin",
   effects: READ,
   module: "admin",
-  output: Schema.Array(OrganizationSchema),
+  query: AllOrganizationsListQuery,
+  item: OrganizationSchema,
 });
 
 const FeedbackSummaryQuery = Schema.Struct({

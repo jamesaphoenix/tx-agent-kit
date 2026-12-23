@@ -1,11 +1,8 @@
+/** Where to go after signing in: only an address of this site, and the dashboard otherwise. */
 export function localReturnTo(value: string | null, origin: string) {
-  if (!value) return "/org";
-  try {
+  if (value?.startsWith("/") && URL.canParse(value, origin)) {
     const url = new URL(value, origin);
-    return value.startsWith("/") && url.origin === origin
-      ? url.pathname + url.search + url.hash
-      : "/org";
-  } catch {
-    return "/org";
+    if (url.origin === origin) return url.pathname + url.search + url.hash;
   }
+  return "/dashboard";
 }

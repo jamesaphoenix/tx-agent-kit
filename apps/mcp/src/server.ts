@@ -7,9 +7,10 @@ import {
   CapabilitySchema,
   deriveMcpTools,
   requestTarget,
-  type CapabilityRecord,
   type McpToolDefinition,
 } from "@tx-agent-kit/application/api";
+import { project } from "@tx-agent-kit/config";
+import { failure, failureResponse } from "@tx-agent-kit/runtime/errors";
 import { Option, Result, Schema } from "effect";
 import {
   ToolArguments,
@@ -18,171 +19,129 @@ import {
   type PinnedContext,
 } from "./selection";
 
-// Derived from the operation catalog once at startup.
-const tools = deriveMcpTools();
+let derived: ReturnType<typeof deriveMcpTools> | undefined;
+/** Every tool. They are derived from the operations once, when somebody first asks for them. */
+const allTools = () => (derived ??= deriveMcpTools());
 
-const decodeCapabilities = Schema.decodeOption(
+const decodeCapabilities = Schema.decodeResult(
   Schema.fromJsonString(Schema.Array(CapabilitySchema)),
 );
 const decodeArguments = Schema.decodeUnknownOption(ToolArguments);
 
 const UPSTREAM_FETCH_TIMEOUT_MS = 30_000;
 
-export interface McpEnv {
-  readonly APP_URL: string;
-  readonly API_URL?: string;
-  readonly AUTH_TOKEN?: string;
-  readonly API_KEY?: string;
-  readonly TENANT_ID?: string;
-  readonly WORKSPACE_ID?: string;
-  readonly fetch?: (request: Request) => Promise<Response>;
-}
-
-const mcpError = (message: string, status = 400) => ({
-  content: [
-    {
-      type: "text" as const,
-      text: JSON.stringify({ status, error: message }),
-    },
-  ],
-  isError: true,
-});
-
-export function resolveFetcher(env: McpEnv): (request: Request) => Promise<Response> {
-  return env.fetch ?? ((request: Request) => globalThis.fetch(request));
-}
-
-function filterAvailableTools(
-  capabilities: readonly CapabilityRecord[],
-  pinned: PinnedContext,
-): readonly McpToolDefinition[] {
-  return tools.filter(
-    (tool) =>
-      isToolAllowed(tool, pinned) &&
-      capabilities.some(
-        (capability) =>
-          capability.id === tool.operation &&
-          capability.surfaces.includes("mcp"),
-      ),
-  );
-}
-
-export async function discoverCapabilities(options: {
-  readonly apiOrigin: string;
+/** How the tools reach the API, as whom, and what they are held to. */
+export interface ApiAccess {
+  readonly origin: string;
   readonly headers: Headers;
+  readonly fetch: (request: Request) => Promise<Response>;
   readonly pinned: PinnedContext;
-  readonly apiFetch: (request: Request) => Promise<Response>;
-}): Promise<
+}
+
+/** Asks the API which tools the caller may use. A response is its refusal. */
+export async function discoverTools({
+  origin,
+  headers,
+  fetch,
+  pinned,
+}: ApiAccess): Promise<
   | { readonly ok: true; readonly tools: readonly McpToolDefinition[] }
   | { readonly ok: false; readonly response: Response }
 > {
-  const capabilitiesUrl = new URL("/api/capabilities", options.apiOrigin);
-  if (options.pinned.tenantId) {
-    capabilitiesUrl.searchParams.set("tenantId", options.pinned.tenantId);
-  }
-  if (options.pinned.workspaceId) {
-    capabilitiesUrl.searchParams.set("workspaceId", options.pinned.workspaceId);
-  }
+  const url = new URL("/api/capabilities", origin);
+  if (pinned.tenantId) url.searchParams.set("tenantId", pinned.tenantId);
+  if (pinned.workspaceId)
+    url.searchParams.set("workspaceId", pinned.workspaceId);
 
-  const discovery = await options.apiFetch(
-    new Request(capabilitiesUrl, {
-      headers: options.headers,
+  const response = await fetch(
+    new Request(url, {
+      headers,
       signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
     }),
   );
-  if (!discovery.ok) {
-    return { ok: false, response: discovery };
+  if (response.status >= 500) {
+    await response.body?.cancel();
+    throw failure("unavailable", `The API did not list its tools (${response.status}).`);
   }
-  const capabilities = decodeCapabilities(await discovery.text());
-  if (Option.isNone(capabilities)) {
-    return {
-      ok: false,
-      response: Response.json(
-        { error: "Capability discovery returned an invalid response" },
-        { status: 502 },
-      ),
-    };
-  }
+  if (!response.ok) return { ok: false, response };
+  const capabilities = decodeCapabilities(await response.text());
+  if (Result.isFailure(capabilities))
+    throw failure(
+      "unavailable",
+      "The API did not say what the caller may do.",
+      capabilities.failure,
+    );
+  const allowed = new Set(
+    capabilities.success
+      .filter(({ surfaces }) => surfaces.includes("mcp"))
+      .map(({ id }) => id),
+  );
   return {
     ok: true,
-    tools: filterAvailableTools(capabilities.value, options.pinned),
+    tools: allTools().filter(
+      (tool) => allowed.has(tool.operation) && isToolAllowed(tool, pinned),
+    ),
   };
 }
 
-async function executeToolCall(options: {
-  readonly name: string;
-  readonly toolArguments: Option.Option<typeof ToolArguments.Type>;
-  readonly available: readonly McpToolDefinition[];
-  readonly pinned: PinnedContext;
-  readonly apiOrigin: string;
-  readonly headers: Headers;
-  readonly apiFetch: (request: Request) => Promise<Response>;
-}) {
-  const tool = options.available.find((item) => item.name === options.name);
-  if (!tool) throw new Error("Unknown tool");
-  if (!isToolAllowed(tool, options.pinned)) {
-    return mcpError("Tool is not allowed for the selected MCP context.", 403);
-  }
-  if (Option.isNone(options.toolArguments)) {
-    return mcpError("Tool argument body must be a plain JSON object.");
-  }
-  const input = applySelection(tool, options.toolArguments.value, options.pinned);
-  if (!input) return mcpError("Arguments do not match the selected MCP context.");
+async function callTool(
+  { origin, headers, fetch, pinned }: ApiAccess,
+  tool: McpToolDefinition,
+  toolArguments: Option.Option<typeof ToolArguments.Type>,
+): Promise<Response> {
+  if (Option.isNone(toolArguments))
+    return failureResponse("invalid", "Tool argument body must be a plain JSON object.");
+  const unknown = Object.keys(toolArguments.value).filter(
+    (name) => !Object.hasOwn(tool.inputSchema.properties, name),
+  );
+  if (unknown.length > 0)
+    return failureResponse("invalid", `This tool has no argument ${unknown.join(", ")}.`);
+  const input = applySelection(tool, toolArguments.value, pinned);
+  if (!input)
+    return failureResponse("invalid", "Arguments do not match the selected MCP context.");
+  const target = requestTarget(origin, tool, input.args);
+  if (Result.isFailure(target))
+    return failureResponse("invalid", target.failure.message);
 
-  const target = requestTarget(options.apiOrigin, tool, input.args);
-  if (Result.isFailure(target)) return mcpError(target.failure.message);
-
-  const response = await options.apiFetch(
+  return fetch(
     new Request(target.success.url, {
       method: tool.method,
-      headers: options.headers,
+      headers,
       signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
       ...(["GET", "DELETE"].includes(tool.method)
         ? {}
         : { body: JSON.stringify(input.body) }),
     }),
   );
-  return {
-    content: [{ type: "text" as const, text: await response.text() }],
-    isError: !response.ok,
-  };
 }
 
-export function buildServer(options: {
-  readonly loadAvailable: () => Promise<readonly McpToolDefinition[]>;
-  readonly pinned: PinnedContext;
-  readonly apiOrigin: string;
-  readonly headers: Headers;
-  readonly apiFetch: (request: Request) => Promise<Response>;
-}): Server {
+/** An MCP server that offers the given tools and runs them through the API. */
+export function buildServer(
+  api: ApiAccess,
+  loadTools: () => Promise<readonly McpToolDefinition[]>,
+): Server {
   const server = new Server(
-    { name: "tx-agent-kit", version: "0.1.0" },
+    { name: project.slug, version: "0.1.0" },
     { capabilities: { tools: {} } },
   );
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const available = await options.loadAvailable();
-    return {
-      tools: available.map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        annotations: tool.annotations,
-        inputSchema: { ...tool.inputSchema, type: "object" as const },
-      })),
-    };
-  });
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: (await loadTools()).map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      annotations: tool.annotations,
+      inputSchema: { ...tool.inputSchema, type: "object" as const },
+    })),
+  }));
 
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    const available = await options.loadAvailable();
-    return executeToolCall({
-      name: params.name,
-      toolArguments: decodeArguments(params.arguments ?? {}),
-      available,
-      pinned: options.pinned,
-      apiOrigin: options.apiOrigin,
-      headers: options.headers,
-      apiFetch: options.apiFetch,
-    });
+    const tool = (await loadTools()).find(({ name }) => name === params.name);
+    if (!tool) throw new Error("Unknown tool");
+    const response = await callTool(api, tool, decodeArguments(params.arguments ?? {}));
+    return {
+      content: [{ type: "text" as const, text: await response.text() }],
+      isError: !response.ok,
+    };
   });
 
   return server;

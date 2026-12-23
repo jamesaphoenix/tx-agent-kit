@@ -1,16 +1,15 @@
 import { assert, describe, it, expect } from "vitest";
+import { DrizzleQueryError } from "drizzle-orm";
 import { Effect } from "effect";
 import { createServer } from "node:http";
-import { failure } from "./index";
+import { attempt, failure, fromCause } from "./index";
 import {
-  clearTelemetryCache,
+  closeTelemetry,
   traceCarrier,
   continueTrace,
   currentTrace,
-  redactTelemetry,
   resolveAllowedOtlpUrl,
   resolveOtlpHeaders,
-  resolveTelemetry,
   observe,
 } from "./telemetry";
 const carrier = {
@@ -55,14 +54,14 @@ describe("distributed context", () => {
     expect(results[1]?.traceparent.split("-")[1]).toBe("a".repeat(32));
     expect(results[0]?.tracestate).toBe("vendor=123");
   });
-  it("bounds and redacts diagnostic strings", () => {
-    expect(redactTelemetry("Bearer abc token=xyz password=secret")).toBe(
-      "Bearer [REDACTED] token=[REDACTED] password=[REDACTED]",
-    );
-    expect(redactTelemetry("x".repeat(9000))).toHaveLength(4096);
-  });
 });
-async function captureSignals(run: (endpoint: string) => Promise<void>) {
+/**
+ * Runs a collector and returns what it was sent, by path, once the exporters have closed.
+ * `received` holds what has arrived so far.
+ */
+async function captureSignals(
+  run: (endpoint: string, received: Readonly<Record<string, readonly string[]>>) => Promise<void>,
+) {
   const signals: Record<string, string[]> = {};
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
@@ -76,7 +75,8 @@ async function captureSignals(run: (endpoint: string) => Promise<void>) {
     const address = server.address();
     if (!address || typeof address === "string")
       throw new Error("No test port");
-    await run(`http://127.0.0.1:${address.port}`);
+    await run(`http://127.0.0.1:${address.port}`, signals);
+    await closeTelemetry();
     return Object.fromEntries(
       Object.entries(signals).map(([path, bodies]) => [
         path,
@@ -87,36 +87,78 @@ async function captureSignals(run: (endpoint: string) => Promise<void>) {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }
-it("exports safe classified warning logs for expected domain failures", async () => {
+it("sends what a program logs, with its details and the whole reason, but no data", async () => {
+  const reason = fromCause(
+    new DrizzleQueryError(
+      'select "id" from "user" where "email" = $1',
+      ["ada@example.test"],
+      new Error('relation "user" does not exist'),
+    ),
+  );
   const signals = await captureSignals(async (endpoint) => {
-    await Effect.runPromiseExit(
+    await Effect.runPromise(
       observe(
-        Effect.fail(failure("invalid", "private-input-sentinel")),
-        "test.domain-failure",
+        Effect.logWarning("An event failed", reason).pipe(
+          Effect.annotateLogs({ eventId: "event-1" }),
+        ),
+        "test.log",
         { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint },
+        carrier,
       ),
     );
   });
-  expect(signals["/v1/logs"]).toContain('"severityText":"Warn"');
-  expect(signals["/v1/logs"]).toContain('"key":"error.code"');
-  expect(signals["/v1/logs"]).toContain('"stringValue":"invalid"');
-  expect(JSON.stringify(signals)).not.toContain("private-input-sentinel");
+  const log = signals["/v1/logs"];
+  for (const part of [
+    '"severityText":"Warn"',
+    '"stringValue":"An event failed"',
+    '"stringValue":"event-1"',
+    '"stringValue":"test.log"',
+    `"traceId":"${carrier.traceparent.split("-")[1]}"`,
+    "Failed query: select",
+    'relation \\"user\\" does not exist',
+  ])
+    expect(log).toContain(part);
+  expect(JSON.stringify(signals)).not.toContain("ada@");
 });
-it("counts defects as failures and emits safe error logs", async () => {
+it("traces why a step failed, and the SQL of a query, but no data", async () => {
+  const sql = "select id from users where email = $1";
+  const params = ["ada@example.test"];
+  const query = Object.assign(
+    Promise.reject(new DrizzleQueryError(sql, params, new Error("relation users does not exist"))),
+    { toSQL: () => ({ sql, params }) },
+  );
   const signals = await captureSignals(async (endpoint) => {
     await Effect.runPromiseExit(
-      observe(Effect.die("private-defect-sentinel"), "test.defect", {
-        OTEL_EXPORTER_OTLP_ENDPOINT: endpoint,
-      }),
+      observe(attempt(() => query), "test.trace", { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint }),
     );
   });
-  expect(signals["/v1/metrics"]).toContain('"name":"application.failures"');
-  expect(signals["/v1/logs"]).toContain('"severityText":"Error"');
-  expect(signals["/v1/logs"]).toContain('"stringValue":"defect"');
-  expect(JSON.stringify(signals)).not.toContain("private-defect-sentinel");
+  const reason = `Unable to complete the operation: Failed query: ${sql}: relation users does not exist`;
+  for (const part of [
+    `"key":"db.query.text","value":{"stringValue":"${sql}"}`,
+    `"status":{"code":2,"message":"${reason}"}`,
+    `"key":"exception.message","value":{"stringValue":"${reason}"}`,
+    "[cause]: Error: relation users does not exist",
+  ])
+    expect(signals["/v1/traces"]).toContain(part);
+  expect(JSON.stringify(signals)).not.toContain("ada@");
 });
-it("keeps a successful product operation successful when the collector is unavailable", async () => {
-  const { observe } = await import("./telemetry");
+it("counts what fails, and leaves it to whoever handles the failure to log it", async () => {
+  const signals = await captureSignals(async (endpoint) => {
+    for (const program of [
+      Effect.fail(failure("invalid", "private-input-sentinel")),
+      Effect.die("private-defect-sentinel"),
+    ])
+      await Effect.runPromiseExit(
+        observe(program, "test.failures", { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint }),
+      );
+  });
+  const metrics = signals["/v1/metrics"];
+  expect(metrics).toContain('"name":"application.failures"');
+  for (const code of ["invalid", "defect"]) expect(metrics).toContain(`"stringValue":"${code}"`);
+  expect(metrics).not.toContain("sentinel");
+  expect(signals["/v1/logs"]).toBeUndefined();
+});
+it("neither fails nor delays an operation when the collector cannot be reached", async () => {
   const started = Date.now();
   expect(
     await Effect.runPromise(
@@ -125,7 +167,11 @@ it("keeps a successful product operation successful when the collector is unavai
       }),
     ),
   ).toBe(42);
-  expect(Date.now() - started).toBeLessThan(2500);
+  const answered = Date.now();
+  expect(answered - started).toBeLessThan(500);
+  // The process waits for this when it stops, so a dead collector may not hold it up.
+  await closeTelemetry();
+  expect(Date.now() - answered).toBeLessThan(5_000);
   expect(
     await Effect.runPromise(
       observe(Effect.succeed(43), "test.invalid-config", {
@@ -133,52 +179,30 @@ it("keeps a successful product operation successful when the collector is unavai
       }),
     ),
   ).toBe(43);
+}, 10_000);
+it("answers before its telemetry is sent, and sends the rest when the process ends", async () => {
+  const signals = await captureSignals(async (endpoint, received) => {
+    const work = Effect.as(Effect.logInfo("Working"), 42);
+    const config = { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint };
+    expect(await Effect.runPromise(observe(work, "test.background", config))).toBe(42);
+    expect(received).toEqual({});
+    await closeTelemetry();
+    expect(Object.keys(received).sort()).toEqual(["/v1/logs", "/v1/metrics", "/v1/traces"]);
+  });
+  for (const signal of Object.values(signals)) expect(signal).toContain("test.background");
 });
-it("memoizes OTLP exporter layers and metric registries per config signature", () => {
-  clearTelemetryCache();
-  const configA = {
-    OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318",
-    OTEL_SERVICE_NAME: "edge-api",
-    ENVIRONMENT: "local",
-  };
-  const first = resolveTelemetry(configA);
-  const second = resolveTelemetry({ ...configA });
-  const distinct = resolveTelemetry({
-    ...configA,
-    OTEL_SERVICE_NAME: "edge-worker",
+it("sends the work of several operations together, with one running total", async () => {
+  await captureSignals(async (endpoint, received) => {
+    const config = { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint };
+    const work = Effect.logInfo("Working");
+    await Effect.runPromise(observe(work, "test.total", config));
+    await Effect.runPromise(observe(work, "test.total", { ...config }));
+    await closeTelemetry();
+    expect(Object.values(received).map((sent) => sent.length)).toEqual([1, 1, 1]);
+    expect(received["/v1/metrics"][0]).toContain('"asDouble":2');
   });
-  expect(first).toBeDefined();
-  expect(second).toBe(first);
-  expect(second?.layer).toBe(first?.layer);
-  expect(second?.registry).toBe(first?.registry);
-  expect(distinct).toBeDefined();
-  expect(distinct).not.toBe(first);
-  expect(distinct?.registry).not.toBe(first?.registry);
-
-  const secretValue = "super-secret-otel-access-token";
-  const httpsConfig = {
-    OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example.com",
-    OTEL_SERVICE_NAME: "edge-api",
-    ENVIRONMENT: "prod",
-  };
-  const authed = resolveTelemetry({
-    ...httpsConfig,
-    OTEL_ACCESS_CLIENT_ID: "client-id-1",
-    OTEL_ACCESS_CLIENT_SECRET: secretValue,
-  });
-  const rotated = resolveTelemetry({
-    ...httpsConfig,
-    OTEL_ACCESS_CLIENT_ID: "client-id-1",
-    OTEL_ACCESS_CLIENT_SECRET: "rotated-secret-value",
-  });
-  expect(authed).toBeDefined();
-  expect(authed?.signature).not.toContain(secretValue);
-  expect(authed?.signature).toMatch(/^[0-9a-f]{16}$/);
-  expect(rotated?.signature).not.toBe(authed?.signature);
 });
 it("validates OTLP endpoints and restricts CF-Access credentials to HTTPS", async () => {
-  clearTelemetryCache();
-
   // Localhost and compose otel-collector HTTP are allowed without opt-in.
   expect(
     resolveAllowedOtlpUrl({
@@ -202,7 +226,7 @@ it("validates OTLP endpoints and restricts CF-Access credentials to HTTPS", asyn
     })?.hostname,
   ).toBe("otel-collector");
 
-  // External plaintext HTTP is always rejected, even with allowInsecureInternal enabled.
+  // External plaintext HTTP is always rejected, even with OTEL_ALLOW_INSECURE_INTERNAL.
   expect(
     resolveAllowedOtlpUrl({
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://evil.example:4318",
@@ -212,22 +236,10 @@ it("validates OTLP endpoints and restricts CF-Access credentials to HTTPS", asyn
   expect(
     resolveAllowedOtlpUrl({
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://evil.example:4318",
-      allowInsecureInternal: true,
-    }),
-  ).toBeUndefined();
-  expect(
-    resolveAllowedOtlpUrl({
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://evil.example:4318",
       OTEL_ALLOW_INSECURE_INTERNAL: "true",
     }),
   ).toBeUndefined();
-  expect(
-    resolveTelemetry({
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://evil.example:4318",
-      allowInsecureInternal: true,
-    }),
-  ).toBeUndefined();
-  // Public IPv4 and IPv6 addresses are rejected even with allowInsecureInternal.
+  // Public IPv4 and IPv6 addresses are rejected even with OTEL_ALLOW_INSECURE_INTERNAL.
   for (const publicEndpoint of [
     "http://172.15.0.1:4318",
     "http://172.32.0.1:4318",
@@ -238,12 +250,12 @@ it("validates OTLP endpoints and restricts CF-Access credentials to HTTPS", asyn
     expect(
       resolveAllowedOtlpUrl({
         OTEL_EXPORTER_OTLP_ENDPOINT: publicEndpoint,
-        allowInsecureInternal: true,
+        OTEL_ALLOW_INSECURE_INTERNAL: "true",
       }),
     ).toBeUndefined();
   }
 
-  // Internal/private HTTP hosts require allowInsecureInternal opt-in.
+  // Internal/private HTTP hosts need OTEL_ALLOW_INSECURE_INTERNAL.
   for (const internalEndpoint of [
     "http://collector:4318",
     "http://collector.internal:4318",
@@ -264,37 +276,9 @@ it("validates OTLP endpoints and restricts CF-Access credentials to HTTPS", asyn
     expect(
       resolveAllowedOtlpUrl({
         OTEL_EXPORTER_OTLP_ENDPOINT: internalEndpoint,
-        allowInsecureInternal: true,
+        OTEL_ALLOW_INSECURE_INTERNAL: "true",
       }),
     ).toBeDefined();
-  }
-  expect(
-    resolveTelemetry({
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.internal:4318",
-      OTEL_ALLOW_INSECURE_INTERNAL: "true",
-    }),
-  ).toBeDefined();
-
-  // process.env.OTEL_ALLOW_INSECURE_INTERNAL also opts in internal hosts only, never public hosts.
-  const previousEnv = process.env.OTEL_ALLOW_INSECURE_INTERNAL;
-  process.env.OTEL_ALLOW_INSECURE_INTERNAL = "true";
-  try {
-    expect(
-      resolveAllowedOtlpUrl({
-        OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.internal:4318",
-      }),
-    ).toBeDefined();
-    expect(
-      resolveAllowedOtlpUrl({
-        OTEL_EXPORTER_OTLP_ENDPOINT: "http://evil.example:4318",
-      }),
-    ).toBeUndefined();
-  } finally {
-    if (previousEnv === undefined) {
-      delete process.env.OTEL_ALLOW_INSECURE_INTERNAL;
-    } else {
-      process.env.OTEL_ALLOW_INSECURE_INTERNAL = previousEnv;
-    }
   }
 
   // Non-HTTP(S) schemes and invalid/empty URLs are always rejected.
@@ -308,7 +292,7 @@ it("validates OTLP endpoints and restricts CF-Access credentials to HTTPS", asyn
     expect(
       resolveAllowedOtlpUrl({
         OTEL_EXPORTER_OTLP_ENDPOINT: badEndpoint,
-        allowInsecureInternal: true,
+        OTEL_ALLOW_INSECURE_INTERNAL: "true",
       }),
     ).toBeUndefined();
   }
@@ -338,7 +322,7 @@ it("validates OTLP endpoints and restricts CF-Access credentials to HTTPS", asyn
   // Plaintext HTTP NEVER receives CF-Access-Client-* credentials.
   const internalUrl = resolveAllowedOtlpUrl({
     OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.internal:4318",
-    allowInsecureInternal: true,
+    OTEL_ALLOW_INSECURE_INTERNAL: "true",
   });
   assert(internalUrl);
   expect(
@@ -367,6 +351,7 @@ it("validates OTLP endpoints and restricts CF-Access credentials to HTTPS", asyn
         OTEL_ACCESS_CLIENT_SECRET: "should-not-leak-secret",
       }),
     );
+    await closeTelemetry();
     expect(seenHeaders.length).toBeGreaterThan(0);
     for (const headers of seenHeaders) {
       expect(headers["cf-access-client-id"]).toBeUndefined();

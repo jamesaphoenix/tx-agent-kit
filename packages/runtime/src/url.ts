@@ -10,13 +10,8 @@ export function isLocalhostUrl(
   input: string | URL,
   options?: LocalhostUrlOptions,
 ): boolean {
-  let url: URL;
-  try {
-    url = typeof input === "string" ? new URL(input) : input;
-  } catch {
-    return false;
-  }
-  if (!LOCALHOST_HOSTS.has(url.hostname)) return false;
+  const url = typeof input === "string" ? URL.parse(input) : input;
+  if (!url || !LOCALHOST_HOSTS.has(url.hostname)) return false;
   if (options?.requireHttp && url.protocol !== "http:") return false;
   if (
     options?.allowCredentials === false &&

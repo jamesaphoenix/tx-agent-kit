@@ -1,13 +1,13 @@
 import { Effect, Exit, Layer } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { describe, expect, it, vi } from "vitest";
-import { operations } from "@tx-agent-kit/application";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { operations, operationsById } from "@tx-agent-kit/application";
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NodeServices } from "@effect/platform-node";
-import { writeCliProfile } from "./profiles";
-import { executeRemoteOperation } from "./transport";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { ProfileFolder, writeCliProfile } from "./profiles";
+import { decodeResult, executeRemoteOperation, fetchRemoteCapabilities } from "./transport";
 
 const createWorkspace = operations.find((op) => op.id === "createWorkspace");
 if (!createWorkspace) throw new Error("No createWorkspace operation");
@@ -76,6 +76,95 @@ describe("CLI remote Effect HttpClient transport", () => {
     expect(spy).toHaveBeenCalledOnce();
   });
 
+  it("reads an API result back into the operation's types, dates included", async () => {
+    const workspace = {
+      id: "team-1",
+      name: "Design",
+      memberCount: 1,
+      organizationId: "org-1",
+      updatedAt: null,
+    };
+    expect(
+      await Effect.runPromise(
+        decodeResult(operationsById.getWorkspace.output, {
+          ...workspace,
+          createdAt: "2026-01-02T03:04:05.000Z",
+        }),
+      ),
+    ).toEqual({ ...workspace, createdAt: new Date("2026-01-02T03:04:05.000Z") });
+  });
+
+  it("says what is wrong with an API result that it cannot read back", async () => {
+    const error = await Effect.runPromise(
+      Effect.flip(decodeResult(operationsById.getWorkspace.output, { id: "team-1" })),
+    );
+    expect(error.cause).toMatchObject({ message: expect.stringContaining('["name"]') });
+  });
+
+  it("shows the status of an answer that is not from the API", async () => {
+    const { layer } = mockHttpClient(() => new Response("<h1>Bad gateway</h1>", { status: 502 }));
+    const refusal = await Effect.runPromise(
+      executeRemoteOperation("https://api.example.test", "credential", operation, {
+        tenantId: "org",
+        name: "Prototype",
+      }).pipe(Effect.flip, Effect.provide(layer)),
+    );
+    expect(refusal).toMatchObject({ code: "HTTP_ERROR", message: "Request failed (502)" });
+  });
+
+  it("says why the API could not be reached", async () => {
+    const refused = Object.assign(new TypeError("fetch failed"), {
+      cause: new Error("getaddrinfo ENOTFOUND api.example.test"),
+    });
+    const failure = await Effect.runPromise(
+      executeRemoteOperation("https://api.example.test", "credential", operation, {
+        tenantId: "org",
+        name: "Prototype",
+      }).pipe(
+        Effect.flip,
+        Effect.provideService(FetchHttpClient.Fetch, () => Promise.reject(refused)),
+        Effect.provide(FetchHttpClient.layer),
+      ),
+    );
+    expect(failure.message).toBe(
+      "Request failed for createWorkspace: Transport error (POST https://api.example.test/api/organizations/org/workspaces): fetch failed: getaddrinfo ENOTFOUND api.example.test",
+    );
+  });
+
+  it("lists what a remote login may do here, or says in the API's words why it cannot", async () => {
+    const capability = (id: string, surfaces: string[]) => ({
+      id,
+      command: id,
+      method: "GET",
+      path: "/api/example",
+      access: "user",
+      status: "allowed",
+      effects: { readOnly: true, billable: false, destructive: false, idempotent: true },
+      surfaces,
+    });
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        Response.json([capability("listFeatures", ["cli", "mcp"]), capability("hidden", ["mcp"])]),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ code: "unavailable", message: "Please try again." }, { status: 503 }),
+      );
+    const list = fetchRemoteCapabilities(
+      { url: "https://api.example.test", token: "credential" },
+      { tenantId: "org", workspaceId: undefined },
+    ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+
+    const listed = await Effect.runPromise(list.pipe(Effect.provide(FetchHttpClient.layer)));
+    expect(listed.map(({ id }) => id)).toEqual(["listFeatures"]);
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(
+      "https://api.example.test/api/capabilities?tenantId=org",
+    );
+    expect(
+      await Effect.runPromise(list.pipe(Effect.flip, Effect.provide(FetchHttpClient.layer))),
+    ).toMatchObject({ code: "unavailable", message: "Please try again." });
+  });
+
   // Without this, "remove from workspace .." reached the endpoint that removes a member from the
   // whole organization.
   it.each(["..", ".", "a/b", "a%2Fb", ""])(
@@ -137,6 +226,33 @@ describe("CLI remote Effect HttpClient transport", () => {
     expect(spy).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    {
+      field: "nmae",
+      operation: operationsById.createWorkspace,
+      input: { tenantId: "org", name: "Design", nmae: "Design" },
+    },
+    {
+      field: "statsu",
+      operation: operationsById.listFeatures,
+      input: { tenantId: "org", filters: { statsu: { eq: "done" } } },
+    },
+    { field: "tenantId", operation: operationsById.getModules, input: { tenantId: "org" } },
+  ])("names the unknown field $field of $operation.id, and sends nothing", async ({ field, operation, input }) => {
+    const { spy, layer } = mockHttpClient(() => Response.json({}));
+    const refusal = await Effect.runPromise(
+      executeRemoteOperation("https://api.example.test", "credential", operation, input).pipe(
+        Effect.flip,
+        Effect.provide(layer),
+      ),
+    );
+    expect(refusal).toMatchObject({
+      code: "invalid",
+      message: expect.stringContaining(`"${field}"`),
+    });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it("allows CLI-only operations and rejects CLI-excluded operations before transport", async () => {
     const { spy, layer } = mockHttpClient(() =>
       Response.json({ id: "workspace", name: "Prototype" }),
@@ -184,24 +300,20 @@ describe("CLI remote Effect HttpClient transport", () => {
 // existed with 0644 (an older CLI, a copy, a umask) kept a world-readable bearer token.
 describe("writeCliProfile", () => {
   it("leaves the token file readable only by the owner, even when it already existed", async () => {
-    const home = mkdtempSync(join(tmpdir(), "edge-cli-home-"));
-    const previousHome = process.env.HOME;
-    process.env.HOME = home;
+    const folder = mkdtempSync(join(tmpdir(), "cli-profiles-"));
     try {
-      const dir = join(home, ".config/tx-agent-kit");
-      mkdirSync(dir, { recursive: true });
-      const file = join(dir, "prod.json");
+      const file = join(folder, "prod.json");
       writeFileSync(file, "{}\n");
       chmodSync(file, 0o644);
       await Effect.runPromise(
         writeCliProfile("prod", { url: "https://cp.example.com", token: "secret-token" }).pipe(
+          Effect.provideService(ProfileFolder, folder),
           Effect.provide(NodeServices.layer),
         ),
       );
       expect(statSync(file).mode & 0o777).toBe(0o600);
     } finally {
-      process.env.HOME = previousHome;
-      rmSync(home, { recursive: true, force: true });
+      rmSync(folder, { recursive: true, force: true });
     }
   });
 });

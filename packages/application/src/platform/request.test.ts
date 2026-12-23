@@ -21,9 +21,18 @@ describe("requestTarget", () => {
   });
 
   it("sends the remaining fields as a query for a read only", () => {
-    const input = { id: "ws", limit: 5, search: undefined, cursor: null, filters: { a: 1 } };
-    expect(urlOf("GET", "/api/:id", input)).toBe("/api/ws?limit=5&filters=%7B%22a%22%3A1%7D");
+    const input = { id: "ws", limit: 5, search: undefined, cursor: null };
+    expect(urlOf("GET", "/api/:id", input)).toBe("/api/ws?limit=5");
     expect(urlOf("POST", "/api/:id", input)).toBe("/api/ws");
+  });
+
+  it("writes list filters the way the API reads them", () => {
+    const query = "/api/ws?sortBy=title&filter.status.in=open&filter.status.in=done";
+    // The CLI holds a list's input as the operation declares it, an MCP client as the query names it.
+    const cli = { id: "ws", sortBy: "title", filters: { status: { in: ["open", "done"] } } };
+    const mcp = { id: "ws", sortBy: "title", "filter.status.in": ["open", "done"] };
+    expect(urlOf("GET", "/api/:id", cli)).toBe(query);
+    expect(urlOf("GET", "/api/:id", mcp)).toBe(query);
   });
 
   it("returns the fields that belong in the body", () => {

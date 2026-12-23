@@ -1,26 +1,32 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import {
   mkdtemp,
   mkdir,
   writeFile,
   readFile,
+  realpath,
   rm,
   access,
 } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
+import { lock } from "proper-lockfile";
 import { expect, it } from "vitest";
+import { ensureWorktreeContext } from "@tx-agent-kit/local-runtime";
 import {
   git,
   listWorktrees,
   managedWorktree,
   removeWorktree,
+  stopWorktree,
   verifyWorktree,
 } from "./lifecycle";
 const exec = promisify(execFile);
 it("protects dirty/unmerged/live worktrees, archives evidence and removes only the merged checkout", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-worktree-")),
+  const root = await mkdtemp(join(tmpdir(), "worktree-")),
     path = join(root, ".worktrees/feature");
   try {
     await exec("git", ["init", "-b", "main", root]);
@@ -43,20 +49,22 @@ it("protects dirty/unmerged/live worktrees, archives evidence and removes only t
     await expect(
       removeWorktree(root, "feature", { yes: true }),
     ).rejects.toThrow("not merged");
+    await expect(
+      removeWorktree(root, "feature", { yes: true, mergedInto: "mian" }),
+    ).rejects.toThrow("Not a valid object name mian");
     await git(root, ["merge", "--ff-only", "feature"]);
     await mkdir(join(path, "state/commands"), { recursive: true });
     await writeFile(
       join(path, "state/commands/check.log"),
       "retained-evidence",
     );
-    await writeFile(
-      join(path, `state/native-${process.pid}.json`),
-      JSON.stringify({ pid: process.pid }),
-    );
-    await expect(
-      removeWorktree(root, "feature", { yes: true }),
-    ).rejects.toThrow("native");
-    await rm(join(path, `state/native-${process.pid}.json`));
+    for (const locked of ["state", "state/dev"]) {
+      const release = await lock(join(path, locked), { realpath: false, update: 1_000 });
+      await expect(
+        removeWorktree(root, "feature", { yes: true }),
+      ).rejects.toThrow("Stop pnpm dev");
+      await release();
+    }
     expect((await verifyWorktree(root, "feature")).dirty).toBe(false);
     const preview = await removeWorktree(root, "feature", { yes: false });
     expect(preview.removed).toBe(false);
@@ -75,8 +83,55 @@ it("protects dirty/unmerged/live worktrees, archives evidence and removes only t
   }
 });
 
-it("releases the runtime heartbeat before slow Git deletion and blocks startup while removing", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-slow-removal-")),
+it("reports a worktree as stopped only when nothing uses it any more", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "kit-stop-"))),
+    path = join(root, ".worktrees/feature");
+  try {
+    await git(root, ["init", "-b", "main"]);
+    await git(root, ["config", "user.email", "test@example.test"]);
+    await git(root, ["config", "user.name", "Test"]);
+    await writeFile(join(root, ".gitignore"), "state/\n.worktrees/\nscripts/\n");
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "init"]);
+    await git(root, ["worktree", "add", "-b", "feature", path]);
+    await mkdir(join(path, "scripts"));
+    await writeFile(join(path, "scripts/dev.ts"), "setInterval(() => {}, 1000);");
+    await mkdir(join(path, "state"));
+    const record = (pid?: number) =>
+      writeFile(
+        join(path, "state/runtime.json"),
+        JSON.stringify({
+          root: path,
+          pid,
+          startedAt: "2026-12-23T09:00:00.000Z",
+          services: ["api"],
+        }),
+      );
+    // After a restart of the computer, another program can have the process id that was saved.
+    await record(process.pid);
+    expect(await stopWorktree(root, "feature")).toEqual({ path, stopped: [] });
+
+    const dev = spawn(process.execPath, ["scripts/dev.ts"], { cwd: path });
+    await record(dev.pid);
+    // The servers of `pnpm dev` need a moment to close, and it keeps the lock until then.
+    const release = await lock(join(path, "state/dev"), { realpath: false, update: 1_000 });
+    const stopping = stopWorktree(root, "feature");
+    await once(dev, "exit");
+    expect(await Promise.race([stopping, sleep(500, "still stopping")])).toBe(
+      "still stopping",
+    );
+    await release();
+    expect(await stopping).toEqual({ path, stopped: [dev.pid] });
+    expect(await removeWorktree(root, "feature", { yes: true })).toMatchObject({
+      removed: true,
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("releases the runtime heartbeat before slow Git deletion", async () => {
+  const root = await mkdtemp(join(tmpdir(), "slow-removal-")),
     path = join(root, ".worktrees/feature"),
     originalPath = process.env.PATH;
   try {
@@ -87,15 +142,7 @@ it("releases the runtime heartbeat before slow Git deletion and blocks startup w
     await git(root, ["add", "."]);
     await git(root, ["commit", "-m", "init"]);
     await git(root, ["worktree", "add", "-b", "feature", path]);
-    const { ensureWorktreeContext, assertWorktreeAvailable } =
-      await import("./context");
     await ensureWorktreeContext(path);
-    await writeFile(join(path, "state/removing.json"), "{}");
-    await expect(assertWorktreeAvailable(path)).rejects.toThrow(
-      "being removed",
-    );
-    await expect(ensureWorktreeContext(path)).rejects.toThrow("being removed");
-    await rm(join(path, "state/removing.json"));
     const realGit = (await exec("sh", ["-c", "command -v git"])).stdout.trim(),
       bin = join(root, "state/bin");
     await mkdir(bin, { recursive: true });
@@ -116,8 +163,8 @@ it("releases the runtime heartbeat before slow Git deletion and blocks startup w
 }, 30000);
 
 it("manages T3 Code worktrees under T3CODE_HOME and resolves the current worktree when branch is omitted", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-t3-repo-")),
-    t3Home = await mkdtemp(join(tmpdir(), "edge-t3-home-")),
+  const root = await mkdtemp(join(tmpdir(), "t3-repo-")),
+    t3Home = await mkdtemp(join(tmpdir(), "t3-home-")),
     t3Path = join(t3Home, "worktrees", basename(root), "feat-t3-abcdef1234567890"),
     originalT3Home = process.env.T3CODE_HOME;
   try {

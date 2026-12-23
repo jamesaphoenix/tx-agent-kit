@@ -1,59 +1,11 @@
 import { auditLog, auditRow } from "@domains/audit";
 import { eventRow, insertEventQuery } from "@domains/outbox";
-import {
-  Database,
-  attempt,
-  authDatabaseProvider,
-  failure,
-  required,
-} from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
-  runListQuery,
-} from "@tx-agent-kit/query/drizzle";
-import { and, desc, eq } from "drizzle-orm";
+import { Database, attempt, required, runListQuery } from "@tx-agent-kit/runtime";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import {
-  FeatureListQuery,
-  type CreateFeature,
-  type FeatureRecord,
-  type FeatureVoteRecord,
-} from "./api";
+import { FeatureListQuery, type CreateFeature } from "./api";
 import { features, votes } from "./schema";
-
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _featureDtoParity: [
-  CheckDtoParity<FeatureRecord, typeof features.$inferSelect>,
-  CheckDtoParity<FeatureVoteRecord, typeof votes.$inferSelect>,
-] = [
-  [true, true],
-  [true, true],
-];
-void _featureDtoParity;
-
-const FeatureTableQuery = defineTableListQuery(features, {
-  name: FeatureListQuery.name,
-  id: features.id,
-  defaultSort: FeatureListQuery.defaultSort,
-  sortable: {
-    createdAt: features.createdAt,
-    title: features.title,
-    status: features.status,
-    id: features.id,
-  },
-  filters: {
-    status: {
-      column: features.status,
-      filter: Filter.enum(["planned", "in_progress", "done", "open"]),
-    },
-    title: { column: features.title, filter: Filter.text() },
-    userId: { column: features.userId, filter: Filter.text() },
-  },
-});
 
 export class FeatureBoard extends Context.Service<FeatureBoard>()(
   "@domains/feature-board/service/FeatureBoard",
@@ -71,30 +23,12 @@ export class FeatureBoard extends Context.Service<FeatureBoard>()(
           Effect.flatMap((rows) => required(rows[0], "Feature not found")),
         );
       return {
-        list: () =>
-          attempt(() =>
-            db
-              .select()
-              .from(features)
-              .where(eq(features.tenantId, tenantId))
-              .orderBy(desc(features.createdAt))
-              .limit(100),
-          ),
         listPage: (
           input: ListQueryInput<typeof FeatureListQuery> = {},
         ) =>
-          runListQuery(db, features, FeatureTableQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(features.tenantId, tenantId)],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
-          ),
-        voters: (featureId: string, limit = 100) =>
+          runListQuery(db, features, FeatureListQuery, input, eq(features.tenantId, tenantId)),
+        /** Every voter, without a limit, so nobody misses news about the feature. */
+        voters: (featureId: string) =>
           attempt(() =>
             db
               .select({ userId: votes.userId })
@@ -104,8 +38,7 @@ export class FeatureBoard extends Context.Service<FeatureBoard>()(
                   eq(votes.tenantId, tenantId),
                   eq(votes.featureId, featureId),
                 ),
-              )
-              .limit(limit),
+              ),
           ),
         create: (userId: string, input: typeof CreateFeature.Type) =>
           Effect.gen(function* () {

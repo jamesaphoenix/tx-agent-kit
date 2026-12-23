@@ -1,10 +1,9 @@
-import { Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { run } from "./index";
 import {
   DEFAULT_POSTHOG_HOST,
   captureServerEvent,
   resolvePostHogHost,
-  type AnalyticsFetch,
 } from "./product-analytics";
 
 describe("server product analytics (PostHog)", () => {
@@ -20,76 +19,72 @@ describe("server product analytics (PostHog)", () => {
     expect(resolvePostHogHost("not a url")).toBe(DEFAULT_POSTHOG_HOST);
   });
 
-  it("is a no-op without POSTHOG_API_KEY", async () => {
-    let called = false;
-    const transport: AnalyticsFetch = async () => {
-      called = true;
-      return { ok: true };
-    };
-    const ok = await captureServerEvent(
-      {},
-      { event: "organization_created", distinctId: "user-1" },
-      transport,
+  it("sends nothing without POSTHOG_API_KEY", async () => {
+    const transport = vi.fn<typeof fetch>();
+    await run(
+      captureServerEvent({}, { event: "organization_created", distinctId: "user-1" }, transport),
     );
-    expect(ok).toBe(false);
-    expect(called).toBe(false);
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it("posts structured capture payloads with groups and environment metadata", async () => {
-    let capturedUrl = "";
-    let capturedBody = "";
-    const transport: AnalyticsFetch = async (url, init) => {
-      capturedUrl = url;
-      capturedBody = init.body;
-      return { ok: true };
-    };
-
-    const ok = await captureServerEvent(
-      {
-        POSTHOG_API_KEY: "phc_test_key",
-        POSTHOG_HOST: "https://eu.i.posthog.com",
-        ENVIRONMENT: "staging",
-        OTEL_SERVICE_NAME: "tx-agent-kit-api",
-      },
-      {
-        event: "checkout_completed",
-        distinctId: "user-42",
-        properties: { plan: "pro", amountMinor: 2900 },
-        groups: { organization: "org-99" },
-      },
-      transport,
+    const transport = vi.fn<typeof fetch>(async () => new Response());
+    await run(
+      captureServerEvent(
+        {
+          POSTHOG_API_KEY: "phc_test_key",
+          POSTHOG_HOST: "https://us.i.posthog.com",
+          ENVIRONMENT: "staging",
+          OTEL_SERVICE_NAME: "tx-agent-kit-api",
+        },
+        {
+          event: "checkout_completed",
+          distinctId: "user-42",
+          properties: { plan: "pro", amountMinor: 2900 },
+          groups: { organization: "org-99" },
+        },
+        transport,
+      ),
     );
 
-    expect(ok).toBe(true);
-    expect(capturedUrl).toBe("https://eu.i.posthog.com/capture/");
-    const parsed = Schema.decodeSync(
-      Schema.fromJsonString(
-        Schema.Struct({
-          api_key: Schema.String,
-          event: Schema.String,
-          distinct_id: Schema.String,
-          properties: Schema.JsonObject,
-        }),
-      ),
-    )(capturedBody);
-    expect(parsed.api_key).toBe("phc_test_key");
-    expect(parsed.event).toBe("checkout_completed");
-    expect(parsed.distinct_id).toBe("user-42");
-    expect(parsed.properties.environment).toBe("staging");
-    expect(parsed.properties.service).toBe("tx-agent-kit-api");
-    expect(parsed.properties.plan).toBe("pro");
-    expect(parsed.properties.$groups).toEqual({ organization: "org-99" });
+    const request = new Request(...transport.mock.calls[0]);
+    expect(request.url).toBe("https://us.i.posthog.com/capture/");
+    expect(await request.json()).toMatchObject({
+      api_key: "phc_test_key",
+      event: "checkout_completed",
+      distinct_id: "user-42",
+      properties: {
+        environment: "staging",
+        service: "tx-agent-kit-api",
+        plan: "pro",
+        amountMinor: 2900,
+        $groups: { organization: "org-99" },
+      },
+    });
   });
 
-  it("swallows network errors so analytics never breaks application requests", async () => {
-    const transport: AnalyticsFetch = async () => {
-      throw new Error("network unreachable");
-    };
-    const ok = await captureServerEvent(
-      { POSTHOG_API_KEY: "phc_test_key" },
-      { event: "user_signed_up", distinctId: "user-1" },
-      transport,
+  it.each([
+    {
+      given: "cannot be reached",
+      answer: () => {
+        throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED") });
+      },
+      reason: /did not reach PostHog.*fetch failed.*connect ECONNREFUSED/,
+    },
+    {
+      given: "refuses the event",
+      answer: () => new Response("invalid API key", { status: 401 }),
+      reason: /did not reach PostHog.*PostHog answered 401/,
+    },
+  ])("breaks nothing and says why when PostHog $given", async ({ answer, reason }) => {
+    const print = vi.spyOn(console, "warn").mockReturnValue(undefined);
+    await run(
+      captureServerEvent(
+        { POSTHOG_API_KEY: "phc_test_key" },
+        { event: "user_signed_up", distinctId: "user-1" },
+        async () => answer(),
+      ),
     );
-    expect(ok).toBe(false);
+    expect(print.mock.calls).toEqual([[expect.stringMatching(reason)]]);
   });
 });

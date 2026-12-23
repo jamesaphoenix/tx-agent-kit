@@ -1,10 +1,11 @@
 import { AuthDirectory } from "@domains/auth";
-import { attempt, failure, type DomainError } from "@tx-agent-kit/runtime";
+import { failure, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
+import { callAuth } from "../../platform/auth-call";
 import { inControl, type ApplicationContext } from "../../platform/context";
 import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
-import { canDelegate, normalizeGrants } from "../../platform/policy";
+import { canDelegate, isGrant } from "../../platform/policy";
 import * as contract from "./contract";
 
 const directory = <A>(
@@ -18,19 +19,22 @@ export const keysOperations = {
     contract.createApiKey,
     signedIn((c, i) =>
       Effect.gen(function* () {
-        const eligible = (c.policyCatalog ?? []).filter(
+        const eligible = c.policyCatalog.filter(
           (operation) => operation.path.includes(":tenantId") && !operation.protocol,
         );
-        const grants = normalizeGrants(i.operations, eligible);
-        const known = grants.length === new Set(i.operations).size;
-        const delegable =
-          !c.actor.credential || canDelegate(c.actor.permissions ?? [], grants, eligible);
-        if (!known || !delegable)
+        const grants = [...new Set(i.operations)];
+        const unknown = grants.find((grant) => !isGrant(grant, eligible));
+        if (unknown !== undefined)
           return yield* failure(
             "invalid",
-            "Unknown permissions or delegation exceeds this credential.",
+            `Unknown permission "${unknown}". Use api:read, api:write, or op: and the name of an operation.`,
           );
-        const key = yield* attempt(() =>
+        if (c.actor.credential && !canDelegate(c.actor.permissions ?? [], grants, eligible))
+          return yield* failure(
+            "forbidden",
+            "A key cannot create a key that may do more than itself.",
+          );
+        const key = yield* callAuth(() =>
           c.auth.api.createApiKey({
             body: {
               configId: "organization",
@@ -53,7 +57,7 @@ export const keysOperations = {
       Effect.gen(function* () {
         const key = yield* directory(c, (s) => s.findApiKey(i.tenantId, i.id));
         if (!key) return yield* failure("not_found", "API key not found.");
-        yield* attempt(() =>
+        yield* callAuth(() =>
           c.auth.api.deleteApiKey({
             headers: c.actor.headers,
             body: { configId: "organization", keyId: i.id },

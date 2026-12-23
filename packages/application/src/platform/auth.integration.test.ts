@@ -2,7 +2,7 @@ import { controlTables } from "@domains/organization";
 import { run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Schema } from "effect";
-import { assert, expect, it } from "vitest";
+import { assert, expect, it, vi } from "vitest";
 import { createApplication } from "../application";
 import { createAuth } from "./auth";
 const signup = async (app: ReturnType<typeof createApplication>) => {
@@ -19,6 +19,20 @@ const signup = async (app: ReturnType<typeof createApplication>) => {
     email: login.user.email,
   };
 };
+it("sets up sign-in for many first requests at once without failing any of them", async () => {
+  // A new address has no OAuth resource rows yet, like a product's first page load.
+  const APP_URL = `https://${crypto.randomUUID()}.example.test`;
+  const setups = await Promise.allSettled(
+    Array.from(
+      { length: 8 },
+      () => createApplication({ ...env, APP_URL }).auth.$context,
+    ),
+  );
+  expect(setups.map((setup) => setup.status)).toEqual(
+    setups.map(() => "fulfilled"),
+  );
+});
+
 it("redeems a device code once into a real session and rejects client substitution", async () => {
   const app = createApplication(env),
     actor = await signup(app);
@@ -68,6 +82,37 @@ it("redeems a device code once into a real session and rejects client substituti
     }),
   ).rejects.toThrow();
 });
+it("keeps answering a CLI that waits for its approval, however often it asks", async () => {
+  const app = createApplication(env);
+  const start = await app.auth.api.deviceCode({
+    body: { client_id: "tx-agent-kit-cli" },
+  });
+  const answers = new Set<string>();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    for (let asked = 0; asked < 150; asked++) {
+      vi.advanceTimersByTime(5_000);
+      const response = await app.auth.handler(
+        new Request(env.APP_URL + "/api/auth/device/token", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            client_id: "tx-agent-kit-cli",
+            device_code: start.device_code,
+            grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+          }),
+        }),
+      );
+      const { error } = await Schema.decodeUnknownPromise(
+        Schema.Struct({ error: Schema.optionalKey(Schema.String) }),
+      )(await response.json());
+      answers.add(error ?? `HTTP ${response.status}`);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+  expect([...answers]).toEqual(["authorization_pending"]);
+});
 it("delivers reset and invitation links, changes passwords and accepts only the invited account", async () => {
   const emails: {
     to: string;
@@ -102,8 +147,8 @@ it("delivers reset and invitation links, changes passwords and accepts only the 
   ).rejects.toThrow();
   await run(app.execute("acceptInvitation", { id: invite.id }, recipient));
   expect(
-    (await run(app.execute("listOrganizations", {}, recipient))).some(
-      (row: { id: string }) => row.id === org.id,
+    (await run(app.execute("listOrganizations", {}, recipient))).items.some(
+      (row) => row.id === org.id,
     ),
   ).toBe(true);
   await auth.api.requestPasswordReset({
@@ -238,9 +283,7 @@ it.each(["api:read","op:listOrganizations"])("authenticates a PKCE OAuth token w
     }),
   );
   expect(overHttp.status).toBe(404);
-  expect(await run(app.execute("listOrganizations", {}, principal))).toEqual(
-    [],
-  );
+  expect((await run(app.execute("listOrganizations", {}, principal))).items).toEqual([]);
   await expect(
     run(
       app.execute(
@@ -250,4 +293,27 @@ it.each(["api:read","op:listOrganizations"])("authenticates a PKCE OAuth token w
       ),
     ),
   ).rejects.toThrow();
+});
+
+it.each([
+  {
+    mistake: "a wrong API key",
+    make: (app: ReturnType<typeof createApplication>) =>
+      run(app.authenticate(new Headers({ "x-api-key": "org_wrong" }))),
+    reason: "Invalid API key",
+  },
+  {
+    mistake: "a Google sign-in that took too long",
+    make: (app: ReturnType<typeof createApplication>) =>
+      app.auth.handler(
+        new Request(`${env.APP_URL}/api/auth/callback/google?state=forgotten&code=1`),
+      ),
+    reason: "State mismatch",
+  },
+])("logs $mistake as a warning, because it is no failure of ours", async ({ make, reason }) => {
+  const alert = vi.spyOn(console, "error").mockReturnValue(undefined);
+  const warning = vi.spyOn(console, "warn").mockReturnValue(undefined);
+  await make(createApplication({ ...env, ENVIRONMENT: "staging" }));
+  expect(alert).not.toHaveBeenCalled();
+  expect(warning).toHaveBeenCalledWith(expect.stringContaining(reason));
 });

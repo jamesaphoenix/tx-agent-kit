@@ -1,15 +1,22 @@
-import { makeEdgeClient } from "@tx-agent-kit/application/api";
-import type { JsonValue } from "@tx-agent-kit/runtime";
-import { env } from "@tx-agent-kit/runtime/testing";
+import { makeAppClient } from "@tx-agent-kit/application/api";
+import { createInMemoryRateLimiter, run, type JsonValue } from "@tx-agent-kit/runtime";
+import {
+  databaseVariables,
+  env,
+  startProcess,
+} from "@tx-agent-kit/runtime/testing";
 import { Effect, Schema } from "effect";
+import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { request, type IncomingMessage } from "node:http";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, assert, beforeAll, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApiFetchHandler } from "./router";
-import { startApiServer, type ApiServerHandle } from "./server";
+import { signIn, startServer } from "./testing";
 
-let server: ApiServerHandle;
+let server: Awaited<ReturnType<typeof startServer>>;
 let assetsDir: string;
 
 beforeAll(async () => {
@@ -25,11 +32,7 @@ beforeAll(async () => {
   );
   await writeFile(join(assetsDir, "robots.txt"), "User-agent: *\nAllow: /\n");
 
-  server = await startApiServer(
-    { ...env, ASSETS_DIR: assetsDir },
-    { port: 0, host: "127.0.0.1" },
-  );
-  env.APP_URL = server.url;
+  server = await startServer({ ...env, ASSETS_DIR: assetsDir, TRUST_PROXY: 1 });
 });
 
 afterAll(async () => {
@@ -93,7 +96,7 @@ it("serves GET /health, SPA fallbacks, and /sitemap.xml over real Node HTTP", as
   expect(await sitemap.text()).toContain("<urlset>");
 });
 
-it("runs signup, org creation, tenant bootstrap, feature CRUD, credits, capabilities and billing via real HTTP and makeEdgeClient", async () => {
+it("runs signup, org creation, tenant bootstrap, feature CRUD, credits, capabilities and billing via real HTTP and makeAppClient", async () => {
   const cookie = await signup();
   const orgResponse = await call(
     "/api/auth/organization/create",
@@ -114,7 +117,7 @@ it("runs signup, org creation, tenant bootstrap, feature CRUD, credits, capabili
   expect(bootstrap.status).toBe(200);
 
   const client = await Effect.runPromise(
-    makeEdgeClient(server.url, {
+    makeAppClient(server.url, {
       headers: { cookie, origin: server.url },
     }),
   );
@@ -180,6 +183,13 @@ it("runs signup, org creation, tenant bootstrap, feature CRUD, credits, capabili
 
 it("rejects anonymous and foreign-tenant reads and writes", async () => {
   expect((await call("/api/organizations")).status).toBe(401);
+  for (const token of ["a".repeat(32), `org_${"a".repeat(64)}`, "a.b.c"]) {
+    const answer = await fetch(`${server.url}/api/organizations`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(answer.status, token).toBe(401);
+    expect(await answer.json()).toMatchObject({ code: "unauthorized" });
+  }
   const cookie = await signup();
   expect(
     (await call("/api/organizations/foreign/features", undefined, cookie))
@@ -234,7 +244,10 @@ it("immediately signs in a newly registered account and permits a subsequent ema
   expect((await call("/api/organizations", undefined, cookie)).status).toBe(
     200,
   );
-  await call("/api/auth/sign-out", {}, cookie);
+  // Only a POST signs out.
+  expect((await call("/api/auth/sign-out", undefined, cookie)).status).toBe(404);
+  expect((await call("/api/auth/sign-out", {}, cookie)).status).toBe(200);
+  expect((await call("/api/organizations", undefined, cookie)).status).toBe(401);
   const signin = await call("/api/auth/sign-in/email", { email, password });
   expect(signin.status).toBe(200);
   expect(signin.headers.get("set-cookie")).toBeTruthy();
@@ -243,6 +256,61 @@ it("immediately signs in a newly registered account and permits a subsequent ema
     password: "wrong-password-123",
   });
   expect(denied.status).toBe(401);
+});
+
+it("refuses a fourth wrong password within ten seconds, whatever address the visitor makes up", async () => {
+  const deployed = await startServer({ ...env, ENVIRONMENT: "staging", TRUST_PROXY: 1 });
+  let madeUp = 0;
+  const guess = async (visitor: string) => {
+    const response = await fetch(`${deployed.url}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: deployed.url,
+        "x-forwarded-for": `198.51.100.${madeUp++}, ${visitor}`,
+      },
+      body: '{"email":"nobody@example.test","password":"wrong-password-123"}',
+    });
+    return response.status;
+  };
+  try {
+    expect(await guess("203.0.113.1")).toBe(401);
+    expect(await guess("203.0.113.1")).toBe(401);
+    expect(await guess("203.0.113.1")).toBe(401);
+    expect(await guess("203.0.113.1")).toBe(429);
+    expect(await guess("203.0.113.2")).toBe(401);
+  } finally {
+    await deployed.close();
+  }
+});
+
+it("refuses an API key that has used up its requests for the minute, and no other key", async () => {
+  const { callApi, client, tenantId } = await run(
+    signIn({ ...env, API_KEY_RATE_LIMITER: createInMemoryRateLimiter({ limit: 2 }) }),
+  );
+  const createKey = Effect.map(
+    client.keys.createApiKey({
+      params: { tenantId },
+      payload: { name: "Reports", expiresIn: 86400, operations: ["api:read"] },
+    }),
+    ({ key }) => key,
+  );
+  const [busy, quiet] = await run(Effect.all([createKey, createKey]));
+  const read = (key: string) =>
+    callApi(`http://localhost:3310/api/organizations/${tenantId}/workspaces`, {
+      headers: { "x-api-key": key },
+    });
+
+  expect((await read(busy)).status).toBe(200);
+  expect((await read(busy)).status).toBe(200);
+  const refused = await read(busy);
+  expect(refused.status).toBe(429);
+  expect(await refused.json()).toEqual({
+    _tag: "RateLimitError",
+    code: "rate_limited",
+    message: "This API key has made too many requests. Wait a minute and try again.",
+  });
+  expect((await read(quiet)).status).toBe(200);
 });
 
 it("reports billing availability instead of offering broken checkout and portal actions", async () => {
@@ -344,39 +412,53 @@ it("accepts a mail client's one-click unsubscribe POST without a session", async
   expect(preference?.unsubscribed_at).not.toBeNull();
 });
 
-it("reads list paging from the query string and rejects values out of range", async () => {
-  const cookie = await signup();
-  for (const name of ["First", "Second"]) {
-    const created = await call(
-      "/api/organizations",
-      { name, slug: `paging-${crypto.randomUUID()}` },
-      cookie,
-    );
-    expect(created.status).toBe(200);
-  }
-  const list = (query: string) => call(`/api/organizations${query}`, undefined, cookie);
-
-  expect(await (await list("")).json()).toHaveLength(2);
-  expect(await (await list("?limit=1")).json()).toHaveLength(1);
-  expect(await (await list("?limit=1&offset=1&sortOrder=asc")).json()).toHaveLength(1);
-
-  for (const [query, reason] of [
-    ["?limit=0", "limit"],
-    ["?limit=101", "limit"],
-    ["?limit=1.5", "limit"],
-    ["?limit=many", "limit"],
-    ["?limit=", "limit"],
-    ["?offset=-1", "offset"],
-    ["?sortOrder=up", "sortOrder"],
-    ["?sortBy=password", "not sortable"],
-  ]) {
-    const response = await list(query);
-    expect(response.status, query).toBe(400);
-    expect(await response.json(), query).toMatchObject({
-      message: expect.stringContaining(reason),
+describe("the process", () => {
+  const startApi = (port: string) =>
+    startProcess(new URL("./index.ts", import.meta.url), {
+      ...databaseVariables,
+      HOST: "127.0.0.1",
+      PORT: port,
     });
-  }
 
-  const signedOut = await call("/api/organizations?limit=many");
-  expect(signedOut.status).toBe(401);
+  it("answers the open requests before it stops, which is not an error", async () => {
+    const api = startApi("0");
+    const address = await vi.waitFor(
+      () => {
+        const [url] = /http:\/\/127\.0\.0\.1:\d+/.exec(api.output()) ?? [];
+        assert(url, api.output());
+        return url;
+      },
+      { timeout: 60_000 },
+    );
+    const signIn = request(`${address}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", expect: "100-continue" },
+    });
+    signIn.flushHeaders();
+    // The API reads this request, and waits for the rest of it.
+    await once(signIn, "continue");
+    // Nothing ever comes over this connection.
+    const silent = createConnection(Number(new URL(address).port), "127.0.0.1");
+    await once(silent, "connect");
+
+    const exitCode = api.stop();
+    await vi.waitFor(() =>
+      expect(fetch(`${address}/health`)).rejects.toThrow(),
+    );
+    const response = new Promise<IncomingMessage>((resolve, reject) => {
+      signIn.once("response", resolve).once("error", reject);
+    });
+    signIn.end('{"email":"nobody@example.test","password":"wrong-password"}');
+    expect((await response).statusCode).toBe(401);
+    const answered = performance.now();
+    expect(await exitCode).toBe(0);
+    // Neither the silent connection nor the one that could bring another request holds up the stop.
+    expect(performance.now() - answered).toBeLessThan(5_000);
+  }, 120_000);
+
+  it("ends with an error when its port is taken", async () => {
+    const api = startApi(new URL(server.url).port);
+    expect(await api.exitCode).toBe(1);
+    expect(api.output()).toContain("EADDRINUSE");
+  });
 });

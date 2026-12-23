@@ -81,7 +81,7 @@ for (const [path, text] of [
   [".agents/skills/project-operations/SKILL.md", skill],
 ]) {
   if (process.argv.includes("--check")) {
-    if ((await readFile(path, "utf8").catch(() => "")) !== text)
+    if ((await readFile(path, "utf8")) !== text)
       throw new Error(`Generated agent reference drift: ${path}`);
   } else {
     await mkdir(dirname(path), { recursive: true });

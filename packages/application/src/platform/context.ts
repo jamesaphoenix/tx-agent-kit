@@ -10,18 +10,19 @@ import {
   type DatabaseBinding,
   type DatabaseEnv,
   type DomainError,
-  type EdgeEnv,
+  type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { Tenancy, type TenantPlacement } from "@domains/tenancy";
 import { Effect, Layer } from "effect";
 import type { Auth } from "./auth";
+import type { OperationContract } from "./contract";
 import { makeApplicationLayer } from "./layers";
 
 export { run } from "@tx-agent-kit/runtime";
 export type { Actor } from "@tx-agent-kit/runtime";
 
 export const authorize = (
-  env: EdgeEnv,
+  env: AppEnv,
   actor: Actor | undefined,
   tenantId: string,
   admin = false,
@@ -94,7 +95,7 @@ export const inTenant = <A, R>(
 ) => withTenantLayer(env, tenantId, services, () => program);
 
 export const inControl = <A, R>(
-  env: EdgeEnv,
+  env: AppEnv,
   program: Effect.Effect<A, DomainError, R>,
   services: Layer.Layer<R, never, ControlDatabase>,
 ) =>
@@ -104,9 +105,9 @@ export const inControl = <A, R>(
   );
 
 export interface ApplicationContext {
-  env: EdgeEnv;
+  env: AppEnv;
   auth: Auth;
-  policyCatalog?: readonly import("./contract").OperationContract[];
+  policyCatalog: readonly OperationContract[];
   actor?: Actor;
 }
 
@@ -116,7 +117,7 @@ export interface SignedInContext extends ApplicationContext {
 }
 
 export const authorizeWorkspace = (
-  env: EdgeEnv,
+  env: AppEnv,
   actor: Actor | undefined,
   tenantId: string,
   workspaceId: string,

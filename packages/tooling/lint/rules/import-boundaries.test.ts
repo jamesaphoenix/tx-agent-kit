@@ -45,12 +45,8 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       code: "import { internalTables } from '@domains/auth/schema.internal';",
     },
     {
-      filename: service,
-      code: "import { compileListQuery } from '@tx-agent-kit/query/drizzle';",
-    },
-    {
       filename: resolve(root, "scripts/worktree/context.ts"),
-      code: "import { availablePortPromise } from '@tx-agent-kit/local-runtime/state'; import { causeCode } from '@tx-agent-kit/local-runtime/errors';",
+      code: "import { causeCode, worktreeUrls } from '@tx-agent-kit/local-runtime';",
     },
     {
       filename: resolve(root, "packages/domains/notes/src/api.ts"),
@@ -62,11 +58,11 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     },
     {
       filename: browser,
-      code: "import { AppApi, EdgeApi, makeAppClient } from '@tx-agent-kit/application/api'; import { Filter } from '@tx-agent-kit/query'; import { APP_NAME } from '@tx-agent-kit/config';",
+      code: "import { AppApi } from '@tx-agent-kit/application/api'; import { Filter } from '@tx-agent-kit/query'; import { APP_NAME } from '@tx-agent-kit/config';",
     },
     {
       filename: browser,
-      code: "import { AppHttpErrors } from '@tx-agent-kit/runtime/errors'; import { canonicalJson } from '@tx-agent-kit/runtime/json'; import { isLocalhostUrl } from '@tx-agent-kit/runtime/url';",
+      code: "import { AppHttpErrors } from '@tx-agent-kit/runtime/errors';",
     },
     {
       filename: browser,
@@ -80,7 +76,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     // Infrastructure packages are not domains.
     {
       filename: app,
-      code: "import { run } from '@tx-agent-kit/runtime'; import { publicPages } from '@tx-agent-kit/config'; import { Filter } from '@tx-agent-kit/query'; import { causeCode } from '@tx-agent-kit/local-runtime/errors';",
+      code: "import { run } from '@tx-agent-kit/runtime'; import { publicPages } from '@tx-agent-kit/config'; import { Filter } from '@tx-agent-kit/query'; import { causeCode } from '@tx-agent-kit/local-runtime';",
     },
     // App tests may build rows with a domain's /testing factories.
     {
@@ -117,7 +113,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     ...[
       "import { CreditsListQuery } from '@domains/credits/api';",
       "import { Credits } from '@domains/credits';",
-      "import type { OutboxMessage } from '@domains/outbox';",
+      "import type { OutboxEvent } from '@domains/outbox';",
       "export { NativeJobSchema } from '@domains/native-jobs';",
       "const auth = import('@domains/auth');",
       "import { user } from '../../../packages/domains/auth/src/schema';",
@@ -188,7 +184,6 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       "import { eq } from 'drizzle-orm';",
       "const db = import('drizzle-orm/node-postgres');",
       "import { run } from '../../../packages/application/src/index';",
-      "import { compileListQuery } from '@tx-agent-kit/query/drizzle';",
     ].map((code) => ({ filename: browser, code, errors: 1 })),
   ],
 });

@@ -42,7 +42,9 @@ export class ReadinessTimeoutError extends Schema.TaggedError<ReadinessTimeoutEr
   },
 ) {}
 
+/** Everything these services fail with. A PlatformError names the file and what went wrong with it. */
 export type LocalRuntimeFailure =
+  | PlatformError.PlatformError
   | LocalRuntimeError
   | ProcessFailedError
   | WorktreeOwnershipError
@@ -56,23 +58,6 @@ export const isPlatformNotFound = (
 export const isPlatformAlreadyExists = (
   error: PlatformError.PlatformError,
 ): boolean => error.reason._tag === "AlreadyExists";
-
-export const formatErrorMessage = (error: {
-  readonly message?: string | undefined;
-}): string =>
-  typeof error.message === "string" && error.message.length > 0
-    ? error.message
-    : String(error);
-
-/** Message of a thrown value, whatever was thrown. */
-export const causeMessage = <T>(cause: T): string => {
-  if (cause instanceof Error) return cause.message;
-  if (typeof cause === "string") return cause;
-  if (Predicate.hasProperty(cause, "message") && typeof cause.message === "string") {
-    return cause.message;
-  }
-  return String(cause);
-};
 
 /** Node-style string `code` of a thrown value, if it has one. */
 export const causeCode = <T>(cause: T): string | undefined =>

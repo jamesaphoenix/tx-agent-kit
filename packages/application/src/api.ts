@@ -5,14 +5,10 @@ import { adminContracts, adminGroup } from "./features/admin/contract";
 import { keysContracts, keysGroup } from "./features/api-keys/contract";
 import { listAuditLog } from "./features/audit/contract";
 import { authContracts, authGroup } from "./features/auth/contract";
-import { automationsContracts, automationsGroup } from "./features/automations/contract";
-import {
-  billingContracts,
-  billingGroup,
-  creditsContracts,
-  creditsGroup,
-} from "./features/billing/contract";
+import { automationsContracts, automationsGroup } from "./features/automation/contract";
+import { billingContracts, billingGroup } from "./features/billing/contract";
 import { campaignsContracts, campaignsGroup } from "./features/campaigns/contract";
+import { creditsContracts, creditsGroup } from "./features/credits/contract";
 import {
   emailContracts,
   emailGroup,
@@ -27,7 +23,6 @@ import {
   feedbackPublicGroup,
 } from "./features/feedback/contract";
 import { healthContracts, healthGroup } from "./features/health/contract";
-import { jobsContracts, jobsGroup } from "./features/jobs/contract";
 import { modulesPublicContracts, modulesPublicGroup } from "./features/modules/contract";
 import { nativeContracts, nativeGroup } from "./features/native-jobs/contract";
 import {
@@ -46,9 +41,11 @@ import {
   workspaceContracts,
   workspaceGroup,
 } from "./features/organization/contract";
+import { jobsContracts, jobsGroup } from "./features/outbox/contract";
+import { webSettingsContracts, webSettingsGroup } from "./features/web-settings/contract";
 // scaffold:api-imports
 import {
-  RequestValidation,
+  refuseUnknownFields,
   signedInGroup,
   type OperationContract,
 } from "./platform/contract";
@@ -56,19 +53,24 @@ import { mcpTools, type McpToolDefinition } from "./platform/mcp-tools";
 
 export {
   BillingPreferenceAdminSchema,
-  BillingPreferencePublicSchema,
   SubscriptionPublicSchema,
   type BillingCapabilitiesValue,
   type BillingInvoice,
   type BillingPreferenceAdmin,
 } from "@domains/billing/api";
-export { MeteredActionPublicSchema, type LedgerEntryRecord } from "@domains/credits/api";
+export {
+  LedgerEntrySchema,
+  MeteredActionPublicSchema,
+  type LedgerEntryRecord,
+} from "@domains/credits/api";
 export { EmailPreferencePublicSchema } from "@domains/email/api";
+export { FeatureSchema } from "@domains/feature-board/api";
 export {
   EmailFeedbackSessionResponseSchema,
   FeedbackHubSourceSchema,
   FeedbackRatingSchema,
   FeedbackReportSchema,
+  FeedbackSchema,
   FeedbackSentimentSchema,
   FeedbackSinceWindowSchema,
   FeedbackTriageStatusSchema,
@@ -80,22 +82,25 @@ export {
   SubmitEmailFeedbackInput,
   SubmitFeedbackReportInput,
   UpsertFeedbackRatingInput,
-  QueryBooleanSchema,
-  QueryLimitSchema,
 } from "@domains/feedback/api";
 export {
   NativeJobSchema,
   NativeJobTargetSchema,
   type NativeJobRow,
 } from "@domains/native-jobs/api";
+export { OrganizationSummary } from "@domains/organization/api";
 export { EventDeliveryPublicSchema } from "@domains/outbox/api";
+export { readEveryPage } from "@tx-agent-kit/query";
 export { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
 // scaffold:api-exports
 export { CapabilitySchema, type CapabilityRecord } from "./features/auth/contract";
+export type { WebSettings } from "./features/web-settings/contract";
+export { MemberWithProfileSchema } from "./features/organization/contract";
 export {
   ApiId,
   ApiOkSchema,
   Authentication,
+  NoFields,
   Principal,
   RequestValidation,
   type ApiPrincipal,
@@ -111,31 +116,35 @@ const organizationsGroupContracts = [
   listAuditLog,
 ] as const;
 
-export const EdgeApi = HttpApi.make("edge-api").add(
-  nativeGroup,
-  authGroup,
-  healthGroup,
-  signedInGroup("organizations", organizationsGroupContracts),
-  workspaceGroup,
-  membersGroup,
-  invitesGroup,
-  permissionsGroup,
-  creditsGroup,
-  featuresGroup,
-  notificationsGroup,
-  billingGroup,
-  jobsGroup,
-  feedbackPublicGroup,
-  feedbackGroup,
-  emailGroup,
-  emailPublicGroup,
-  keysGroup,
-  modulesPublicGroup,
-  adminGroup,
-  campaignsGroup,
-  automationsGroup,
-  // scaffold:api-groups
-).middleware(RequestValidation);
+export const AppApi = HttpApi.make("app-api")
+  .add(
+    nativeGroup,
+    authGroup,
+    healthGroup,
+    signedInGroup("organizations", organizationsGroupContracts),
+    workspaceGroup,
+    membersGroup,
+    invitesGroup,
+    permissionsGroup,
+    creditsGroup,
+    featuresGroup,
+    notificationsGroup,
+    billingGroup,
+    jobsGroup,
+    feedbackPublicGroup,
+    feedbackGroup,
+    emailGroup,
+    emailPublicGroup,
+    keysGroup,
+    modulesPublicGroup,
+    webSettingsGroup,
+    adminGroup,
+    campaignsGroup,
+    automationsGroup,
+    // scaffold:api-groups
+  )
+  .annotate(HttpApi.QueryParseOptions, refuseUnknownFields)
+  .annotate(HttpApi.PayloadParseOptions, refuseUnknownFields);
 
 /** Every operation, in the order the API, CLI and generated references list them. */
 const contracts: readonly OperationContract[] = [
@@ -158,6 +167,7 @@ const contracts: readonly OperationContract[] = [
   ...emailPublicContracts,
   ...keysContracts,
   ...modulesPublicContracts,
+  ...webSettingsContracts,
   ...adminContracts,
   ...campaignsContracts,
   ...automationsContracts,
@@ -184,28 +194,24 @@ export const operationCatalog: readonly OperationCatalogEntry[] = contracts.map(
 
 export const deriveMcpTools = (
   catalog: readonly OperationCatalogEntry[] = operationCatalog,
-): readonly McpToolDefinition[] => mcpTools(EdgeApi, catalog);
+): readonly McpToolDefinition[] => mcpTools(AppApi, catalog);
 
-export const AppApi = EdgeApi;
+export type AppClient = HttpApiClient.ForApi<typeof AppApi>;
 
-export type EdgeClient = HttpApiClient.ForApi<typeof EdgeApi>;
-export type AppClient = EdgeClient;
-
-export interface EdgeClientOptions {
+export interface AppClientOptions {
   readonly headers?: Readonly<Record<string, string>>;
   readonly fetch?: typeof globalThis.fetch;
 }
-export type AppClientOptions = EdgeClientOptions;
 
-export const makeEdgeClient = (
+export const makeAppClient = (
   baseUrl: string,
-  options?: EdgeClientOptions,
-): Effect.Effect<EdgeClient> => {
+  options?: AppClientOptions,
+): Effect.Effect<AppClient> => {
   const clientLayer = options?.fetch
     ? FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, options.fetch)))
     : FetchHttpClient.layer;
   const headers = options?.headers;
-  const clientEffect = HttpApiClient.make(EdgeApi, {
+  const clientEffect = HttpApiClient.make(AppApi, {
     baseUrl,
     ...(headers
       ? {
@@ -222,5 +228,3 @@ export const makeEdgeClient = (
     ),
   );
 };
-
-export const makeAppClient = makeEdgeClient;

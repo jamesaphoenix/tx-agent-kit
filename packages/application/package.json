@@ -24,14 +24,13 @@
     "@tx-agent-kit/config": "workspace:*",
     "effect": "catalog:",
     "drizzle-orm": "catalog:",
-    "better-auth": "1.7.6",
-    "@better-auth/drizzle-adapter": "1.7.6",
+    "better-auth": "1.7.30",
+    "@better-auth/drizzle-adapter": "1.7.30",
     "stripe": "catalog:",
     "@domains/feedback": "workspace:*",
     "@domains/automation": "workspace:*",
-    "@better-auth/api-key": "1.7.6",
-    "@better-auth/oauth-provider": "1.7.6",
-    "@better-auth/core": "1.7.6",
+    "@better-auth/api-key": "1.7.30",
+    "@better-auth/oauth-provider": "1.7.30",
     "@domains/native-jobs": "workspace:*"
   },
   "scripts": {

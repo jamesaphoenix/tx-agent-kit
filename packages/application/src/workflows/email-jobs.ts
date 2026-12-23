@@ -9,16 +9,12 @@ import {
   postponeEnrollment,
   queueEnrollmentStep,
   recipientPreference,
+  sendWithResend,
   settleSend,
   type DueEnrollment,
 } from "@domains/email";
-import {
-  attempt,
-  failure,
-  type DatabaseBinding,
-  type EdgeEnv,
-} from "@tx-agent-kit/runtime";
-import { Effect, Schema } from "effect";
+import { failure, type DatabaseBinding, type AppEnv } from "@tx-agent-kit/runtime";
+import { Console, Effect, Result } from "effect";
 import { renderLifecycleStep } from "./lifecycle-jobs";
 
 const EMAIL_IDEMPOTENCY_WINDOW_MS = 23 * 60 * 60 * 1000;
@@ -28,12 +24,12 @@ const EMAIL_IDEMPOTENCY_WINDOW_MS = 23 * 60 * 60 * 1000;
  * `email_sends` rows are readable through the preview API. The headers follow RFC 8058,
  * so mail clients can POST the one-click URL without a session or page visit.
  */
-const unsubscribeLinks = (env: EdgeEnv, tenantId: string, token: string) => {
+const unsubscribeLinks = (env: AppEnv, tenantId: string, token: string) => {
   const tenant = encodeURIComponent(tenantId);
   const secret = encodeURIComponent(token);
   const url = (path: string) => new URL(path, env.APP_URL).toString();
   return {
-    pageUrl: url(`/unsubscribe/${secret}?org=${tenant}`),
+    pageUrl: url(`/unsubscribe?org=${tenant}&token=${secret}`),
     headers: {
       "List-Unsubscribe": `<${url(`/api/unsubscribe/${tenant}/${secret}`)}>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
@@ -41,166 +37,115 @@ const unsubscribeLinks = (env: EdgeEnv, tenantId: string, token: string) => {
   };
 };
 
+type PendingSend = Effect.Success<ReturnType<typeof pendingSends>>[number];
+
+/** Sends one email, or says what else became of it. An error means that no email can be sent. */
+const sendEmail = (
+  database: DatabaseBinding,
+  env: AppEnv,
+  email: PendingSend,
+) =>
+  Effect.gen(function* () {
+    const preference = email.transactional
+      ? undefined
+      : yield* recipientPreference(database, email.tenantId, email.recipient);
+    if (preference && preference.unsubscribedAt !== null) {
+      yield* settleSend(database, email, { status: "suppressed" });
+      return "suppressed" as const;
+    }
+    if (env.ENVIRONMENT === "local" && !env.RESEND_API_KEY) {
+      yield* Console.log("Local email preview", {
+        to: email.recipient,
+        subject: email.subject,
+        body: email.body,
+      });
+      yield* settleSend(database, email, {
+        status: "sent",
+        providerId: "local-preview",
+        sentAt: Date.now(),
+      });
+      return "sent" as const;
+    }
+    // Resend forgets idempotency keys after 24 hours, so a later try could send the email twice.
+    if (Date.now() - email.createdAt > EMAIL_IDEMPOTENCY_WINDOW_MS) {
+      yield* settleSend(database, email, { status: "expired" });
+      yield* Effect.logError("An email could not be sent for 23 hours and was dropped");
+      return "expired" as const;
+    }
+    const { RESEND_API_KEY: apiKey, EMAIL_FROM: from } = env;
+    if (!apiKey || !from) return "held" as const;
+
+    const optOut =
+      preference && unsubscribeLinks(env, email.tenantId, preference.token);
+    const answer = yield* Effect.result(
+      sendWithResend(
+        { apiKey, from },
+        {
+          key: email.id,
+          to: email.recipient,
+          subject: email.subject,
+          ...(optOut
+            ? {
+                text: `${email.body}\n\nUnsubscribe: ${optOut.pageUrl}`,
+                headers: optOut.headers,
+              }
+            : { text: email.body }),
+        },
+      ),
+    );
+    if (Result.isSuccess(answer)) {
+      yield* settleSend(database, email, {
+        status: "sent",
+        providerId: answer.success,
+        sentAt: Date.now(),
+      });
+      return "sent" as const;
+    }
+    const error = answer.failure;
+    if (error._tag === "EmailRefused") {
+      const { status } = error;
+      // Every other email would be rejected too, and this must not pass for a sweep that worked.
+      if (status === 401 || status === 403)
+        return yield* failure("unavailable", "Resend rejected the API key", error);
+      if (status < 500 && ![408, 409, 429].includes(status)) {
+        yield* settleSend(database, email, { status: "failed" });
+        yield* Effect.logError("Resend refused an email for good", error);
+        return "failed" as const;
+      }
+    }
+    yield* Effect.logWarning("An email was not sent; the next sweep tries again", error);
+    return "pending" as const;
+  }).pipe(
+    Effect.annotateLogs({ emailId: email.id, tenantId: email.tenantId }),
+  );
+
 export const sendPendingEmails = (
   database: DatabaseBinding,
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId?: string,
 ) =>
   Effect.gen(function* () {
-    const pending = yield* pendingSends(database, tenantId);
     let sent = 0;
+    let dropped = 0;
     let skipped = 0;
-    for (const email of pending) {
-      const preference = yield* recipientPreference(
-        database,
-        email.tenantId,
-        email.recipient,
-      );
-      if (preference && preference.unsubscribedAt !== null) {
-        yield* settleSend(database, email, { status: "suppressed" });
-        continue;
-      }
-      if (
-        env.ENVIRONMENT === "local" &&
-        (env.LOCAL_EXTERNAL_EFFECTS !== "true" || !env.RESEND_API_KEY)
-      ) {
-        yield* Effect.logInfo("Local email preview", {
-          to: email.recipient,
-          subject: email.subject,
-          body: email.body,
-        });
-        yield* settleSend(database, email, {
-          status: "sent",
-          providerId: "local-preview",
-          sentAt: Date.now(),
-        });
-        sent++;
-        continue;
-      }
-      // Resend only retains idempotency keys for 24h. Transition expired rows out of pending so they cannot starve the shard.
-      if (Date.now() - email.createdAt > EMAIL_IDEMPOTENCY_WINDOW_MS) {
-        yield* settleSend(database, email, { status: "expired" });
-        yield* Effect.logError(
-          "Email expired after idempotency window; requires reconciliation",
-          {
-            id: email.id,
-            tenantId: email.tenantId,
-          },
-        );
-        continue;
-      }
-      if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
-        skipped++;
-        continue;
-      }
-      const optOut =
-        preference && unsubscribeLinks(env, email.tenantId, preference.token);
-      const response = yield* attempt(() =>
-        fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${env.RESEND_API_KEY}`,
-            "Content-Type": "application/json",
-            "Idempotency-Key": email.id,
-          },
-          body: JSON.stringify({
-            from: env.EMAIL_FROM,
-            to: email.recipient,
-            subject: email.subject,
-            ...(optOut
-              ? {
-                  text: `${email.body}\n\nUnsubscribe: ${optOut.pageUrl}`,
-                  headers: optOut.headers,
-                }
-              : { text: email.body }),
-          }),
-        }),
-      ).pipe(
-        Effect.catchTag("DomainError", (error) =>
-          Effect.logWarning("Resend email delivery failed transiently; will retry", {
-            id: email.id,
-            tenantId: email.tenantId,
-            code: error.code,
-          }).pipe(Effect.as(null)),
-        ),
-      );
-      if (response === null) continue;
-      if (!response.ok) {
-        yield* Effect.promise(() =>
-          response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
-        );
-        if (response.status === 401 || response.status === 403) {
-          yield* Effect.logError(
-            "Resend authentication failed; deferring remaining emails",
-            {
-              id: email.id,
-              tenantId: email.tenantId,
-              status: response.status,
-            },
-          );
-          break;
-        }
-        const isNonRetryableClientError =
-          response.status >= 400 &&
-          response.status < 500 &&
-          response.status !== 408 &&
-          response.status !== 409 &&
-          response.status !== 429;
-        if (isNonRetryableClientError) {
-          yield* settleSend(database, email, { status: "failed" });
-          yield* Effect.logError("Resend rejected email permanently; marked failed", {
-            id: email.id,
-            tenantId: email.tenantId,
-            status: response.status,
-          });
-        } else {
-          yield* Effect.logWarning("Resend returned retryable error; will retry", {
-            id: email.id,
-            tenantId: email.tenantId,
-            status: response.status,
-          });
-        }
-        continue;
-      }
-      const result = yield* attempt(() => response.text()).pipe(
-        Effect.flatMap(
-          Schema.decodeEffect(
-            Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
-          ),
-        ),
-        Effect.mapError(() =>
-          failure("unavailable", "Email provider returned an invalid response"),
-        ),
-        Effect.catchTag("DomainError", () =>
-          Effect.logWarning(
-            "Email provider returned an invalid response; will retry",
-            {
-              id: email.id,
-              tenantId: email.tenantId,
-            },
-          ).pipe(Effect.as(null)),
-        ),
-      );
-      if (result === null) continue;
-      yield* settleSend(database, email, {
-        status: "sent",
-        providerId: result.id,
-        sentAt: Date.now(),
-      });
-      sent++;
+    for (const email of yield* pendingSends(database, tenantId)) {
+      const outcome = yield* sendEmail(database, env, email);
+      if (outcome === "sent") sent++;
+      if (["suppressed", "expired", "failed"].includes(outcome)) dropped++;
+      if (outcome === "held") skipped++;
     }
     if (skipped > 0)
       yield* Effect.logWarning(
         "Email delivery is not configured; pending sends are held",
-        { skipped },
-      );
-    return { sent, skipped };
+      ).pipe(Effect.annotateLogs({ skipped }));
+    return { sent, dropped, skipped };
   });
+
 /** Lifecycle nudges to one person stay at least this far apart, across campaigns. */
 const LIFECYCLE_GAP_MS = 24 * 60 * 60 * 1000;
 
 /** Resolve the due step, or null when the enrollment has nothing left to send. */
-const resolveDueStep = (env: EdgeEnv, row: DueEnrollment) =>
+const resolveDueStep = (env: AppEnv, row: DueEnrollment) =>
   Effect.gen(function* () {
     if (isLifecycleCampaignId(row.campaignId)) {
       const campaign = findLifecycleCampaign(row.campaignId);
@@ -233,7 +178,7 @@ const resolveDueStep = (env: EdgeEnv, row: DueEnrollment) =>
 
 const advanceEnrollment = (
   database: DatabaseBinding,
-  env: EdgeEnv,
+  env: AppEnv,
   row: DueEnrollment,
   now: number,
 ) =>
@@ -259,7 +204,7 @@ const advanceEnrollment = (
   });
 
 /** Advance due enrollments. One failing recipient is logged and retried without blocking the rest. */
-export const sweepCampaigns = (database: DatabaseBinding, env: EdgeEnv) =>
+export const sweepCampaigns = (database: DatabaseBinding, env: AppEnv) =>
   Effect.gen(function* () {
     const now = Date.now();
     const due = yield* dueEnrollments(database, now);
@@ -268,11 +213,10 @@ export const sweepCampaigns = (database: DatabaseBinding, env: EdgeEnv) =>
       advanced += yield* advanceEnrollment(database, env, row, now).pipe(
         Effect.as(1),
         Effect.catchTag("DomainError", (error) =>
-          Effect.logWarning("Campaign step failed; will retry", {
-            enrollmentId: row.id,
-            tenantId: row.tenantId,
-            code: error.code,
-          }).pipe(Effect.as(0)),
+          Effect.logWarning("A campaign step failed; the next sweep tries again", error).pipe(
+            Effect.annotateLogs({ enrollmentId: row.id, tenantId: row.tenantId }),
+            Effect.as(0),
+          ),
         ),
       );
     }

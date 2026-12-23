@@ -5,3 +5,8 @@
 /packages/tooling/lint/ @jamesaphoenix
 /packages/query/src/narrow.ts @jamesaphoenix
 tsconfig.json @jamesaphoenix
+/mutation.floors.json @jamesaphoenix
+/stryker.config.mjs @jamesaphoenix
+/vitest.mutation.config.ts @jamesaphoenix
+/scripts/mutation-floors.ts @jamesaphoenix
+/scripts/test-mutation.ts @jamesaphoenix

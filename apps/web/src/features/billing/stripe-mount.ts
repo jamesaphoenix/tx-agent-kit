@@ -9,17 +9,22 @@ export interface MountedStripeElement {
   readonly destroy: () => void;
 }
 
+/** A payment to confirm: with the card Stripe already has for it, or with one from the card form. */
+export const CardPayment = Schema.Struct({
+  publishableKey: Schema.String,
+  clientSecret: Schema.String,
+  cardElementId: Schema.optional(Schema.String),
+});
+export type CardPayment = typeof CardPayment.Type;
+
 export interface StripeServiceShape {
   readonly mountCard: (options: {
     readonly publishableKey: string;
     readonly node: HTMLElement;
-    readonly clientSecret?: string | undefined;
   }) => Effect.Effect<MountedStripeElement, UiError>;
-  readonly confirmCardPayment: (options: {
-    readonly publishableKey: string;
-    readonly clientSecret: string;
-    readonly cardElementId?: string | undefined;
-  }) => Effect.Effect<void, UiError>;
+  readonly confirmCardPayment: (
+    payment: CardPayment,
+  ) => Effect.Effect<void, UiError>;
 }
 
 export class StripeService extends Context.Service<
@@ -93,20 +98,28 @@ export const StripeServiceLive: Layer.Layer<StripeService> = Layer.sync(
           if (cardElementId !== undefined && mounted === undefined) {
             return yield* new UiError({
               code: "StripeCardNotMounted",
-              message:
-                "Card element is no longer mounted. Open card confirmation and try again.",
+              message: "The card form was closed. Open it and try again.",
             });
           }
           const stripe = mounted
             ? mounted.stripe
             : yield* loadStripeInstance(publishableKey);
           const result = yield* Effect.tryPromise({
-            try: () =>
-              mounted
-                ? stripe.confirmCardPayment(clientSecret, {
-                    payment_method: { card: mounted.card },
-                  })
-                : stripe.confirmCardPayment(clientSecret),
+            try: async () => {
+              if (mounted)
+                return stripe.confirmCardPayment(clientSecret, {
+                  payment_method: { card: mounted.card },
+                });
+              // A payment that failed lost its card. Stripe only names that card in the error.
+              const { error, paymentIntent } =
+                await stripe.retrievePaymentIntent(clientSecret);
+              if (error) return { error };
+              const card = paymentIntent.last_payment_error?.payment_method?.id;
+              return stripe.confirmCardPayment(
+                clientSecret,
+                card ? { payment_method: card } : undefined,
+              );
+            },
             catch: (err) =>
               new UiError({
                 code: "StripeConfirmError",
@@ -128,10 +141,7 @@ export const StripeServiceLive: Layer.Layer<StripeService> = Layer.sync(
 );
 
 export const StripeMountEvent = UiSchema.TaggedEnum({
-  Ready: {
-    publishableKey: Schema.String,
-    cardElementId: Schema.String,
-  },
+  Ready: { cardElementId: Schema.String },
   Failed: { message: Schema.String },
 });
 export type StripeMountEvent = typeof StripeMountEvent.Type;
@@ -142,31 +152,19 @@ export type StripeMountEvent = typeof StripeMountEvent.Type;
  */
 export const StripeMount = Mount.make(
   "StripeMount",
-  {
-    args: {
-      publishableKey: Schema.String,
-      clientSecret: Schema.optional(Schema.String),
-    },
-  },
-  (node: HTMLElement, args) =>
+  { args: { publishableKey: Schema.String } },
+  (node: HTMLElement, { publishableKey }) =>
     Effect.gen(function* () {
       const stripe = yield* StripeService;
       const mounted = yield* Effect.acquireRelease(
-        stripe.mountCard({
-          publishableKey: args.publishableKey,
-          node,
-          clientSecret: args.clientSecret,
-        }),
+        stripe.mountCard({ publishableKey, node }),
         (handle) =>
           Effect.sync(() => {
             handle.unmount();
             handle.destroy();
           }),
       );
-      return StripeMountEvent.Ready({
-        publishableKey: args.publishableKey,
-        cardElementId: mounted.elementId,
-      });
+      return StripeMountEvent.Ready({ cardElementId: mounted.elementId });
     }).pipe(
       Effect.catch((error) =>
         Effect.succeed(StripeMountEvent.Failed({ message: error.message })),
@@ -176,27 +174,9 @@ export const StripeMount = Mount.make(
 
 export class ConfirmCardPaymentCommand extends Command.Service<ConfirmCardPaymentCommand>()(
   "billing/ConfirmCardPayment",
-  {
-    args: {
-      publishableKey: Schema.String,
-      clientSecret: Schema.String,
-      cardElementId: Schema.optional(Schema.String),
-    },
-    success: Schema.Struct({ confirmed: Schema.Boolean }),
-    error: UiError,
-  },
+  { args: CardPayment, success: Schema.Void, error: UiError },
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const stripe = yield* StripeService;
-      return ({ publishableKey, clientSecret, cardElementId }) =>
-        stripe
-          .confirmCardPayment({
-            publishableKey,
-            clientSecret,
-            ...(cardElementId !== undefined ? { cardElementId } : {}),
-          })
-          .pipe(Effect.as({ confirmed: true }));
-    }),
+    Effect.map(StripeService, (stripe) => stripe.confirmCardPayment),
   );
 }

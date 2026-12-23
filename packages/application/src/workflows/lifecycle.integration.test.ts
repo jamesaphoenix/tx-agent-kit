@@ -1,25 +1,20 @@
-import { run } from "@tx-agent-kit/runtime";
+import { emailPreferencesFactory } from "@domains/email/testing";
+import { domainEvents } from "@domains/outbox/schema";
+import { connect, logging, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
+import { testSentry, workerContext } from "@tx-agent-kit/testing";
+import { and, eq } from "drizzle-orm";
 import { Schema } from "effect";
-import { afterEach, assert, expect, it, vi } from "vitest";
+import { assert, expect, it, vi } from "vitest";
 import { createApplication } from "../application";
 import { applyStripeEvent } from "./billing-events";
 import { sendPendingEmails, sweepCampaigns } from "./email-jobs";
-import {
-  enrollEventCampaigns,
-  eventRecipients,
-  loadDomainEvent,
-  notifyEventRecipient,
-} from "./event-jobs";
+import { announceEvent, notifyEventRecipient } from "./event-jobs";
 import { captureDomainEvent } from "./lifecycle-jobs";
 import { stripeEvent } from "../testing";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const db = env.SHARD_0;
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 const fixture = async () => {
   const app = createApplication(env);
@@ -44,20 +39,17 @@ const fixture = async () => {
   return { app, actor, tenantId: org.id, email: signup.user.email };
 };
 
-/** Process every recorded event of one type the way both workers do. */
+/** Handles every recorded event of one type, also when it was handled before. */
 const deliver = async (tenantId: string, type: string, target = env) => {
-  const { results } = await db
-    .prepare("SELECT id FROM domain_events WHERE tenant_id = ? AND type = ?")
-    .bind(tenantId, type)
-    .all<{ id: string }>();
-  for (const row of results) {
-    const event = await run(loadDomainEvent(target, tenantId, row.id));
-    const recipients = await run(eventRecipients(target, tenantId, event));
-    for (const recipient of recipients)
-      await run(notifyEventRecipient(target, tenantId, event, recipient));
-    await run(enrollEventCampaigns(target, tenantId, event, recipients));
-  }
-  return results.length;
+  const events = await connect(db)
+    .select()
+    .from(domainEvents)
+    .where(
+      and(eq(domainEvents.tenantId, tenantId), eq(domainEvents.type, type)),
+    );
+  for (const event of events)
+    await run(announceEvent(target, { ...event, attempts: 1 }));
+  return events.length;
 };
 
 const sweep = (target = env) => run(sweepCampaigns(db, target));
@@ -96,6 +88,22 @@ const ResendRequest = Schema.Struct({
   headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 });
 const decodeRequest = Schema.decodeSync(Schema.fromJsonString(ResendRequest));
+
+/** Settings that send email, and the emails that Resend was asked to send with them. */
+const resend = () => {
+  const requests: Array<typeof ResendRequest.Type> = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+    requests.push(decodeRequest(String(init?.body)));
+    return Promise.resolve(Response.json({ id: "email-fixture" }));
+  });
+  const live = {
+    ...env,
+    ENVIRONMENT: "staging" as const,
+    RESEND_API_KEY: "test-unused",
+    EMAIL_FROM: "sender@example.test",
+  };
+  return { live, requests };
+};
 
 const stripeSubscription = async (
   tenantId: string,
@@ -257,17 +265,7 @@ it("adds opt-out links to the outgoing message only, and honours them", async ()
   const { app, tenantId, email } = await fixture();
   await deliver(tenantId, "organization.created");
   await sweep();
-  const requests: Array<typeof ResendRequest.Type> = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
-    requests.push(decodeRequest(String(init?.body)));
-    return Promise.resolve(Response.json({ id: "email-fixture" }));
-  });
-  const live = {
-    ...env,
-    ENVIRONMENT: "staging" as const,
-    RESEND_API_KEY: "test-unused",
-    EMAIL_FROM: "sender@example.test",
-  };
+  const { live, requests } = resend();
   await run(sendPendingEmails(db, live));
   const request = requests.find((entry) => entry.to === email);
   const stored = await db
@@ -278,7 +276,7 @@ it("adds opt-out links to the outgoing message only, and honours them", async ()
     .first<{ token: string }>();
   assert(stored);
   const { token } = stored;
-  expect(request?.text).toContain(`/unsubscribe/${token}?org=${tenantId}`);
+  expect(request?.text).toContain(`/unsubscribe?org=${tenantId}&token=${token}`);
   expect(request?.headers).toEqual({
     "List-Unsubscribe": `<${new URL(`/api/unsubscribe/${tenantId}/${token}`, env.APP_URL).toString()}>`,
     "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
@@ -292,6 +290,33 @@ it("adds opt-out links to the outgoing message only, and honours them", async ()
   requests.length = 0;
   await run(sendPendingEmails(db, live));
   expect(requests.some((entry) => entry.to === email)).toBe(false);
+});
+
+it("still tells someone who unsubscribed about billing, with a link to it and none to opt out", async () => {
+  const { actor, tenantId, email } = await fixture();
+  await emailPreferencesFactory.insert(workerContext, connect(db), {
+    tenantId,
+    recipient: email,
+    unsubscribedAt: Date.now(),
+  });
+  for (const type of ["billing.payment_failed", "feature.created"])
+    await run(
+      notifyEventRecipient(
+        env,
+        tenantId,
+        { id: `${type}:${tenantId}`, type },
+        { id: actor.userId, email },
+      ),
+    );
+  const { live, requests } = resend();
+  await run(sendPendingEmails(db, live, tenantId));
+
+  expect(requests).toEqual([
+    {
+      to: email,
+      text: `Your organization has an update: billing: payment failed.\n\n${new URL(`/billing?org=${tenantId}`, env.APP_URL).toString()}`,
+    },
+  ]);
 });
 
 it("forwards domain events to PostHog under the organization, attributed to its owner", async () => {
@@ -316,25 +341,30 @@ it("forwards domain events to PostHog under the organization, attributed to its 
   expect(JSON.stringify(body)).not.toContain(email);
 });
 
+const queueEmail = async (
+  tenantId: string,
+  recipient: string,
+  createdAt: number,
+) => {
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      "INSERT INTO email_sends (id, tenant_id, recipient, subject, body, status, created_at) VALUES (?, ?, ?, 'Hello', 'Body', 'pending', ?)",
+    )
+    .bind(id, tenantId, recipient, createdAt)
+    .run();
+  return id;
+};
+const emailStatus = (id: string) =>
+  db
+    .prepare("SELECT status FROM email_sends WHERE id = ?")
+    .bind(id)
+    .first<{ status: string }>();
+
 it("holds pending sends when Resend is not configured, and still expires stale ones", async () => {
   const { tenantId, email } = await fixture();
-  const pending = async (createdAt: number) => {
-    const id = crypto.randomUUID();
-    await db
-      .prepare(
-        "INSERT INTO email_sends (id, tenant_id, recipient, subject, body, status, created_at) VALUES (?, ?, ?, 'Hello', 'Body', 'pending', ?)",
-      )
-      .bind(id, tenantId, email, createdAt)
-      .run();
-    return id;
-  };
-  const status = (id: string) =>
-    db
-      .prepare("SELECT status FROM email_sends WHERE id = ?")
-      .bind(id)
-      .first<{ status: string }>();
-  const fresh = await pending(Date.now());
-  const stale = await pending(Date.now() - DAY_MS);
+  const fresh = await queueEmail(tenantId, email, Date.now());
+  const stale = await queueEmail(tenantId, email, Date.now() - DAY_MS);
   const transport = vi
     .spyOn(globalThis, "fetch")
     .mockRejectedValue(new Error("External effects forbidden"));
@@ -347,6 +377,117 @@ it("holds pending sends when Resend is not configured, and still expires stale o
   expect(result.sent).toBe(0);
   expect(result.skipped).toBeGreaterThan(0);
   expect(transport).not.toHaveBeenCalled();
-  expect(await status(fresh)).toEqual({ status: "pending" });
-  expect(await status(stale)).toEqual({ status: "expired" });
+  expect(await emailStatus(fresh)).toEqual({ status: "pending" });
+  expect(await emailStatus(stale)).toEqual({ status: "expired" });
+});
+
+it("tells Sentry of emails that expired unsent, and not their address", async () => {
+  const { tenantId, email } = await fixture();
+  const old = Date.now() - DAY_MS;
+  const stale = [
+    await queueEmail(tenantId, email, old),
+    await queueEmail(tenantId, email, old),
+  ];
+  const sentry = testSentry();
+  const transport = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response());
+  const { RESEND_API_KEY: _key, EMAIL_FROM: _from, ...base } = env;
+  const live = {
+    ...base,
+    ENVIRONMENT: "staging" as const,
+    SENTRY_DSN: sentry.dsn,
+  };
+
+  await run(logging(live)(sendPendingEmails(db, live, tenantId)));
+
+  for (const id of stale)
+    expect(await emailStatus(id)).toEqual({ status: "expired" });
+  expect(sentry.alerts(transport.mock.calls)).toEqual([
+    {
+      title: "An email could not be sent for 23 hours and was dropped",
+      message: "An email could not be sent for 23 hours and was dropped",
+      environment: "staging",
+      tags: { emailId: expect.toBeOneOf(stale), tenantId },
+    },
+  ]);
+  expect(JSON.stringify(transport.mock.calls)).not.toContain(email);
+});
+
+it("stops at the first email when Resend rejects the API key, and keeps every email for later", async () => {
+  const { tenantId, email } = await fixture();
+  const waiting = [
+    await queueEmail(tenantId, email, Date.now()),
+    await queueEmail(tenantId, email, Date.now()),
+  ];
+  const transport = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () =>
+      Response.json({ message: "API key is invalid" }, { status: 401 }),
+    );
+  await expect(
+    run(
+      sendPendingEmails(
+        db,
+        {
+          ...env,
+          ENVIRONMENT: "staging",
+          RESEND_API_KEY: "revoked",
+          EMAIL_FROM: "sender@example.test",
+        },
+        tenantId,
+      ),
+    ),
+  ).rejects.toMatchObject({
+    code: "unavailable",
+    message: "Resend rejected the API key",
+    cause: { message: expect.stringContaining("API key is invalid") },
+  });
+  expect(transport).toHaveBeenCalledTimes(1);
+  for (const id of waiting)
+    expect(await emailStatus(id)).toEqual({ status: "pending" });
+});
+
+it("goes on after an email that was not sent, keeps it when another try makes sense, and says why", async () => {
+  const { tenantId, email } = await fixture();
+  const answers = [
+    () => Response.json({ message: "Invalid recipient" }, { status: 422 }),
+    () => new Response("upstream unavailable", { status: 503 }),
+    () => {
+      throw new Error("read ECONNRESET");
+    },
+    () => Response.json({ id: "email-fixture" }),
+  ];
+  const start = Date.now() - 1000;
+  const ids: string[] = [];
+  for (const position of answers.keys())
+    ids.push(await queueEmail(tenantId, email, start + position));
+  const { live } = resend();
+  vi.mocked(fetch).mockImplementation(async (_url, init) => {
+    const id = new Headers(init?.headers).get("idempotency-key") ?? "";
+    return answers[ids.indexOf(id)]();
+  });
+  const errors = vi.spyOn(console, "error").mockReturnValue(undefined);
+  const warnings = vi.spyOn(console, "warn").mockReturnValue(undefined);
+
+  const result = await run(logging(live)(sendPendingEmails(db, live, tenantId)));
+
+  expect(result).toEqual({ sent: 1, dropped: 1, skipped: 0 });
+  const { results } = await db
+    .prepare("SELECT status, provider_id FROM email_sends WHERE tenant_id = ? ORDER BY created_at")
+    .bind(tenantId)
+    .all();
+  expect(results).toEqual([
+    { status: "failed", provider_id: null },
+    { status: "pending", provider_id: null },
+    { status: "pending", provider_id: null },
+    { status: "sent", provider_id: "email-fixture" },
+  ]);
+  expect(errors.mock.calls).toEqual([
+    [expect.stringMatching(/Resend refused an email for good.*answered 422.*Invalid recipient/)],
+  ]);
+  expect(warnings.mock.calls).toEqual([
+    [expect.stringMatching(/the next sweep tries again.*answered 503: upstream unavailable/)],
+    [expect.stringMatching(/the next sweep tries again.*read ECONNRESET/)],
+  ]);
 });

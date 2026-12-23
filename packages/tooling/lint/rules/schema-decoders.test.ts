@@ -7,7 +7,6 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 const root = process.cwd();
 const core = resolve(root, "packages/domains/notes/src/service.ts");
-const legacyFile = "scripts/legacy.ts";
 
 new RuleTester({ cwd: root }).run("schema-decoders", rule, {
   valid: [
@@ -21,7 +20,6 @@ new RuleTester({ cwd: root }).run("schema-decoders", rule, {
     { filename: core, code: "const named = (row: Row) => typeof row.name === 'string';" },
     { filename: resolve(root, "packages/domains/notes/src/service.test.ts"), code: "expect(JSON.parse(output)).toEqual({ ok: true });" },
     { filename: resolve(root, "packages/tooling/lint/check.mjs"), code: "const manifest = JSON.parse(text);" },
-    { filename: resolve(root, legacyFile), code: "const config = JSON.parse(text);", options: [{ legacy: [legacyFile] }] },
   ],
   invalid: [
     { filename: core, code: "const note = JSON.parse(text);", errors: [{ messageId: "parse" }] },

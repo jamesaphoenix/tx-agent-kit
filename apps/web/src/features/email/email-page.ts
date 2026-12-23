@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { QueryView } from "@/components/shared/query-view";
+import { ListView, QueryView } from "@/components/shared/query-view";
 import { PageHeader, SectionCard } from "@/components/shared/section-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +26,7 @@ import {
 } from "./queries";
 
 const EmailMessage = UiSchema.TaggedEnum({
+  ChangedPreviewsPage: { cursor: Schema.String },
   ToggledSubscription: { checked: Schema.Boolean },
   SavedPreference: {},
   SaveFailed: { message: Schema.String },
@@ -37,7 +38,10 @@ export const EmailPage = Html.component({
     tenantId: Schema.String,
     admin: Schema.Boolean,
   }),
-  model: Schema.Struct({ busy: Schema.Boolean }),
+  model: Schema.Struct({
+    previewsCursor: Schema.optional(Schema.String),
+    busy: Schema.Boolean,
+  }),
   message: EmailMessage,
   reads: {
     toast: { provider: ToastProvider, optional: true },
@@ -49,7 +53,13 @@ export const EmailPage = Html.component({
     },
     previews: {
       query: EmailPreviewsQuery,
-      args: ({ props }) => (props.admin ? { tenantId: props.tenantId } : undefined),
+      args: ({ props, model }) =>
+        props.admin
+          ? {
+              params: { tenantId: props.tenantId },
+              query: { cursor: model.previewsCursor },
+            }
+          : undefined,
     },
     preferences: {
       query: EmailPreferencesQuery,
@@ -61,6 +71,7 @@ export const EmailPage = Html.component({
   head: () => [Head.title("Email")],
   update: ($, message) =>
     EmailMessage.match(message, {
+      ChangedPreviewsPage: ({ cursor }) => $.evolve({ previewsCursor: cursor }),
       ToggledSubscription: ({ checked }) =>
         $.evolve({ busy: true }).run(
           SetEmailPreferencesCommand.make({
@@ -121,7 +132,7 @@ export const EmailPage = Html.component({
         {
           title: "Email preferences",
           description:
-            "Manage product email subscriptions for recipients in this organization.",
+            "Manage product email subscriptions for recipients in this organization. Owners and administrators always get emails about billing.",
         },
         h.div.class("space-y-4").children(
           Field(h, { orientation: "horizontal" }).children(
@@ -174,11 +185,11 @@ export const EmailPage = Html.component({
               title: "Email previews",
               description: "Messages captured in local preview or delivery log.",
             },
-            QueryView(h, h.queries.previews, {
-              isEmpty: (rows) => rows.length === 0,
+            ListView(h, h.queries.previews, {
               emptyTitle: "No emails sent yet",
               emptyDescription:
                 "Invitation and campaign previews appear here once triggered.",
+              onPage: (cursor) => EmailMessage.ChangedPreviewsPage({ cursor }),
               render: (rows) =>
                 Table(h).children(
                   TableHeader(h).children(

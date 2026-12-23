@@ -1,4 +1,4 @@
-import { NotificationSchema } from "@domains/audit/api";
+import { NotificationListQuery, NotificationSchema } from "@domains/audit/api";
 import { Schema } from "effect";
 import {
   ApiOkSchema,
@@ -19,7 +19,8 @@ export const listNotifications = listContract({
   access: "member",
   effects: READ,
   params: tenantParams,
-  output: Schema.Array(NotificationSchema),
+  query: NotificationListQuery,
+  item: NotificationSchema,
 });
 
 export const readNotification = bodyContract("PATCH", {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,9 +8,7 @@ import {
   scanHardcodedSecrets,
 } from "./secrets";
 
-const FAKE_CF_ACCOUNT = ["dc05faae", "a8d5f257", "55d84e55", "fe3a7d67"].join(
-  "",
-);
+const FAKE_CF_ACCOUNT = createHash("md5").update("not a real account").digest("hex");
 
 it("catches hardcoded 32-char Cloudflare account_id literals in scripts, wrangler configs and source files", () => {
   expect(

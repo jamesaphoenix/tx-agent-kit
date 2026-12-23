@@ -12,7 +12,6 @@ import {
   getNavItems,
   isNavItemActive,
   NAV_ITEMS,
-  navItemToRoute,
 } from "./navigation";
 import { SettingsLayout } from "./settings-layout";
 import { PageShell } from "./shell";
@@ -66,15 +65,9 @@ describe("Navigation and page shell", () => {
     expect(ids).toContain("settings-api-keys");
     expect(ids).toContain("settings-mcp");
 
-    const apiKeys = NAV_ITEMS.find((item) => item.id === "settings-api-keys");
-    expect(apiKeys?.path).toBe("/settings/api-keys");
-    expect(apiKeys ? navItemToRoute(apiKeys)._tag : undefined).toBe(
-      "SettingsApiKeys",
-    );
-
-    const mcp = NAV_ITEMS.find((item) => item.id === "settings-mcp");
-    expect(mcp?.path).toBe("/settings/mcp");
-    expect(mcp ? navItemToRoute(mcp)._tag : undefined).toBe("SettingsMcp");
+    const paths = NAV_ITEMS.map((item) => AppRoute.print(item.route));
+    expect(paths).toContain("/settings/api-keys");
+    expect(paths).toContain("/settings/mcp");
 
     // Org admin (isAdmin: true, isSystemAdmin: false) must NOT see Product admin.
     const orgAdminItems = getNavItems({
@@ -110,26 +103,15 @@ describe("Navigation and page shell", () => {
     );
   });
 
-  it("maps Settings?tab=... to the matching settings nav item instead of always highlighting profile", () => {
-    const settingsItems = getNavItems({ group: "settings" });
-    const activeIds = (route: typeof AppRoute.Type) =>
-      settingsItems
+  it("marks the profile for /settings, and each settings page for its own address", () => {
+    const active = (route: typeof AppRoute.Type) =>
+      getNavItems({ group: "settings" })
         .filter((item) => isNavItemActive(route, item))
         .map((item) => item.id);
 
-    expect(activeIds(AppRoute.Settings())).toEqual(["settings-profile"]);
-    expect(activeIds(AppRoute.Settings({ search: { tab: "billing" } }))).toEqual([
-      "settings-billing",
-    ]);
-    expect(
-      activeIds(AppRoute.Settings({ search: { tab: "api-keys" } })),
-    ).toEqual(["settings-api-keys"]);
-    expect(activeIds(AppRoute.Settings({ search: { tab: "mcp" } }))).toEqual([
-      "settings-mcp",
-    ]);
-    expect(activeIds(AppRoute.Settings({ search: { tab: "unknown" } }))).toEqual(
-      ["settings-profile"],
-    );
+    expect(active(AppRoute.Settings())).toEqual(["settings-profile"]);
+    expect(active(AppRoute.SettingsBilling())).toEqual(["settings-billing"]);
+    expect(active(AppRoute.Dashboard())).toEqual([]);
   });
 
   it.effect("Story: mobile drawer auto-closes and pushes canonical routes on selection", () =>

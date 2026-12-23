@@ -2,9 +2,10 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { controlOwnership, tenantOwnership } from "@tx-agent-kit/db";
+import { getTableConfig } from "@tx-agent-kit/runtime/schema";
 import { getTableName, type Table } from "drizzle-orm";
 import { Schema } from "effect";
-import { operations, resources } from "@tx-agent-kit/application";
+import * as application from "@tx-agent-kit/application";
 import { repositoryRoot } from "./context.mjs";
 import { checkCrudContracts } from "./crud-contracts";
 import {
@@ -15,14 +16,16 @@ import {
 import { scanInternalTableLeaks } from "./internal-tables";
 import { checkOperationPolicies } from "./operation-policy";
 import {
+  checkApplicationEntry,
   checkDependencyCycles,
   checkDomainNames,
+  checkFeatureFolders,
   checkOwnership,
   schemaTables,
 } from "./project";
 import { scanHardcodedSecrets } from "./secrets";
 import { scanSuppressions } from "./suppressions";
-import { checkTenantColumns } from "./tenant-columns";
+import { checkTenantColumns, checkTenantIndexes } from "./tenant-columns";
 
 const root = repositoryRoot(process.cwd());
 const domains = (
@@ -110,6 +113,17 @@ const factories = await Promise.all(
   }),
 );
 
+const featuresDirectory = join(root, "packages/application/src/features");
+const featureFiles = await Promise.all(
+  (await readdir(featuresDirectory, { recursive: true }))
+    // A test may use any domain's factories without serving its operations.
+    .filter((path) => path.endsWith(".ts") && !path.endsWith(".test.ts"))
+    .map(async (path) => ({
+      path,
+      content: await readFile(join(featuresDirectory, path), "utf8"),
+    })),
+);
+
 const [secretFailures, internalLeakFailures, suppressionFailures] =
   await Promise.all([
   scanHardcodedSecrets(root),
@@ -118,13 +132,15 @@ const [secretFailures, internalLeakFailures, suppressionFailures] =
 ]);
 
 const failures = [
-  ...checkOperationPolicies(operations),
+  ...checkOperationPolicies(application.operations),
   ...checkDomainNames(
     manifests.map(({ directory, manifest }) => ({
       directory,
       name: manifest.name,
     })),
   ),
+  ...checkFeatureFolders(featureFiles),
+  ...checkApplicationEntry(application),
   ...manifests
     .filter(
       ({ directory, manifest }) =>
@@ -132,10 +148,16 @@ const failures = [
         manifest.exports?.["./testing"] !== "./src/testing.ts",
     )
     .map(({ manifest }) => `Missing public testing export: ${manifest.name}`),
-  ...checkCrudContracts(operations, resources),
+  ...checkCrudContracts(application.operations, application.resources),
   ...checkFactoryCoverage(registrations, factories),
   ...checkOwnership(schemas.flat(), registrations),
   ...checkTenantColumns(tenantOwnership),
+  ...checkTenantIndexes(
+    [
+      ...Object.values(controlOwnership),
+      ...Object.values(tenantOwnership),
+    ].flatMap((tables) => Object.values(tables).map((table) => getTableConfig(table))),
+  ),
   ...checkDependencyCycles(
     Object.fromEntries(
       manifests.map(({ manifest }) => [

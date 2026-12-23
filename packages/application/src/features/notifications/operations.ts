@@ -1,8 +1,7 @@
-import { Audit, NotificationListQuery } from "@domains/audit";
+import { Audit } from "@domains/audit";
 import { inTenant } from "../../platform/context";
 import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
-import { listItems } from "../../platform/list";
 import * as contract from "./contract";
 
 export const notificationsOperations = {
@@ -12,11 +11,7 @@ export const notificationsOperations = {
       inTenant(
         c.env,
         i.tenantId,
-        Audit.use((s) =>
-          listItems(i, NotificationListQuery, (query) =>
-            s.notificationsPage(c.actor.userId, query),
-          ),
-        ),
+        Audit.use((s) => s.notificationsPage(c.actor.userId, i)),
         Audit.Live,
       ),
     ),

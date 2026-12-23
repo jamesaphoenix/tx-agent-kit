@@ -6,7 +6,7 @@ import { changedFiles, normalizePath } from "./planner.mjs";
 
 /**
  * @typedef {{
- *   readonly id: "factories" | "agents" | "lockfile";
+ *   readonly id: "factories" | "migrations" | "agents" | "lockfile";
  *   readonly label: string;
  *   readonly command: readonly string[];
  *   readonly repairCommand: string;
@@ -24,6 +24,19 @@ const triggersFactoryCheck = (filePath) =>
   filePath === "packages/db/src/control.ts" ||
   filePath === "packages/db/src/tenant.ts" ||
   filePath === "packages/tooling/lint/sync-factories.ts";
+
+/**
+ * @param {string} filePath
+ * @returns {boolean}
+ */
+const triggersMigrationsCheck = (filePath) =>
+  /^packages\/domains\/[^/]+\/src\/(?:schema(?:\.internal)?\.ts|triggers\.postgres\.sql)$/u.test(
+    filePath,
+  ) ||
+  /^drizzle\.(?:control|tenant)\.config\.ts$/u.test(filePath) ||
+  filePath.startsWith("packages/db/migrations/") ||
+  filePath === "scripts/generate-migrations.ts" ||
+  filePath === "scripts/triggers.ts";
 
 /**
  * @param {string} filePath
@@ -72,6 +85,17 @@ export function selectGeneratedChecks(files) {
       command: ["pnpm", "exec", "tsx", "packages/tooling/lint/sync-factories.ts"],
       repairCommand: "pnpm factories:sync",
       matchedFiles: factoryFiles,
+    });
+  }
+
+  const migrationFiles = normalized.filter(triggersMigrationsCheck);
+  if (migrationFiles.length > 0) {
+    checks.push({
+      id: "migrations",
+      label: "Migrations match the schema",
+      command: ["pnpm", "db:check"],
+      repairCommand: "pnpm db:generate",
+      matchedFiles: migrationFiles,
     });
   }
 

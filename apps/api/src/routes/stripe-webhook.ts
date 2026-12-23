@@ -1,42 +1,48 @@
 import { applyStripeEvent, stripeClient } from "@tx-agent-kit/application";
-import { run, type AppEnv } from "@tx-agent-kit/runtime";
+import {
+  failure,
+  failureResponse,
+  observe,
+  run,
+  traceCarrier,
+  type AppEnv,
+} from "@tx-agent-kit/runtime";
+import { Effect } from "effect";
 import Stripe from "stripe";
 
 export const handleStripeWebhook = async (
   request: Request,
   env: AppEnv,
 ): Promise<Response> => {
-  if (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET) {
-    return Response.json({ error: "Billing unavailable" }, { status: 503 });
-  }
+  const { STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET } = env;
+  if (!STRIPE_SECRET_KEY || !STRIPE_WEBHOOK_SECRET)
+    throw failure("unavailable", "Billing is not set up.");
   const signature = request.headers.get("stripe-signature");
-  if (!signature) {
-    return Response.json({ error: "Signature required" }, { status: 400 });
-  }
-  let event: Stripe.Event;
-  try {
-    event = await stripeClient(
-      env.STRIPE_SECRET_KEY,
-    ).webhooks.constructEventAsync(
-      await request.text(),
-      signature,
-      env.STRIPE_WEBHOOK_SECRET,
-      undefined,
-      Stripe.createSubtleCryptoProvider(),
+  if (!signature) return failureResponse("invalid", "The Stripe signature is missing.");
+  const body = await request.text();
+
+  const receive = Effect.gen(function* () {
+    const event = yield* Effect.tryPromise({
+      try: () =>
+        stripeClient(STRIPE_SECRET_KEY).webhooks.constructEventAsync(
+          body,
+          signature,
+          STRIPE_WEBHOOK_SECRET,
+          undefined,
+          Stripe.createSubtleCryptoProvider(),
+        ),
+      catch: (error) => failure("invalid", "The Stripe signature is wrong.", error),
+    }).pipe(
+      // Anybody can send this. But when Stripe did, no payment arrives until somebody looks into it.
+      Effect.tapError((error) =>
+        Effect.logError("A Stripe event was refused. Is STRIPE_WEBHOOK_SECRET right?", error),
+      ),
     );
-  } catch {
-    return Response.json({ error: "Invalid signature" }, { status: 400 });
-  }
-  try {
-    // applyStripeEvent updates subscription state, credit ledger, and captures
-    // subscription.cancellation_details (reason, feedback, comment) in feedback_cancellation_details.
-    await run(applyStripeEvent(env, event));
-    return Response.json({ received: true });
-  } catch (error) {
-    console.error("Stripe webhook failed", error);
-    return Response.json(
-      { error: "Webhook processing failed; retry delivery" },
-      { status: 503 },
+    // Whatever the reason, it is ours to solve, and Stripe sends the event again.
+    yield* Effect.mapError(applyStripeEvent(env, event), (error) =>
+      failure("unavailable", `Stripe's event ${event.type} could not be processed.`, error),
     );
-  }
+  });
+  await run(observe(receive, "stripe.event", env, traceCarrier(request.headers)));
+  return Response.json({ received: true });
 };

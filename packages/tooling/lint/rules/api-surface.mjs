@@ -26,8 +26,6 @@ const SERVER_DRIVERS_AND_RUNTIMES = new Set([
   "@tx-agent-kit/runtime",
   "@tx-agent-kit/local-runtime",
   "@tx-agent-kit/testing",
-  "@tx-agent-kit/testing/postgres",
-  "@tx-agent-kit/query/drizzle",
   "@tx-agent-kit/application",
 ]);
 
@@ -57,6 +55,22 @@ const SERVER_RELATIVE_FILES = new Set([
   "auth.ts",
 ]);
 
+/**
+ * True for the `createSelectSchema` in `publicRecord(createSelectSchema(table), { ... })`.
+ * @param {import('../types.ts').AstNode} node
+ */
+const insidePublicRecord = (node) => {
+  const call = node.parent;
+  if (call?.type !== "CallExpression" || call.callee !== node) return false;
+  const outer = call.parent;
+  return (
+    outer.type === "CallExpression" &&
+    outer.arguments[0] === call &&
+    outer.callee.type === "Identifier" &&
+    outer.callee.name === "publicRecord"
+  );
+};
+
 /** @type {import('../types.ts').Rule} */
 const rule = {
   meta: {
@@ -64,13 +78,15 @@ const rule = {
     schema: [],
     docs: {
       description:
-        "Keep domain and application /api surfaces browser-safe without internal schemas, services, or server runtimes.",
+        "Keep list definitions and domain and application /api surfaces browser-safe without internal schemas, services, or server runtimes, and make them say which table columns are public.",
     },
     messages: {
       internalSchema:
         "Public /api surfaces cannot import internal schema '{{specifier}}'.",
       serverModule:
         "Public /api surfaces must remain browser-safe and cannot import server module '{{specifier}}'.",
+      undecidedColumns:
+        "Write publicRecord(createSelectSchema(table), { public: [...], private: [...] }), so a private column cannot reach an API response by accident.",
     },
   },
   create(context) {
@@ -80,8 +96,52 @@ const rule = {
       /^packages\/application\/src\/(?:features\/[^/]+|platform)\/contract\.ts$/.test(
         path,
       ) ||
-      /^packages\/domains\/[^/]+\/src\/api\.ts$/.test(path);
-    if (!isApiSurface) return {};
+      /^packages\/domains\/[^/]+\/src\/api\.ts$/.test(path) ||
+      /^packages\/query\/src\/[^/]+(?<!\.test)\.ts$/.test(path);
+    const domainFile = /^packages\/domains\/[^/]+\/src\/(.+)$/.exec(path)?.[1];
+    const apiMayImport =
+      domainFile !== undefined &&
+      !SERVER_RELATIVE_FILES.has(domainFile) &&
+      !domainFile.endsWith(".test.ts");
+    if (!isApiSurface && !apiMayImport) return {};
+
+    /** Local names of what this file imports from drizzle-orm/effect-schema. */
+    const derivations = new Set();
+
+    /** @param {import('../types.ts').AstNode} node */
+    const undecided = (node) =>
+      context.report({ node, messageId: "undecidedColumns" });
+
+    /** @param {import('../types.ts').AstNode} node */
+    const checkDerivationImport = (node) => {
+      if (
+        node.type !== "ImportDeclaration" ||
+        staticString(node.source) !== "drizzle-orm/effect-schema"
+      )
+        return;
+      for (const specifier of node.specifiers) {
+        if (specifier.type === "ImportSpecifier")
+          derivations.add(specifier.local.name);
+        else undecided(specifier);
+      }
+    };
+
+    /** @param {import('../types.ts').AstNode} node */
+    const checkDerivation = (node) => {
+      if (
+        node.type === "Identifier" &&
+        derivations.has(node.name) &&
+        node.parent.type !== "ImportSpecifier" &&
+        !insidePublicRecord(node)
+      )
+        undecided(node);
+    };
+
+    if (!isApiSurface)
+      return {
+        ImportDeclaration: checkDerivationImport,
+        Identifier: checkDerivation,
+      };
 
     const domains = new Set(domainNames(root));
 
@@ -168,7 +228,11 @@ const rule = {
     };
 
     return {
-      ImportDeclaration: (node) => check(node.source),
+      ImportDeclaration(node) {
+        check(node.source);
+        checkDerivationImport(node);
+      },
+      Identifier: checkDerivation,
       ExportNamedDeclaration: (node) => check(node.source),
       ExportAllDeclaration: (node) => check(node.source),
       ImportExpression: (node) => check(node.source),

@@ -26,8 +26,6 @@ processors:
     check_interval: 1s
     limit_mib: 512
     spike_limit_mib: 128
-  deltatocumulative:
-    max_stale: 5m
   resource:
     attributes:
       - key: service.namespace
@@ -72,7 +70,7 @@ service:
 
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, resource, deltatocumulative, batch]
+      processors: [memory_limiter, resource, batch]
       exporters: [otlphttp/prometheus, debug]
 
     logs:

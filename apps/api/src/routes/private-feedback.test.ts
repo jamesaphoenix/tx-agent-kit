@@ -1,15 +1,8 @@
-import {
-  applyStripeEvent,
-  createEmailFeedbackToken,
-  deriveMcpTools,
-  operations,
-  protocolRoutes,
-} from "@tx-agent-kit/application";
+import { applyStripeEvent, deriveMcpTools, operations, protocolRoutes } from "@tx-agent-kit/application";
+import { createEmailFeedbackToken } from "@tx-agent-kit/application/testing";
 import {
   createMemoryKv,
   createMemoryObjectStore,
-  createNoopQueue,
-  createNoopWorkflow,
   run,
   type AppEnv,
 } from "@tx-agent-kit/runtime";
@@ -154,9 +147,17 @@ function makeFakeControlDb(store: FakeFeedbackStore) {
     }
   };
 
+  // The feedback hub joins each row with the user who sent it.
+  const withProfile = (row: object) => ({
+    ...row,
+    row,
+    profile: store.users.find(({ id }) => "userId" in row && id === row.userId) ?? null,
+  });
+
   const makeSelectChain = (tableName: string) => {
-    const promise = Promise.resolve(getTableRows(tableName));
+    const promise = Promise.resolve(getTableRows(tableName).map(withProfile));
     const chain = Object.assign(promise, {
+      leftJoin: () => chain,
       where: () => chain,
       orderBy: () => chain,
       limit: () => chain,
@@ -264,9 +265,6 @@ function makeEnv(
     CONTROL_DB: controlDb,
     SHARD_0: controlDb,
     SHARD_1: controlDb,
-    JOBS: createNoopQueue(),
-    EVENTS: createNoopWorkflow(),
-    MAINTENANCE: createNoopWorkflow(),
     BUCKET: createMemoryObjectStore(),
     KV: createMemoryKv(),
     APP_URL: "http://127.0.0.1:4000",
@@ -348,16 +346,17 @@ describe("Private Feedback API, Email Feedback routes, and Stripe cancellation c
     );
   });
 
-  it("fails closed with 503 when FEEDBACK_API_TOKEN is unset or empty, and 401 on missing/wrong Bearer token", async () => {
+  it("does not exist without FEEDBACK_API_TOKEN, and answers 401 to a missing or wrong token", async () => {
     const unconfiguredHandler = createApiFetchHandler(
       makeEnv(makeSeedStore()),
     );
-    const res503 = await unconfiguredHandler(
+    const switchedOff = await unconfiguredHandler(
       new Request("http://127.0.0.1/v1/private/feedback/summary", {
         headers: { authorization: "Bearer anything" },
       }),
     );
-    expect(res503.status).toBe(503);
+    expect(switchedOff.status).toBe(404);
+    expect(await switchedOff.json()).toMatchObject({ code: "module_disabled" });
 
     const configuredHandler = createApiFetchHandler(
       makeEnv(makeSeedStore(), {
@@ -472,6 +471,77 @@ describe("Private Feedback API, Email Feedback routes, and Stripe cancellation c
       ),
     );
     expect(badTriage.status).toBe(400);
+  });
+
+  const token = "super-secret-feedback-hub-token";
+  const call = (path: string, init: { readonly method?: string; readonly body?: string } = {}) =>
+    createApiFetchHandler(makeEnv(makeSeedStore(), { FEEDBACK_API_TOKEN: token }))(
+      new Request(`http://127.0.0.1/v1/private/feedback/${path}`, {
+        ...init,
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      }),
+    );
+  const reviewed = { method: "PATCH", body: JSON.stringify({ status: "reviewed" }) };
+
+  it.each([
+    "summary?since=999d",
+    "summary?redactPii=yes",
+    "rankings?since=1y",
+    "items?source=twitter",
+    "items?status=open",
+    "items?sentiment=angry",
+    "items?limit=0",
+    "items?limit=201",
+    "items?limit=1.5",
+    "items?limit=ten",
+  ])("refuses %s, like the admin API", async (path) => {
+    expect((await call(path)).status).toBe(400);
+  });
+
+  it.each([
+    ["redactPII", "items?redactPII=true", {}],
+    ["Since", "rankings?Since=7d", {}],
+    [
+      "triagenote",
+      "items/support_report/rep-1",
+      { method: "PATCH", body: JSON.stringify({ status: "reviewed", triagenote: "Lost" }) },
+    ],
+    [
+      "id",
+      "items/support_report/rep-1",
+      { method: "PATCH", body: JSON.stringify({ status: "reviewed", id: "rep-2" }) },
+    ],
+  ])("names %s, a field that it does not know", async (field, path, init) => {
+    const response = await call(path, init);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: "invalid",
+      message: expect.stringContaining(`["${field}"]`),
+    });
+  });
+
+  it("refuses a search text or cursor that is too long", async () => {
+    expect((await call(`items?q=${"a".repeat(200)}`)).status).toBe(200);
+    expect((await call(`items?q=${"a".repeat(201)}`)).status).toBe(400);
+    expect((await call(`items?cursor=${"a".repeat(301)}`)).status).toBe(400);
+  });
+
+  it("treats an empty query value as not given", async () => {
+    const response = await call("items?source=&status=&since=&q=&limit=&cursor=&redactPii=");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ totalMatching: 2, nextCursor: null });
+  });
+
+  it("refuses a triage change it cannot read, a wrong method and an unknown path", async () => {
+    expect((await call("items/support_report/rep-1", reviewed)).status).toBe(200);
+    expect((await call("items/unknown_source/rep-1", reviewed)).status).toBe(400);
+    expect((await call("items/support_report/%E0%A4%A", reviewed)).status).toBe(400);
+    expect(
+      (await call("items/support_report/rep-1", { method: "PATCH", body: "{not-json" })).status,
+    ).toBe(400);
+    expect((await call("items/support_report/rep-1")).status).toBe(405);
+    expect((await call("rankings", { method: "POST" })).status).toBe(405);
+    expect((await call("nope")).status).toBe(404);
   });
 
   it("handles public 1-click /v1/email/feedback GET and POST with signed tokens", async () => {

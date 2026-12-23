@@ -72,7 +72,8 @@ export async function createHttpVcr(options: HttpVcrOptions) {
           if (done) break;
           size += value.byteLength;
           if (size > (options.maxBodyBytes ?? 1048576)) {
-            void reader.cancel().catch(() => {});
+            // This ends when the caller cancels its copy of the body too.
+            void reader.cancel();
             throw new Error("HTTP VCR body exceeds cassette limit");
           }
           chunks.push(value);

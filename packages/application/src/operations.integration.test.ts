@@ -113,7 +113,7 @@ it("enforces workspace assignment, API key scope, revocation and owner protectio
   const key = await run(
     app.execute(
       "createApiKey",
-      { tenantId: org.id, name: "Read only", operations: ["getCreditAccount"] },
+      { tenantId: org.id, name: "Read only", operations: ["op:getCreditAccount"] },
       owner,
     ),
   );
@@ -151,9 +151,7 @@ it("enforces workspace assignment, API key scope, revocation and owner protectio
   const members = await run(
       app.execute("listMembers", { tenantId: org.id }, owner),
     ),
-    ownerRow = members.find(
-      (m: { userId: string }) => m.userId === owner.userId,
-    );
+    ownerRow = members.items.find((m) => m.userId === owner.userId);
   assert.exists(ownerRow);
   await expect(
     run(
@@ -186,9 +184,7 @@ it("gates optional modules and keeps feedback separate from organization members
     ),
   );
   expect(
-    (await run(app.execute("listFeedback", {}))).some(
-      (r: { id: string }) => r.id === request.id,
-    ),
+    (await run(app.execute("listFeedback", {}))).items.some((r) => r.id === request.id),
   ).toBe(true);
   await expect(
     run(app.execute("adminOrganizations", {}, actor)),
@@ -202,8 +198,8 @@ it("gates optional modules and keeps feedback separate from organization members
     run(app.execute("voteFeedback", { id: request.id }, actor)),
     run(app.execute("voteFeedback", { id: request.id }, actor)),
   ]);
-  const voted = (await run(app.execute("listFeedback", {}))).find(
-    (r: { id: string }) => r.id === request.id,
+  const voted = (await run(app.execute("listFeedback", {}))).items.find(
+    (r) => r.id === request.id,
   );
   assert.exists(voted);
   expect(voted.voteCount).toBe(1);
@@ -258,7 +254,7 @@ it("drains pending outbox events, creates notifications, flushes emails, and lea
     ),
   );
 
-  const before = await run(
+  const { items: before } = await run(
     app.execute("listJobs", { tenantId: org.id }, actor),
   );
   const featureBefore = before.find((e) => e.type === "feature.created");
@@ -269,22 +265,24 @@ it("drains pending outbox events, creates notifications, flushes emails, and lea
   const drained = await run(
     app.execute("drainJobs", { tenantId: org.id }, actor),
   );
-  expect(drained).toEqual({ ok: true });
+  expect(drained.failed).toBe(0);
 
-  const after = await run(app.execute("listJobs", { tenantId: org.id }, actor));
+  const { items: after } = await run(
+    app.execute("listJobs", { tenantId: org.id }, actor),
+  );
   const featureAfter = after.find((e) => e.id === featureBefore?.id);
   const nativeAfter = after.find((e) => e.id === nativeBefore?.id);
   expect(typeof featureAfter?.publishedAt).toBe("number");
-  expect(nativeAfter?.publishedAt).toBeNull();
+  expect(typeof nativeAfter?.publishedAt).toBe("number");
 
-  const notifications = await run(
+  const { items: notifications } = await run(
     app.execute("listNotifications", { tenantId: org.id }, actor),
   );
   expect(
     notifications.some((n) => n.title.includes("feature: created")),
   ).toBe(true);
 
-  const previews = await run(
+  const { items: previews } = await run(
     app.execute("emailPreviews", { tenantId: org.id }, actor),
   );
   expect(
@@ -348,7 +346,7 @@ it("does not starve feature.created outbox events behind >100 unpublished native
   const drained = await run(
     app.execute("drainJobs", { tenantId: org.id }, actor),
   );
-  expect(drained).toEqual({ ok: true });
+  expect(drained.failed).toBe(0);
 
   const featureEvent = await env.SHARD_0.prepare(
     "SELECT id, published_at FROM domain_events WHERE tenant_id = ? AND type = 'feature.created' LIMIT 1",

@@ -1,101 +1,67 @@
+import { Effect } from "effect";
+import { attempt } from "./attempt";
+import { failure } from "./errors";
 import { isLocalhostUrl } from "./url";
 
 export const DEFAULT_POSTHOG_HOST = "https://eu.i.posthog.com";
 
-export interface ProductAnalyticsConfig {
+interface ProductAnalyticsConfig {
   readonly POSTHOG_API_KEY?: string;
   readonly POSTHOG_HOST?: string;
   readonly ENVIRONMENT?: string;
   readonly OTEL_SERVICE_NAME?: string;
 }
 
-export type ServerAnalyticsPropertyValue = string | number | boolean | null;
-
-export interface ServerAnalyticsEvent {
+interface ServerAnalyticsEvent {
   readonly event: string;
   readonly distinctId: string;
-  readonly properties?: Readonly<Record<string, ServerAnalyticsPropertyValue>>;
+  readonly properties?: Readonly<Record<string, string | number | boolean | null>>;
   readonly groups?: Readonly<Record<string, string>>;
-  readonly timestamp?: string;
 }
 
-export type AnalyticsFetch = (
-  input: string,
-  init: {
-    readonly method: "POST";
-    readonly headers: Readonly<Record<string, string>>;
-    readonly body: string;
-    readonly signal: AbortSignal;
-  },
-) => Promise<{ readonly ok: boolean }>;
-
 /** Resolve a valid PostHog ingestion host, defaulting to EU Cloud. */
-export function resolvePostHogHost(rawHost?: string): string {
-  const candidate = rawHost?.trim();
-  if (!candidate) return DEFAULT_POSTHOG_HOST;
-  try {
-    const url = new URL(candidate);
-    if (
-      url.protocol === "https:" ||
-      (url.protocol === "http:" && isLocalhostUrl(url))
-    ) {
-      return url.origin;
-    }
-    return DEFAULT_POSTHOG_HOST;
-  } catch {
-    return DEFAULT_POSTHOG_HOST;
-  }
+export function resolvePostHogHost(rawHost = ""): string {
+  const url = URL.parse(rawHost.trim());
+  if (url?.protocol === "https:" || (url?.protocol === "http:" && isLocalhostUrl(url)))
+    return url.origin;
+  return DEFAULT_POSTHOG_HOST;
 }
 
 /**
- * Send one server-side product analytics event to PostHog's HTTP `/capture/`
- * endpoint. Works identically on Node.js and Cloudflare Workers with zero
- * platform-specific SDK dependencies. No-op when `POSTHOG_API_KEY` is unset,
- * and never throws into application callers.
+ * Sends one event to PostHog, unless `POSTHOG_API_KEY` is missing. It never fails, because no work
+ * should stop for analytics. The log says which event was lost, and why.
  */
-export async function captureServerEvent(
+export const captureServerEvent = (
   config: ProductAnalyticsConfig,
-  input: ServerAnalyticsEvent,
-  fetchImpl?: AnalyticsFetch,
-): Promise<boolean> {
+  { event, distinctId, properties, groups }: ServerAnalyticsEvent,
+  transport: typeof fetch = fetch,
+): Effect.Effect<void> => {
   const apiKey = config.POSTHOG_API_KEY?.trim();
-  if (!apiKey) return false;
-  const eventName = input.event.trim();
-  const distinctId = input.distinctId.trim();
-  if (!eventName || !distinctId) return false;
-
-  const host = resolvePostHogHost(config.POSTHOG_HOST);
-  const properties: Record<string, ServerAnalyticsPropertyValue | Readonly<Record<string, string>>> = {
-    $lib: "tx-agent-kit-server",
-    ...(config.ENVIRONMENT ? { environment: config.ENVIRONMENT } : {}),
-    ...(config.OTEL_SERVICE_NAME ? { service: config.OTEL_SERVICE_NAME } : {}),
-    ...input.properties,
-    ...(input.groups && Object.keys(input.groups).length > 0
-      ? { $groups: input.groups }
-      : {}),
-  };
-
+  if (!apiKey) return Effect.void;
   const payload = {
     api_key: apiKey,
-    event: eventName,
+    event,
     distinct_id: distinctId,
-    properties,
-    ...(input.timestamp ? { timestamp: input.timestamp } : {}),
+    properties: {
+      $lib: "tx-agent-kit-server",
+      environment: config.ENVIRONMENT,
+      service: config.OTEL_SERVICE_NAME,
+      ...properties,
+      $groups: groups,
+    },
   };
-
-  const transport: AnalyticsFetch =
-    fetchImpl ??
-    ((url, init) => globalThis.fetch(url, init));
-
-  try {
-    const response = await transport(`${host}/capture/`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(3000),
-    });
-    return response.ok;
-  } catch {
-    return false;
-  }
-}
+  return Effect.gen(function* () {
+    const { ok, status } = yield* attempt(() =>
+      transport(`${resolvePostHogHost(config.POSTHOG_HOST)}/capture/`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(3000),
+      }),
+    );
+    if (!ok) return yield* failure("unavailable", `PostHog answered ${status}`);
+  }).pipe(
+    Effect.ignore({ log: "Warn", message: "An event did not reach PostHog" }),
+    Effect.annotateLogs({ event }),
+  );
+};

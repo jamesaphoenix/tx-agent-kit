@@ -2,8 +2,6 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { resolve, dirname } from "node:path";
 import { mkdir } from "node:fs/promises";
-import { ensureWorktreeContext } from "./context";
-import { ensureWorktreePostgres } from "./postgres";
 import { command } from "../process";
 const exec = promisify(execFile);
 const arguments_ = process.argv.slice(2),
@@ -33,8 +31,6 @@ await exec(
 try {
   if (!flags.includes("--no-setup")) {
     await command("pnpm", ["install", "--frozen-lockfile"], destination);
-    await ensureWorktreeContext(destination);
-    await ensureWorktreePostgres(destination);
     await command("pnpm", ["cli", "dev", "seed", "--all"], destination);
   }
   console.log(destination);

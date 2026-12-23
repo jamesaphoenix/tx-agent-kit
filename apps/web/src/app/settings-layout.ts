@@ -1,6 +1,6 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import type { AppRouteValue } from "@/lib/routes";
+import { AppRoute, type AppRouteValue } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { getNavItems, isNavItemActive } from "./navigation";
 
@@ -37,7 +37,7 @@ export function SettingsLayout<Msg, R = never>(
                   ),
                 )
                 .attrs({
-                  href: item.path,
+                  href: AppRoute.print(item.route),
                   "aria-current": active ? "page" : undefined,
                 })
                 .children(item.title);

@@ -51,8 +51,6 @@ concurrency:
 env:
   CI: "true"
   NODE_ENV: test
-  OTEL_EXPORT_ENABLED: "false"
-  LANGFUSE_ENABLED: "false"
   PNPM_STORE_DIR: ~/.cache/tx-agent-kit-ci/pnpm-store
 
 jobs:
@@ -140,6 +138,9 @@ jobs:
       - name: Verify test factory registry sync
         run: pnpm exec tsx packages/tooling/lint/sync-factories.ts
 
+      - name: Verify migrations match the schema
+        run: pnpm db:check
+
   unit:
     name: Unit & Web Tests
     needs: [plan]
@@ -174,6 +175,46 @@ jobs:
 
       - name: Run unit, lint, and Effect UI test suites
         run: pnpm test
+
+  mutation:
+    name: Mutation Tests
+    needs: [plan]
+    if: needs.plan.outputs.should_run_checks == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # The base commit holds the numbers that a pull request may not lower.
+          fetch-depth: 0
+
+      - name: Disk guard
+        run: bash scripts/deploy/ci/runner-disk-guard.sh
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack pnpm
+        run: corepack enable && corepack prepare pnpm@10.28.0 --activate
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/tx-agent-kit-ci/pnpm-store
+          key: pnpm-store-${{ runner.os }}-node24-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-node24-
+
+      - name: Configure store and install dependencies
+        run: bash scripts/deploy/ci/setup-pnpm-store.sh
+
+      - name: Check that tests notice a changed money or permission rule
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: pnpm test:mutation --base="$BASE_SHA"
 
   build:
     name: Build & Docker Check
@@ -216,17 +257,21 @@ jobs:
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Verify production Docker image builds cleanly
+      - name: Build the production Docker image
         uses: docker/build-push-action@v6
         with:
           context: .
           target: runtime
           push: false
-          load: false
+          load: true
+          tags: app:check
           build-args: |
             RELEASE_COMMIT=${{ github.sha }}
           cache-from: type=gha
           cache-to: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'type=gha,mode=max' || '' }}
+
+      - name: Migrate, start and stop the image
+        run: bash scripts/deploy/ci/check-image.sh app:check
 
   integration:
     name: Integration (postgres)
@@ -274,14 +319,22 @@ jobs:
       - name: Configure store and install dependencies
         run: bash scripts/deploy/ci/setup-pnpm-store.sh
 
-      - name: Run Node Postgres integration tests
+      - name: Run integration tests
         env:
           TEST_POSTGRES_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
         run: pnpm test:integration
 
+      - name: Run worker tests against a local Temporal server
+        env:
+          TEST_POSTGRES_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+        run: pnpm test:worker
+
+      - name: Run hermetic tests of the worktree databases
+        run: pnpm test:hermetic
+
   quality-gate:
     name: Quality Gate
-    needs: [plan, static, unit, build, integration]
+    needs: [plan, static, unit, mutation, build, integration]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -295,6 +348,7 @@ jobs:
           RUN_MERGE: ${{ needs.plan.outputs.run_merge }}
           STATIC_RESULT: ${{ needs.static.result }}
           UNIT_RESULT: ${{ needs.unit.result }}
+          MUTATION_RESULT: ${{ needs.mutation.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           INTEGRATION_RESULT: ${{ needs.integration.result }}
         run: |
@@ -311,7 +365,7 @@ jobs:
             echo "Quality Gate PASSED: reused verified full-tier tree evidence."
             exit 0
           fi
-          for job_check in "static:$STATIC_RESULT" "unit:$UNIT_RESULT" "build:$BUILD_RESULT"; do
+          for job_check in "static:$STATIC_RESULT" "unit:$UNIT_RESULT" "mutation:$MUTATION_RESULT" "build:$BUILD_RESULT"; do
             name="${job_check%%:*}"
             result="${job_check#*:}"
             if [[ "$result" != "success" ]]; then

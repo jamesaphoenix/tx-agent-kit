@@ -29,7 +29,6 @@ describe("Account settings", () => {
 
         yield* play.type(HtmlLocator.label("Full name"), "Jordan Updated");
         yield* play.submit(Locator.tag("form"));
-        yield* play.expect(Locator.text("Profile updated.")).toExist();
         expect(updatedNames).toEqual(["Jordan Updated"]);
       }).pipe(env.provide);
     }),
@@ -53,7 +52,6 @@ describe("Account settings", () => {
                 id: "sess-2",
                 token: "tok-other-device",
                 updatedAt: "2026-10-01T12:00:00.000Z",
-                activeOrganizationId: "org-1",
               },
             ]),
           revokeSession: (token) => {

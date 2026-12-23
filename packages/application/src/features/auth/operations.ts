@@ -15,7 +15,7 @@ export const authOperations = {
           ...(i.tenantId !== undefined ? { tenantId: i.tenantId } : {}),
           ...(i.workspaceId !== undefined ? { workspaceId: i.workspaceId } : {}),
         },
-        c.policyCatalog ?? [],
+        c.policyCatalog,
       ),
     ),
   ),

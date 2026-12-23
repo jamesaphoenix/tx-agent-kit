@@ -119,7 +119,7 @@ printf '%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s' \\
     }
   });
 
-  it("scopes the 8h cache digest by OP_VAULT and OP_ENV so changing either forces fresh op inject", () => {
+  it("asks 1Password again when OP_VAULT names another vault", () => {
     const work = makeTempDir("tx-source-env-vault-cache-");
     const cacheDir = join(work, "cache");
     const fakeBin = join(work, "bin");
@@ -130,7 +130,7 @@ printf '%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s' \\
     writeFileSync(countFile, "0");
     writeFileSync(
       envFile,
-      "POSTGRES_CONTROL_DB_URL=op://${OP_VAULT}/${OP_ENV}/POSTGRES_CONTROL_DB_URL\n",
+      "POSTGRES_CONTROL_DB_URL=op://${OP_VAULT}/staging/POSTGRES_CONTROL_DB_URL\n",
     );
 
     const fakeOp = join(fakeBin, "op");
@@ -149,12 +149,12 @@ while [[ $# -gt 0 ]]; do
     shift
   fi
 done
-printf 'POSTGRES_CONTROL_DB_URL=postgres://u:pw@db:5432/%s_%s?sslmode=require&options=-c%%20search_path%%3Dcontrol\\n' "\${OP_VAULT:-none}" "\${OP_ENV:-none}" > "$out"
+printf 'POSTGRES_CONTROL_DB_URL=postgres://u:pw@db:5432/%s?sslmode=require&options=-c%%20search_path%%3Dcontrol\\n' "\${OP_VAULT:-none}" > "$out"
 `,
     );
     chmodSync(fakeOp, 0o755);
 
-    const runWith = (vault: string, opEnv: string) =>
+    const runWith = (vault: string) =>
       execFileSync(
         "bash",
         [
@@ -167,7 +167,6 @@ printf 'POSTGRES_CONTROL_DB_URL=postgres://u:pw@db:5432/%s_%s?sslmode=require&op
             PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
             OP_SERVICE_ACCOUNT_TOKEN: "test-token",
             OP_VAULT: vault,
-            OP_ENV: opEnv,
             TX_SOURCE_ENV_CACHE_DIR: cacheDir,
             TX_SOURCE_ENV_CACHE_TTL_SECONDS: "28800",
           },
@@ -175,28 +174,94 @@ printf 'POSTGRES_CONTROL_DB_URL=postgres://u:pw@db:5432/%s_%s?sslmode=require&op
         },
       );
 
-    expect(runWith("vault-a", "staging")).toBe(
-      "postgres://u:pw@db:5432/vault-a_staging?sslmode=require&options=-c%20search_path%3Dcontrol",
+    expect(runWith("vault-a")).toBe(
+      "postgres://u:pw@db:5432/vault-a?sslmode=require&options=-c%20search_path%3Dcontrol",
     );
     expect(readFileSync(countFile, "utf8").trim()).toBe("1");
 
-    // Same vault + env hits cache.
-    expect(runWith("vault-a", "staging")).toBe(
-      "postgres://u:pw@db:5432/vault-a_staging?sslmode=require&options=-c%20search_path%3Dcontrol",
+    // The same vault comes from the cache.
+    expect(runWith("vault-a")).toBe(
+      "postgres://u:pw@db:5432/vault-a?sslmode=require&options=-c%20search_path%3Dcontrol",
     );
     expect(readFileSync(countFile, "utf8").trim()).toBe("1");
 
-    // Changing OP_VAULT invalidates cache and runs op inject.
-    expect(runWith("vault-b", "staging")).toBe(
-      "postgres://u:pw@db:5432/vault-b_staging?sslmode=require&options=-c%20search_path%3Dcontrol",
+    expect(runWith("vault-b")).toBe(
+      "postgres://u:pw@db:5432/vault-b?sslmode=require&options=-c%20search_path%3Dcontrol",
     );
     expect(readFileSync(countFile, "utf8").trim()).toBe("2");
+  });
 
-    // Changing OP_ENV also invalidates cache and runs op inject.
-    expect(runWith("vault-b", "prod")).toBe(
-      "postgres://u:pw@db:5432/vault-b_prod?sslmode=require&options=-c%20search_path%3Dcontrol",
+  it.each([
+    `first # $HOME \${HOME} "double" 'single' \`back\` C:\\new = %24 last `,
+    `"quoted"`,
+    `'quoted'`,
+    `" starts with a quote`,
+  ])("hands on the secret %s as it is, also from its cache", (secret) => {
+    const work = makeTempDir("tx-source-env-exact-");
+    const envFile = join(work, ".env.template");
+    writeFileSync(envFile, "AUTH_SECRET=op://vault/staging/AUTH_SECRET\n");
+    writeFileSync(
+      join(work, "op"),
+      `#!/usr/bin/env node
+const { readFileSync, writeFileSync } = require("node:fs");
+const option = (name) => process.argv[process.argv.indexOf(name) + 1];
+const template = readFileSync(process.argv.includes("-i") ? option("-i") : 0, "utf8");
+writeFileSync(option("-o"), template.replace(/op:[\\w/]+/, () => process.env.SECRET));
+`,
+      { mode: 0o755 },
     );
-    expect(readFileSync(countFile, "utf8").trim()).toBe("3");
+    const load = `source_env "${envFile}" && printf '%s\\n' "$AUTH_SECRET"`;
+    const out = execFileSync(
+      "bash",
+      ["-c", `source "${sourceEnvScript}" && ${load} && SECRET=changed && ${load}`],
+      {
+        env: {
+          ...process.env,
+          PATH: `${work}:${process.env.PATH ?? ""}`,
+          OP_SERVICE_ACCOUNT_TOKEN: "test-token",
+          SECRET: secret,
+          TX_SOURCE_ENV_CACHE_DIR: join(work, "cache"),
+        },
+        encoding: "utf8",
+      },
+    );
+    expect(out).toBe(`${secret}\n${secret}\n`);
+  });
+
+  it("does not look up a reference that is commented out", () => {
+    const work = makeTempDir("tx-source-env-comment-");
+    const envFile = join(work, ".env.template");
+    writeFileSync(
+      envFile,
+      `# SENTRY_DSN=op://vault/staging/SENTRY_DSN
+  # Indented: op://vault/staging/SENTRY_DSN
+AUTH_SECRET=op://vault/staging/AUTH_SECRET
+`,
+    );
+    // The real one knows no comments either, and fails when one field is missing.
+    writeFileSync(
+      join(work, "op"),
+      `#!/usr/bin/env bash
+template="$(cat)"
+[[ "$template" != *SENTRY_DSN* ]] || { echo "no such field" >&2; exit 1; }
+printf '%s\n' "\${template/op:*AUTH_SECRET/resolved}" > "$3"
+`,
+      { mode: 0o755 },
+    );
+    const out = execFileSync(
+      "bash",
+      ["-c", `source "${sourceEnvScript}" && source_env "${envFile}" && printf '%s' "$AUTH_SECRET"`],
+      {
+        env: {
+          ...process.env,
+          PATH: `${work}:${process.env.PATH ?? ""}`,
+          OP_SERVICE_ACCOUNT_TOKEN: "test-token",
+          TX_SOURCE_ENV_NO_CACHE: "1",
+        },
+        encoding: "utf8",
+      },
+    );
+    expect(out).toBe("resolved");
   });
 
   it("can parse deploy/env/staging.env.template and prod.env.template with literal fallback without syntax errors", () => {
@@ -213,7 +278,7 @@ printf 'POSTGRES_CONTROL_DB_URL=postgres://u:pw@db:5432/%s_%s?sslmode=require&op
         { encoding: "utf8" },
       );
       const expectedEnv = file.includes("staging") ? "staging" : "prod";
-      expect(out).toBe(`${expectedEnv}|true|false`);
+      expect(out).toBe(`${expectedEnv}|1|false`);
     }
   });
 });

@@ -1,80 +1,25 @@
 import {
   attempt,
-  authDatabaseProvider,
   Database,
   failure,
+  fromCause,
   type DomainError,
-  type EdgeEnv,
-} from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
+  type AppEnv,
+  recordColumns,
+  required,
   runListQuery,
-} from "@tx-agent-kit/query/drizzle";
+} from "@tx-agent-kit/runtime";
+import type { ListQueryInput } from "@tx-agent-kit/query";
 import { and, eq } from "drizzle-orm";
 import { Console, Context, Effect, Layer } from "effect";
-import {
-  EmailSendListQuery,
-  type EmailPreferencePublic,
-  type EmailSendRecord,
-} from "./api";
+import { EmailPreferencePublicSchema, EmailSendListQuery } from "./api";
+import { sendWithResend } from "./resend";
 import { emailPreferences, emailSends } from "./schema";
 
-type CheckDtoParity<
-  Dto,
-  Row extends Dto,
-  Omitted extends keyof Row = never,
-> = [
-  Exclude<keyof Row, Omitted> extends keyof Dto ? true : never,
-  keyof Dto extends Exclude<keyof Row, Omitted> ? true : never,
-];
-const _emailDtoParity: [
-  CheckDtoParity<EmailSendRecord, typeof emailSends.$inferSelect>,
-  CheckDtoParity<
-    EmailPreferencePublic,
-    typeof emailPreferences.$inferSelect,
-    "token"
-  >,
-] = [
-  [true, true],
-  [true, true],
-];
-void _emailDtoParity;
-
-const EmailSendTableQuery = defineTableListQuery(emailSends, {
-  name: EmailSendListQuery.name,
-  id: emailSends.id,
-  defaultSort: EmailSendListQuery.defaultSort,
-  sortable: {
-    createdAt: emailSends.createdAt,
-    status: emailSends.status,
-    id: emailSends.id,
-  },
-  filters: {
-    status: {
-      column: emailSends.status,
-      filter: Filter.enum([
-        "pending",
-        "sent",
-        "suppressed",
-        "failed",
-        "expired",
-      ]),
-    },
-    recipient: { column: emailSends.recipient, filter: Filter.text() },
-  },
-});
-
 export function emailDeliveryStatus(
-  env: Pick<
-    EdgeEnv,
-    "ENVIRONMENT" | "LOCAL_EXTERNAL_EFFECTS" | "RESEND_API_KEY" | "EMAIL_FROM"
-  >,
+  env: Pick<AppEnv, "ENVIRONMENT" | "RESEND_API_KEY" | "EMAIL_FROM">,
 ) {
-  if (
-    env.ENVIRONMENT === "local" &&
-    (env.LOCAL_EXTERNAL_EFFECTS !== "true" || !env.RESEND_API_KEY)
-  )
+  if (env.ENVIRONMENT === "local" && !env.RESEND_API_KEY)
     return {
       mode: "preview" as const,
       message:
@@ -96,37 +41,16 @@ export class Email extends Context.Service<Email>()("@domains/email/service/Emai
   make: Effect.gen(function* () {
     const { tenantId, tenantClient: db } = yield* Database;
     return {
-      previews: () =>
-        attempt(() =>
-          db
-            .select()
-            .from(emailSends)
-            .where(eq(emailSends.tenantId, tenantId))
-            .limit(100),
-        ),
       previewsPage: (
         input: ListQueryInput<typeof EmailSendListQuery> = {},
       ) =>
-        runListQuery(db, emailSends, EmailSendTableQuery, input, {
-          scopeKey: `tenant:${tenantId}`,
-          where: [eq(emailSends.tenantId, tenantId)],
-          dialect: authDatabaseProvider,
-        }).pipe(
-          Effect.mapError((err) =>
-            err._tag === "QueryError"
-              ? failure("invalid", err.message)
-              : failure("unavailable", err.message),
-          ),
-        ),
+        runListQuery(db, emailSends, EmailSendListQuery, input, eq(emailSends.tenantId, tenantId)),
       preferences: (recipient: string) =>
         attempt(() =>
           db
-            .select({
-              id: emailPreferences.id,
-              tenantId: emailPreferences.tenantId,
-              recipient: emailPreferences.recipient,
-              unsubscribedAt: emailPreferences.unsubscribedAt,
-            })
+            .select(
+              recordColumns(emailPreferences, EmailPreferencePublicSchema),
+            )
             .from(emailPreferences)
             .where(
               and(
@@ -135,18 +59,16 @@ export class Email extends Context.Service<Email>()("@domains/email/service/Emai
               ),
             ),
         ),
-      enqueue: (id: string, recipient: string, subject: string, body: string) =>
+      enqueue: (
+        email: Pick<
+          typeof emailSends.$inferSelect,
+          "id" | "recipient" | "subject" | "body" | "transactional"
+        >,
+      ) =>
         attempt(() =>
           db
             .insert(emailSends)
-            .values({
-              id,
-              tenantId,
-              recipient,
-              subject,
-              body,
-              createdAt: Date.now(),
-            })
+            .values({ ...email, tenantId, createdAt: Date.now() })
             .onConflictDoNothing(),
         ),
       setPreference: (recipient: string, subscribed: boolean) =>
@@ -175,7 +97,12 @@ export class Email extends Context.Service<Email>()("@domains/email/service/Emai
                 eq(emailPreferences.tenantId, tenantId),
                 eq(emailPreferences.token, token),
               ),
-            ),
+            )
+            .returning({ id: emailPreferences.id }),
+        ).pipe(
+          Effect.flatMap((rows) =>
+            required(rows[0], "This unsubscribe link is not valid."),
+          ),
         ),
     };
   }),
@@ -216,20 +143,11 @@ export const emailDeliveryLayer = (
           });
           return;
         }
-        if (!config.apiKey || !config.from)
-          return yield* failure("invalid", "Email delivery is not configured");
-        const response = yield* attempt(() =>
-          transport("https://api.resend.com/emails", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${config.apiKey}`,
-              "Content-Type": "application/json",
-              "Idempotency-Key": key,
-            },
-            body: JSON.stringify({ from: config.from, to, subject, text }),
-          }),
+        const { apiKey, from } = config;
+        if (!apiKey || !from)
+          return yield* failure("unavailable", "Email delivery is not configured");
+        yield* sendWithResend({ apiKey, from }, { key, to, subject, text }, transport).pipe(
+          Effect.mapError(fromCause),
         );
-        if (!response.ok)
-          return yield* failure("invalid", `Email delivery failed: ${response.status}`);
       }),
   });

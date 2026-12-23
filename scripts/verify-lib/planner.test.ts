@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { sortLongestFirst } from "../test/longest-first-sequencer.ts";
 import { buildVerifyLanes, parseVerifyArgs } from "./cli.mjs";
 import {
   runGeneratedChecks,
@@ -274,10 +273,9 @@ describe("selectChecks", () => {
       "tsconfig.json",
       ".oxlintrc.json",
       "vitest.config.ts",
-      "vitest.integration.config.ts",
       "Dockerfile",
       "docker-compose.yml",
-      "docker-compose.prod.yml",
+      "docker-compose.deploy.yml",
       "execution.config.json",
       "packages/tooling/lint/rules/effect-core.mjs",
       "docs/generated/agent-operations.md",
@@ -465,11 +463,14 @@ describe("git integration: renames, deletions, staged, unstaged, untracked", () 
     expect(plan.packages.every((pkg) => pkg.testOnly)).toBe(true);
   });
 
-  it("fails closed to full when given an unknown base ref", () => {
+  it("fails closed to full when given an unknown base ref, and says why in one line", () => {
     const repo = initFixtureRepo();
     const plan = createPlan(repo, "origin/does-not-exist");
     expect(plan.selection).toBe("full");
     expect(plan.mergeBase).toBeNull();
+    expect(plan.fallbackReasons).toEqual([
+      "No usable merge base for origin/does-not-exist (fatal: Not a valid object name origin/does-not-exist); failing closed to full suite",
+    ]);
   });
 });
 
@@ -494,8 +495,14 @@ describe("parseVerifyArgs & generated-artefacts", () => {
     const schemaChecks = selectGeneratedChecks([
       "packages/domains/billing/src/schema.internal.ts",
     ]);
-    expect(schemaChecks.map((check) => check.id)).toEqual(["factories"]);
-    expect(schemaChecks[0]?.repairCommand).toBe("pnpm factories:sync");
+    expect(schemaChecks.map((check) => check.id)).toEqual([
+      "factories",
+      "migrations",
+    ]);
+    expect(schemaChecks.map((check) => check.repairCommand)).toEqual([
+      "pnpm factories:sync",
+      "pnpm db:generate",
+    ]);
 
     const dbControlChecks = selectGeneratedChecks(["packages/db/src/control.ts"]);
     expect(dbControlChecks.map((check) => check.id)).toEqual(["factories"]);
@@ -518,13 +525,14 @@ describe("parseVerifyArgs & generated-artefacts", () => {
     ]);
     expect(allChecks.map((check) => check.id)).toEqual([
       "factories",
+      "migrations",
       "agents",
       "lockfile",
     ]);
 
     const outcome = runGeneratedChecks({
       root: process.cwd(),
-      files: ["packages/domains/credits/src/schema.ts"],
+      files: ["packages/domains/credits/src/testing.ts"],
       runner: () => ({ status: 1, output: "Missing test factory: credits.foo" }),
     });
     expect(outcome.failures).toHaveLength(1);
@@ -544,34 +552,5 @@ describe("parseVerifyArgs & generated-artefacts", () => {
       },
     );
     expect(out.trim()).toBe("{");
-  });
-});
-
-describe("sortLongestFirst sequencer helper", () => {
-  it("orders slowest known durations first and uses heuristic weights as fallback", () => {
-    const specs = [
-      { moduleId: "packages/runtime/src/url.test.ts" },
-      { moduleId: "apps/api/src/index.integration.test.ts" },
-      { moduleId: "apps/web/src/features/auth/auth.play.test.ts" },
-    ];
-    const heuristicOrder = sortLongestFirst(specs);
-    expect(heuristicOrder.map((spec) => spec.moduleId)).toEqual([
-      "apps/api/src/index.integration.test.ts",
-      "apps/web/src/features/auth/auth.play.test.ts",
-      "packages/runtime/src/url.test.ts",
-    ]);
-
-    const timedOrder = sortLongestFirst(specs, {
-      durationsMs: {
-        "packages/runtime/src/url.test.ts": 5000,
-        "apps/api/src/index.integration.test.ts": 1000,
-        "apps/web/src/features/auth/auth.play.test.ts": 3000,
-      },
-    });
-    expect(timedOrder.map((spec) => spec.moduleId)).toEqual([
-      "packages/runtime/src/url.test.ts",
-      "apps/web/src/features/auth/auth.play.test.ts",
-      "apps/api/src/index.integration.test.ts",
-    ]);
   });
 });

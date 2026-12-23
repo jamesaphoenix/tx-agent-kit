@@ -25,7 +25,6 @@ export const SettingsProfilePage = Html.component({
     nameDraft: Schema.NullOr(Schema.String),
     submitting: Schema.Boolean,
     error: Schema.String,
-    savedMessage: Schema.String,
   }),
   message: ProfileMessage,
   reads: {
@@ -39,13 +38,12 @@ export const SettingsProfilePage = Html.component({
     nameDraft: null,
     submitting: false,
     error: "",
-    savedMessage: "",
   }),
   head: () => [Head.title("Profile settings")],
   update: ($, message) =>
     ProfileMessage.match(message, {
       UpdatedName: ({ value }) =>
-        $.evolve({ nameDraft: value, error: "", savedMessage: "" }),
+        $.evolve({ nameDraft: value, error: "" }),
       Submitted: () => {
         const current =
           $.queries.session._tag === "Success" && $.queries.session.value
@@ -55,7 +53,7 @@ export const SettingsProfilePage = Html.component({
         if (!name) {
           return $.evolve({ error: "Full name is required." });
         }
-        return $.evolve({ submitting: true, error: "", savedMessage: "" }).run(
+        return $.evolve({ submitting: true, error: "" }).run(
           UpdateProfileCommand.make({ name }).pipe(
             Command.match({
               onSuccess: () => ProfileMessage.Saved(),
@@ -68,20 +66,8 @@ export const SettingsProfilePage = Html.component({
         $.send(
           ToastProvider,
           toast.success({ id: "profile-saved", title: "Profile updated." }),
-        ).evolve({
-          submitting: false,
-          error: "",
-          savedMessage: "Profile updated.",
-        }),
-      Failed: ({ message: error }) =>
-        $.send(
-          ToastProvider,
-          toast.error({
-            id: "profile-error",
-            title: "Could not update profile",
-            description: error,
-          }),
-        ).evolve({ submitting: false, error }),
+        ).evolve({ submitting: false, error: "" }),
+      Failed: ({ message: error }) => $.evolve({ submitting: false, error }),
     }),
   view: (h, model) => {
     const liveName =
@@ -114,11 +100,6 @@ export const SettingsProfilePage = Html.component({
             submittingLabel: "Saving...",
             error: model.error,
             onSubmit: ProfileMessage.Submitted(),
-            footerExtra: model.savedMessage
-              ? h.span
-                  .class("text-xs font-medium text-primary")
-                  .children(model.savedMessage)
-              : undefined,
           },
           h.div.class("grid gap-5 sm:grid-cols-2").children(
             Field(h).children(

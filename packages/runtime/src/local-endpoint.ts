@@ -13,8 +13,9 @@ export async function assertLocalEndpoint(
     signal: AbortSignal.timeout(3000),
     redirect: "error",
   });
-  if (!response.ok || response.headers.get("x-tx-worktree") !== worktreeId)
+  if (!response.ok) throw new Error(`Local endpoint is not ready (HTTP ${response.status})`);
+  if (response.headers.get("x-tx-worktree") !== worktreeId)
     throw new Error(
-      "Local endpoint belongs to another worktree or is not ready; no credentials were forwarded",
+      "Local endpoint belongs to another worktree; no credentials were forwarded",
     );
 }

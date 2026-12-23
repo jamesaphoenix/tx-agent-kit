@@ -13,7 +13,6 @@ import { Icon } from "@/lib/icon";
 import { ChevronLeftIcon } from "@/lib/icons";
 import { AppNavigation, AppRoute } from "@/lib/routes";
 import { cn } from "@/lib/utils";
-import { navItemToRoute } from "./navigation";
 import { PageShellEvents, PageShellMessage, PageShellProps } from "./shell-events";
 import { shellFooter, shellHeader } from "./shell-header";
 import { shellNavItems } from "./shell-nav";
@@ -68,7 +67,7 @@ export const PageShell = Html.component({
           mobileDrawerOpen: false,
           paletteOpen: false,
           paletteQuery: "",
-        }).run(Router.push(AppRoute, navItemToRoute(found)).pipe(Command.asNoop));
+        }).run(Router.push(AppRoute, found.route).pipe(Command.asNoop));
       },
       SelectedPaletteValue: ({ value }) => {
         if (value.startsWith("workspace:")) {
@@ -94,7 +93,7 @@ export const PageShell = Html.component({
           paletteOpen: false,
           paletteQuery: "",
           mobileDrawerOpen: false,
-        }).run(Router.push(AppRoute, navItemToRoute(found)).pipe(Command.asNoop));
+        }).run(Router.push(AppRoute, found.route).pipe(Command.asNoop));
       },
       PickedOrganization: ({ orgId }) => {
         if (orgId === "__create__") {
@@ -206,7 +205,7 @@ export const PageShell = Html.component({
                       ),
                     }),
                   ),
-                h.div
+                h.main
                   .class("min-h-0 flex-1 overflow-y-auto")
                   .attr("data-app-page", "true")
                   .children(h.slots.content),

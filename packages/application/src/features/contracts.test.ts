@@ -1,8 +1,9 @@
+import { SchemaAST } from "effect";
 import { describe, expect, it } from "vitest";
-import { EdgeApi, operationCatalog } from "../api";
+import { AppApi, operationCatalog } from "../api";
 import { operations } from "../operations";
 
-const endpoints = Object.values(EdgeApi.groups).flatMap((group) =>
+const endpoints = Object.values(AppApi.groups).flatMap((group) =>
   Object.values(group.endpoints).map((endpoint) => ({
     id: endpoint.identifier,
     group: group.identifier,
@@ -35,6 +36,30 @@ describe("feature contracts", () => {
       const operation = operations.find((candidate) => candidate.id === id);
       const inPath = [...item.path.matchAll(/:(\w+)/g)].map((match) => match[1]);
       expect(Object.keys(operation?.input.fields ?? {})).toEqual(expect.arrayContaining(inPath));
+    },
+  );
+
+  // These return every row they have. A list that keeps growing returns a page: use `listContract`.
+  const completeLists = [
+    "billingHistory",
+    "emailPreferences",
+    "getCapabilities",
+    "getModules",
+    "getSubscription",
+    "listApiKeys",
+    "listInvitations",
+    "listWorkspaceMembers",
+    "listWorkspaces",
+  ];
+
+  it.each(operations.map((item) => [item.id, item] as const))(
+    "%s returns either every row or a page with the next cursor",
+    (id, { input, output }) => {
+      expect(SchemaAST.isArrays(output.ast)).toBe(completeLists.includes(id));
+      const returned = SchemaAST.isObjects(output.ast)
+        ? output.ast.propertySignatures.map(({ name }) => name)
+        : [];
+      expect(returned.includes("nextCursor")).toBe("cursor" in input.fields);
     },
   );
 });

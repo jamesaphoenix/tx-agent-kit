@@ -5,99 +5,61 @@ import {
   organizationClient,
 } from "better-auth/client/plugins";
 import { Context, Effect, Layer, Schema } from "effect";
-import { UiError } from "./errors";
-
-export const AuthUserSchema = Schema.Struct({
-  id: Schema.String,
-  email: Schema.String,
-  name: Schema.String,
-  image: Schema.NullOr(Schema.String),
-});
-export type AuthUser = typeof AuthUserSchema.Type;
+import { noAnswer, UiError } from "./errors";
 
 export const AuthSessionRecordSchema = Schema.Struct({
   id: Schema.String,
   token: Schema.String,
   updatedAt: Schema.String,
-  activeOrganizationId: Schema.NullOr(Schema.String),
 });
 export type AuthSessionRecord = typeof AuthSessionRecordSchema.Type;
 
 export const AuthSessionDataSchema = Schema.Struct({
-  user: AuthUserSchema,
-  session: AuthSessionRecordSchema,
+  user: Schema.Struct({
+    id: Schema.String,
+    email: Schema.String,
+    name: Schema.String,
+    image: Schema.NullOr(Schema.String),
+  }),
+  session: Schema.Struct({
+    ...AuthSessionRecordSchema.fields,
+    activeOrganizationId: Schema.NullOr(Schema.String),
+  }),
 });
 export type AuthSessionData = typeof AuthSessionDataSchema.Type;
 
-export const AuthNullableSessionSchema = Schema.NullOr(AuthSessionDataSchema);
-export type AuthNullableSession = typeof AuthNullableSessionSchema.Type;
-
+/** Where the server sends the browser next: to Google, or back to an app that asked for access. */
 export const AuthRedirectResultSchema = Schema.Struct({
   url: Schema.optional(Schema.String),
 });
 export type AuthRedirectResult = typeof AuthRedirectResultSchema.Type;
 
-export interface SignInInput {
-  readonly email: string;
-  readonly password: string;
-}
-
-export interface SignUpInput {
-  readonly name: string;
-  readonly email: string;
-  readonly password: string;
-}
-
-export interface UpdateUserInput {
-  readonly name: string;
-}
-
-export interface ChangePasswordInput {
-  readonly currentPassword: string;
-  readonly newPassword: string;
-  readonly revokeOtherSessions?: boolean | undefined;
-}
-
-export interface RequestPasswordResetInput {
-  readonly email: string;
-  readonly redirectTo: string;
-}
-
-export interface ResetPasswordInput {
-  readonly token: string;
-  readonly newPassword: string;
-}
-
-export interface ConsentOAuthInput {
-  readonly accept: boolean;
-  readonly oauthQuery: string;
-}
-
-export interface SignInSocialInput {
-  readonly provider: "google" | "github";
-  readonly callbackURL?: string | undefined;
-}
-
 export interface AuthClientShape {
-  readonly signIn: (
-    input: SignInInput,
-  ) => Effect.Effect<AuthRedirectResult, UiError>;
-  readonly signInSocial: (
-    input: SignInSocialInput,
-  ) => Effect.Effect<AuthRedirectResult, UiError>;
-  readonly signUp: (
-    input: SignUpInput,
-  ) => Effect.Effect<AuthRedirectResult, UiError>;
+  readonly signIn: (input: {
+    readonly email: string;
+    readonly password: string;
+  }) => Effect.Effect<AuthRedirectResult, UiError>;
+  readonly signInSocial: (input: {
+    readonly provider: "google" | "github";
+    readonly callbackURL?: string | undefined;
+  }) => Effect.Effect<AuthRedirectResult, UiError>;
+  readonly signUp: (input: {
+    readonly name: string;
+    readonly email: string;
+    readonly password: string;
+  }) => Effect.Effect<AuthRedirectResult, UiError>;
   readonly signOut: () => Effect.Effect<void, UiError>;
   readonly getSession: (options?: {
-    readonly disableCookieCache?: boolean | undefined;
-  }) => Effect.Effect<AuthNullableSession, UiError>;
-  readonly updateUser: (
-    input: UpdateUserInput,
-  ) => Effect.Effect<void, UiError>;
-  readonly changePassword: (
-    input: ChangePasswordInput,
-  ) => Effect.Effect<void, UiError>;
+    readonly disableCookieCache: boolean;
+  }) => Effect.Effect<AuthSessionData | null, UiError>;
+  readonly updateUser: (input: {
+    readonly name: string;
+  }) => Effect.Effect<void, UiError>;
+  readonly changePassword: (input: {
+    readonly currentPassword: string;
+    readonly newPassword: string;
+    readonly revokeOtherSessions: boolean;
+  }) => Effect.Effect<void, UiError>;
   readonly listSessions: () => Effect.Effect<
     ReadonlyArray<AuthSessionRecord>,
     UiError
@@ -106,48 +68,61 @@ export interface AuthClientShape {
   readonly setActiveOrganization: (
     organizationId: string,
   ) => Effect.Effect<void, UiError>;
-  readonly requestPasswordReset: (
-    input: RequestPasswordResetInput,
-  ) => Effect.Effect<void, UiError>;
-  readonly resetPassword: (
-    input: ResetPasswordInput,
-  ) => Effect.Effect<void, UiError>;
+  readonly requestPasswordReset: (input: {
+    readonly email: string;
+    readonly redirectTo: string;
+  }) => Effect.Effect<void, UiError>;
+  readonly resetPassword: (input: {
+    readonly token: string;
+    readonly newPassword: string;
+  }) => Effect.Effect<void, UiError>;
   readonly verifyDeviceCode: (userCode: string) => Effect.Effect<void, UiError>;
-  readonly consentOAuth: (
-    input: ConsentOAuthInput,
-  ) => Effect.Effect<AuthRedirectResult, UiError>;
+  readonly consentOAuth: (input: {
+    readonly accept: boolean;
+    readonly oauthQuery: string;
+  }) => Effect.Effect<AuthRedirectResult, UiError>;
 }
 
 export class AuthClient extends Context.Service<AuthClient, AuthClientShape>()(
   "@tx-agent-kit/web/lib/auth-client/AuthClient",
 ) {}
 
-interface BetterAuthErrorLike {
+/** What the server says when it refuses. Its OAuth answers use `error_description`. */
+interface Refusal {
+  readonly code?: string | undefined;
   readonly message?: string | undefined;
   readonly error_description?: string | undefined;
-  readonly code?: string | undefined;
 }
 
-function authFailure(
-  error: BetterAuthErrorLike | null | undefined,
-  fallback: string,
-): UiError {
-  return new UiError({
-    code: error?.code ?? "AuthError",
-    message: error?.message ?? error?.error_description ?? fallback,
-  });
-}
+/** Sends one request. `refused` is the sentence for a refusal that comes without one. */
+const ask = <Data>(
+  refused: string,
+  request: () => Promise<{ readonly data: Data | null; readonly error: Refusal | null }>,
+): Effect.Effect<Data | null, UiError> =>
+  Effect.tryPromise({
+    try: request,
+    catch: (cause) => new UiError({ code: "NoAnswer", message: noAnswer, cause }),
+  }).pipe(
+    Effect.flatMap(({ data, error }) =>
+      error === null
+        ? Effect.succeed(data)
+        : Effect.fail(
+            new UiError({
+              code: error.code ?? "Refused",
+              message: error.message ?? error.error_description ?? refused,
+            }),
+          ),
+    ),
+  );
 
-function isoDate(value: Date | string | number | undefined): string {
-  if (value instanceof Date) return value.toISOString();
-  if (typeof value === "number") return new Date(value).toISOString();
-  if (typeof value === "string" && value.length > 0) return value;
-  return new Date(0).toISOString();
-}
+const redirectOf = <Data extends object>(data: Data | null): AuthRedirectResult =>
+  data !== null && "url" in data && typeof data.url === "string" ? { url: data.url } : {};
 
-const DeviceErrorBodySchema = Schema.fromJsonString(
-  Schema.Struct({ error_description: Schema.optional(Schema.String) }),
-);
+const recordOf = (session: { readonly id: string; readonly token: string; readonly updatedAt: Date }) => ({
+  id: session.id,
+  token: session.token,
+  updatedAt: session.updatedAt.toISOString(),
+});
 
 export const AuthClientLive: Layer.Layer<AuthClient> = Layer.sync(
   AuthClient,
@@ -161,320 +136,72 @@ export const AuthClientLive: Layer.Layer<AuthClient> = Layer.sync(
       ],
     });
 
-    const runAuth = <A>(
-      thunk: () => Promise<A>,
-      fallback: string,
-    ): Effect.Effect<A, UiError> =>
-      Effect.tryPromise({
-        try: thunk,
-        catch: (err) =>
-          new UiError({
-            code: "AuthError",
-            message: err instanceof Error ? err.message : fallback,
-          }),
-      });
-
     return {
-      signIn: ({ email, password }) =>
-        runAuth(
-          () => client.signIn.email({ email, password }),
-          "Unable to sign in. Please try again.",
-        ).pipe(
-          Effect.flatMap((result) => {
-            if (result.error) {
-              return Effect.fail(
-                authFailure(result.error, "Unable to sign in. Please try again."),
-              );
-            }
-            const maybeUrl =
-              result.data &&
-              "url" in result.data &&
-              typeof result.data.url === "string"
-                ? result.data.url
-                : undefined;
-            return Effect.succeed(
-              maybeUrl !== undefined ? { url: maybeUrl } : {},
-            );
-          }),
+      signIn: (input) =>
+        ask("Unable to sign in. Please try again.", () => client.signIn.email(input)).pipe(
+          Effect.map(redirectOf),
         ),
-
-      signInSocial: ({ provider, callbackURL }) =>
-        runAuth(
-          () =>
-            client.signIn.social({
-              provider,
-              ...(callbackURL ? { callbackURL } : {}),
-            }),
-          `Unable to continue with ${provider}. Please try again.`,
-        ).pipe(
-          Effect.flatMap((result) => {
-            if (result.error) {
-              return Effect.fail(
-                authFailure(
-                  result.error,
-                  `Unable to continue with ${provider}. Please try again.`,
-                ),
-              );
-            }
-            const maybeUrl =
-              result.data &&
-              "url" in result.data &&
-              typeof result.data.url === "string"
-                ? result.data.url
-                : undefined;
-            return Effect.succeed(
-              maybeUrl !== undefined ? { url: maybeUrl } : {},
-            );
-          }),
+      signInSocial: (input) =>
+        ask(`Unable to continue with ${input.provider}. Please try again.`, () =>
+          client.signIn.social(input),
+        ).pipe(Effect.map(redirectOf)),
+      signUp: (input) =>
+        ask("Unable to create account. Please try again.", () => client.signUp.email(input)).pipe(
+          Effect.map(redirectOf),
         ),
-
-      signUp: ({ name, email, password }) =>
-        runAuth(
-          () => client.signUp.email({ name, email, password }),
-          "Unable to create account. Please try again.",
-        ).pipe(
-          Effect.flatMap((result) => {
-            if (result.error) {
-              return Effect.fail(
-                authFailure(
-                  result.error,
-                  "Unable to create account. Please try again.",
-                ),
-              );
-            }
-            const maybeUrl =
-              result.data &&
-              "url" in result.data &&
-              typeof result.data.url === "string"
-                ? result.data.url
-                : undefined;
-            return Effect.succeed(
-              maybeUrl !== undefined ? { url: maybeUrl } : {},
-            );
-          }),
-        ),
-
-      signOut: () =>
-        runAuth(() => client.signOut(), "Unable to sign out.").pipe(
-          Effect.flatMap((result) =>
-            result.error
-              ? Effect.fail(authFailure(result.error, "Unable to sign out."))
-              : Effect.void,
-          ),
-        ),
-
+      signOut: () => ask("Unable to sign out.", () => client.signOut()).pipe(Effect.asVoid),
       getSession: (options) =>
-        runAuth(
-          () =>
-            client.getSession(
-              options?.disableCookieCache
-                ? { query: { disableCookieCache: true } }
-                : undefined,
-            ),
-          "Unable to load session.",
+        ask("Unable to load session.", () =>
+          client.getSession(options ? { query: options } : undefined),
         ).pipe(
-          Effect.flatMap((result) => {
-            if (result.error) {
-              return Effect.fail(
-                authFailure(result.error, "Unable to load session."),
-              );
-            }
-            if (!result.data) {
-              return Effect.succeed(null);
-            }
-            const activeOrganizationId =
-              "activeOrganizationId" in result.data.session &&
-              typeof result.data.session.activeOrganizationId === "string"
-                ? result.data.session.activeOrganizationId
-                : null;
-            return Effect.succeed({
-              user: {
-                id: result.data.user.id,
-                email: result.data.user.email,
-                name: result.data.user.name,
-                image: result.data.user.image ?? null,
+          Effect.map(
+            (data) =>
+              data && {
+                user: {
+                  id: data.user.id,
+                  email: data.user.email,
+                  name: data.user.name,
+                  image: data.user.image ?? null,
+                },
+                session: {
+                  ...recordOf(data.session),
+                  activeOrganizationId: data.session.activeOrganizationId ?? null,
+                },
               },
-              session: {
-                id: result.data.session.id,
-                token: result.data.session.token,
-                updatedAt: isoDate(result.data.session.updatedAt),
-                activeOrganizationId,
-              },
-            });
-          }),
-        ),
-
-      updateUser: ({ name }) =>
-        runAuth(
-          () => client.updateUser({ name }),
-          "Unable to update profile.",
-        ).pipe(
-          Effect.flatMap((result) =>
-            result.error
-              ? Effect.fail(
-                  authFailure(result.error, "Unable to update profile."),
-                )
-              : Effect.void,
           ),
         ),
-
-      changePassword: ({
-        currentPassword,
-        newPassword,
-        revokeOtherSessions = true,
-      }) =>
-        runAuth(
-          () =>
-            client.changePassword({
-              currentPassword,
-              newPassword,
-              revokeOtherSessions,
-            }),
-          "Unable to change password.",
-        ).pipe(
-          Effect.flatMap((result) =>
-            result.error
-              ? Effect.fail(
-                  authFailure(result.error, "Unable to change password."),
-                )
-              : Effect.void,
-          ),
-        ),
-
+      updateUser: (input) =>
+        ask("Unable to update profile.", () => client.updateUser(input)).pipe(Effect.asVoid),
+      changePassword: (input) =>
+        ask("Unable to change password.", () => client.changePassword(input)).pipe(Effect.asVoid),
       listSessions: () =>
-        runAuth(() => client.listSessions(), "Unable to load sessions.").pipe(
-          Effect.flatMap((result) => {
-            if (result.error) {
-              return Effect.fail(
-                authFailure(result.error, "Unable to load sessions."),
-              );
-            }
-            const items = (result.data ?? []).map((item) => ({
-              id: item.id,
-              token: item.token,
-              updatedAt: isoDate(item.updatedAt),
-              activeOrganizationId:
-                "activeOrganizationId" in item &&
-                typeof item.activeOrganizationId === "string"
-                  ? item.activeOrganizationId
-                  : null,
-            }));
-            return Effect.succeed(items);
-          }),
+        ask("Unable to load sessions.", () => client.listSessions()).pipe(
+          Effect.map((sessions) => (sessions ?? []).map(recordOf)),
         ),
-
       revokeSession: (token) =>
-        runAuth(
-          () => client.revokeSession({ token }),
-          "Unable to revoke session.",
-        ).pipe(
-          Effect.flatMap((result) =>
-            result.error
-              ? Effect.fail(
-                  authFailure(result.error, "Unable to revoke session."),
-                )
-              : Effect.void,
-          ),
-        ),
-
+        ask("Unable to revoke session.", () => client.revokeSession({ token })).pipe(Effect.asVoid),
       setActiveOrganization: (organizationId) =>
-        runAuth(
-          () => client.organization.setActive({ organizationId }),
-          "Unable to switch organization.",
-        ).pipe(
-          Effect.flatMap((result) =>
-            result.error
-              ? Effect.fail(
-                  authFailure(result.error, "Unable to switch organization."),
-                )
-              : Effect.void,
-          ),
+        ask("Unable to switch organization.", () =>
+          client.organization.setActive({ organizationId }),
+        ).pipe(Effect.asVoid),
+      requestPasswordReset: (input) =>
+        ask("Unable to send reset link.", () => client.requestPasswordReset(input)).pipe(
+          Effect.asVoid,
         ),
-
-      requestPasswordReset: ({ email, redirectTo }) =>
-        runAuth(
-          () => client.requestPasswordReset({ email, redirectTo }),
-          "Unable to send reset link.",
-        ).pipe(
-          Effect.flatMap((result) =>
-            result.error
-              ? Effect.fail(
-                  authFailure(result.error, "Unable to send reset link."),
-                )
-              : Effect.void,
-          ),
-        ),
-
-      resetPassword: ({ token, newPassword }) =>
-        runAuth(
-          () => client.resetPassword({ token, newPassword }),
-          "Unable to reset password.",
-        ).pipe(
-          Effect.flatMap((result) =>
-            result.error
-              ? Effect.fail(
-                  authFailure(result.error, "Unable to reset password."),
-                )
-              : Effect.void,
-          ),
-        ),
-
+      resetPassword: (input) =>
+        ask("Unable to reset password.", () => client.resetPassword(input)).pipe(Effect.asVoid),
+      // The first request ties the code to this person. Only they can approve it then.
       verifyDeviceCode: (userCode) =>
-        Effect.gen(function* () {
-          const review = yield* runAuth(
-            () =>
-              globalThis.fetch(
-                `/api/auth/device?user_code=${encodeURIComponent(userCode)}`,
-                { credentials: "include" },
-              ),
-            "Invalid device code.",
-          );
-          if (!review.ok) {
-            const payload = yield* runAuth(() => review.text(), "Invalid device code.").pipe(
-              Effect.flatMap(Schema.decodeEffect(DeviceErrorBodySchema)),
-              Effect.catch(() => Effect.succeed({ error_description: undefined })),
-            );
-            return yield* new UiError({
-                code: "InvalidDeviceCode",
-                message: payload.error_description ?? "Invalid device code.",
-              });
-          }
-          const approved = yield* runAuth(
-            () => client.device.approve({ userCode }),
-            "Unable to authorize device.",
-          );
-          if (approved.error) {
-            return yield* authFailure(approved.error, "Unable to authorize device.");
-          }
-        }),
-
-      consentOAuth: ({ accept, oauthQuery }) =>
-        runAuth(
-          () =>
-            client.oauth2.consent({
-              accept,
-              oauth_query: oauthQuery,
-            }),
-          "Unable to process authorization consent.",
-        ).pipe(
-          Effect.flatMap((result) => {
-            if (result.error) {
-              return Effect.fail(
-                authFailure(
-                  result.error,
-                  "Unable to process authorization consent.",
-                ),
-              );
-            }
-            const url =
-              result.data &&
-              "url" in result.data &&
-              typeof result.data.url === "string"
-                ? result.data.url
-                : undefined;
-            return Effect.succeed(url !== undefined ? { url } : {});
-          }),
+        ask("Invalid device code.", () => client.device({ query: { user_code: userCode } })).pipe(
+          Effect.andThen(
+            ask("Unable to authorize device.", () => client.device.approve({ userCode })),
+          ),
+          Effect.asVoid,
         ),
+      consentOAuth: ({ accept, oauthQuery }) =>
+        ask("Unable to process authorization consent.", () =>
+          client.oauth2.consent({ accept, oauth_query: oauthQuery }),
+        ).pipe(Effect.map(redirectOf)),
     };
   },
 );

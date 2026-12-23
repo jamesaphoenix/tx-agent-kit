@@ -18,7 +18,7 @@ Scopes are `op:<id>`, `api:read` (non-mutating and non-billable), and `api:write
 | bootstrapOrganization | org bootstrap | admin | api:write |  |
 | cancelCampaign | campaigns cancel | admin | api:write |  |
 | cancelNativeJob | native cancel | admin | api:write |  |
-| checkout | billing checkout | admin | api:write |  |
+| checkout | billing checkout | admin | api:write | billable |
 | commentFeedback | feedback comment | user | api:write |  |
 | commitCredits | credits commit | admin | api:write | billable, idempotent |
 | createApiKey | keys create | admin | api:write |  |
@@ -70,7 +70,7 @@ Scopes are `op:<id>`, `api:read` (non-mutating and non-billable), and `api:write
 | nativeBudget | native budget | member | api:read | readOnly, idempotent |
 | nativeDeliveries | native deliveries | admin | api:read | readOnly, idempotent |
 | pauseAutomation | automations pause | admin | api:write |  |
-| portal | billing portal | admin | api:write |  |
+| portal | billing portal | admin | api:write | billable |
 | readNotification | notifications read | member | api:write |  |
 | reconcileNativeUsage | native reconcile | admin | api:write |  |
 | rejectNativeBudget | native reject | admin | api:write |  |
@@ -85,8 +85,8 @@ Scopes are `op:<id>`, `api:read` (non-mutating and non-billable), and `api:write
 | setFeatureStatus | features status | admin | api:write |  |
 | setSpendCap | credits cap | admin | api:write |  |
 | submitFeedbackReport | feedback report | user | api:write |  |
-| topup | billing topup | admin | api:write |  |
-| transferOwnership | org transfer | owner | api:write |  |
+| topup | billing topup | admin | api:write | billable |
+| transferOwnership | org transfer | owner | api:write | destructive |
 | unassignWorkspaceMember | workspace unassign | admin | api:write | destructive, idempotent |
 | unvoteFeedback | feedback unvote | user | api:write | destructive, idempotent |
 | updateAdminFeedbackTriage | admin feedback-triage | systemAdmin | api:write | idempotent |
@@ -1060,7 +1060,6 @@ These routes are classified separately and excluded from business client generat
 - `/api/auth/*`: Better Auth session/device/OAuth protocol. Authentication and credential exchange.
 - `/.well-known/*`: Public discovery metadata. OAuth authorisation and protected resource metadata.
 - `/api/billing/webhook`: Stripe signature. Signed provider callbacks.
-- `/api/internal/native/*`: Native bridge shared secret and canonical event validation. Native worker protocol.
 - `/api/health`: Public. Health probe.
 - `/api/identity`: Current credential. Credential identity bootstrap.
 - `/api/capabilities`: Current credential plus selected context. Authorised business operation discovery.

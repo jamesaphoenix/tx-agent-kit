@@ -1,4 +1,5 @@
 import { provideScoped, run } from "@tx-agent-kit/runtime";
+import { workerContext } from "@tx-agent-kit/testing";
 import { expect, it, vi } from "vitest";
 import { EmailPreferencePublicSchema } from "./api";
 import { createEmailSendsFactory } from "./testing";
@@ -10,17 +11,13 @@ import {
 
 it("omits unsubscribe bearer token from EmailPreferencePublicSchema", () => {
   expect("token" in EmailPreferencePublicSchema.fields).toBe(false);
-  const row = createEmailSendsFactory({ tenantId: "org-1" });
+  const row = createEmailSendsFactory(workerContext, { tenantId: "org-1" });
   expect(row.providerId).toBeNull();
 });
 
 it("reports previews, missing configuration and enabled email accurately", () => {
   expect(
-    emailDeliveryStatus({
-      ENVIRONMENT: "local",
-      RESEND_API_KEY: "unused",
-      EMAIL_FROM: "sender@example.test",
-    }).mode,
+    emailDeliveryStatus({ ENVIRONMENT: "local", EMAIL_FROM: "sender@example.test" }).mode,
   ).toBe("preview");
   expect(emailDeliveryStatus({ ENVIRONMENT: "prod" }).mode).toBe(
     "unconfigured",
@@ -28,7 +25,6 @@ it("reports previews, missing configuration and enabled email accurately", () =>
   expect(
     emailDeliveryStatus({
       ENVIRONMENT: "local",
-      LOCAL_EXTERNAL_EFFECTS: "true",
       RESEND_API_KEY: "unused",
       EMAIL_FROM: "sender@example.test",
     }).mode,
@@ -72,7 +68,7 @@ it("previews locally and propagates email provider failures instead of reporting
         { local: false, apiKey: "unused", from: "sender@example.test" },
         "link",
       ),
-    ).rejects.toThrow("Email delivery failed");
+    ).rejects.toMatchObject({ code: "unavailable", cause: { status: 403 } });
   } finally {
     fetchSpy.mockRestore();
     log.mockRestore();

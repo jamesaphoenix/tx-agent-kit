@@ -8,7 +8,7 @@ RuleTester.it = it;
 
 const root = process.cwd();
 const uiPage = resolve(root, "apps/web/src/pages/dashboard.ts");
-const edgeClient = resolve(root, "apps/web/src/lib/edge-client.ts");
+const appClient = resolve(root, "apps/web/src/lib/app-client.ts");
 const authClient = resolve(root, "apps/web/src/lib/auth-client.ts");
 const uiTest = resolve(root, "apps/web/src/pages/dashboard.test.ts");
 
@@ -19,12 +19,12 @@ new RuleTester({ cwd: root }).run("effect-ui", rule, {
       code: `
         import { Effect } from "effect";
         import * as UI from "effect/ui";
-        import { EdgeApi } from "@tx-agent-kit/application/api";
+        import { AppApi } from "@tx-agent-kit/application/api";
         export const view = UI;
       `,
     },
     {
-      filename: edgeClient,
+      filename: appClient,
       code: "export const send = (url: string) => fetch(url);",
     },
     {

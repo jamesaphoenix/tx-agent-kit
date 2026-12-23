@@ -1,20 +1,32 @@
-import { safeOtlpSerialization } from "./telemetry-serialization";
+import { DomainErrorCode } from "./errors";
+import { printing, safeLogger } from "./logger";
+import { errorText } from "./safe-errors";
+import { safeTracer } from "./safe-tracer";
+import { sentryLogger, type SentryConfig } from "./sentry";
 import { reportTelemetryExport } from "./telemetry-diagnostics";
 import { isLocalhostUrl } from "./url";
-import { scopeHash } from "@tx-agent-kit/query";
 import {
-  Array as Arr,
   Cause,
   Context,
   Effect,
   Exit,
   Layer,
   Logger,
+  ManagedRuntime,
   Metric,
   Option,
+  Predicate,
+  References,
+  Schema,
   Tracer,
 } from "effect";
-import { OtlpLogger, OtlpMetrics, OtlpTracer } from "effect/observability";
+import {
+  OtlpExporter,
+  OtlpLogger,
+  OtlpMetrics,
+  OtlpSerialization,
+  OtlpTracer,
+} from "effect/observability";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
 export interface TraceCarrier {
@@ -22,20 +34,13 @@ export interface TraceCarrier {
   tracestate?: string;
 }
 
-export interface TelemetryConfig {
+export interface TelemetryConfig extends SentryConfig {
   OTEL_EXPORTER_OTLP_ENDPOINT?: string;
   OTEL_ACCESS_CLIENT_ID?: string;
   OTEL_ACCESS_CLIENT_SECRET?: string;
-  OTEL_SERVICE_NAME?: string;
-  OTEL_SERVICE_VERSION?: string;
   OTEL_ALLOW_INSECURE_INTERNAL?: string;
-  allowInsecureInternal?: boolean;
-  ENVIRONMENT?: string;
-  RELEASE_COMMIT?: string;
   POSTHOG_API_KEY?: string;
   POSTHOG_HOST?: string;
-  SENTRY_DSN?: string;
-  SENTRY_SPOTLIGHT?: string;
 }
 
 export const TraceState = Context.Reference<string>(
@@ -63,14 +68,13 @@ export function traceCarrier(
 }
 
 export const currentTrace = Effect.gen(function* () {
-  const span = yield* Effect.currentSpan.pipe(Effect.option);
-  if (Option.isNone(span)) return null;
+  const { traceId, spanId, sampled } = yield* Effect.currentSpan;
   const tracestate = yield* TraceState;
   return {
-    traceparent: `00-${span.value.traceId}-${span.value.spanId}-${span.value.sampled ? "01" : "00"}`,
+    traceparent: `00-${traceId}-${spanId}-${sampled ? "01" : "00"}`,
     ...(tracestate ? { tracestate } : {}),
   };
-});
+}).pipe(Effect.catchTag("NoSuchElementError", () => Effect.succeed(null)));
 
 export function continueTrace<A, E, R>(
   program: Effect.Effect<A, E, R>,
@@ -100,67 +104,54 @@ const duration = Metric.histogram("application.duration", {
   boundaries: [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000, 30000, 60000],
 });
 
+const isDomainErrorCode = Schema.is(DomainErrorCode);
+
 /** Export a bounded category, never an exception message or a user-controlled tag. */
 export function failureCategory<E>(cause: Cause.Cause<E>) {
   if (Cause.hasInterruptsOnly(cause)) return "interrupted";
   if (Cause.hasDies(cause)) return "defect";
-  const error = Cause.findErrorOption(cause);
-  const code =
-    Option.isSome(error) &&
-    typeof error.value === "object" &&
-    error.value !== null &&
-    "code" in error.value
-      ? error.value.code
-      : undefined;
-  switch (code) {
-    case "invalid":
-    case "unauthorized":
-    case "forbidden":
-    case "not_found":
-    case "conflict":
-    case "unavailable":
-      return code;
-    default:
-      return "failure";
-  }
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+  return Predicate.hasProperty(error, "code") && isDomainErrorCode(error.code)
+    ? error.code
+    : "failure";
 }
 
-export interface CachedTelemetry {
-  readonly signature: string;
-  readonly layer: Layer.Layer<never>;
-  readonly registry: typeof Metric.MetricRegistry.Service;
-}
+/**
+ * What prints and sends the signals, once for each configuration. It lives as long as the process
+ * and sends in the background, so no operation waits for it.
+ */
+const outlets = new Map<string, ManagedRuntime.ManagedRuntime<never, never>>();
 
-const MAX_TELEMETRY_CACHE_ENTRIES = 32;
-const telemetryCache = new Map<string, CachedTelemetry>();
+/** Sends what is still waiting. Call it before the process ends. */
+export async function closeTelemetry(): Promise<void> {
+  const open = [...outlets.values()];
+  outlets.clear();
+  await Promise.all(open.map((running) => running.dispose()));
+}
 
 const telemetryHttpClientLayer = Layer.effect(
   HttpClient.HttpClient,
   Effect.map(HttpClient.HttpClient, (client) =>
-    HttpClient.transformResponse(client, (response) =>
-      response.pipe(
-        Effect.tap((response) =>
-          Effect.sync(() => {
-            if (response.status < 400) return;
-            const path = new URL(response.request.url).pathname;
-            const signal = path.endsWith("/v1/traces")
-              ? "traces"
-              : path.endsWith("/v1/metrics")
-                ? "metrics"
-                : "logs";
-            const reason =
-              response.status === 401 || response.status === 403
-                ? "unauthorized"
-                : response.status === 429
-                  ? "rate_limited"
-                  : response.status >= 500
-                    ? "unavailable"
-                    : "rejected";
-            reportTelemetryExport(signal, reason);
-          }),
-        ),
-        Effect.tapError(() =>
-          Effect.sync(() => reportTelemetryExport("transport", "network")),
+    client.pipe(
+      // Without a limit, a collector that never answers would hold up every later batch.
+      HttpClient.timeout("10 seconds"),
+      HttpClient.transformResponse((response) =>
+        response.pipe(
+          Effect.tap((response) =>
+            Effect.sync(() => {
+              if (response.status < 400) return;
+              const path = new URL(response.request.url).pathname;
+              const signal = path.endsWith("/v1/traces")
+                ? "traces"
+                : path.endsWith("/v1/metrics")
+                  ? "metrics"
+                  : "logs";
+              reportTelemetryExport(signal, `HTTP ${response.status}`);
+            }),
+          ),
+          Effect.tapError((error) =>
+            Effect.sync(() => reportTelemetryExport("all", errorText(error))),
+          ),
         ),
       ),
     ),
@@ -207,33 +198,19 @@ function isInternalOtlpHostname(hostname: string): boolean {
 export function resolveAllowedOtlpUrl(
   config: TelemetryConfig,
 ): URL | undefined {
-  const raw = config.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
-  if (!raw) return undefined;
-  let endpoint: URL;
-  try {
-    endpoint = new URL(raw);
-  } catch {
-    return undefined;
-  }
-  if (endpoint.protocol === "https:") return endpoint;
-  if (endpoint.protocol !== "http:") return undefined;
+  const endpoint = URL.parse(config.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() ?? "");
+  if (endpoint?.protocol === "https:") return endpoint;
+  if (endpoint?.protocol !== "http:") return undefined;
   if (
     isLocalhostUrl(endpoint) ||
     endpoint.hostname.toLowerCase() === "otel-collector"
   ) {
     return endpoint;
   }
-  const allowInsecureInternal =
-    config.allowInsecureInternal !== undefined
-      ? config.allowInsecureInternal
-      : config.OTEL_ALLOW_INSECURE_INTERNAL !== undefined
-        ? config.OTEL_ALLOW_INSECURE_INTERNAL === "true"
-        : typeof process !== "undefined" &&
-          process.env?.OTEL_ALLOW_INSECURE_INTERNAL === "true";
-  if (allowInsecureInternal && isInternalOtlpHostname(endpoint.hostname)) {
-    return endpoint;
-  }
-  return undefined;
+  return config.OTEL_ALLOW_INSECURE_INTERNAL === "true" &&
+    isInternalOtlpHostname(endpoint.hostname)
+    ? endpoint
+    : undefined;
 }
 
 /** Return Cloudflare Access service-token headers only when exporting over HTTPS with non-empty credentials. */
@@ -251,105 +228,90 @@ export function resolveOtlpHeaders(
   };
 }
 
-/** Resolve and memoize OTLP exporter layers and MetricRegistry per config signature. */
-export function resolveTelemetry(
-  config: TelemetryConfig,
-): CachedTelemetry | undefined {
-  const endpoint = resolveAllowedOtlpUrl(config);
-  if (!endpoint) return undefined;
-
-  const baseUrl = endpoint.toString().replace(/\/$/, "");
-  const serviceName = config.OTEL_SERVICE_NAME ?? "tx-agent-kit";
-  const serviceVersion = config.OTEL_SERVICE_VERSION ?? "development";
-  const environment = config.ENVIRONMENT ?? "local";
-  const headers = resolveOtlpHeaders(endpoint, config);
-  const clientId = headers?.["CF-Access-Client-Id"] ?? "";
-  const clientSecret = headers?.["CF-Access-Client-Secret"] ?? "";
-
-  const signature = scopeHash([
-    baseUrl,
-    serviceName,
-    serviceVersion,
-    environment,
-    clientId,
-    clientSecret,
-  ]);
-  const existing = telemetryCache.get(signature);
-  if (existing) return existing;
-
-  const shared = {
-    resource: {
-      serviceName,
-      serviceVersion,
+/** Where the signals of a program go: the output, Sentry and, when there is one, a collector. */
+const outletsOf = (config: TelemetryConfig) =>
+  Effect.suspend(() => {
+    const endpoint = resolveAllowedOtlpUrl(config);
+    if (config.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() && !endpoint)
+      reportTelemetryExport("all", "OTEL_EXPORTER_OTLP_ENDPOINT is not allowed");
+    const headers = (endpoint && resolveOtlpHeaders(endpoint, config)) ?? {};
+    const { SENTRY_DSN, SENTRY_SPOTLIGHT } = config;
+    const resource = {
+      serviceName: config.OTEL_SERVICE_NAME ?? "tx-agent-kit",
+      serviceVersion: config.RELEASE_COMMIT ?? "development",
       attributes: {
-        "deployment.environment.name": environment,
+        "deployment.environment.name": config.ENVIRONMENT ?? "local",
         "service.instance.id": (instanceId ??= crypto.randomUUID()),
       },
-    },
-    headers: headers ?? {},
-    exportInterval: "1 hour" as const,
-    shutdownTimeout: "500 millis" as const,
-    maxBatchSize: 128,
-  };
+    };
+    const key = JSON.stringify([endpoint, headers, resource, SENTRY_DSN, SENTRY_SPOTLIGHT]);
+    const open = outlets.get(key);
+    if (open) return open.contextEffect;
 
-  const safeLogger = OtlpLogger.make({
-    ...shared,
-    url: `${baseUrl}/v1/logs`,
-  }).pipe(
-    Effect.map((logger) =>
-      Logger.make((options) =>
-        logger.log({
-          ...options,
-          cause: Cause.empty,
-          message: Arr.isArray(options.message)
-            ? options.message
-                .filter((value) => typeof value === "string")
-                .map(redactTelemetry)
-            : typeof options.message === "string"
-              ? redactTelemetry(options.message)
-              : "Structured diagnostic omitted",
-        }),
+    const shared = {
+      resource,
+      headers,
+      // A process that stops waits this long for a collector that does not answer.
+      shutdownTimeout: "3 seconds" as const,
+      exportInterval: "5 seconds" as const,
+      maxBatchSize: 128,
+    };
+    const baseUrl = endpoint?.toString().replace(/\/$/, "");
+    const collector = baseUrl && {
+      logger: OtlpLogger.make({ ...shared, url: `${baseUrl}/v1/logs` }).pipe(
+        Effect.map(safeLogger),
       ),
-    ),
-  );
+      metrics: OtlpMetrics.layer({
+        ...shared,
+        url: `${baseUrl}/v1/metrics`,
+        exportInterval: "30 seconds",
+        temporality: "cumulative",
+      }),
+      traces: Layer.effect(
+        Tracer.Tracer,
+        OtlpTracer.make({ ...shared, url: `${baseUrl}/v1/traces` }).pipe(Effect.map(safeTracer)),
+      ).pipe(Layer.provide(OtlpExporter.layerFlusher)),
+    };
+    const log = Logger.layer(
+      [sentryLogger(config), ...(collector ? [collector.logger] : [])],
+      { mergeWithExisting: true },
+    ).pipe(
+      Layer.provideMerge(Layer.succeedContext(printing(config.ENVIRONMENT))),
+      Layer.provide(OtlpExporter.layerFlusher),
+    );
+    // Side by side, so that closing them takes one shutdown timeout and not one after the other.
+    const signals = collector ? Layer.mergeAll(log, collector.metrics, collector.traces) : log;
 
-  const signals = Layer.mergeAll(
-    OtlpMetrics.layer({
-      ...shared,
-      url: `${baseUrl}/v1/metrics`,
-      temporality: "cumulative",
-    }),
-    OtlpTracer.layer({ ...shared, url: `${baseUrl}/v1/traces` }),
-  );
+    const opened = ManagedRuntime.make(
+      signals.pipe(
+        Layer.provideMerge(Layer.succeed(Metric.MetricRegistry, new Map())),
+        Layer.provide(OtlpSerialization.layerJson),
+        Layer.provide(telemetryHttpClientLayer),
+      ),
+    );
+    outlets.set(key, opened);
+    return opened.contextEffect;
+  });
 
-  const layer = Logger.layer([safeLogger], {
-    mergeWithExisting: false,
-  }).pipe(
-    Layer.provideMerge(signals),
-    Layer.provide(safeOtlpSerialization),
-    Layer.provide(telemetryHttpClientLayer),
-  );
+/** Makes a whole process log to the same places as the operations in it. */
+export const logging =
+  (config: TelemetryConfig) =>
+  <A, E, R>(program: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(outletsOf(config), (services) =>
+      Effect.provide(
+        program,
+        Context.pick(Logger.CurrentLoggers, References.MinimumLogLevel)(services),
+      ),
+    );
 
-  if (telemetryCache.size >= MAX_TELEMETRY_CACHE_ENTRIES) {
-    const oldestKey = telemetryCache.keys().next().value;
-    if (oldestKey !== undefined) telemetryCache.delete(oldestKey);
-  }
+/** Logs to the same places from outside a program, such as from the callback of a library. */
+export const writeLog = (config: TelemetryConfig, entry: Effect.Effect<void>): Promise<void> =>
+  Effect.runPromise(logging(config)(entry));
 
-  const entry: CachedTelemetry = {
-    signature,
-    layer,
-    registry: new Map(),
-  };
-  telemetryCache.set(signature, entry);
-  return entry;
-}
-
-/** Clear cached telemetry layers and registries (primarily for isolated tests). */
-export function clearTelemetryCache(): void {
-  telemetryCache.clear();
-}
-
-/** An allowlist keeps tenant IDs, URLs, inputs and provider payloads out of metric labels. */
+/**
+ * Traces an operation and counts its calls, its failures and its time. It logs nothing, because
+ * whoever handles a failure does. The metric labels are names from our code: never an ID or an input.
+ */
 export function observe<A, E, R>(
   program: Effect.Effect<A, E, R>,
   name: string,
@@ -362,7 +324,6 @@ export function observe<A, E, R>(
       Metric.withAttributes(invocations, { operation: name }),
       1,
     );
-    yield* Effect.logInfo("Operation started");
     return yield* program.pipe(
       Effect.onExit((exit) =>
         Effect.gen(function* () {
@@ -385,20 +346,6 @@ export function observe<A, E, R>(
             Metric.withAttributes(duration, { operation: name }),
             Date.now() - started,
           );
-          const log =
-            outcome === "success"
-              ? Effect.logInfo("Operation succeeded")
-              : outcome === "interrupted"
-                ? Effect.logInfo("Operation interrupted")
-                : ["defect", "unavailable", "failure"].includes(outcome)
-                  ? Effect.logError("Operation failed")
-                  : Effect.logWarning("Operation rejected");
-          yield* log.pipe(
-            Effect.annotateLogs({
-              "operation.outcome": outcome,
-              ...(outcome === "success" ? {} : { "error.code": outcome }),
-            }),
-          );
         }),
       ),
     );
@@ -408,24 +355,6 @@ export function observe<A, E, R>(
     }),
     Effect.annotateLogs({ operation: name }),
   );
-  const cached = resolveTelemetry(config);
-  if (!cached) return continueTrace(instrumented, carrier);
-  // Cached layer and registry are reused per config signature; closing the scope flushes bounded batches.
-  return Effect.scoped(
-    Layer.build(cached.layer).pipe(
-      Effect.flatMap((services) =>
-        continueTrace(instrumented, carrier).pipe(Effect.provide(services)),
-      ),
-    ),
-  ).pipe(Effect.provideService(Metric.MetricRegistry, cached.registry));
-}
-
-export function redactTelemetry(value: string) {
-  return value
-    .replace(/(bearer\s+)[^\s]+/gi, "$1[REDACTED]")
-    .replace(
-      /((?:api[_-]?key|secret|password|token)\s*[:=]\s*)[^\s,}]+/gi,
-      "$1[REDACTED]",
-    )
-    .slice(0, 4096);
+  const traced = continueTrace(instrumented, carrier);
+  return Effect.flatMap(outletsOf(config), (services) => Effect.provide(traced, services));
 }

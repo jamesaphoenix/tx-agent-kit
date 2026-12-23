@@ -1,33 +1,10 @@
-import type { Schema } from "effect";
 import {
   openDatabaseBindings,
-  type DatabaseBinding,
+  type DatabaseEnv,
   type DatabaseUrls,
-} from "./driver";
-import type { TelemetryConfig } from "./telemetry";
-
-export interface OutboxMessage {
-  readonly eventId: string;
-  readonly tenantId: string;
-  readonly databaseId: string;
-}
-
-export interface JobQueue<T> {
-  readonly send: (message: T) => Promise<void>;
-  readonly sendBatch?: (messages: readonly { body: T }[]) => Promise<void>;
-}
-
-export interface WorkflowRunner<T> {
-  readonly create: (options: { id: string; params: T }) => Promise<void>;
-  readonly get?: (
-    id: string,
-  ) => Promise<{
-    sendEvent: (opts: {
-      type: string;
-      payload: Schema.Json;
-    }) => Promise<void>;
-  }>;
-}
+} from "./providers/postgres/driver";
+import { localSettings, type Settings } from "./settings";
+import { writeLog } from "./telemetry";
 
 export interface KeyValueStore {
   readonly get: (key: string) => Promise<string | null>;
@@ -63,63 +40,13 @@ export interface RateLimiter {
   readonly limit: (opts: { key: string }) => Promise<{ success: boolean }>;
 }
 
-export interface DatabaseEnv<Binding = DatabaseBinding> {
-  CONTROL_DB: Binding;
-  SHARD_0: Binding;
-  SHARD_1: Binding;
+/** What every request and background job works with: its databases, stores and settings. */
+export interface AppEnv extends DatabaseEnv, Settings {
+  readonly BUCKET: ObjectStore;
+  readonly KV: KeyValueStore;
+  readonly RATE_LIMITER?: RateLimiter;
+  readonly API_KEY_RATE_LIMITER?: RateLimiter;
 }
-
-export interface AppEnv<Binding = DatabaseBinding>
-  extends DatabaseEnv<Binding>, TelemetryConfig {
-  JOBS: JobQueue<OutboxMessage>;
-  EVENTS: WorkflowRunner<OutboxMessage>;
-  MAINTENANCE: WorkflowRunner<{ databaseId: string; cursor?: string }>;
-  NATIVE_JOBS?: WorkflowRunner<OutboxMessage>;
-  NATIVE_DISPATCH?: JobQueue<OutboxMessage>;
-  TEMPORAL_ENABLED?: string;
-  NATIVE_TRANSPORT?: string;
-  NATIVE_DISPATCHER_URL?: string;
-  NATIVE_DISPATCH_QUEUE?: string;
-  NATIVE_BRIDGE_SECRET?: string;
-  BUCKET: ObjectStore;
-  KV: KeyValueStore;
-  WORKTREE_ID?: string;
-  RATE_LIMITER?: RateLimiter;
-  ASSETS_DIR?: string;
-  PORT?: number;
-  HOST?: string;
-  LOCAL_EXTERNAL_EFFECTS?: string;
-  ENABLED_MODULES?: string;
-  /** Lifecycle emails are on unless this is "off". */
-  LIFECYCLE_EMAILS?: string;
-  SYSTEM_ADMIN_EMAILS?: string;
-  STRIPE_TOPUP_PRICE_ID?: string;
-  STRIPE_TOPUP_CREDITS?: string;
-  AUTH_SECRET: string;
-  APP_URL: string;
-  DEFAULT_SHARD: string;
-  ENVIRONMENT: "local" | "staging" | "prod";
-  RELEASE_COMMIT?: string;
-  STRIPE_PUBLISHABLE_KEY?: string;
-  STRIPE_SECRET_KEY?: string;
-  STRIPE_WEBHOOK_SECRET?: string;
-  STRIPE_PRICE_ID?: string;
-  RESEND_API_KEY?: string;
-  EMAIL_FROM?: string;
-  GOOGLE_CLIENT_ID?: string;
-  GOOGLE_CLIENT_SECRET?: string;
-  FEEDBACK_API_TOKEN?: string;
-  FEEDBACK_APP_ID?: string;
-}
-
-export type EdgeEnv<Binding = DatabaseBinding> = AppEnv<Binding>;
-
-export const shardBindings = <Binding = DatabaseBinding>(
-  env: DatabaseEnv<Binding>,
-): Readonly<Record<string, Binding>> => ({
-  "shard-0": env.SHARD_0,
-  "shard-1": env.SHARD_1,
-});
 
 export const createMemoryKv = (): KeyValueStore => {
   const entries = new Map<string, { value: string; expiresAt?: number }>();
@@ -239,18 +166,6 @@ export const createMemoryObjectStore = (): ObjectStore => {
   };
 };
 
-export const createNoopQueue = <T>(): JobQueue<T> => ({
-  send: async () => {},
-  sendBatch: async () => {},
-});
-
-export const createNoopWorkflow = <T>(): WorkflowRunner<T> => ({
-  create: async () => {},
-  get: async () => ({
-    sendEvent: async () => {},
-  }),
-});
-
 const MAX_RATE_LIMIT_KEY_LENGTH = 128;
 const DEFAULT_RATE_LIMIT_MAX_KEYS = 10_000;
 
@@ -312,49 +227,33 @@ export const createInMemoryRateLimiter = (options?: {
   };
 };
 
-export type NodeAppEnvOverrides = {
-  readonly [K in keyof AppEnv]?: AppEnv[K] | undefined;
-};
-
 export interface OpenNodeAppEnvOptions {
   readonly urls: DatabaseUrls;
-  readonly overrides?: NodeAppEnvOverrides;
+  /** What differs from a local process with nothing set. */
+  readonly overrides?: Partial<AppEnv>;
 }
 
 export interface OpenedNodeAppEnv {
   readonly env: AppEnv;
+  /** Closes the databases. */
   readonly dispose: () => Promise<void>;
 }
 
-export function openNodeAppEnv(
-  options: OpenNodeAppEnvOptions,
-): OpenedNodeAppEnv {
-  const database = openDatabaseBindings(options.urls);
-  const env: AppEnv = {
-    ...database.env,
-    JOBS: createNoopQueue<OutboxMessage>(),
-    EVENTS: createNoopWorkflow<OutboxMessage>(),
-    MAINTENANCE: createNoopWorkflow<{ databaseId: string; cursor?: string }>(),
-    NATIVE_JOBS: createNoopWorkflow<OutboxMessage>(),
-    NATIVE_DISPATCH: createNoopQueue<OutboxMessage>(),
-    BUCKET: createMemoryObjectStore(),
-    KV: createMemoryKv(),
-    RATE_LIMITER: createInMemoryRateLimiter(),
-    APP_URL: "http://127.0.0.1:4000",
-    AUTH_SECRET: "local-dev-secret-change-in-production-32chars",
-    DEFAULT_SHARD: "shard-0",
-    ENVIRONMENT: "local",
-  };
-  if (options.overrides) {
-    Object.assign(
-      env,
-      Object.fromEntries(
-        Object.entries(options.overrides).filter(([, value]) => value !== undefined),
-      ),
-    );
-  }
+export function openNodeAppEnv({
+  urls,
+  overrides,
+}: OpenNodeAppEnvOptions): OpenedNodeAppEnv {
+  const settings = { ...localSettings, ...overrides };
+  const database = openDatabaseBindings(urls, (entry) => void writeLog(settings, entry));
   return {
-    env,
+    env: {
+      ...database.env,
+      BUCKET: createMemoryObjectStore(),
+      KV: createMemoryKv(),
+      RATE_LIMITER: createInMemoryRateLimiter(),
+      API_KEY_RATE_LIMITER: createInMemoryRateLimiter(),
+      ...settings,
+    },
     dispose: database.dispose,
   };
 }

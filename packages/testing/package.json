@@ -4,12 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./postgres": "./src/postgres.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "effect": "catalog:",
-    "drizzle-orm": "catalog:",
-    "pg": "catalog:"
+    "drizzle-orm": "catalog:"
   }
 }

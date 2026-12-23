@@ -1,8 +1,5 @@
-import {
-  redactDatabaseUrlsInText,
-  type LocalRuntimeFailure,
-} from "@tx-agent-kit/local-runtime";
-import type { DomainError } from "@tx-agent-kit/runtime";
+import type { LocalRuntimeFailure } from "@tx-agent-kit/local-runtime";
+import { errorText, type DomainError } from "@tx-agent-kit/runtime";
 import { Schema } from "effect";
 import type { CliError } from "effect/cli";
 
@@ -30,30 +27,14 @@ export type CliFailure =
   | RemoteTransportError
   | DomainError;
 
-export const formatErrorDetails = (
-  error: CliFailure | CliError.CliError,
-): {
-  readonly code: string;
-  readonly message: string;
-  readonly silent: boolean;
-} => {
-  if (error._tag === "CliCommandError") {
-    return {
-      code: error.code,
-      message: redactDatabaseUrlsInText(error.message),
-      silent: error.silent === true,
-    };
-  }
-  if ("code" in error && typeof error.code === "string") {
-    return {
-      code: error.code,
-      message: redactDatabaseUrlsInText(error.message),
-      silent: false,
-    };
-  }
-  return {
-    code: error._tag,
-    message: redactDatabaseUrlsInText(error.message),
-    silent: false,
-  };
-};
+/** An operation that could not be completed also says why, because the terminal is all there is. */
+const messageOf = (error: CliFailure | CliError.CliError) =>
+  error._tag === "DomainError" && error.cause !== undefined
+    ? `${error.message}: ${errorText(error.cause)}`
+    : error.message;
+
+export const formatErrorDetails = (error: CliFailure | CliError.CliError) => ({
+  code: "code" in error && typeof error.code === "string" ? error.code : error._tag,
+  message: messageOf(error),
+  silent: error._tag === "CliCommandError" && error.silent === true,
+});

@@ -211,6 +211,23 @@ describe("choose-verification-tier", () => {
       ),
     ).toBe(false);
   });
+
+  it("says why it could not tell whether a pull request is a promotion", () => {
+    const output = execFileSync(
+      process.execPath,
+      [join(repoRoot, "scripts/deploy/ci/choose-verification-tier.mjs")],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_EVENT_NAME: "pull_request",
+          GITHUB_EVENT_PATH: "/missing/event.json",
+        },
+      },
+    );
+    expect(output).toMatch(/^::warning::.*ENOENT.*\/missing\/event\.json/);
+    expect(output).toContain("evidence_reused=false");
+  });
 });
 
 describe("find-tree-evidence", () => {
@@ -226,6 +243,7 @@ describe("find-tree-evidence", () => {
     expect(required).toEqual([
       "Static Checks",
       "Unit & Web Tests",
+      "Mutation Tests",
       "Build & Docker Check",
       "Integration (postgres)",
     ]);
@@ -1125,6 +1143,7 @@ describe("compute-image-inputs (image-inputs-v2)", () => {
     { mode: "100644", type: "blob", sha: "web1", path: "apps/web/src/main.ts" },
     { mode: "100644", type: "blob", sha: "wrk1", path: "apps/worker/src/index.ts" },
     { mode: "100644", type: "blob", sha: "cli1", path: "apps/cli/src/index.ts" },
+    { mode: "100644", type: "blob", sha: "wt1", path: "scripts/worktree/create.ts" },
   ];
 
   it("resolves transitive workspace packages per target and ignores docs/tests/unrelated packages", () => {
@@ -1158,6 +1177,7 @@ describe("compute-image-inputs (image-inputs-v2)", () => {
     expect(baseline.files).not.toContain("packages/runtime/src/index.test.ts");
     expect(baseline.files).not.toContain("apps/worker/src/index.ts");
     expect(baseline.files).not.toContain("apps/cli/src/index.ts");
+    expect(baseline.files).not.toContain("scripts/worktree/create.ts");
 
     // Docs, tests, worker, and CLI edits must NOT invalidate the API image hash.
     const unchangedApi = computeImageInputsFromTree({
@@ -1206,61 +1226,16 @@ describe("compute-image-inputs (image-inputs-v2)", () => {
     expect(changedDockerignore.hash).not.toBe(baseline.hash);
   });
 
-  it("includes @tx-agent-kit/db, @tx-agent-kit/local-runtime, and Postgres migrations in Docker image inputs", () => {
-    const packagesWithDb = [
-      ...samplePackages,
-      { name: "@tx-agent-kit/db", path: "packages/db", dependencies: [] },
-      {
-        name: "@tx-agent-kit/local-runtime",
-        path: "packages/local-runtime",
-        dependencies: ["@tx-agent-kit/runtime"],
-      },
-    ];
-    const entriesWithDb = [
-      ...baseEntries,
-      {
-        mode: "100644",
-        type: "blob",
-        sha: "mig1",
-        path: "packages/db/migrations/postgres/control/0001_init/migration.sql",
-      },
-      {
-        mode: "100644",
-        type: "blob",
-        sha: "lr1",
-        path: "packages/local-runtime/src/state.ts",
-      },
-    ];
-
-    const apiInputs = computeImageInputsFromTree({
-      target: "api",
-      entries: entriesWithDb,
-      packages: packagesWithDb,
-    });
-    expect(apiInputs.packages).toContain("@tx-agent-kit/db");
-    expect(apiInputs.packages).toContain("@tx-agent-kit/local-runtime");
-    expect(apiInputs.files).toContain(
-      "packages/db/migrations/postgres/control/0001_init/migration.sql",
-    );
-    expect(apiInputs.files).toContain("packages/local-runtime/src/state.ts");
-
-    const workerInputs = computeImageInputsFromTree({
-      target: "worker",
-      entries: entriesWithDb,
-      packages: packagesWithDb,
-    });
-    expect(workerInputs.packages).toContain("@tx-agent-kit/db");
-    expect(workerInputs.packages).toContain("@tx-agent-kit/local-runtime");
-
-    const migrationUpdated = computeImageInputsFromTree({
-      target: "api",
-      entries: entriesWithDb.map((entry) =>
-        entry.path.endsWith("migration.sql")
-          ? { ...entry, sha: "mig2" }
-          : entry,
-      ),
-      packages: packagesWithDb,
-    });
-    expect(migrationUpdated.hash).not.toBe(apiInputs.hash);
+  it("includes the Postgres migrations, which the image applies itself", () => {
+    const migration = "packages/db/migrations/postgres/control/0001_init/migration.sql";
+    const inputs = (target: "api" | "worker", sha: string) =>
+      computeImageInputsFromTree({
+        target,
+        entries: [...baseEntries, { mode: "100644", type: "blob", sha, path: migration }],
+        packages: samplePackages,
+      });
+    expect(inputs("api", "one").files).toContain(migration);
+    expect(inputs("worker", "one").files).toContain(migration);
+    expect(inputs("api", "two").hash).not.toBe(inputs("api", "one").hash);
   });
 });

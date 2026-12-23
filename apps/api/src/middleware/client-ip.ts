@@ -1,25 +1,20 @@
+import type { Settings } from "@tx-agent-kit/runtime";
+
 export function normalizeIp(raw: string): string {
   const trimmed = raw.trim().toLowerCase();
   return trimmed.startsWith("::ffff:") ? trimmed.slice(7) : trimmed;
 }
 
-/** The address a caller is rate limited by. Proxy headers count only when TRUST_PROXY is set. */
-export function clientIpKey(request: Request, remoteAddress?: string): string {
-  if (process.env.TRUST_PROXY === "true") {
-    const forwarded = request.headers.get("x-forwarded-for");
-    if (forwarded) {
-      const hops = forwarded
-        .split(",")
-        .map((part) => part.trim())
-        .filter((part) => part.length > 0);
-      const rightmost = hops.at(-1);
-      if (rightmost) return normalizeIp(rightmost);
-    }
-    const realIp = request.headers.get("x-real-ip")?.trim();
-    if (realIp) return normalizeIp(realIp);
-  }
-  if (remoteAddress && remoteAddress.trim().length > 0) {
-    return normalizeIp(remoteAddress);
-  }
-  return "local";
+/**
+ * The address a caller is limited by. Every proxy adds the address it was called from to the end of
+ * x-forwarded-for, so the caller's is as many places from the end as there are proxies. What stands
+ * before it came with the request, and can be made up.
+ */
+export function clientIpKey(
+  request: Request,
+  { TRUST_PROXY = 0 }: Pick<Settings, "TRUST_PROXY">,
+  remoteAddress = "local",
+): string {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",") ?? [];
+  return normalizeIp(forwarded[forwarded.length - TRUST_PROXY]?.trim() || remoteAddress);
 }

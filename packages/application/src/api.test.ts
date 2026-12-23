@@ -2,13 +2,11 @@ import { Effect } from "effect";
 import { assert, describe, expect, it, vi } from "vitest";
 import {
   AppApi,
-  EdgeApi,
   deriveMcpTools,
   makeAppClient,
-  makeEdgeClient,
   operationCatalog,
 } from "./api";
-import { evaluateOperationAccess } from "./platform/authorization";
+import { evaluateOperationAccess } from "./platform/operation-access";
 import { operations, operationsById } from "./operations";
 
 describe("@tx-agent-kit/application/api", () => {
@@ -33,7 +31,7 @@ describe("@tx-agent-kit/application/api", () => {
     }
   });
 
-  it("derives MCP tools dynamically from EdgeApi without generated JSON", () => {
+  it("derives MCP tools dynamically from AppApi without generated JSON", () => {
     const tools = deriveMcpTools();
     expect(tools.length).toBeGreaterThan(50);
 
@@ -68,10 +66,8 @@ describe("@tx-agent-kit/application/api", () => {
     ).toBe("systemAdmin");
   });
 
-  it("builds a typed EdgeClient with custom headers and fetch transport", async () => {
-    expect(AppApi).toBe(EdgeApi);
-    expect(makeAppClient).toBe(makeEdgeClient);
-    expect(EdgeApi.identifier).toBe("edge-api");
+  it("builds a typed AppClient with custom headers and fetch transport", async () => {
+    expect(AppApi.identifier).toBe("app-api");
     const mockFetch = vi.fn<typeof globalThis.fetch>(async (_input, init) => {
       const headers = new Headers(init?.headers);
       expect(headers.get("authorization")).toBe("Bearer test-token");
@@ -79,7 +75,7 @@ describe("@tx-agent-kit/application/api", () => {
     });
 
     const client = await Effect.runPromise(
-      makeEdgeClient("https://api.example.test", {
+      makeAppClient("https://api.example.test", {
         headers: { authorization: "Bearer test-token" },
         fetch: mockFetch,
       }),

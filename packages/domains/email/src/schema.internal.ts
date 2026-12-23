@@ -25,7 +25,7 @@ export const enrollments = table(
       t.campaignId,
       t.recipient,
     ),
-    index("enrollment_due_idx").on(t.tenantId, t.completedAt, t.nextStepAt),
+    index("enrollment_due_idx").on(t.completedAt, t.nextStepAt),
   ],
 );
 

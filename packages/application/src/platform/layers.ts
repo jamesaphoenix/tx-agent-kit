@@ -1,4 +1,3 @@
-import { Audit } from "@domains/audit";
 import {
   Billing,
   BillingConfiguration,
@@ -6,25 +5,15 @@ import {
   stripePaymentsLayer,
 } from "@domains/billing";
 import { Credits, Metering } from "@domains/credits";
-import { Email } from "@domains/email";
-import { FeatureBoard } from "@domains/feature-board";
 import { NativeJobs } from "@domains/native-jobs";
 import { Outbox } from "@domains/outbox";
 import {
   Database,
   dbLayer,
   type DatabaseBinding,
-  type EdgeEnv,
+  type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { Layer } from "effect";
-
-export const TenantServices = Layer.mergeAll(
-  Credits.Live,
-  FeatureBoard.Live,
-  Outbox.Live,
-  Audit.Live,
-  Email.Live,
-);
 
 export const meteringLayer = Metering.Live.pipe(
   Layer.provideMerge(Credits.Live),
@@ -46,7 +35,7 @@ export const makeApplicationLayer = <R>(
   Layer.fresh(services.pipe(Layer.provide(dbLayer(control, tenant, tenantId))));
 
 export const billingLayer = (
-  env: EdgeEnv,
+  env: AppEnv,
   payments: Layer.Layer<StripePayments> = stripePaymentsLayer(
     env.STRIPE_SECRET_KEY,
   ),

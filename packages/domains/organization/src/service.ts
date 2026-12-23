@@ -2,82 +2,25 @@ import { user } from "@domains/auth";
 import {
   ControlDatabase,
   attempt,
-  authDatabaseProvider,
   failure,
-} from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
+  runListQuery,
   runListQueryFrom,
-} from "@tx-agent-kit/query/drizzle";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+} from "@tx-agent-kit/runtime";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { and, eq, getTableColumns, or, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
+  AllOrganizationsListQuery,
   MemberListQuery,
   OrganizationListQuery,
-  type InvitationRecord,
-  type MemberRecord,
-  type OrganizationRecord,
-  type TeamMemberPublic,
-  type TeamRecord,
 } from "./api";
 import { invitation, member, organization, team, teamMember } from "./schema";
 
-type CheckDtoParity<
-  Dto,
-  Row extends Dto,
-  Omitted extends keyof Row = never,
-> = [
-  Exclude<keyof Row, Omitted> extends keyof Dto ? true : never,
-  keyof Dto extends Exclude<keyof Row, Omitted> ? true : never,
-];
-const _organizationDtoParity: [
-  CheckDtoParity<OrganizationRecord, typeof organization.$inferSelect>,
-  CheckDtoParity<TeamRecord, typeof team.$inferSelect>,
-  CheckDtoParity<
-    TeamMemberPublic,
-    typeof teamMember.$inferSelect,
-    "membershipKey"
-  >,
-  CheckDtoParity<MemberRecord, typeof member.$inferSelect>,
-  CheckDtoParity<InvitationRecord, typeof invitation.$inferSelect>,
-] = [
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-  [true, true],
-];
-void _organizationDtoParity;
-
-const OrganizationTableQuery = defineTableListQuery(organization, {
-  name: OrganizationListQuery.name,
-  id: organization.id,
-  defaultSort: OrganizationListQuery.defaultSort,
-  sortable: {
-    name: organization.name,
-    id: organization.id,
-  },
-  filters: {
-    name: { column: organization.name, filter: Filter.text() },
-    role: { column: member.role, filter: Filter.text() },
-  },
-});
-
-const MemberTableQuery = defineTableListQuery(member, {
-  name: MemberListQuery.name,
-  id: member.id,
-  defaultSort: MemberListQuery.defaultSort,
-  sortable: {
-    createdAt: member.createdAt,
-    role: member.role,
-    id: member.id,
-  },
-  filters: {
-    role: { column: member.role, filter: Filter.text() },
-    userId: { column: member.userId, filter: Filter.text() },
-  },
-});
+const memberWithUser = {
+  ...getTableColumns(member),
+  name: user.name,
+  email: user.email,
+};
 
 const hasRole = (roles: string, target: string) =>
   roles
@@ -85,11 +28,20 @@ const hasRole = (roles: string, target: string) =>
     .map((role) => role.trim())
     .includes(target);
 
+/** `hasRole` for a WHERE clause. */
+const holdsRole = (target: string) =>
+  sql`(',' || replace(${member.role}, ' ', '') || ',') LIKE ${`%,${target},%`}`;
+
 export class Organizations extends Context.Service<Organizations>()(
   "@domains/organization/service/Organizations",
   {
     make: Effect.gen(function* () {
       const { client: db } = yield* ControlDatabase;
+      const membersWithUsers = () =>
+        db
+          .select(memberWithUser)
+          .from(member)
+          .innerJoin(user, eq(user.id, member.userId));
       return {
         transferOwnership: (
           userId: string,
@@ -164,29 +116,13 @@ export class Organizations extends Context.Service<Organizations>()(
               );
             return { ok: true };
           }),
-        list: (userId: string) =>
-          attempt(() =>
-            db
-              .select({
-                id: organization.id,
-                name: organization.name,
-                role: member.role,
-              })
-              .from(member)
-              .innerJoin(
-                organization,
-                eq(member.organizationId, organization.id),
-              )
-              .where(eq(member.userId, userId)),
-          ),
         listPage: (
           userId: string,
           input: ListQueryInput<typeof OrganizationListQuery> = {},
         ) =>
-          runListQueryFrom(db, organization, OrganizationTableQuery, input, {
-            scopeKey: `user:${userId}`,
-            where: [eq(member.userId, userId)],
-            dialect: authDatabaseProvider,
+          runListQueryFrom(db, OrganizationListQuery, input, {
+            columns: { ...getTableColumns(organization), role: member.role },
+            where: eq(member.userId, userId),
             from: () =>
               db
                 .select({
@@ -199,77 +135,39 @@ export class Organizations extends Context.Service<Organizations>()(
                   organization,
                   eq(member.organizationId, organization.id),
                 ),
-            countFrom: () =>
-              db
-                .select({ count: sql<number>`count(*)`.mapWith(Number) })
-                .from(member)
-                .innerJoin(
-                  organization,
-                  eq(member.organizationId, organization.id),
-                ),
-          }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
-          ),
+          }),
         membersPage: (
           tenantId: string,
           input: ListQueryInput<typeof MemberListQuery> = {},
         ) =>
-          runListQueryFrom(db, member, MemberTableQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(member.organizationId, tenantId)],
-            dialect: authDatabaseProvider,
-            from: () =>
-              db
-                .select({
-                  id: member.id,
-                  organizationId: member.organizationId,
-                  userId: member.userId,
-                  role: member.role,
-                  createdAt: member.createdAt,
-                  name: user.name,
-                  email: user.email,
-                })
-                .from(member)
-                .innerJoin(user, eq(user.id, member.userId)),
-            countFrom: () =>
-              db
-                .select({ count: sql<number>`count(*)`.mapWith(Number) })
-                .from(member)
-                .innerJoin(user, eq(user.id, member.userId)),
-          }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
-          ),
-        listAllOrganizations: (limit = 100) =>
-          attempt(() => db.select().from(organization).limit(limit)),
+          runListQueryFrom(db, MemberListQuery, input, {
+            columns: getTableColumns(member),
+            where: eq(member.organizationId, tenantId),
+            from: membersWithUsers,
+          }),
+        allOrganizationsPage: (
+          input: ListQueryInput<typeof AllOrganizationsListQuery> = {},
+        ) =>
+          runListQuery(db, organization, AllOrganizationsListQuery, input, undefined),
         listMembers: (tenantId: string) =>
           attempt(() =>
             db.select().from(member).where(eq(member.organizationId, tenantId)),
           ),
-        listMembersWithUsers: (tenantId: string, limit?: number) =>
-          attempt(() => {
-            const query = db
-              .select({
-                id: member.id,
-                organizationId: member.organizationId,
-                userId: member.userId,
-                role: member.role,
-                createdAt: member.createdAt,
-                name: user.name,
-                email: user.email,
-              })
-              .from(member)
-              .innerJoin(user, eq(user.id, member.userId))
-              .where(eq(member.organizationId, tenantId));
-            return limit !== undefined ? query.limit(limit) : query;
-          }),
+        /** Every member, without a limit, so nobody misses a notice. */
+        listMembersWithUsers: (tenantId: string) =>
+          attempt(() =>
+            membersWithUsers().where(eq(member.organizationId, tenantId)),
+          ),
+        /** Every owner and administrator, without a limit, so nobody who must know is left out. */
+        listAdministratorsWithUsers: (tenantId: string) =>
+          attempt(() =>
+            membersWithUsers().where(
+              and(
+                eq(member.organizationId, tenantId),
+                or(holdsRole("owner"), holdsRole("admin")),
+              ),
+            ),
+          ),
         listInvitations: (tenantId: string) =>
           attempt(() =>
             db
@@ -295,14 +193,7 @@ export class Organizations extends Context.Service<Organizations>()(
             isAdmin || !userId
               ? db.select().from(team).where(eq(team.organizationId, tenantId))
               : db
-                  .select({
-                    id: team.id,
-                    name: team.name,
-                    memberCount: team.memberCount,
-                    organizationId: team.organizationId,
-                    createdAt: team.createdAt,
-                    updatedAt: team.updatedAt,
-                  })
+                  .select(getTableColumns(team))
                   .from(team)
                   .innerJoin(teamMember, eq(teamMember.teamId, team.id))
                   .where(
@@ -336,15 +227,7 @@ export class Organizations extends Context.Service<Organizations>()(
         listTeamMembersWithUsers: (tenantId: string, teamId: string) =>
           attempt(() =>
             db
-              .select({
-                id: member.id,
-                organizationId: member.organizationId,
-                userId: member.userId,
-                role: member.role,
-                createdAt: member.createdAt,
-                name: user.name,
-                email: user.email,
-              })
+              .select(memberWithUser)
               .from(teamMember)
               .innerJoin(
                 team,

@@ -1,4 +1,6 @@
+import { Context } from "effect";
 import ts from "typescript";
+import { collectModuleReferences } from "./internal-tables";
 export type TableDeclaration = {
   name: string;
   owner: string | undefined;
@@ -126,3 +128,36 @@ export const checkDomainNames = (
       ? []
       : [`${directory} must be named @domains/${folder}, not ${name}`];
   });
+
+/** An app that could reach a domain's service would skip the checks that come with an operation. */
+export const checkApplicationEntry = <Exported>(
+  entry: Readonly<Record<string, Exported>>,
+) =>
+  Object.entries(entry).flatMap(([name, value]) =>
+    Context.isKey(value) && value.key.startsWith("@domains/")
+      ? [
+          `@tx-agent-kit/application exports ${name}, the service of a domain. Add an operation or a workflow for what the app needs, and export that`,
+        ]
+      : [],
+  );
+
+/**
+ * A domain's operations live in the feature folder with the domain's name, so anyone who knows the
+ * domain can find them. Extra feature folders are fine. Paths are relative to the features folder.
+ */
+export const checkFeatureFolders = (
+  files: readonly { readonly path: string; readonly content: string }[],
+) => {
+  const folders = new Set(files.map(({ path }) => path.split("/")[0]));
+  const missing = new Map<string, Set<string>>();
+  for (const { path, content } of files)
+    for (const { specifier } of collectModuleReferences(path, content)) {
+      const domain = /^@domains\/([^/]+)/.exec(specifier)?.[1];
+      if (domain !== undefined && !folders.has(domain))
+        missing.set(domain, (missing.get(domain) ?? new Set<string>()).add(path));
+    }
+  return [...missing].map(
+    ([domain, paths]) =>
+      `packages/application/src/features/${domain} is missing. Features import @domains/${domain}, so move its operations into a folder with that name, or rename the folder that holds them. Imported by: ${[...paths].join(", ")}`,
+  );
+};

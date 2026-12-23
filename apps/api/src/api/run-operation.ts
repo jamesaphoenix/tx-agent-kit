@@ -1,74 +1,52 @@
-import type { createApplication, Operation } from "@tx-agent-kit/application";
+import type { createApplication, Implementation } from "@tx-agent-kit/application";
 import { Principal } from "@tx-agent-kit/application/api";
-import {
-  UnavailableError,
-  ValidationError,
-  toHttpError,
-} from "@tx-agent-kit/runtime/errors";
-import { Context, Effect, Schema } from "effect";
+import { continueTrace, traceCarrier, type DomainError } from "@tx-agent-kit/runtime";
+import { failure, toHttpError } from "@tx-agent-kit/runtime/errors";
+import { Context, Effect } from "effect";
 import { HttpServerRequest } from "effect/http";
 
-export const RequestApp = Context.Reference<
-  ReturnType<typeof createApplication> | undefined
->("@tx-agent-kit/api/api/run-operation/RequestApp", { defaultValue: () => undefined });
+type Application = ReturnType<typeof createApplication>;
 
-const requireRequestApp = Effect.flatMap(RequestApp, (app) =>
-  app
-    ? Effect.succeed(app)
-    : Effect.fail(
-        new UnavailableError({ message: "Application context unavailable." }),
-      ),
+export const RequestApp = Context.Reference<Application | undefined>(
+  "@tx-agent-kit/api/api/run-operation/RequestApp",
+  { defaultValue: () => undefined },
 );
 
-export const runPublic = <Op extends Operation>(
-  operation: Op,
-  input: Op["input"]["Type"],
-) =>
-  Effect.flatMap(requireRequestApp, (app) =>
-    app.invoke(operation, input).pipe(Effect.mapError(toHttpError)),
+export const requestApp = Effect.flatMap(RequestApp, (app) =>
+  app
+    ? Effect.succeed(app)
+    : Effect.die(failure("unavailable", "The request came without its application.")),
+);
+
+/** Answers what the caller did wrong. What we did wrong gets out, for `handleOperation` to throw. */
+export const answerMistakes = <A, R>(program: Effect.Effect<A, DomainError, R>) =>
+  Effect.catch(program, (error) =>
+    error.code === "unavailable" ? Effect.die(error) : Effect.fail(toHttpError(error)),
   );
 
-export const runAuthed = <Op extends Operation>(
-  operation: Op,
-  input: Op["input"]["Type"],
+/** Uses the application as a part of the request's trace. */
+const inRequest = <A>(use: (app: Application) => Effect.Effect<A, DomainError>) =>
+  Effect.gen(function* () {
+    const app = yield* requestApp;
+    const { headers } = yield* HttpServerRequest.HttpServerRequest;
+    return yield* answerMistakes(continueTrace(use(app), traceCarrier(new Headers(headers))));
+  });
+
+export const runPublic = <Input, Output>(
+  operation: Implementation<Input, Output>,
+  input: NoInfer<Input>,
+) => inRequest((app) => app.invoke(operation, input));
+
+export const runAuthed = <Input, Output>(
+  operation: Implementation<Input, Output>,
+  input: NoInfer<Input>,
 ) =>
-  Effect.flatMap(requireRequestApp, (app) =>
-    Effect.flatMap(Principal, (actor) =>
-      app
-        .invoke(operation, input, actor, { preAuthenticated: true })
-        .pipe(Effect.mapError(toHttpError)),
-    ),
+  Effect.flatMap(Principal, (actor) =>
+    inRequest((app) => app.invoke(operation, input, actor, { preAuthenticated: true })),
   );
-
-interface ListQuery {
-  readonly fromSearchParams: (
-    input: URLSearchParams,
-  ) => Effect.Effect<object, { readonly message: string }>;
-}
-
-/**
- * Handler for a list whose query string also carries filters, such as `filter.status.eq=open`.
- * The domain's list query reads them, and the operation's input schema checks the result.
- */
-export const fromFilteredList =
-  <Op extends Operation>(operation: Op, listQuery: ListQuery) =>
-  (request: { readonly params: object }) =>
-    Effect.gen(function* () {
-      const { url } = yield* HttpServerRequest.HttpServerRequest;
-      const query = yield* listQuery.fromSearchParams(
-        new URL(url, "http://localhost").searchParams,
-      );
-      return yield* Schema.decodeUnknownEffect(Schema.toType(operation.input))({
-        ...request.params,
-        ...query,
-      });
-    }).pipe(
-      Effect.mapError((error) => new ValidationError({ message: error.message })),
-      Effect.flatMap((input) => runAuthed(operation, input)),
-    );
 
 /** Handler for an operation whose input is entirely in the path. */
 export const fromPath =
-  <Op extends Operation>(operation: Op) =>
-  (request: { readonly params: Op["input"]["Type"] }) =>
+  <Input, Output>(operation: Implementation<Input, Output>) =>
+  (request: { readonly params: Input }) =>
     runAuthed(operation, request.params);

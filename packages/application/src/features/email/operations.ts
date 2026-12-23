@@ -1,12 +1,10 @@
 import { AuthDirectory } from "@domains/auth";
 import { Email, emailDeliveryStatus } from "@domains/email";
-import { EmailSendListQuery } from "@domains/email/api";
 import { required, type DomainError } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inControl, inTenant, type ApplicationContext, type SignedInContext } from "../../platform/context";
 import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
-import { listItems } from "../../platform/list";
 import * as contract from "./contract";
 
 const email = <A>(
@@ -25,7 +23,7 @@ const callerEmail = (c: SignedInContext) =>
 export const emailOperations = {
   getEmailDeliveryStatus: implement(contract.getEmailDeliveryStatus, (c) => Effect.succeed(emailDeliveryStatus(c.env))),
   emailPreviews: implement(contract.emailPreviews, (c, i) =>
-    email(c, i, (s) => listItems(i, EmailSendListQuery, s.previewsPage)),
+    email(c, i, (s) => s.previewsPage(i)),
   ),
   emailPreferences: implement(
     contract.emailPreferences,

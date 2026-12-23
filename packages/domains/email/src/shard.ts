@@ -1,7 +1,18 @@
 // Queries across every tenant in one database, for the delivery and campaign jobs.
 // Tenant code uses Email and Campaigns.
 import { attempt, connect, type DatabaseBinding } from "@tx-agent-kit/runtime";
-import { and, desc, eq, gt, isNull, like, lt, lte, ne, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  like,
+  lt,
+  lte,
+  sql,
+} from "drizzle-orm";
 import { campaigns, emailPreferences, emailSends } from "./schema";
 import { enrollments } from "./schema.internal";
 
@@ -209,10 +220,7 @@ export const queueEnrollmentStep = (
               recipient: enrollments.recipient,
               subject: sql<string>`${email.subject}`.as("subject"),
               body: sql<string>`${email.body}`.as("body"),
-              status: sql<"pending">`'pending'`.as("status"),
-              providerId: sql<null>`NULL`.as("provider_id"),
               createdAt: sql<number>`${now}`.as("created_at"),
-              sentAt: sql<null>`NULL`.as("sent_at"),
             })
             .from(enrollments)
             .where(openAtStep(row)),
@@ -230,6 +238,10 @@ export const queueEnrollmentStep = (
   );
 };
 
+const finished = emailSends.status.enumValues.filter(
+  (status) => status !== "pending",
+);
+
 /** Deletes finished sends created before `before`. Pending ones are kept. */
 export const pruneSendsQuery = (
   db: ReturnType<typeof connect>,
@@ -237,4 +249,9 @@ export const pruneSendsQuery = (
 ) =>
   db
     .delete(emailSends)
-    .where(and(ne(emailSends.status, "pending"), lt(emailSends.createdAt, before)));
+    .where(
+      and(
+        inArray(emailSends.status, finished),
+        lt(emailSends.createdAt, before),
+      ),
+    );

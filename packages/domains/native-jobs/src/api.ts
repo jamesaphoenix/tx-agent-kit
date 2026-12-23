@@ -1,55 +1,37 @@
+import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema } from "effect";
-import { defineListQuery, Filter } from "@tx-agent-kit/query";
-import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
-import {
-  EventDeliveryListQuery,
-  EventDeliveryPageSchema,
-  EventDeliveryPublicSchema,
-} from "@domains/outbox/api";
+import { defineListQuery, Filter, publicRecord } from "@tx-agent-kit/query";
+import { nativeJobs } from "./schema";
 
-export {
-  EventDeliveryListQuery,
-  EventDeliveryPageSchema,
-  EventDeliveryPublicSchema,
-};
+export const NativeJobSchema = publicRecord(
+  createSelectSchema(nativeJobs, {
+    input: () => Schema.JsonObject,
+    checkpoint: () => Schema.JsonObject,
+    result: () => Schema.JsonObject,
+  }),
+  {
+    public: [
+      "id",
+      "tenantId",
+      "target",
+      "kind",
+      "input",
+      "status",
+      "credits",
+      "billingMode",
+      "pricingPolicyId",
+      "checkpoint",
+      "deadlineAt",
+      "result",
+      "createdAt",
+      "completedAt",
+    ],
+    private: [],
+  },
+);
+export type NativeJobRow = typeof NativeJobSchema.Type;
 
-export const NativeJobTargetSchema = Schema.Literals([
-  "rendering",
-  "agent-runtime",
-]);
-
-export const NativeJobStatusSchema = Schema.Literals([
-  "requested",
-  "ready",
-  "awaiting_approval",
-  "succeeded",
-  "failed",
-  "cancelled",
-]);
-
-export const NativeJobBillingModeSchema = Schema.Literals(["fixed", "metered"]);
-
-export const NativeJobSchema = Schema.Struct({
-  id: Schema.String,
-  tenantId: Schema.String,
-  target: NativeJobTargetSchema,
-  kind: Schema.String,
-  input: Schema.JsonObject,
-  status: NativeJobStatusSchema,
-  credits: Schema.Int,
-  billingMode: NativeJobBillingModeSchema,
-  pricingPolicyId: Schema.NullOr(Schema.String),
-  checkpoint: Schema.NullOr(Schema.JsonObject),
-  deadlineAt: Schema.Int,
-  result: Schema.NullOr(Schema.JsonObject),
-  createdAt: Schema.Int,
-  completedAt: Schema.NullOr(Schema.Int),
-});
-export type NativeJobRecord = typeof NativeJobSchema.Type;
-export type NativeJobRow = NativeJobRecord;
-
-/** Transitional alias for Wave 1 compatibility. */
-export const NativeJob = NativeJobSchema;
+export const NativeJobTargetSchema = NativeJobSchema.fields.target;
 
 export const RequestNativeJob = Schema.Struct({
   id: Schema.String,
@@ -68,25 +50,12 @@ export const RequestNativeJob = Schema.Struct({
 });
 
 export const NativeJobListQuery = defineListQuery({
-  name: "native-jobs.jobs",
   defaultSort: { field: "createdAt", order: "desc" },
   sortable: ["createdAt", "deadlineAt", "status", "credits", "id"],
   filters: {
-    status: Filter.enum([
-      "requested",
-      "ready",
-      "awaiting_approval",
-      "succeeded",
-      "failed",
-      "cancelled",
-    ]),
-    target: Filter.enum(["rendering", "agent-runtime"]),
-    billingMode: Filter.enum(["fixed", "metered"]),
-    kind: Filter.text(),
+    status: Filter.enum(nativeJobs.status.enumValues),
+    target: Filter.enum(nativeJobs.target.enumValues),
+    billingMode: Filter.enum(nativeJobs.billingMode.enumValues),
+    kind: Filter.text,
   },
 });
-
-export const NativeJobPageSchema =
-  NativeJobListQuery.PageSchema(NativeJobSchema);
-
-export const NativeJobErrors = AppHttpErrors;

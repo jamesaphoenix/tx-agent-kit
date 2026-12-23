@@ -13,7 +13,7 @@ describe("Email", () => {
       Effect.gen(function* () {
         const env = makeWebTestEnv({
           url: "/email",
-          edge: {
+          api: {
             emailPreferences: [
               {
                 id: "ep-1",

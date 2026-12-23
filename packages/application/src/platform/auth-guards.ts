@@ -12,7 +12,7 @@ export class AuthGuards extends Context.Service<AuthGuards>()(
       return {
         deleteOrganization: (organizationId: string, userId: string) =>
           Effect.gen(function* () {
-            // Parent-first deletion preserves owner guards during cascades.
+            // The members go with their organization. They cannot go first, because it must keep an owner.
             const deleted = yield* organizations.deleteAsOwner(
               organizationId,
               userId,

@@ -1,11 +1,23 @@
 import { expect, it } from "vitest";
 import { Effect, Schema } from "effect";
-import { observe, run, traceCarrier,type NativeMessage,type TraceCarrier } from "@tx-agent-kit/runtime";
+import {
+  closeTelemetry,
+  observe,
+  run,
+  type NativeMessage,
+  type TraceCarrier,
+} from "@tx-agent-kit/runtime";
 import { Client } from "@temporalio/client";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { Worker } from "@temporalio/worker";
 import { fileURLToPath } from "node:url";
-import { nativeTelemetry, nativeSpan, nativeTraceHeaders,linkNativeSpan } from "./telemetry";
+import {
+  linkNativeSpan,
+  nativeSpan,
+  nativeTelemetry,
+  nativeTrace,
+} from "./telemetry";
+
 const Response = Schema.Struct({
   data: Schema.Array(
     Schema.Struct({
@@ -31,8 +43,8 @@ it("joins real Temporal workflow and activity spans to Effect spans through the 
       Schema.Struct({ collector: Schema.String, jaeger: Schema.String }),
     ),
   )(process.env.OTEL_TEST_URLS);
-  process.env.OTEL_EXPORTER_OTLP_ENDPOINT = urls.collector;
-  const telemetry = await nativeTelemetry();
+  const config = { OTEL_EXPORTER_OTLP_ENDPOINT: urls.collector };
+  const telemetry = nativeTelemetry(config);
   const temporal = await TestWorkflowEnvironment.createLocal();
   const client = new Client({
     connection: temporal.connection,
@@ -60,8 +72,8 @@ it("joins real Temporal workflow and activity spans to Effect spans through the 
             observe(
               Effect.succeed({ rendered: true }),
               "native.effect",
-              process.env,
-              traceCarrier(new Headers(nativeTraceHeaders())),
+              config,
+              nativeTrace(),
             ),
           );
           return { status: "complete" as const, result };
@@ -108,6 +120,7 @@ it("joins real Temporal workflow and activity spans to Effect spans through the 
   } finally {
     await temporal.teardown();
     await telemetry.shutdown();
+    await closeTelemetry();
   }
   const end = Date.now() + 15000;
   for (;;) {

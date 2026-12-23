@@ -1,21 +1,19 @@
 import { Metering } from "@domains/credits";
 import { NativeJobs } from "@domains/native-jobs";
-import { NativeJobListQuery } from "@domains/native-jobs/api";
 import { Outbox } from "@domains/outbox";
-import { EventDeliveryListQuery } from "@domains/outbox/api";
-import { attempt, failure, nativeEventId, type DomainError } from "@tx-agent-kit/runtime";
-import { Effect, Layer } from "effect";
+import { failure, type DomainError } from "@tx-agent-kit/runtime";
+import { Effect } from "effect";
 import { inTenant, withTenantLayer, type ApplicationContext } from "../../platform/context";
 import { meteringLayer, NativeTenantServices } from "../../platform/layers";
 import { approveNativeBudget, reconcileNativeUsage, rejectNativeBudget } from "../../workflows/metered-jobs";
-import { loadNativeDispatchScoped, pushNativeEvent } from "../../workflows/native-jobs";
+import {
+  NativeDispatchServices,
+  loadNativeDispatchScoped,
+} from "../../workflows/native-jobs";
 import { implement } from "../../platform/operation";
 import { signedIn } from "../../platform/access";
-import { listItems } from "../../platform/list";
 import { pricingPolicy } from "../../workflows/pricing";
 import * as contract from "./contract";
-
-const NativeDeliveryServices = Layer.mergeAll(NativeJobs.Live, Outbox.Live);
 
 const nativeJobs = <A>(
   c: ApplicationContext,
@@ -38,21 +36,8 @@ export const nativeOperations = {
   approveNativeBudget: implement(
     contract.approveNativeBudget,
     signedIn((c, { id: jobId, ...i }) =>
-      withTenantLayer(c.env, i.tenantId, NativeTenantServices, (placement) =>
-        Effect.gen(function* () {
-          const { budget, resumeEventId } = yield* approveNativeBudget({
-            ...i,
-            jobId,
-            actorId: c.actor.userId,
-          });
-          if (resumeEventId)
-            yield* pushNativeEvent(c.env, {
-              tenantId: i.tenantId,
-              databaseId: placement.databaseId,
-              eventId: resumeEventId,
-            });
-          return budget;
-        }),
+      withTenantLayer(c.env, i.tenantId, NativeTenantServices, () =>
+        approveNativeBudget({ ...i, jobId, actorId: c.actor.userId }),
       ),
     ),
   ),
@@ -72,21 +57,8 @@ export const nativeOperations = {
   reconcileNativeUsage: implement(
     contract.reconcileNativeUsage,
     signedIn((c, { id: jobId, ...i }) =>
-      withTenantLayer(c.env, i.tenantId, NativeTenantServices, (placement) =>
-        Effect.gen(function* () {
-          const { budget, resumeEventId } = yield* reconcileNativeUsage({
-            ...i,
-            jobId,
-            actorId: c.actor.userId,
-          });
-          if (resumeEventId)
-            yield* pushNativeEvent(c.env, {
-              tenantId: i.tenantId,
-              databaseId: placement.databaseId,
-              eventId: resumeEventId,
-            });
-          return budget;
-        }),
+      withTenantLayer(c.env, i.tenantId, NativeTenantServices, () =>
+        reconcileNativeUsage({ ...i, jobId, actorId: c.actor.userId }),
       ),
     ),
   ),
@@ -94,25 +66,24 @@ export const nativeOperations = {
     inTenant(
       c.env,
       i.tenantId,
-      Outbox.use((s) => listItems(i, EventDeliveryListQuery, s.deliveriesPage)),
+      Outbox.use((s) => s.deliveriesPage(i)),
       Outbox.Live,
     ),
   ),
   replayNativeDelivery: implement(contract.replayNativeDelivery, (c, i) =>
-    withTenantLayer(c.env, i.tenantId, NativeDeliveryServices, (placement) =>
+    withTenantLayer(c.env, i.tenantId, NativeDispatchServices, (placement) =>
       Effect.gen(function* () {
         if (c.env.TEMPORAL_ENABLED !== "true")
           return yield* failure("unavailable", "Enable Temporal before replaying deliveries");
-        const message = {
-          tenantId: i.tenantId,
-          eventId: i.id,
-          databaseId: placement.databaseId,
-        };
-        yield* loadNativeDispatchScoped(message, placement);
-        const outbox = yield* Outbox;
-        yield* outbox.replay(i.id);
-        yield* pushNativeEvent(c.env, message);
-        return { ok: true };
+        yield* loadNativeDispatchScoped(
+          {
+            tenantId: i.tenantId,
+            eventId: i.id,
+            databaseId: placement.databaseId,
+          },
+          placement,
+        );
+        return yield* Outbox.use((s) => s.replay(i.id));
       }),
     ),
   ),
@@ -122,25 +93,12 @@ export const nativeOperations = {
         return yield* failure("unavailable", "Run pnpm run setup to enable Temporal");
       if (i.billing && !pricingPolicy(i.billing.pricingPolicyId))
         return yield* failure("invalid", "Unknown native pricing policy");
-      return yield* withTenantLayer(c.env, i.tenantId, NativeJobs.Live, (placement) =>
-        Effect.gen(function* () {
-          const jobs = yield* NativeJobs;
-          const row = yield* jobs.request(i);
-          yield* attempt(() =>
-            c.env.JOBS.send({
-              tenantId: i.tenantId,
-              databaseId: placement.databaseId,
-              eventId: nativeEventId("created", i.tenantId, row.id),
-            }),
-          ).pipe(Effect.catchTag("DomainError", () => Effect.succeed(null)));
-          return row;
-        }),
-      );
+      return yield* nativeJobs(c, i, (s) => s.request(i));
     }),
   ),
   getNativeJob: implement(contract.getNativeJob, (c, i) => nativeJobs(c, i, (s) => s.get(i.id))),
   listNativeJobs: implement(contract.listNativeJobs, (c, i) =>
-    nativeJobs(c, i, (s) => listItems(i, NativeJobListQuery, s.listPage)),
+    nativeJobs(c, i, (s) => s.listPage(i)),
   ),
   cancelNativeJob: implement(contract.cancelNativeJob, (c, i) => nativeJobs(c, i, (s) => s.cancel(i.id))),
 };

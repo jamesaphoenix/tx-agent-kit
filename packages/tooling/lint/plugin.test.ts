@@ -50,6 +50,12 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
       "packages:\n  - packages/domains/*\n",
     );
     await writeFile(join(fixture, ".oxlintrc.json"), await fixtureOxlintConfig(root));
+    // The API imports `effect` without listing it.
+    await writeFile(join(fixture, "apps/api/package.json"), JSON.stringify({ name: "api" }));
+    await writeFile(
+      join(fixture, "apps/web/package.json"),
+      JSON.stringify({ name: "web", dependencies: { "drizzle-orm": "*", effect: "*" } }),
+    );
     await writeFile(
       join(fixture, "packages/domains/notes/src/service.ts"),
       "// Boundary fixture\nthrow new Error('bad');\nexport type Handler = () => Promise<any>;\nexport const list = (db: { select: () => { from: (t: object) => { offset: (n: number) => object } } }, t: object) => db.select().from(t).offset(10);\nexport const read = (row: object): string => Reflect.get(row, 'id');\n",
@@ -105,7 +111,7 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
     const unsafe = output.diagnostics.filter((diagnostic) =>
       diagnostic.code.includes("no-unsafe-"),
     );
-    expect(output.diagnostics).toHaveLength(10 + unsafe.length);
+    expect(output.diagnostics).toHaveLength(11 + unsafe.length);
     // Reflect.get returns a hidden any, which only a type-aware rule can see.
     expect(
       unsafe.filter(
@@ -151,6 +157,9 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
       output.diagnostics.some((diagnostic) =>
         diagnostic.code.includes("no-per-request-router-build"),
       ),
+    ).toBe(true);
+    expect(
+      output.diagnostics.some((diagnostic) => diagnostic.code.includes("declared-imports")),
     ).toBe(true);
     const nested = spawnSync(
       process.execPath,

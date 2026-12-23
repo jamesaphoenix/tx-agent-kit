@@ -10,7 +10,7 @@ import { SettingsOrganizationPage } from "@/features/organization/organization-p
 import { SettingsWorkspacesPage } from "@/features/organization/workspaces-page";
 import { AppRoute } from "@/lib/routes";
 import { LazyBillingPage, lazyFallback } from "./lazy-pages";
-import { getNavItems, navItemToRoute } from "./navigation";
+import { getNavItems } from "./navigation";
 import { SettingsLayout } from "./settings-layout";
 
 const SettingsRouterMessage = UiSchema.TaggedEnum({
@@ -40,24 +40,19 @@ export const SettingsRouteView = Html.component({
           (item) => item.id === itemId,
         );
         if (!found) return $.model;
-        return $.run(
-          Router.push(AppRoute, navItemToRoute(found)).pipe(Command.asNoop),
-        );
+        return $.run(Router.push(AppRoute, found.route).pipe(Command.asNoop));
       },
     }),
   view: (h) => {
     const { route, tenantId, admin, owner } = h.props;
-    const resolvedTab =
-      route._tag === "Settings" ? (route.search.tab ?? "profile") : route._tag;
     const layoutOptions = {
       route,
       onSelectPath: (itemId: string) =>
         SettingsRouterMessage.SelectedSettingsNav({ itemId }),
     };
 
-    switch (resolvedTab) {
+    switch (route._tag) {
       case "SettingsOrganization":
-      case "organization":
         return SettingsLayout(
           h,
           layoutOptions,
@@ -66,7 +61,6 @@ export const SettingsRouteView = Html.component({
           }),
         );
       case "SettingsMembers":
-      case "members":
         return SettingsLayout(
           h,
           layoutOptions,
@@ -75,7 +69,6 @@ export const SettingsRouteView = Html.component({
           }),
         );
       case "SettingsWorkspaces":
-      case "workspaces":
         return SettingsLayout(
           h,
           layoutOptions,
@@ -84,7 +77,6 @@ export const SettingsRouteView = Html.component({
           }),
         );
       case "SettingsApiKeys":
-      case "api-keys":
         return SettingsLayout(
           h,
           layoutOptions,
@@ -93,7 +85,6 @@ export const SettingsRouteView = Html.component({
           }),
         );
       case "SettingsSecurity":
-      case "security":
         return SettingsLayout(
           h,
           layoutOptions,
@@ -102,17 +93,15 @@ export const SettingsRouteView = Html.component({
           }),
         );
       case "SettingsBilling":
-      case "billing":
         return SettingsLayout(
           h,
           layoutOptions,
           LazyBillingPage(h, {
-            props: { tenantId, admin },
+            props: { tenantId, admin, paid: false },
             fallback: (result) => lazyFallback(h, result),
           }),
         );
       case "SettingsCli":
-      case "cli":
         return SettingsLayout(
           h,
           layoutOptions,
@@ -121,7 +110,6 @@ export const SettingsRouteView = Html.component({
           }),
         );
       case "SettingsMcp":
-      case "mcp":
         return SettingsLayout(
           h,
           layoutOptions,

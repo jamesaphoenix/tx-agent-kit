@@ -1,9 +1,9 @@
 import * as Arbitrary from "effect/Arbitrary";
-import { Effect, Schema } from "effect";
+import { Array as Arr, Effect, Hash, Option, Schema } from "effect";
 import {
-  extractExtendedColumnType,
   getTableColumns,
   getTableName,
+  is,
   SQL,
   type AnyColumn,
   type InferInsertModel,
@@ -16,31 +16,35 @@ import {
   type BuildSchema,
 } from "drizzle-orm/effect-schema";
 
-const BASE_EPOCH_MS = Date.UTC(2026, 0, 1, 0, 0, 0);
+export { testSentry } from "./sentry";
 
-let factorySequence = 0;
-
-/** Resets the deterministic test factory sequence counter to zero. */
-export function resetFactorySequence(): void {
-  factorySequence = 0;
+/** Numbers the rows of a test. Two contexts with different namespaces never make the same id. */
+export interface FactoryContext {
+  readonly namespace: string;
+  readonly nextNumber: () => number;
 }
 
-/** Returns the next deterministic sequence integer (1-based). */
-export function nextTestSeq(): number {
-  factorySequence += 1;
-  return factorySequence;
-}
+export const makeFactoryContext = ({
+  namespace,
+  start = 1,
+}: {
+  readonly namespace: string;
+  readonly start?: number;
+}): FactoryContext => {
+  let next = start;
+  return { namespace, nextNumber: () => next++ };
+};
 
-/** Returns a deterministic human-readable test identifier. */
-export function nextTestId(prefix = "test"): string {
-  const seq = nextTestSeq();
-  return `${prefix}_${String(seq).padStart(6, "0")}`;
-}
+/** The context of the Vitest worker that runs the test, so that workers can share a database. */
+export const workerContext = makeFactoryContext({
+  namespace: `w${process.env.VITEST_WORKER_ID ?? "0"}`,
+});
 
-/** Returns a deterministic RFC 4122 v4-formatted UUID from a sequence integer. */
-export function nextTestUuid(seq: number): string {
-  const hex = Math.abs(Math.trunc(seq)).toString(16).padStart(12, "0").slice(-12);
-  return `00000000-0000-4000-8000-${hex}`;
+/** What makes a row different from every other one. */
+export interface FactoryRow {
+  readonly seq: number;
+  /** The namespace and the number, such as "w1-7". */
+  readonly unique: string;
 }
 
 export class FactoryError extends Schema.TaggedError<FactoryError>()(
@@ -48,8 +52,12 @@ export class FactoryError extends Schema.TaggedError<FactoryError>()(
   {
     table: Schema.String,
     message: Schema.String,
+    /** The original error. One from the database has the database's own code. */
+    cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {}
+
+const isFactoryError = Schema.is(FactoryError);
 
 export interface DrizzleInsertReturning<TRow> {
   returning: () => PromiseLike<ReadonlyArray<TRow>>;
@@ -104,10 +112,10 @@ export interface TableFactoryConfig<
 > {
   readonly required?: ReadonlyArray<TRequired> | undefined;
   readonly defaults?:
-    | ((seq: number) => Partial<InferInsertModel<TTable>>)
+    | ((row: FactoryRow) => Partial<InferInsertModel<TTable>>)
     | undefined;
   readonly rowDefaults?:
-    | ((seq: number) => Partial<InferSelectModel<TTable>>)
+    | ((row: FactoryRow) => Partial<InferSelectModel<TTable>>)
     | undefined;
 }
 
@@ -120,12 +128,15 @@ export interface TableFactory<
   readonly selectSchema: BuildSchema<"select", TTable["_"]["columns"], undefined>;
   readonly arbitrary: Arbitrary.Arbitrary<InferInsertModel<TTable>>;
   readonly buildInsert: (
+    context: FactoryContext,
     ...args: FactoryOverridesArgs<TTable, TRequired>
   ) => InferInsertModel<TTable>;
   readonly buildRow: (
+    context: FactoryContext,
     ...args: FactoryOverridesArgs<TTable, TRequired>
   ) => InferSelectModel<TTable>;
   readonly buildMany: (
+    context: FactoryContext,
     count: number,
     ...args: FactoryManyOverridesArgs<TTable, TRequired>
   ) => Array<InferInsertModel<TTable>>;
@@ -137,15 +148,18 @@ export interface TableFactory<
     Arbitrary.SampleError
   >;
   readonly insert: (
+    context: FactoryContext,
     db: DrizzleInsertDb<TTable>,
     ...args: FactoryOverridesArgs<TTable, TRequired>
   ) => Promise<InferSelectModel<TTable>>;
   readonly insertMany: (
+    context: FactoryContext,
     db: DrizzleInsertDb<TTable>,
     count: number,
     ...args: FactoryManyOverridesArgs<TTable, TRequired>
   ) => Promise<Array<InferSelectModel<TTable>>>;
   readonly insertEffect: (
+    context: FactoryContext,
     db: DrizzleInsertDb<TTable>,
     ...args: FactoryOverridesArgs<TTable, TRequired>
   ) => Effect.Effect<InferSelectModel<TTable>, FactoryError>;
@@ -155,182 +169,118 @@ export interface TableFactory<
 // column data, so built records are decoded with the table schema before use.
 type ColumnData = AnyColumn["_"]["data"];
 
-function readColumnStringLength(column: AnyColumn): number | undefined {
-  const desc = Object.getOwnPropertyDescriptor(column, "length");
-  return typeof desc?.value === "number" && desc.value > 0
-    ? desc.value
-    : undefined;
+/** What a rule can look at to make a value for one column. */
+interface ColumnContext extends FactoryRow {
+  readonly namespace: string;
+  readonly table: string;
+  readonly key: string;
+  readonly column: AnyColumn;
 }
 
-function readColumnGeneratedIdentity(column: AnyColumn): string | undefined {
-  const desc = Object.getOwnPropertyDescriptor(column, "generatedIdentity");
-  if (
-    desc?.value !== null &&
-    typeof desc?.value === "object" &&
-    "type" in desc.value
-  ) {
-    const typeDesc = Object.getOwnPropertyDescriptor(desc.value, "type");
-    return typeof typeDesc?.value === "string" ? typeDesc.value : undefined;
-  }
-  return undefined;
-}
+type ColumnRule = (context: ColumnContext) => Option.Option<ColumnData>;
 
-function clampString(value: string, maxLength: number | undefined): string {
-  if (maxLength === undefined || value.length <= maxLength) return value;
-  return value.slice(0, maxLength);
-}
+const when =
+  (
+    applies: (context: ColumnContext) => boolean,
+    value: (context: ColumnContext) => ColumnData,
+  ): ColumnRule =>
+  (context) =>
+    applies(context) ? Option.some(value(context)) : Option.none();
 
-function isEpochTimestampName(key: string, sqlName: string): boolean {
-  return /(?:At|Ms)$/.test(key) || /_(?:at|ms)$/.test(sqlName);
-}
+const ofType = (
+  type: AnyColumn["dataType"],
+  value: (context: ColumnContext) => ColumnData,
+) => when(({ column }) => column.dataType === type, value);
 
-function synthesizeColumnValue(
-  tableName: string,
-  key: string,
-  column: AnyColumn,
-  seq: number,
-  mode: "insert" | "row",
-):
-  | { readonly include: true; readonly value: ColumnData }
-  | { readonly include: false } {
-  // Nullable columns ALWAYS default to null unless explicitly overridden.
-  // Never synthesize fake foreign keys for nullable *Id columns.
-  if (!column.notNull) {
-    return { include: true, value: null };
-  }
+/** Text goes by the name of its column, because the type does not say what is in it. */
+const textNamed = (name: RegExp, value: (context: ColumnContext) => string) =>
+  when(({ column, key }) => column.dataType === "string" && name.test(key), value);
 
-  // GENERATED ALWAYS AS IDENTITY columns cannot be supplied on insert.
-  if (mode === "insert" && readColumnGeneratedIdentity(column) === "always") {
-    return { include: false };
-  }
+/** Shortens the start of a value that is too long, because its end is what makes it unique. */
+const clampKeepingSuffix = (prefix: string, suffix: string, max?: number): string =>
+  max === undefined
+    ? prefix + suffix
+    : prefix.slice(0, Math.max(0, max - suffix.length)) + suffix;
 
-  // Static literal default declared on the column (not a SQL expression).
-  if (
-    column.hasDefault &&
-    column.default !== undefined &&
-    !(column.default instanceof SQL)
-  ) {
-    return { include: true, value: column.default };
-  }
+const uuid = ({ namespace, seq }: ColumnContext) => {
+  const hex = (value: number, length: number) =>
+    value.toString(16).padStart(length, "0");
+  return `${hex(Hash.string(namespace) >>> 0, 8)}-0000-4000-8000-${hex(seq, 12)}`;
+};
 
-  // JS defaultFn declared on the column (e.g. $defaultFn); a SQL result is
-  // treated like a SQL default and synthesised below.
-  if (typeof column.defaultFn === "function") {
-    const value = column.defaultFn();
-    if (!(value instanceof SQL)) return { include: true, value };
-  }
+/** One second later for each row. */
+const instant = ({ seq }: ColumnContext) =>
+  new Date(Date.UTC(2026, 0, 1) + seq * 1000);
 
-  const { type, constraint } = extractExtendedColumnType(column);
-  const maxLength = readColumnStringLength(column);
+/** The first rule that gives a value wins. What the table declares comes before any example. */
+const columnRules: ReadonlyArray<ColumnRule> = [
+  // A default in SQL is for the database to work out, so an example takes its place.
+  ({ column }) =>
+    is(column.default, SQL) ? Option.none() : Option.fromUndefinedOr(column.default),
+  ({ column }) => {
+    const value = column.defaultFn?.();
+    return is(value, SQL) ? Option.none() : Option.fromUndefinedOr(value);
+  },
+  when(({ column }) => !column.notNull, () => null),
+  when(({ column }) => "dimensions" in column && column.dimensions !== 0, () => []),
+  ({ column }) => Arr.head(column.enumValues ?? []),
+  ofType("boolean", () => false),
+  ofType("object json", () => ({})),
+  ofType("object date", instant),
+  ofType("string timestamp", (context) => instant(context).toISOString()),
+  ofType("string date", ({ seq }) => new Date(Date.UTC(2026, 0, 1 + seq)).toISOString().slice(0, 10)),
+  ofType("string uuid", uuid),
+  ofType("string numeric", ({ seq }) => String(seq)),
+  when(({ column }) => column.dataType.startsWith("bigint"), ({ seq }) => BigInt(seq)),
+  // A whole number called createdAt is a time in milliseconds.
+  when(
+    ({ column, key }) => column.dataType.startsWith("number") && key.endsWith("At"),
+    (context) => instant(context).getTime(),
+  ),
+  when(({ column }) => column.dataType.startsWith("number"), ({ seq }) => seq),
+  textNamed(/email/i, ({ column, unique }) =>
+    clampKeepingSuffix("test", `-${unique}@example.test`, column.length),
+  ),
+  textNamed(/url/i, ({ column, table, unique }) =>
+    clampKeepingSuffix(`https://example.test/${table}`, `/${unique}`, column.length),
+  ),
+  textNamed(/slug/i, ({ column, table, unique }) =>
+    clampKeepingSuffix(table, `-${unique}`, column.length),
+  ),
+  textNamed(/^id$|Id$/, ({ column, key, table, unique }) =>
+    clampKeepingSuffix(`${table}_${key}`, `-${unique}`, column.length),
+  ),
+  ofType("string", ({ column, key, unique }) =>
+    clampKeepingSuffix(key, `-${unique}`, column.length),
+  ),
+];
 
-  const [firstEnumValue] = column.enumValues ?? [];
-  if (firstEnumValue !== undefined) {
-    return { include: true, value: firstEnumValue };
-  }
+const columnValue = (context: ColumnContext): ColumnData =>
+  Option.getOrThrowWith(
+    Arr.findFirst(columnRules, (rule) => rule(context)),
+    () =>
+      new FactoryError({
+        table: context.table,
+        message: `No rule makes a value for "${context.table}.${context.key}" (${context.column.getSQLType()}). Give it one in the factory's defaults or in the test.`,
+      }),
+  );
 
-  if (type === "boolean" || column.columnType === "PgBoolean") {
-    return { include: true, value: false };
-  }
+/** A serial, identity or generated column: only the database knows what a new row gets. */
+const isAssignedByDatabase = (column: AnyColumn) =>
+  column.generated !== undefined ||
+  column.generatedIdentity !== undefined ||
+  (column.hasDefault &&
+    column.default === undefined &&
+    column.defaultFn === undefined &&
+    column.onUpdateFn === undefined);
 
-  if (type === "bigint") {
-    return { include: true, value: BigInt(seq) };
-  }
-
-  if (type === "number") {
-    if (constraint === "int8" || constraint === "uint8") {
-      return { include: true, value: (seq % 100) + 1 };
-    }
-    if (constraint === "year") {
-      return { include: true, value: 2026 };
-    }
-    if (isEpochTimestampName(key, column.name)) {
-      return { include: true, value: BASE_EPOCH_MS + seq * 1000 };
-    }
-    return { include: true, value: seq };
-  }
-
-  if (type === "object") {
-    if (constraint === "date") {
-      return { include: true, value: new Date(BASE_EPOCH_MS + seq * 1000) };
-    }
-    if (constraint === "buffer") {
-      return { include: true, value: new Uint8Array(0) };
-    }
-    return { include: true, value: {} };
-  }
-
-  if (type === "array") {
-    return { include: true, value: [] };
-  }
-
-  if (type === "string") {
-    if (constraint === "uuid" || column.columnType === "PgUUID") {
-      return { include: true, value: nextTestUuid(seq) };
-    }
-    if (constraint === "binary") {
-      return { include: true, value: "0" };
-    }
-    if (column.columnType === "PgDateString") {
-      const date = new Date(BASE_EPOCH_MS + seq * 86_400_000);
-      return { include: true, value: date.toISOString().slice(0, 10) };
-    }
-    if (column.columnType === "PgTimestampString") {
-      return {
-        include: true,
-        value: new Date(BASE_EPOCH_MS + seq * 1000).toISOString(),
-      };
-    }
-    const lowerKey = key.toLowerCase();
-    const lowerName = column.name.toLowerCase();
-    if (lowerKey.includes("email") || lowerName.includes("email")) {
-      return {
-        include: true,
-        value: clampString(`test-${seq}@example.test`, maxLength),
-      };
-    }
-    if (lowerKey.includes("url") || lowerName.includes("url")) {
-      return {
-        include: true,
-        value: clampString(`https://example.test/${tableName}/${seq}`, maxLength),
-      };
-    }
-    if (lowerKey.includes("slug") || lowerName.includes("slug")) {
-      return {
-        include: true,
-        value: clampString(`${tableName}-${seq}`, maxLength),
-      };
-    }
-    if (column.primary || key === "id" || key.endsWith("Id")) {
-      return {
-        include: true,
-        value: clampString(
-          `${tableName}_${key}_${String(seq).padStart(6, "0")}`,
-          maxLength,
-        ),
-      };
-    }
-    return {
-      include: true,
-      value: clampString(`${key}_${seq}`, maxLength),
-    };
-  }
-
-  return { include: true, value: `${key}_${seq}` };
-}
-
-function readDefinedProperty(
+const definedProperty = (
   source: object | undefined,
   key: string,
-):
-  | { readonly present: true; readonly value: ColumnData }
-  | { readonly present: false } {
-  if (source === undefined) return { present: false };
-  const desc = Object.getOwnPropertyDescriptor(source, key);
-  if (desc === undefined || desc.value === undefined) {
-    return { present: false };
-  }
-  return { present: true, value: desc.value };
-}
+): Option.Option<ColumnData> =>
+  source === undefined
+    ? Option.none()
+    : Option.fromUndefinedOr(Object.getOwnPropertyDescriptor(source, key)?.value);
 
 export function makeTableFactory<
   TTable extends Table,
@@ -349,75 +299,53 @@ export function makeTableFactory<
   const decodeRow = Schema.decodeUnknownSync(Schema.toType(selectSchema));
 
   const buildRecord = (
+    { namespace, nextNumber }: FactoryContext,
     mode: "insert" | "row",
     overrides?: FactoryOverridesInput<TTable, TRequired>,
   ): Record<string, ColumnData> => {
-    const seq = nextTestSeq();
-    const configuredDefaults = config?.defaults?.(seq);
-    const configuredRowDefaults =
-      mode === "row" ? config?.rowDefaults?.(seq) : undefined;
+    const seq = nextNumber();
+    const row = { seq, unique: `${namespace}-${seq}` };
+    const sources = [
+      overrides,
+      mode === "row" ? config?.rowDefaults?.(row) : undefined,
+      config?.defaults?.(row),
+    ];
     const record: Record<string, ColumnData> = {};
-
     for (const [key, column] of Object.entries(columns)) {
-      const fromOverride = readDefinedProperty(overrides, key);
-      if (fromOverride.present) {
-        record[key] = fromOverride.value;
-        continue;
-      }
-      const fromRowDefault = readDefinedProperty(configuredRowDefaults, key);
-      if (fromRowDefault.present) {
-        record[key] = fromRowDefault.value;
-        continue;
-      }
-      const fromDefault = readDefinedProperty(configuredDefaults, key);
-      if (fromDefault.present) {
-        record[key] = fromDefault.value;
-        continue;
-      }
-      const synthesized = synthesizeColumnValue(
-        tableName,
-        key,
-        column,
-        seq,
-        mode,
-      );
-      if (synthesized.include) {
-        record[key] = synthesized.value;
-      }
+      const given = Arr.findFirst(sources, (source) => definedProperty(source, key));
+      if (Option.isSome(given)) record[key] = given.value;
+      else if (mode === "row" || !isAssignedByDatabase(column))
+        record[key] = columnValue({ ...row, namespace, table: tableName, key, column });
     }
-
     return record;
   };
 
   const buildInsert = (
-    ...args: FactoryOverridesArgs<TTable, TRequired>
-  ): InferInsertModel<TTable> => {
-    const overrides = args[0];
-    return decodeInsert(buildRecord("insert", overrides));
-  };
+    context: FactoryContext,
+    ...[overrides]: FactoryOverridesArgs<TTable, TRequired>
+  ): InferInsertModel<TTable> =>
+    decodeInsert(buildRecord(context, "insert", overrides));
 
   const buildRow = (
-    ...args: FactoryOverridesArgs<TTable, TRequired>
-  ): InferSelectModel<TTable> => {
-    const overrides = args[0];
-    return decodeRow(buildRecord("row", overrides));
-  };
+    context: FactoryContext,
+    ...[overrides]: FactoryOverridesArgs<TTable, TRequired>
+  ): InferSelectModel<TTable> =>
+    decodeRow(buildRecord(context, "row", overrides));
 
   const buildMany = (
+    context: FactoryContext,
     count: number,
-    ...args: FactoryManyOverridesArgs<TTable, TRequired>
-  ): Array<InferInsertModel<TTable>> => {
-    const overridesInput = args[0];
-    const items: Array<InferInsertModel<TTable>> = [];
-    for (let index = 0; index < count; index++) {
-      const resolved =
-        typeof overridesInput === "function"
-          ? overridesInput(index)
-          : overridesInput;
-      items.push(decodeInsert(buildRecord("insert", resolved)));
-    }
-    return items;
-  };
+    ...[overrides]: FactoryManyOverridesArgs<TTable, TRequired>
+  ): Array<InferInsertModel<TTable>> =>
+    Array.from({ length: count }, (_, index) =>
+      decodeInsert(
+        buildRecord(
+          context,
+          "insert",
+          typeof overrides === "function" ? overrides(index) : overrides,
+        ),
+      ),
+    );
 
   const sampleEffect = (
     count = 5,
@@ -432,10 +360,11 @@ export function makeTableFactory<
     );
 
   const insert = async (
+    context: FactoryContext,
     db: DrizzleInsertDb<TTable>,
     ...args: FactoryOverridesArgs<TTable, TRequired>
   ): Promise<InferSelectModel<TTable>> => {
-    const row = buildInsert(...args);
+    const row = buildInsert(context, ...args);
     const inserted = await db.insert(table).values(row).returning();
     const first = inserted[0];
     if (first === undefined) {
@@ -450,24 +379,26 @@ export function makeTableFactory<
   };
 
   const insertMany = async (
+    context: FactoryContext,
     db: DrizzleInsertDb<TTable>,
     count: number,
     ...args: FactoryManyOverridesArgs<TTable, TRequired>
   ): Promise<Array<InferSelectModel<TTable>>> => {
     if (count <= 0) return [];
-    const rows = buildMany(count, ...args);
+    const rows = buildMany(context, count, ...args);
     const inserted = await db.insert(table).values(rows).returning();
     return [...inserted];
   };
 
   const insertEffect = (
+    context: FactoryContext,
     db: DrizzleInsertDb<TTable>,
     ...args: FactoryOverridesArgs<TTable, TRequired>
   ): Effect.Effect<InferSelectModel<TTable>, FactoryError> =>
     Effect.tryPromise({
-      try: () => insert(db, ...args),
+      try: () => insert(context, db, ...args),
       catch: (cause) =>
-        Schema.is(FactoryError)(cause)
+        isFactoryError(cause)
           ? cause
           : new FactoryError({
               table: tableName,
@@ -475,6 +406,7 @@ export function makeTableFactory<
                 cause instanceof Error
                   ? cause.message
                   : `Failed to insert into "${tableName}"`,
+              cause,
             }),
     });
 

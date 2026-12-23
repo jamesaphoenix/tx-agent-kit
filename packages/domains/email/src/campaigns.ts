@@ -1,18 +1,14 @@
 import {
   Database,
   attempt,
-  authDatabaseProvider,
   failure,
   required,
-} from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
   runListQuery,
-} from "@tx-agent-kit/query/drizzle";
+} from "@tx-agent-kit/runtime";
+import type { ListQueryInput } from "@tx-agent-kit/query";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { CampaignListQuery, type CampaignRecord } from "./api";
+import { CampaignListQuery } from "./api";
 import {
   isLifecycleCampaignId,
   lifecycleCampaignId,
@@ -21,37 +17,20 @@ import {
 import { campaigns } from "./schema";
 import { enrollments } from "./schema.internal";
 
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _campaignDtoParity: CheckDtoParity<
-  CampaignRecord,
-  typeof campaigns.$inferSelect
-> = [true, true];
-void _campaignDtoParity;
-
-const CampaignTableQuery = defineTableListQuery(campaigns, {
-  name: CampaignListQuery.name,
-  id: campaigns.id,
-  defaultSort: CampaignListQuery.defaultSort,
-  sortable: {
-    createdAt: campaigns.createdAt,
-    name: campaigns.name,
-    trigger: campaigns.trigger,
-    id: campaigns.id,
-  },
-  filters: {
-    name: { column: campaigns.name, filter: Filter.text() },
-    trigger: { column: campaigns.trigger, filter: Filter.text() },
-  },
-});
-
 export class Campaigns extends Context.Service<Campaigns>()(
   "@domains/email/campaigns",
   {
     make: Effect.gen(function* () {
       const { tenantId, tenantClient: db } = yield* Database;
+      const find = (id: string) =>
+        attempt(() =>
+          db
+            .select()
+            .from(campaigns)
+            .where(and(eq(campaigns.tenantId, tenantId), eq(campaigns.id, id))),
+        ).pipe(
+          Effect.flatMap((rows) => required(rows[0], "Campaign not found.")),
+        );
       /** One enrollment per campaign and recipient; replays and re-triggers are no-ops. */
       const enrollOnce = (campaignId: string, email: string, delayMs: number) =>
         attempt(() =>
@@ -70,25 +49,39 @@ export class Campaigns extends Context.Service<Campaigns>()(
             .onConflictDoNothing()
             .returning({ id: enrollments.id }),
         ).pipe(Effect.map((rows) => rows.length));
+      /** End one campaign, or every campaign without an id, together with what it still has to send. */
+      const stop = (id?: string) => {
+        const now = Date.now();
+        return attempt(() =>
+          db.batch([
+            db
+              .update(campaigns)
+              .set({ cancelledAt: now })
+              .where(
+                and(
+                  eq(campaigns.tenantId, tenantId),
+                  id === undefined ? undefined : eq(campaigns.id, id),
+                  isNull(campaigns.cancelledAt),
+                ),
+              ),
+            db
+              .update(enrollments)
+              .set({ completedAt: now })
+              .where(
+                and(
+                  eq(enrollments.tenantId, tenantId),
+                  id === undefined ? undefined : eq(enrollments.campaignId, id),
+                  isNull(enrollments.completedAt),
+                ),
+              ),
+          ]),
+        );
+      };
       return {
-        list: () =>
-          attempt(() =>
-            db.select().from(campaigns).where(eq(campaigns.tenantId, tenantId)),
-          ),
         listPage: (
           input: ListQueryInput<typeof CampaignListQuery> = {},
         ) =>
-          runListQuery(db, campaigns, CampaignTableQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(campaigns.tenantId, tenantId)],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
-          ),
+          runListQuery(db, campaigns, CampaignListQuery, input, eq(campaigns.tenantId, tenantId)),
         create: (input: {
           name: string;
           trigger: string;
@@ -112,15 +105,7 @@ export class Campaigns extends Context.Service<Campaigns>()(
           ),
         enroll: (id: string, email: string) =>
           Effect.gen(function* () {
-            const rows = yield* attempt(() =>
-              db
-                .select()
-                .from(campaigns)
-                .where(
-                  and(eq(campaigns.tenantId, tenantId), eq(campaigns.id, id)),
-                ),
-            );
-            const row = yield* required(rows[0], "Campaign not found.");
+            const row = yield* find(id);
             if (row.cancelledAt !== null)
               return yield* failure("conflict", "Campaign is cancelled.");
             const step = yield* required(
@@ -145,14 +130,13 @@ export class Campaigns extends Context.Service<Campaigns>()(
                     eq(campaigns.trigger, trigger),
                     isNull(campaigns.cancelledAt),
                   ),
-                )
-                .limit(20),
+                ),
             );
             let enrolled = 0;
             for (const campaign of matching) {
               const firstStep = campaign.steps[0];
               if (!firstStep) continue;
-              for (const recipient of recipients.slice(0, 100)) {
+              for (const recipient of recipients) {
                 enrolled += yield* enrollOnce(
                   campaign.id,
                   recipient.email,
@@ -197,33 +181,9 @@ export class Campaigns extends Context.Service<Campaigns>()(
             }
             return enrolled;
           }),
-        cancel: (id: string) => {
-          const now = Date.now();
-          return attempt(() =>
-            db.batch([
-              db
-                .update(campaigns)
-                .set({ cancelledAt: now })
-                .where(
-                  and(
-                    eq(campaigns.tenantId, tenantId),
-                    eq(campaigns.id, id),
-                    isNull(campaigns.cancelledAt),
-                  ),
-                ),
-              db
-                .update(enrollments)
-                .set({ completedAt: now })
-                .where(
-                  and(
-                    eq(enrollments.tenantId, tenantId),
-                    eq(enrollments.campaignId, id),
-                    isNull(enrollments.completedAt),
-                  ),
-                ),
-            ]),
-          ).pipe(Effect.as({ ok: true }));
-        },
+        cancel: (id: string) =>
+          find(id).pipe(Effect.andThen(stop(id)), Effect.as({ ok: true })),
+        cancelAll: () => stop().pipe(Effect.asVoid),
       };
     }),
   },

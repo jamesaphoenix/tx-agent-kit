@@ -6,69 +6,20 @@ import {
   nativeResumeEventId,
   Database,
   attempt,
-  authDatabaseProvider,
   failure,
   required,
-} from "@tx-agent-kit/runtime";
-import { Filter, type ListQueryInput } from "@tx-agent-kit/query";
-import {
-  defineTableListQuery,
   runListQuery,
-} from "@tx-agent-kit/query/drizzle";
-import { and, desc, eq } from "drizzle-orm";
+} from "@tx-agent-kit/runtime";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
 import {
   NativeJobListQuery,
-  type NativeJobRecord,
   type NativeJobRow,
   type RequestNativeJob,
 } from "./api";
 import { nativeJobs } from "./schema";
 
-type CheckDtoParity<Dto, Row extends Dto> = [
-  keyof Row extends keyof Dto ? true : never,
-  keyof Dto extends keyof Row ? true : never,
-];
-const _nativeJobDtoParity: CheckDtoParity<
-  NativeJobRecord,
-  typeof nativeJobs.$inferSelect
-> = [true, true];
-void _nativeJobDtoParity;
-
-const NativeJobTableQuery = defineTableListQuery(nativeJobs, {
-  name: NativeJobListQuery.name,
-  id: nativeJobs.id,
-  defaultSort: NativeJobListQuery.defaultSort,
-  sortable: {
-    createdAt: nativeJobs.createdAt,
-    deadlineAt: nativeJobs.deadlineAt,
-    status: nativeJobs.status,
-    credits: nativeJobs.credits,
-    id: nativeJobs.id,
-  },
-  filters: {
-    status: {
-      column: nativeJobs.status,
-      filter: Filter.enum([
-        "requested",
-        "ready",
-        "awaiting_approval",
-        "succeeded",
-        "failed",
-        "cancelled",
-      ]),
-    },
-    target: {
-      column: nativeJobs.target,
-      filter: Filter.enum(["rendering", "agent-runtime"]),
-    },
-    billingMode: {
-      column: nativeJobs.billingMode,
-      filter: Filter.enum(["fixed", "metered"]),
-    },
-    kind: { column: nativeJobs.kind, filter: Filter.text() },
-  },
-});
 const terminal = (status: NativeJobRow["status"]) =>
   !["requested", "ready", "awaiting_approval"].includes(status);
 export class NativeJobs extends Context.Service<NativeJobs>()(
@@ -183,28 +134,15 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
         });
       return {
         get,
-        list: () =>
-          attempt(() =>
-            db
-              .select()
-              .from(nativeJobs)
-              .where(eq(nativeJobs.tenantId, tenantId))
-              .orderBy(desc(nativeJobs.createdAt))
-              .limit(100),
-          ),
         listPage: (
           input: ListQueryInput<typeof NativeJobListQuery> = {},
         ) =>
-          runListQuery(db, nativeJobs, NativeJobTableQuery, input, {
-            scopeKey: `tenant:${tenantId}`,
-            where: [eq(nativeJobs.tenantId, tenantId)],
-            dialect: authDatabaseProvider,
-          }).pipe(
-            Effect.mapError((err) =>
-              err._tag === "QueryError"
-                ? failure("invalid", err.message)
-                : failure("unavailable", err.message),
-            ),
+          runListQuery(
+            db,
+            nativeJobs,
+            NativeJobListQuery,
+            input,
+            eq(nativeJobs.tenantId, tenantId),
           ),
         request: (raw: typeof RequestNativeJob.Type) =>
           Effect.gen(function* () {
@@ -229,8 +167,8 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
             yield* Schema.decodeUnknownEffect(Schema.JsonObject)(
               input.input,
             ).pipe(
-              Effect.mapError(() =>
-                failure("invalid", "Native input must be a JSON object"),
+              Effect.mapError((error) =>
+                failure("invalid", "Native input must be a JSON object", error),
               ),
             );
             if (
@@ -363,8 +301,8 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
         ) =>
           Effect.gen(function* () {
             yield* Schema.decodeUnknownEffect(Schema.JsonObject)(result).pipe(
-              Effect.mapError(() =>
-                failure("invalid", "Native result must be a JSON object"),
+              Effect.mapError((error) =>
+                failure("invalid", "Native result must be a JSON object", error),
               ),
             );
             const row = yield* get(id);
@@ -411,7 +349,7 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
               tenantId,
               "native.resumed",
               { jobId: id },
-              yield* attempt(() => nativeResumeEventId(id, reference, tenantId)),
+              yield* attempt(() => nativeResumeEventId(tenantId, id, reference)),
             );
             const now = Date.now();
             // The event is written before the update, under the same condition, so it exists

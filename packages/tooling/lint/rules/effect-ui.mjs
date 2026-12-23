@@ -13,7 +13,7 @@ const BANNED_PACKAGES = [
 ];
 
 const CLIENT_FILE_PATTERN =
-  /(?:^|\/)(?:edge|auth|api)-?client\.[cm]?tsx?$/i;
+  /(?:^|\/)(?:app|auth|api)-?client\.[cm]?tsx?$/i;
 
 const FETCH_GLOBALS = new Set(["globalThis", "window", "self"]);
 
@@ -37,7 +37,7 @@ const rule = {
       legacyImport:
         "Legacy UI dependency '{{specifier}}' is disallowed in apps/web/src. Use effect/ui and Effect HttpApiClient instead.",
       rawFetch:
-        "Do not call raw fetch() directly in UI modules. Route HTTP calls through EdgeClient or AuthClient.",
+        "Do not call raw fetch() directly in UI modules. Route HTTP calls through AppClient or AuthClient.",
     },
   },
   create(context) {

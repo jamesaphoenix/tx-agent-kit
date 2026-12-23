@@ -69,7 +69,7 @@ new RuleTester({ cwd: root }).run("no-per-request-router-build", rule, {
         import { HttpApiBuilder as Builder } from "effect/http-api";
         class ApiWorker {
           async fetch(request: Request) {
-            const layer = Builder.layer(EdgeApi);
+            const layer = Builder.layer(AppApi);
             return new Response(String(layer));
           }
         }

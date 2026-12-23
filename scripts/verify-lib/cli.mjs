@@ -233,8 +233,6 @@ export async function runCli(argv) {
   const childEnv = {
     ...process.env,
     NODE_ENV: "test",
-    OTEL_EXPORT_ENABLED: "false",
-    PHOENIX_COLLECTOR_ENDPOINT: "",
   };
   for (const secretKey of [
     "ANTHROPIC_API_KEY",

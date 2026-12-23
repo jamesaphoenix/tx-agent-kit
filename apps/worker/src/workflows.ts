@@ -72,9 +72,3 @@ async function execute(input: Input, target: "rendering" | "agent-runtime") {
 export const renderingWorkflow = (input: Input) => execute(input, "rendering");
 export const agentRuntimeWorkflow = (input: Input) =>
   execute(input, "agent-runtime");
-export async function nativeSmokeWorkflow() {
-  return proxyActivities<Activities>({
-    startToCloseTimeout: "10 seconds",
-    retry: { maximumAttempts: 1 },
-  }).smokeNative();
-}

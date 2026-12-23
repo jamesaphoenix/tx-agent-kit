@@ -1,204 +1,113 @@
-import { redactTelemetry, type TraceCarrier } from "./telemetry";
+// An error in the log is an alert in Sentry. A warning is not.
+//
+// Sentry has one SDK for Node and another for Workers, so this talks to its Envelope API itself.
+import { Cause, Effect, Logger, LogLevel, Option, References } from "effect";
+import { safeLogger } from "./logger";
+import { errorText } from "./safe-errors";
+import { onceAMinute, reportTelemetryExport } from "./telemetry-diagnostics";
 import { isLocalhostUrl } from "./url";
 
-export const DEFAULT_SPOTLIGHT_URL = "http://127.0.0.1:8969/stream";
-
 export interface SentryConfig {
-  readonly SENTRY_DSN?: string;
-  readonly SENTRY_SPOTLIGHT?: string;
-  readonly ENVIRONMENT?: string;
-  readonly RELEASE_COMMIT?: string;
-  readonly OTEL_SERVICE_NAME?: string;
+  SENTRY_DSN?: string;
+  /** "true" shows the alerts in Spotlight, on a developer's machine. */
+  SENTRY_SPOTLIGHT?: string;
+  ENVIRONMENT?: string;
+  RELEASE_COMMIT?: string;
+  OTEL_SERVICE_NAME?: string;
 }
 
-export interface ParsedSentryDsn {
-  readonly publicKey: string;
-  readonly envelopeUrl: string;
+interface Destination {
+  readonly url: string;
+  readonly key?: string;
 }
 
-export interface ServerErrorCaptureInput {
-  readonly errorType: string;
-  readonly message: string;
-  readonly stack?: string;
-  readonly route?: string;
-  readonly method?: string;
-  readonly statusCode?: number;
-  readonly trace?: TraceCarrier | null;
-  readonly tags?: Readonly<Record<string, string>>;
-}
+/** Where a project takes its alerts. Its address (DSN) is `https://<key>@<host>/<project>`. */
+const projectOf = (dsn: string): Destination | undefined => {
+  const url = URL.parse(dsn);
+  const project = /^(.*)\/(\d+)$/.exec(url?.pathname ?? "");
+  if (!url?.username || !project) return undefined;
+  if (url.protocol !== "https:" && !isLocalhostUrl(url)) return undefined;
+  return { url: `${url.origin}${project[1]}/api/${project[2]}/envelope/`, key: url.username };
+};
 
-export type SentryFetch = (
-  input: string,
-  init: {
-    readonly method: "POST";
-    readonly headers: Readonly<Record<string, string>>;
-    readonly body: string;
-    readonly signal: AbortSignal;
-  },
-) => Promise<{ readonly ok: boolean }>;
+const destinationsOf = (config: SentryConfig): readonly Destination[] => {
+  const dsn = config.SENTRY_DSN?.trim() ?? "";
+  const project = projectOf(dsn);
+  if (dsn && !project) reportTelemetryExport("alerts", "SENTRY_DSN is not the DSN of a project");
+  return [
+    ...(project ? [project] : []),
+    ...(config.SENTRY_SPOTLIGHT === "true" ? [{ url: "http://127.0.0.1:8969/stream" }] : []),
+  ];
+};
 
-/** Parse a Sentry DSN into its public key and Envelope ingest endpoint. */
-export function parseSentryDsn(rawDsn?: string): ParsedSentryDsn | null {
-  const trimmed = rawDsn?.trim();
-  if (!trimmed) return null;
+const send = async ({ url, key }: Destination, body: string): Promise<void> => {
   try {
-    const url = new URL(trimmed);
-    const publicKey = url.username.trim();
-    if (!publicKey) return null;
-    const isSecure =
-      url.protocol === "https:" ||
-      (url.protocol === "http:" && isLocalhostUrl(url));
-    if (!isSecure) return null;
-    const segments = url.pathname.split("/").filter((part) => part.length > 0);
-    if (segments.length === 0) return null;
-    const projectId = segments[segments.length - 1];
-    if (!projectId || !/^\d+$/.test(projectId)) return null;
-    const prefix =
-      segments.length > 1 ? `/${segments.slice(0, -1).join("/")}` : "";
-    return {
-      publicKey,
-      envelopeUrl: `${url.origin}${prefix}/api/${projectId}/envelope/`,
-    };
-  } catch {
-    return null;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-sentry-envelope",
+        ...(key ? { "x-sentry-auth": `Sentry sentry_version=7, sentry_key=${key}` } : {}),
+      },
+      body,
+      signal: AbortSignal.timeout(2000),
+    });
+    await response.body?.cancel();
+    if (!response.ok) reportTelemetryExport("alerts", `HTTP ${response.status}`);
+  } catch (error) {
+    reportTelemetryExport("alerts", errorText(error));
   }
-}
+};
 
-function parseTraceContext(
-  carrier?: TraceCarrier | null,
-): { readonly trace_id: string; readonly span_id: string } | undefined {
-  if (!carrier) return undefined;
-  const parts = carrier.traceparent.split("-");
-  if (parts.length < 4) return undefined;
-  const traceId = parts[1];
-  const spanId = parts[2];
-  if (!traceId || !spanId) return undefined;
-  return { trace_id: traceId, span_id: spanId };
-}
+const rootCause = (error: Error): Error =>
+  error.cause instanceof Error ? rootCause(error.cause) : error;
 
-function buildSentryEnvelope(
-  config: SentryConfig,
-  input: ServerErrorCaptureInput,
-  dsn?: string,
-): { readonly eventId: string; readonly body: string } {
-  const eventId = crypto.randomUUID().replace(/-/g, "");
-  const sentAt = new Date().toISOString();
-  const safeMessage = redactTelemetry(input.message);
-  const safeStack = input.stack ? redactTelemetry(input.stack) : undefined;
-  const traceContext = parseTraceContext(input.trace);
-
-  const tags: Record<string, string> = {
-    ...(input.route ? { "http.route": input.route } : {}),
-    ...(input.method ? { "http.method": input.method } : {}),
-    ...(input.statusCode !== undefined
-      ? { "http.status_code": String(input.statusCode) }
-      : {}),
-    ...(config.OTEL_SERVICE_NAME ? { service: config.OTEL_SERVICE_NAME } : {}),
-    ...input.tags,
-  };
-
-  const eventPayload = {
-    event_id: eventId,
-    timestamp: Date.now() / 1000,
-    platform: "javascript",
-    level: "error",
-    environment: config.ENVIRONMENT ?? "local",
-    ...(config.RELEASE_COMMIT ? { release: config.RELEASE_COMMIT } : {}),
-    ...(config.OTEL_SERVICE_NAME
-      ? { server_name: config.OTEL_SERVICE_NAME }
-      : {}),
-    tags,
-    exception: {
-      values: [
-        {
-          type: input.errorType || "Error",
-          value: safeMessage,
-        },
-      ],
-    },
-    ...(safeStack ? { extra: { stack: safeStack } } : {}),
-    ...(traceContext ? { contexts: { trace: traceContext } } : {}),
-  };
-
-  const envelopeHeader = JSON.stringify({
-    event_id: eventId,
-    sent_at: sentAt,
-    ...(dsn ? { dsn } : {}),
-    sdk: { name: "tx-agent-kit.sentry-envelope", version: "0.1.0" },
-  });
-  const itemHeader = JSON.stringify({
-    type: "event",
-    content_type: "application/json",
-  });
-  const itemPayload = JSON.stringify(eventPayload);
-
-  return {
-    eventId,
-    body: `${envelopeHeader}\n${itemHeader}\n${itemPayload}`,
-  };
-}
+const isDue = onceAMinute();
 
 /**
- * Send one server-side exception event to Sentry (and/or local Spotlight) via
- * the standard Sentry Envelope HTTP API. Portable across Node.js and Cloudflare
- * Workers with zero platform-specific SDK dependencies. No-op when neither
- * `SENTRY_DSN` nor `SENTRY_SPOTLIGHT=true` is configured, and never throws.
+ * Sends the errors of a log to Sentry, and waits for the last ones when its scope closes. The same
+ * failure is sent once a minute, because an outage fails every request. The log has them all.
  */
-export async function captureServerException(
-  config: SentryConfig,
-  input: ServerErrorCaptureInput,
-  fetchImpl?: SentryFetch,
-): Promise<string | null> {
-  const parsedDsn = parseSentryDsn(config.SENTRY_DSN);
-  const spotlightEnabled =
-    config.SENTRY_SPOTLIGHT?.trim().toLowerCase() === "true";
+export const sentryLogger = (config: SentryConfig) =>
+  Effect.gen(function* () {
+    const destinations = destinationsOf(config);
+    const sending = new Set<Promise<void>>();
+    yield* Effect.addFinalizer(() => Effect.promise(() => Promise.all(sending)));
 
-  if (!parsedDsn && !spotlightEnabled) {
-    return null;
-  }
+    return safeLogger(
+      Logger.make(({ cause, date, fiber, logLevel, message }) => {
+        if (destinations.length === 0 || LogLevel.isLessThan(logLevel, "Error")) return;
+        const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+        const failed = error instanceof Error ? rootCause(error) : undefined;
+        if (!isDue([config.SENTRY_DSN, message, failed?.name, failed?.message].join("\n"))) return;
 
-  const envelope = buildSentryEnvelope(
-    config,
-    input,
-    parsedDsn ? config.SENTRY_DSN?.trim() : undefined,
-  );
-  const transport: SentryFetch =
-    fetchImpl ??
-    ((url, init) => globalThis.fetch(url, init));
-
-  const deliveries: Array<Promise<void>> = [];
-
-  if (parsedDsn) {
-    deliveries.push(
-      transport(parsedDsn.envelopeUrl, {
-        method: "POST",
-        headers: {
-          "content-type": "application/x-sentry-envelope",
-          "x-sentry-auth": `Sentry sentry_version=7, sentry_key=${parsedDsn.publicKey}, sentry_client=tx-agent-kit/0.1.0`,
-        },
-        body: envelope.body,
-        signal: AbortSignal.timeout(2000),
-      })
-        .then(() => undefined)
-        .catch(() => undefined),
+        const id = crypto.randomUUID().replaceAll("-", "");
+        const { span } = fiber.cache;
+        const tags = Object.entries(fiber.getRef(References.CurrentLogAnnotations));
+        const event = {
+          event_id: id,
+          timestamp: date.getTime() / 1000,
+          platform: "javascript",
+          level: logLevel.toLowerCase(),
+          environment: config.ENVIRONMENT ?? "local",
+          release: config.RELEASE_COMMIT,
+          server_name: config.OTEL_SERVICE_NAME,
+          // Sentry puts the first line of an issue together from the exception, and the second from
+          // the transaction: what went wrong, and what failed because of it.
+          exception: failed && { values: [{ type: failed.name, value: failed.message }] },
+          transaction: message,
+          message,
+          fingerprint: ["{{ default }}", message],
+          tags: Object.fromEntries(tags.map(([name, value]) => [name, String(value)])),
+          extra: failed && { error: Cause.pretty(cause) },
+          contexts: { trace: span && { trace_id: span.traceId, span_id: span.spanId } },
+        };
+        const envelope = [{ event_id: id, sent_at: date.toISOString() }, { type: "event" }, event]
+          .map((part) => JSON.stringify(part))
+          .join("\n");
+        for (const destination of destinations) {
+          const sent = send(destination, envelope).finally(() => sending.delete(sent));
+          sending.add(sent);
+        }
+      }),
     );
-  }
-
-  if (spotlightEnabled) {
-    deliveries.push(
-      transport(DEFAULT_SPOTLIGHT_URL, {
-        method: "POST",
-        headers: {
-          "content-type": "application/x-sentry-envelope",
-        },
-        body: envelope.body,
-        signal: AbortSignal.timeout(1000),
-      })
-        .then(() => undefined)
-        .catch(() => undefined),
-    );
-  }
-
-  await Promise.all(deliveries);
-  return envelope.eventId;
-}
+  });

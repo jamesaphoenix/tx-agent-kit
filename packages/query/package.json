@@ -5,11 +5,9 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts",
-    "./drizzle": "./src/drizzle.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
-    "effect": "catalog:",
-    "drizzle-orm": "catalog:"
+    "effect": "catalog:"
   }
 }

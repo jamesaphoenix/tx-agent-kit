@@ -2,7 +2,7 @@ import { project } from "@tx-agent-kit/config";
 import type { LifecycleCampaign } from "@domains/email";
 import { buildEmailFeedbackLinks } from "@domains/feedback";
 import { Organizations } from "@domains/organization";
-import { captureServerEvent, type EdgeEnv } from "@tx-agent-kit/runtime";
+import { captureServerEvent, type AppEnv } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { inControl } from "../platform/context";
 
@@ -13,37 +13,32 @@ export interface EventRecipient {
 }
 
 /** On by default. `LIFECYCLE_EMAILS=off` stops enrollment and ends live drips when next due. */
-export const lifecycleEnabled = (env: Pick<EdgeEnv, "LIFECYCLE_EMAILS">) =>
+export const lifecycleEnabled = (env: Pick<AppEnv, "LIFECYCLE_EMAILS">) =>
   env.LIFECYCLE_EMAILS !== "off";
 
 export const isOwner = (member: { readonly role?: string }) =>
   member.role?.split(",").includes("owner") ?? false;
 
-/**
- * Forward one domain event to PostHog under the organization group. Never fails:
- * analytics must not block the outbox. `$insert_id` deduplicates redeliveries.
- */
+/** Forward one domain event to PostHog under the organization group. `$insert_id` deduplicates redeliveries. */
 export const captureDomainEvent = (
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId: string,
   event: { readonly id: string; readonly type: string },
   recipients: readonly EventRecipient[],
 ) =>
-  Effect.promise(() =>
-    captureServerEvent(env, {
-      event: event.type,
-      distinctId: recipients.find(isOwner)?.id ?? tenantId,
-      properties: { $insert_id: event.id },
-      groups: { organization: tenantId },
-    }),
-  );
+  captureServerEvent(env, {
+    event: event.type,
+    distinctId: recipients.find(isOwner)?.id ?? tenantId,
+    properties: { $insert_id: event.id },
+    groups: { organization: tenantId },
+  });
 
 /**
  * Render a due step from current data. Returns null when the enrollment must end:
  * lifecycle email is off, or the recipient no longer owns the organization.
  */
 export const renderLifecycleStep = (
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId: string,
   recipient: string,
   campaign: LifecycleCampaign,

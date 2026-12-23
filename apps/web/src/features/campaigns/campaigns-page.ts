@@ -4,7 +4,7 @@ import { Html } from "effect/ui/html";
 import { AdminGate } from "@/components/shared/admin-gate";
 import { CommandFormView } from "@/components/shared/command-form";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { isModuleDisabledFailure, QueryView } from "@/components/shared/query-view";
+import { isModuleDisabledFailure, ListView } from "@/components/shared/query-view";
 import { PageHeader, SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ import {
 } from "./queries";
 
 const CampaignsMessage = UiSchema.TaggedEnum({
+  ChangedPage: { cursor: Schema.String },
   UpdatedName: { value: Schema.String },
   UpdatedTrigger: { value: Schema.String },
   UpdatedSubject: { value: Schema.String },
@@ -35,6 +36,7 @@ const CampaignsMessage = UiSchema.TaggedEnum({
     resetForm: Schema.Boolean,
     enrolledCampaignId: Schema.optional(Schema.String),
   },
+  FormFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 });
 
@@ -45,6 +47,7 @@ export const CampaignsPage = Html.component({
     admin: Schema.Boolean,
   }),
   model: Schema.Struct({
+    cursor: Schema.optional(Schema.String),
     name: Schema.String,
     trigger: Schema.String,
     subject: Schema.String,
@@ -60,7 +63,10 @@ export const CampaignsPage = Html.component({
   queries: {
     campaigns: {
       query: CampaignsQuery,
-      args: ({ props }) => (props.admin ? { tenantId: props.tenantId } : undefined),
+      args: ({ props, model }) =>
+        props.admin
+          ? { params: { tenantId: props.tenantId }, query: { cursor: model.cursor } }
+          : undefined,
     },
   },
 }).make({
@@ -76,6 +82,7 @@ export const CampaignsPage = Html.component({
   head: () => [Head.title("Email campaigns")],
   update: ($, message) =>
     CampaignsMessage.match(message, {
+      ChangedPage: ({ cursor }) => $.evolve({ cursor }),
       UpdatedName: ({ value }) => $.evolve({ name: value, formError: "" }),
       UpdatedTrigger: ({ value }) => $.evolve({ trigger: value, formError: "" }),
       UpdatedSubject: ({ value }) => $.evolve({ subject: value, formError: "" }),
@@ -118,16 +125,15 @@ export const CampaignsPage = Html.component({
                   resetForm: true,
                 }),
               onFailure: (err) =>
-                CampaignsMessage.Failed({ message: formatErrorMessage(err) }),
+                CampaignsMessage.FormFailed({
+                  message: formatErrorMessage(err),
+                }),
             }),
           ),
         );
       },
       SubmittedEnroll: ({ campaignId }) => {
         const email = ($.model.enrollEmailByCampaign[campaignId] ?? "").trim();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          return $.evolve({ formError: "Enter a valid recipient email." });
-        }
         return $.evolve({ submitting: true }).run(
           EnrollCampaignCommand.make({
             params: { tenantId: $.props.tenantId, id: campaignId },
@@ -179,19 +185,21 @@ export const CampaignsPage = Html.component({
           formError: "",
           enrollEmailByCampaign: nextEnrollByCampaign,
           ...(resetForm
-            ? { name: "", trigger: "", subject: "", body: "" }
+            ? { name: "", trigger: "", subject: "", body: "", cursor: undefined }
             : {}),
         });
       },
-      Failed: ({ message: error }) =>
+      FormFailed: ({ message: formError }) =>
+        $.evolve({ submitting: false, formError }),
+      Failed: ({ message: description }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "camp-error",
             title: "Campaign error",
-            description: error,
+            description,
           }),
-        ).evolve({ submitting: false, formError: error }),
+        ).evolve({ submitting: false }),
     }),
   view: (h, model) => {
     const moduleDisabled = isModuleDisabledFailure(h.queries.campaigns);
@@ -282,10 +290,10 @@ export const CampaignsPage = Html.component({
                   ? "Email campaigns is an optional module."
                   : "Enroll recipients or cancel a campaign for good.",
               },
-              QueryView(h, h.queries.campaigns, {
-                isEmpty: (rows) => rows.length === 0,
+              ListView(h, h.queries.campaigns, {
                 emptyTitle: "No campaigns yet",
                 emptyDescription: "Create your first campaign above.",
+                onPage: (cursor) => CampaignsMessage.ChangedPage({ cursor }),
                 render: (rows) =>
                   h.div.class("space-y-3").children(
                     rows.map((camp) =>
@@ -337,6 +345,7 @@ export const CampaignsPage = Html.component({
                                   class: "max-w-xs",
                                 }).attrs({
                                   type: "email",
+                                  required: "",
                                   "aria-label": `Recipient email for ${camp.name}`,
                                   placeholder: "recipient@example.com",
                                 }),

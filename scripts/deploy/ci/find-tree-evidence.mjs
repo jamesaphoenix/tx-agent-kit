@@ -20,6 +20,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 export const FULL_TIER_JOB_IDS = [
   "static",
   "unit",
+  "mutation",
   "build",
   "integration",
 ];

@@ -1,10 +1,13 @@
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { expect, it } from "vitest";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { expect, it, vi } from "vitest";
 import { runCompact } from "./compact-command";
 it("retains full diagnostics and exact failure status without noisy success output", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-command-"));
+  const root = await mkdtemp(join(tmpdir(), "command-"));
   try {
     const ok = await runCompact(
       process.execPath,
@@ -36,10 +39,7 @@ it("retains full diagnostics and exact failure status without noisy success outp
   }
 });
 it("keeps stdout to one JSON result and forwards interruption to its child group", async () => {
-  const { spawn } = await import("node:child_process"),
-    { pathToFileURL } = await import("node:url"),
-    { resolve } = await import("node:path");
-  const root = await mkdtemp(join(tmpdir(), "edge-command-signal-")),
+  const root = await mkdtemp(join(tmpdir(), "command-signal-")),
     ready = join(root, "ready");
   const script = `require('node:fs').writeFileSync(${JSON.stringify(ready)},'ready');setInterval(()=>{},1000);`;
   const runner = spawn(
@@ -64,12 +64,11 @@ it("keeps stdout to one JSON result and forwards interruption to its child group
   runner.stderr.on("data", (chunk) => (stderr += chunk));
   const exit = new Promise<number | null>((done) => runner.once("exit", done));
   try {
-    const deadline = Date.now() + 3000;
-    while ((await readFile(ready, "utf8").catch(() => "")) !== "ready") {
-      if (Date.now() > deadline)
-        throw new Error("Child was not ready: " + stderr);
-      await new Promise((done) => setTimeout(done, 20));
-    }
+    await vi.waitFor(
+      async () =>
+        expect(existsSync(ready) ? await readFile(ready, "utf8") : stderr).toBe("ready"),
+      { timeout: 20_000, interval: 20 },
+    );
     runner.kill("SIGTERM");
     expect(await exit).toBe(143);
     expect(JSON.parse(stdout)).toMatchObject({
@@ -82,4 +81,4 @@ it("keeps stdout to one JSON result and forwards interruption to its child group
     runner.kill("SIGKILL");
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 30_000);

@@ -6,249 +6,148 @@ export const DomainErrorCode = Schema.Literals([
   "unauthorized",
   "forbidden",
   "not_found",
+  "module_disabled",
   "conflict",
+  "rate_limited",
   "unavailable",
 ]);
 export type DomainErrorCode = typeof DomainErrorCode.Type;
 
-const DOMAIN_ERROR_STATUS: Readonly<Record<DomainErrorCode, number>> = {
+const HTTP_STATUS = {
   invalid: 400,
   unauthorized: 401,
   forbidden: 403,
   not_found: 404,
+  module_disabled: 404,
   conflict: 409,
+  rate_limited: 429,
   unavailable: 503,
-};
+} as const satisfies Record<DomainErrorCode, number>;
 
-export class ValidationError extends Schema.TaggedError<ValidationError>()(
-  "ValidationError",
-  {
-    message: Schema.String,
-    field: Schema.optional(Schema.String),
-  },
-  { httpApiStatus: 400 },
-) {
-  static readonly httpApiStatus = 400 as const;
-  readonly httpApiStatus = 400 as const;
-  readonly code = "invalid" as const;
-}
-
-export class AuthenticationError extends Schema.TaggedError<AuthenticationError>()(
-  "AuthenticationError",
-  {
-    message: Schema.String,
-  },
-  { httpApiStatus: 401 },
-) {
-  static readonly httpApiStatus = 401 as const;
-  readonly httpApiStatus = 401 as const;
-  readonly code = "unauthorized" as const;
-}
-
-export class InsufficientCreditsError extends Schema.TaggedError<InsufficientCreditsError>()(
-  "InsufficientCreditsError",
-  {
-    message: Schema.String,
-    required: Schema.optional(Schema.Number),
-    available: Schema.optional(Schema.Number),
-  },
-  { httpApiStatus: 402 },
-) {
-  static readonly httpApiStatus = 402 as const;
-  readonly httpApiStatus = 402 as const;
-  readonly code = "conflict" as const;
-}
-
-export class AuthorizationError extends Schema.TaggedError<AuthorizationError>()(
-  "AuthorizationError",
-  {
-    message: Schema.String,
-  },
-  { httpApiStatus: 403 },
-) {
-  static readonly httpApiStatus = 403 as const;
-  readonly httpApiStatus = 403 as const;
-  readonly code = "forbidden" as const;
-}
-
-export class NotFoundError extends Schema.TaggedError<NotFoundError>()(
-  "NotFoundError",
-  {
-    message: Schema.String,
-    resource: Schema.optional(Schema.String),
-  },
-  { httpApiStatus: 404 },
-) {
-  static readonly httpApiStatus = 404 as const;
-  readonly httpApiStatus = 404 as const;
-  readonly code = "not_found" as const;
-}
-
-export class ConflictError extends Schema.TaggedError<ConflictError>()(
-  "ConflictError",
-  {
-    message: Schema.String,
-  },
-  { httpApiStatus: 409 },
-) {
-  static readonly httpApiStatus = 409 as const;
-  readonly httpApiStatus = 409 as const;
-  readonly code = "conflict" as const;
-}
-
-export class RateLimitError extends Schema.TaggedError<RateLimitError>()(
-  "RateLimitError",
-  {
-    message: Schema.String,
-    retryAfterSeconds: Schema.optional(Schema.Number),
-  },
-  { httpApiStatus: 429 },
-) {
-  static readonly httpApiStatus = 429 as const;
-  readonly httpApiStatus = 429 as const;
-  readonly code = "unavailable" as const;
-}
-
-export class ExternalServiceError extends Schema.TaggedError<ExternalServiceError>()(
-  "ExternalServiceError",
-  {
-    message: Schema.String,
-    service: Schema.optional(Schema.String),
-  },
-  { httpApiStatus: 502 },
-) {
-  static readonly httpApiStatus = 502 as const;
-  readonly httpApiStatus = 502 as const;
-  readonly code = "unavailable" as const;
-}
-
-export class DatabaseError extends Schema.TaggedError<DatabaseError>()(
-  "DatabaseError",
-  {
-    message: Schema.String,
-  },
-  { httpApiStatus: 503 },
-) {
-  static readonly httpApiStatus = 503 as const;
-  readonly httpApiStatus = 503 as const;
-  readonly code = "unavailable" as const;
-}
-
-export class UnavailableError extends Schema.TaggedError<UnavailableError>()(
-  "UnavailableError",
-  {
-    message: Schema.String,
-  },
-  { httpApiStatus: 503 },
-) {
-  static readonly httpApiStatus = 503 as const;
-  readonly httpApiStatus = 503 as const;
-  readonly code = "unavailable" as const;
-}
-
-export const AppHttpErrors = [
-  ValidationError,
-  AuthenticationError,
-  InsufficientCreditsError,
-  AuthorizationError,
-  NotFoundError,
-  ConflictError,
-  RateLimitError,
-  ExternalServiceError,
-  DatabaseError,
-  UnavailableError,
-] as const;
-
-export type AppError =
-  | ValidationError
-  | AuthenticationError
-  | InsufficientCreditsError
-  | AuthorizationError
-  | NotFoundError
-  | ConflictError
-  | RateLimitError
-  | ExternalServiceError
-  | DatabaseError
-  | UnavailableError;
-
+/**
+ * What an operation fails with. The caller reads `message` when the mistake is theirs. `cause` is the
+ * error behind it, for the log and Sentry only (see safe-errors.ts).
+ */
 export class DomainError extends Schema.TaggedError<DomainError>()(
   "DomainError",
   {
     message: Schema.String,
-    cause: Schema.optional(Schema.JsonObject),
+    cause: Schema.optionalKey(Schema.Defect()),
     code: DomainErrorCode,
   },
 ) {
   get httpApiStatus(): number {
-    return DOMAIN_ERROR_STATUS[this.code];
+    return HTTP_STATUS[this.code];
   }
 }
 
 const isDomainError = Schema.is(DomainError);
 
-export const failure = (code: DomainErrorCode, message: string): DomainError =>
-  new DomainError({ code, message });
+/** A failure in our own words. Pass on the error behind it, or nobody can see the reason. */
+export const failure = <Cause>(
+  code: DomainErrorCode,
+  message: string,
+  cause?: Cause,
+): DomainError =>
+  new DomainError({ code, message, ...(cause === undefined ? {} : { cause }) });
 
-export function toHttpError(error: DomainError | AppError): AppError {
-  if (!isDomainError(error)) return error;
-  switch (error.code) {
-    case "invalid":
-      return new ValidationError({ message: error.message });
-    case "unauthorized":
-      return new AuthenticationError({ message: error.message });
-    case "forbidden":
-      return new AuthorizationError({ message: error.message });
-    case "not_found":
-      return new NotFoundError({ message: error.message });
-    case "conflict":
-      return new ConflictError({ message: error.message });
-    case "unavailable":
-      return new UnavailableError({ message: error.message });
-  }
-}
+// What the API answers: one class for each code above.
 
-function jsonCause<Cause>(cause: Cause): Schema.JsonObject | undefined {
-  try {
-    return Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(
-      JSON.stringify(
-        cause instanceof Error
-          ? { ...cause, name: cause.name, message: cause.message }
-          : cause,
-      ),
-    );
-  } catch {
-    return undefined;
-  }
-}
+export class ValidationError extends Schema.TaggedError<ValidationError>()(
+  "ValidationError",
+  { code: Schema.tag("invalid"), message: Schema.String },
+  { httpApiStatus: HTTP_STATUS.invalid },
+) {}
 
-export const fromCause = <Cause>(cause: Cause): DomainError => {
-  if (isDomainError(cause)) return cause;
-  const status =
-    typeof cause === "object" && cause !== null && "statusCode" in cause
-      ? cause.statusCode
-      : undefined;
-  const code: DomainErrorCode =
-    status === 400
-      ? "invalid"
-      : status === 401
-        ? "unauthorized"
-        : status === 403
-          ? "forbidden"
-          : status === 404
-            ? "not_found"
-            : status === 409
-              ? "conflict"
-              : "unavailable";
-  const serializedCause = jsonCause(cause);
-  return new DomainError({
-    code,
-    message:
-      cause instanceof Error
-        ? cause.message
-        : "Unable to complete the operation",
-    ...(serializedCause !== undefined ? { cause: serializedCause } : {}),
-  });
-};
+export class AuthenticationError extends Schema.TaggedError<AuthenticationError>()(
+  "AuthenticationError",
+  { code: Schema.tag("unauthorized"), message: Schema.String },
+  { httpApiStatus: HTTP_STATUS.unauthorized },
+) {}
+
+export class AuthorizationError extends Schema.TaggedError<AuthorizationError>()(
+  "AuthorizationError",
+  { code: Schema.tag("forbidden"), message: Schema.String },
+  { httpApiStatus: HTTP_STATUS.forbidden },
+) {}
+
+export class NotFoundError extends Schema.TaggedError<NotFoundError>()(
+  "NotFoundError",
+  { code: Schema.tag("not_found"), message: Schema.String },
+  { httpApiStatus: HTTP_STATUS.not_found },
+) {}
+
+export class ModuleDisabledError extends Schema.TaggedError<ModuleDisabledError>()(
+  "ModuleDisabledError",
+  { code: Schema.tag("module_disabled"), message: Schema.String },
+  { httpApiStatus: HTTP_STATUS.module_disabled },
+) {}
+
+export class ConflictError extends Schema.TaggedError<ConflictError>()(
+  "ConflictError",
+  { code: Schema.tag("conflict"), message: Schema.String },
+  { httpApiStatus: HTTP_STATUS.conflict },
+) {}
+
+export class RateLimitError extends Schema.TaggedError<RateLimitError>()(
+  "RateLimitError",
+  { code: Schema.tag("rate_limited"), message: Schema.String },
+  { httpApiStatus: HTTP_STATUS.rate_limited },
+) {}
+
+export class UnavailableError extends Schema.TaggedError<UnavailableError>()(
+  "UnavailableError",
+  { code: Schema.tag("unavailable"), message: Schema.String },
+  { httpApiStatus: HTTP_STATUS.unavailable },
+) {}
+
+const HttpErrors = {
+  invalid: ValidationError,
+  unauthorized: AuthenticationError,
+  forbidden: AuthorizationError,
+  not_found: NotFoundError,
+  module_disabled: ModuleDisabledError,
+  conflict: ConflictError,
+  rate_limited: RateLimitError,
+  unavailable: UnavailableError,
+} as const satisfies Record<DomainErrorCode, Schema.Top>;
+
+export const AppHttpErrors = Object.values(HttpErrors);
+
+export type AppError = (typeof AppHttpErrors)[number]["Type"];
+
+export const toHttpError = ({ code, message }: DomainError): AppError =>
+  new HttpErrors[code]({ message });
+
+const encodeHttpError = Schema.encodeSync(Schema.Union(AppHttpErrors));
+
+/**
+ * Answers a mistake of the caller outside the typed API, in the same shape as the API's own errors.
+ * A failure of ours is not for a handler to answer: it throws, and `observeHttp` does the rest.
+ */
+export const failureResponse = (
+  code: Exclude<DomainErrorCode, "unavailable">,
+  message: string,
+  status: number = HTTP_STATUS[code],
+): Response =>
+  Response.json(encodeHttpError(toHttpError(failure(code, message))), { status });
+
+/** What a caller hears of a failure of ours. The reason is in the log. */
+export const unavailableResponse = (status: number = HTTP_STATUS.unavailable): Response =>
+  Response.json(
+    encodeHttpError(
+      new UnavailableError({
+        message: "The service is temporarily unavailable. Please try again.",
+      }),
+    ),
+    { status },
+  );
+
+/** Turns whatever something else threw into a failure of ours, which keeps it as its cause. */
+export const fromCause = <Cause>(cause: Cause): DomainError =>
+  isDomainError(cause)
+    ? cause
+    : failure("unavailable", "Unable to complete the operation", cause);
 
 export const required = <A>(
   value: A | undefined,

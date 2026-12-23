@@ -9,13 +9,12 @@ You need Node.js 24, pnpm (`corepack enable`) and Docker. The 1Password CLI is o
 ```sh
 pnpm install
 pnpm run setup
-pnpm infra:ensure
 pnpm dev
 ```
 
 Setup asks whether you want Temporal and where telemetry goes. Agents run the same setup with flags: see [setup](docs/SETUP.md).
 
-`pnpm dev` starts the API, worker and web app, prints their addresses and seeds owner, admin and member accounts. The web app defaults to `http://localhost:3310` and the API to `http://127.0.0.1:4000`.
+`pnpm dev` creates the database with an owner, an admin and a member account, starts the API, the worker and the web app, and prints their addresses and where the logins are. The web app defaults to `http://localhost:3310` and the API to `http://127.0.0.1:4000`.
 
 The CLI works without a server:
 
@@ -50,6 +49,7 @@ pnpm test:browser        # needs pnpm dev running
 pnpm lint
 pnpm type-check
 pnpm agents:check        # generated references are up to date
+pnpm db:check            # every table change has a migration
 pnpm verify:fast         # only the packages you changed
 ```
 

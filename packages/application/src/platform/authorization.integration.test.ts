@@ -1,8 +1,9 @@
-import { run, type EdgeEnv } from "@tx-agent-kit/runtime";
+import { run, type AppEnv } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { expect, it } from "vitest";
 import { createApplication } from "../application";
-import { systemAdministrator } from "./authorization";
+import { operationsById } from "../operations";
+import { authorizeOperation, systemAdministrator } from "./authorization";
 
 const signUpListed = async (verified: boolean) => {
   const email = `admin-${crypto.randomUUID()}@example.test`;
@@ -15,7 +16,7 @@ const signUpListed = async (verified: boolean) => {
     )
       .bind(1, user.id)
       .run();
-  const isAdmin = (environment: EdgeEnv["ENVIRONMENT"]) =>
+  const isAdmin = (environment: AppEnv["ENVIRONMENT"]) =>
     run(
       systemAdministrator(
         {
@@ -42,4 +43,14 @@ it("grants system administration to a verified listed email", async () => {
 it("trusts listed local accounts, which have no verification flow", async () => {
   const { isAdmin } = await signUpListed(false);
   expect(await isAdmin("local")).toBe(true);
+});
+
+it("looks up membership only when an operation needs it", async () => {
+  const stranger = { userId: "stranger", headers: new Headers() };
+  const { unsubscribe, getCreditAccount } = operationsById;
+  const selection = { tenantId: "acme" };
+  expect(await run(authorizeOperation(env, stranger, unsubscribe, selection))).toBe("allowed");
+  await expect(
+    run(authorizeOperation(env, stranger, getCreditAccount, selection)),
+  ).rejects.toMatchObject({ code: "forbidden" });
 });

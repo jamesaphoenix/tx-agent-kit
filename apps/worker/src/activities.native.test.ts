@@ -1,120 +1,196 @@
-import { TestWorkflowEnvironment } from "@temporalio/testing";
+import { CancelledFailure, Context } from "@temporalio/activity";
+import {
+  MockActivityEnvironment,
+  TestWorkflowEnvironment,
+} from "@temporalio/testing";
 import { Worker } from "@temporalio/worker";
 import {
-  Credits,
-  inTenantDatabase,
+  loadNativeDispatch,
   nativeJob,
-  placeTenant,
+  prepareNativeJob,
 } from "@tx-agent-kit/application";
+import { createTenantScenario } from "@tx-agent-kit/application/testing";
 import { nativeEventId, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { Effect } from "effect";
+import { testSentry } from "@tx-agent-kit/testing";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { activities } from "./activities";
-import type { NativeConfig } from "./config";
-import { closeNativeDatabasePools, loadDispatch } from "./data";
+import { taskQueue, temporalWorkflowId } from "./config";
 import { dispatchNative } from "./dispatch";
+import { registrations } from "./registry";
 
-const postgresConfigured = Boolean(
-  process.env.DATABASE_URL ||
-    (process.env.TEST_CONTROL_DB_URL &&
-      process.env.TEST_SHARD_0_URL &&
-      process.env.TEST_SHARD_1_URL),
-);
+const config = { prefix: "native-activity" };
+const sentry = testSentry();
+const testEnv = {
+  ...env,
+  TEMPORAL_ENABLED: "true",
+  SENTRY_DSN: sentry.dsn,
+};
+let temporal: TestWorkflowEnvironment;
 
-it.skipIf(!postgresConfigured)(
-  "executes the real native activities against shared Postgres services",
-  async () => {
-    const fallback = process.env.DATABASE_URL ?? "";
-    const urls = {
-      CONTROL_DB: process.env.TEST_CONTROL_DB_URL ?? fallback,
-      SHARD_0: process.env.TEST_SHARD_0_URL ?? fallback,
-      SHARD_1: process.env.TEST_SHARD_1_URL ?? fallback,
-    };
-    let temporal: TestWorkflowEnvironment | undefined;
-    try {
-      const tenantId = `native-activity-${crypto.randomUUID()}`;
-      const jobId = `native-job-${crypto.randomUUID()}`;
-      await run(placeTenant(env, tenantId, "shard-0"));
-      await run(
-        inTenantDatabase(
-          env,
-          env.SHARD_0,
-          tenantId,
-          Credits.use((s) =>
-            Effect.gen(function* () {
-              yield* s.grant("fixture", 10);
-              yield* s.reserveInternal(jobId, 2, "native:rendering:smoke", 120000);
-            }),
-          ),
-          Credits.Live,
-        ),
-      );
-      await run(
-        nativeJob(env, tenantId, (s) =>
-          s.request({
-            id: jobId,
-            target: "rendering",
-            kind: "smoke",
-            input: {},
-            credits: 2,
-            deadlineAt: Date.now() + 60000,
-          }),
-        ),
-      );
-      await run(nativeJob(env, tenantId, (s) => s.ready(jobId)));
-      temporal = await TestWorkflowEnvironment.createTimeSkipping();
-      const { client } = temporal;
-      const config: NativeConfig = {
-        environment: "local",
-        project: "tx-agent-kit",
-        prefix: "native-activity",
-        database: "postgres",
-        address: "unused:7233",
-        namespace: temporal.client.options.namespace,
-        tls: false,
-        auth: "none",
-        dispatcherUrl: "http://127.0.0.1:1",
-        apiUrl: "http://127.0.0.1:1",
-        queuePrefix: "native-activity",
-        recoverySeconds: 60,
-        postgresUrls: urls,
-        connection: {
-          address: "unused:7233",
-        },
-      };
-      const message = {
-        tenantId,
-        databaseId: "shard-0",
-        eventId: nativeEventId("requested", tenantId, jobId),
-      };
-      const worker = await Worker.create({
-        connection: temporal.nativeConnection,
-        taskQueue: "native-activity-rendering",
-        workflowsPath: fileURLToPath(
-          new URL("./workflows.ts", import.meta.url),
-        ),
-        activities: activities(config, "rendering"),
-      });
-      await worker.runUntil(async () => {
-        await dispatchNative(
-          client,
-          config,
-          message,
-          await loadDispatch(config, message),
-        );
-        const result = await client.workflow
-          .getHandle(`native-activity:native:${tenantId}:${jobId}`)
-          .result();
-        expect(result).toEqual({ ok: true, target: "rendering" });
-      });
-      const job = await run(nativeJob(env, tenantId, (s) => s.get(jobId)));
-      expect(job.status).toBe("succeeded");
-      expect(job.result).toEqual({ ok: true, target: "rendering" });
-    } finally {
-      await temporal?.teardown();
-      await closeNativeDatabasePools();
-    }
-  },
-);
+// It skips the waiting time between retries.
+beforeAll(async () => {
+  temporal = await TestWorkflowEnvironment.createTimeSkipping();
+});
+afterAll(() => temporal.teardown());
+afterEach(() => {
+  delete registrations.rendering.broken;
+  delete registrations.rendering.film;
+});
+
+/** A job that is ready for this worker, in an organization with ten credits. */
+const readyJob = async (
+  kind: string,
+  price:
+    | { credits: number }
+    | {
+        billing: {
+          mode: "metered";
+          budgetCredits: number;
+          pricingPolicyId: string;
+        };
+      },
+) => {
+  const { organization } = await run(
+    createTenantScenario(testEnv, {
+      email: `${crypto.randomUUID()}@example.test`,
+      credits: 10,
+    }),
+  );
+  const tenantId = organization.id;
+  const { id } = await run(
+    nativeJob(testEnv, tenantId, (jobs) =>
+      jobs.request({
+        id: `${kind}-job`,
+        target: "rendering",
+        kind,
+        input: {},
+        deadlineAt: Date.now() + 60_000,
+        ...price,
+      }),
+    ),
+  );
+  await run(prepareNativeJob(testEnv, tenantId, id));
+  return {
+    stored: () => run(nativeJob(testEnv, tenantId, (jobs) => jobs.get(id))),
+    workflowId: temporalWorkflowId(config, tenantId, id),
+    message: {
+      tenantId,
+      databaseId: testEnv.DEFAULT_SHARD,
+      eventId: nativeEventId("requested", tenantId, id),
+    },
+  };
+};
+
+it("reports a failed job once, after its last retry", async () => {
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response());
+  let attempts = 0;
+  registrations.rendering.broken = async () => {
+    attempts++;
+    throw new Error("Could not render the video of person@example.test");
+  };
+  const { message, stored, workflowId } = await readyJob("broken", {
+    credits: 2,
+  });
+
+  const worker = await Worker.create({
+    connection: temporal.nativeConnection,
+    taskQueue: taskQueue(config, "rendering"),
+    workflowsPath: fileURLToPath(new URL("./workflows.ts", import.meta.url)),
+    activities: activities(testEnv, "rendering"),
+  });
+  await dispatchNative(
+    temporal.client,
+    config,
+    message,
+    await run(loadNativeDispatch(testEnv, message)),
+  );
+  const workflow = temporal.client.workflow.getHandle(workflowId);
+  await worker.runUntil(expect(workflow.result()).rejects.toThrow());
+
+  expect(attempts).toBe(3);
+  expect(await stored()).toMatchObject({ status: "failed" });
+  expect(sentry.alerts(fetch.mock.calls)).toMatchObject([
+    {
+      title: "A native job failed after its last retry",
+      tags: { target: "rendering", kind: "broken", jobId: "broken-job" },
+    },
+  ]);
+  expect(JSON.stringify(fetch.mock.calls)).not.toContain("person@");
+  const history = JSON.stringify(await workflow.fetchHistory());
+  expect(history).toContain("Could not render the video of [EMAIL]");
+  expect(history).not.toContain("person@");
+});
+
+it("tells Temporal of a cancellation in Temporal's own words", async () => {
+  const environment = new MockActivityEnvironment();
+  registrations.rendering.film = () => {
+    environment.cancel();
+    return Context.current().cancelled;
+  };
+  const { message } = await readyJob("film", { credits: 2 });
+  const { executeNative } = activities(testEnv, "rendering");
+
+  await expect(environment.run(executeNative, message)).rejects.toBeInstanceOf(CancelledFailure);
+});
+
+it("warns when a call that may have cost money could not be marked as uncertain", async () => {
+  const { message } = await readyJob("film", {
+    billing: { mode: "metered", budgetCredits: 5, pricingPolicyId: "standard-v1" },
+  });
+  registrations.rendering.film = ({ paid }) =>
+    paid({
+      actionId: "scene",
+      operation: "render",
+      maxCredits: 5,
+      execute: async () => {
+        await testEnv.CONTROL_DB.prepare(
+          "UPDATE tenant_locations SET state = 'moving' WHERE tenant_id = ?",
+        )
+          .bind(message.tenantId)
+          .run();
+        throw new Error("The answer was lost");
+      },
+    });
+  const warnings = vi.spyOn(console, "warn").mockReturnValue(undefined);
+  const { executeNative } = activities({ ...testEnv, ENVIRONMENT: "staging" }, "rendering");
+
+  await expect(new MockActivityEnvironment().run(executeNative, message)).rejects.toThrow(
+    "The answer was lost",
+  );
+  expect(warnings.mock.calls.map(([line]) => JSON.parse(line))).toMatchObject([
+    {
+      message: "A paid call was not marked as uncertain",
+      attributes: { jobId: "film-job", tenantId: message.tenantId, actionId: "scene" },
+      error: expect.stringContaining("Tenant placement is missing or inactive"),
+    },
+  ]);
+});
+
+it("keeps waiting for an approval when the answer to its pause was lost", async () => {
+  registrations.rendering.film = ({ paid }) =>
+    paid({
+      actionId: "scene",
+      operation: "render",
+      maxCredits: 5,
+      execute: () => Promise.reject(new Error("Nobody approved this yet")),
+    }).finally(() => Promise.reject(new Error("Connection lost")));
+  const { message, stored } = await readyJob("film", {
+    billing: {
+      mode: "metered",
+      budgetCredits: 1,
+      pricingPolicyId: "standard-v1",
+    },
+  });
+  const { executeNative } = activities(testEnv, "rendering");
+  const attempt = () =>
+    new MockActivityEnvironment().run(executeNative, message);
+
+  await expect(attempt()).rejects.toThrow("Connection lost");
+  expect(await stored()).toMatchObject({ status: "awaiting_approval" });
+
+  expect(await attempt()).toEqual({ status: "paused" });
+});

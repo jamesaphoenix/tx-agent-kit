@@ -2,14 +2,14 @@ import { adminOperations } from "./features/admin/operations";
 import { keysOperations } from "./features/api-keys/operations";
 import { auditOperations } from "./features/audit/operations";
 import { authOperations } from "./features/auth/operations";
-import { automationsOperations } from "./features/automations/operations";
-import { billingOperations, creditsOperations } from "./features/billing/operations";
+import { automationsOperations } from "./features/automation/operations";
+import { billingOperations } from "./features/billing/operations";
 import { campaignsOperations } from "./features/campaigns/operations";
+import { creditsOperations } from "./features/credits/operations";
 import { emailOperations, emailPublicOperations } from "./features/email/operations";
 import { featuresOperations } from "./features/feature-board/operations";
 import { feedbackOperations, feedbackPublicOperations } from "./features/feedback/operations";
 import { healthOperations } from "./features/health/operations";
-import { jobsOperations } from "./features/jobs/operations";
 import { modulesPublicOperations } from "./features/modules/operations";
 import { nativeOperations } from "./features/native-jobs/operations";
 import { notificationsOperations } from "./features/notifications/operations";
@@ -20,6 +20,8 @@ import {
   permissionsOperations,
   workspaceOperations,
 } from "./features/organization/operations";
+import { jobsOperations } from "./features/outbox/operations";
+import { webSettingsOperations } from "./features/web-settings/operations";
 // scaffold:imports
 
 /** Checks at compile time that every operation sits under its own id. */
@@ -46,6 +48,7 @@ export const operationsById = keyedById({
   ...emailPublicOperations,
   ...keysOperations,
   ...modulesPublicOperations,
+  ...webSettingsOperations,
   ...adminOperations,
   ...campaignsOperations,
   ...automationsOperations,
@@ -57,7 +60,3 @@ export type OperationId = keyof OperationById;
 export type Operation = OperationById[OperationId];
 
 export const operations: readonly Operation[] = Object.values(operationsById);
-
-export type OperationResult<Id extends string> = Id extends OperationId
-  ? OperationById[Id]["output"]["Type"]
-  : Operation["output"]["Type"];

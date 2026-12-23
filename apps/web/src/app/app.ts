@@ -1,5 +1,5 @@
 import { project } from "@tx-agent-kit/config";
-import { Cause, Effect, Option, Schema, Stream } from "effect";
+import { Effect, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlHead } from "effect/ui/html";
@@ -11,7 +11,7 @@ import { AuthPage } from "@/features/auth/auth-page";
 import { DevicePage } from "@/features/auth/device-page";
 import { OAuthConsentPage } from "@/features/auth/oauth-consent-page";
 import { PasswordRecoveryPage } from "@/features/auth/password-recovery-page";
-import { ModulesQuery, SessionQuery, SignOutCommand } from "@/features/auth/queries";
+import { ModulesQuery, SessionQuery } from "@/features/auth/queries";
 import { UnsubscribePage } from "@/features/email/unsubscribe-page";
 import { EmailFeedbackPage } from "@/features/feedback/email-feedback-page";
 import { FeedbackPage } from "@/features/feedback/feedback-page";
@@ -22,8 +22,8 @@ import { LegalPage } from "@/features/marketing/legal-page";
 import { NotFoundPage } from "@/features/marketing/not-found-page";
 import { PricingPage } from "@/features/marketing/pricing-page";
 import { InvitePage } from "@/features/organization/invite-page";
-import { setActiveTenantId } from "@/lib/edge-client";
-import { formatErrorMessage } from "@/lib/errors";
+import { setActiveTenantId } from "@/lib/app-client";
+import { formatFailure } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
 import { AlertCircleIcon, RefreshCcwIcon } from "@/lib/icons";
 import {
@@ -32,17 +32,18 @@ import {
 } from "@/lib/product-analytics";
 import { AppNavigation, AppRoute, isPublicRoute } from "@/lib/routes";
 import { syncWebSentryUser } from "@/lib/sentry";
-import { buildOAuthQuery, extractRawSearch, routePathForReturnTo } from "./app-url";
+import { buildOAuthQuery, extractRawSearch } from "./app-url";
+import { crashes, CrashNotice } from "./crashes";
 import { AuthenticatedApp } from "./workbench";
 
 const AppMessage = UiSchema.TaggedEnum({
   RouteChanged: { route: AppRoute, rawSearch: Schema.String },
   LocationSearchSynced: { rawSearch: Schema.String },
   ToggledTheme: {},
-  RequestedSignOut: {},
   SignedOut: {},
   SessionUnauthenticated: {},
   RetriedSession: {},
+  Crashed: {},
 });
 
 const ClearTenantCommand = Command.make("app/ClearTenant", {}, () =>
@@ -56,19 +57,13 @@ const ClearTenantCommand = Command.make("app/ClearTenant", {}, () =>
 
 const TrackPageviewCommand = Command.make(
   "app/TrackPageview",
-  { args: { pathname: Schema.String, search: Schema.String } },
-  ({ pathname, search }) =>
+  { args: { route: AppRoute } },
+  ({ route }) =>
     Effect.sync(() => {
-      captureProductPageview(pathname, search);
+      captureProductPageview(route);
       return Component.noop;
     }),
 );
-
-function currentBrowserPathname(): string {
-  return typeof window !== "undefined" && window.location?.pathname
-    ? window.location.pathname
-    : "/";
-}
 
 const RefreshSessionCommand = Command.make("app/RefreshSession", {}, () =>
   SessionQuery.invalidate().pipe(Effect.as(Component.noop)),
@@ -81,6 +76,7 @@ export const App = Html.component({
     route: AppRoute,
     rawSearch: Schema.String,
     theme: Schema.Literals(["light", "dark"]),
+    crashed: Schema.Boolean,
   }),
   message: AppMessage,
   queries: {
@@ -107,12 +103,8 @@ export const App = Html.component({
       route: $.props.route,
       rawSearch: initialBrowserSearch,
       theme: "light" as const,
-    }).run(
-      TrackPageviewCommand.make({
-        pathname: currentBrowserPathname(),
-        search: initialBrowserSearch,
-      }),
-    );
+      crashed: false,
+    }).run(TrackPageviewCommand.make({ route: $.props.route }));
   },
   head: ({ model }) => [
     Head.titleTemplate((title) =>
@@ -121,6 +113,10 @@ export const App = Html.component({
     HtmlHead.htmlClass(model.theme === "dark" ? ["dark"] : []),
   ],
   subscriptions: ({ model }) => [
+    Subscription.make(
+      "app/Crashes",
+      crashes.pipe(Stream.map(() => AppMessage.Crashed())),
+    ),
     Router.subscription(AppRoute, model.route, (route, location) =>
       AppMessage.RouteChanged({
         route,
@@ -146,11 +142,8 @@ export const App = Html.component({
   update: ($, message) =>
     AppMessage.match(message, {
       RouteChanged: ({ route, rawSearch }) => {
-        const next = $.evolve({ route, rawSearch }).run(
-          TrackPageviewCommand.make({
-            pathname: currentBrowserPathname(),
-            search: rawSearch,
-          }),
+        const next = $.evolve({ route, rawSearch, crashed: false }).run(
+          TrackPageviewCommand.make({ route }),
         );
         if (isPublicRoute(route)) return next;
         const sessionResult = $.queries.session;
@@ -160,7 +153,7 @@ export const App = Html.component({
           !sessionResult.waiting &&
           sessionResult.value === null
         ) {
-          const returnTo = routePathForReturnTo(route);
+          const returnTo = AppRoute.print(route);
           return next.run(
             ClearTenantCommand.make({}).pipe(Command.asNoop),
             AppNavigation.SignIn.replace({ search: { returnTo } }).pipe(
@@ -174,15 +167,6 @@ export const App = Html.component({
         rawSearch === $.model.rawSearch ? $.model : $.evolve({ rawSearch }),
       ToggledTheme: () =>
         $.evolve({ theme: $.model.theme === "dark" ? "light" : "dark" }),
-      RequestedSignOut: () =>
-        $.run(
-          SignOutCommand.make({}).pipe(
-            Command.match({
-              onSuccess: () => AppMessage.SignedOut(),
-              onFailure: () => AppMessage.SignedOut(),
-            }),
-          ),
-        ),
       SignedOut: () =>
         $.run(
           ClearTenantCommand.make({}).pipe(Command.asNoop),
@@ -190,7 +174,7 @@ export const App = Html.component({
         ),
       SessionUnauthenticated: () => {
         if (isPublicRoute($.model.route)) return $.model;
-        const returnTo = routePathForReturnTo($.model.route);
+        const returnTo = AppRoute.print($.model.route);
         return $.run(
           ClearTenantCommand.make({}).pipe(Command.asNoop),
           AppNavigation.SignIn.replace({ search: { returnTo } }).pipe(
@@ -199,6 +183,7 @@ export const App = Html.component({
         );
       },
       RetriedSession: () => $.run(RefreshSessionCommand.make({})),
+      Crashed: () => $.evolve({ crashed: true }),
     }),
   view: (h, model) => {
     const route = model.route;
@@ -227,6 +212,8 @@ export const App = Html.component({
           });
         case "Roadmap":
           return FeedbackPage(h, {
+            // Its own key, so a page or search in the feedback does not carry over.
+            key: "roadmap",
             props: { roadmap: true, embedded: false },
           });
         case "Blog":
@@ -241,14 +228,7 @@ export const App = Html.component({
           return LegalPage(h, { props: { privacy: false } });
         case "Privacy":
           return LegalPage(h, { props: { privacy: true } });
-        case "UnsubscribeToken":
-          return UnsubscribePage(h, {
-            props: {
-              token: route.params.token,
-              orgId: route.search.org ?? "",
-            },
-          });
-        case "UnsubscribeQuery":
+        case "Unsubscribe":
           return UnsubscribePage(h, {
             props: {
               token: route.search.token ?? "",
@@ -307,18 +287,14 @@ export const App = Html.component({
           // stays on their page through a transient session error.
           const knownSession = AsyncResult.value(sessionResult);
           if (Option.isNone(knownSession)) {
-            const error = AsyncResult.isFailure(sessionResult)
-              ? Cause.findErrorOption(sessionResult.cause)
-              : Option.none();
             return h.main.class("mx-auto max-w-lg p-8").children(
               Alert(h, { variant: "destructive" }).children(
                 Icon(h, AlertCircleIcon),
                 AlertTitle(h).children("Unable to check your session"),
                 AlertDescription(h).children(
-                  Option.match(error, {
-                    onNone: () => "Could not reach the sign-in service.",
-                    onSome: formatErrorMessage,
-                  }),
+                  AsyncResult.isFailure(sessionResult)
+                    ? formatFailure(sessionResult.cause)
+                    : undefined,
                 ),
                 AlertAction(h).children(
                   Button(h, {
@@ -332,7 +308,7 @@ export const App = Html.component({
           }
           const session = knownSession.value;
           if (session === null) {
-            const returnTo = routePathForReturnTo(route);
+            const returnTo = AppRoute.print(route);
             return h.main
               .class("mx-auto max-w-md space-y-4 px-6 py-16 text-center")
               .children(
@@ -362,19 +338,22 @@ export const App = Html.component({
             },
             onEmit: {
               ToggledTheme: () => AppMessage.ToggledTheme(),
-              RequestedSignOut: () => AppMessage.RequestedSignOut(),
+              SignedOut: () => AppMessage.SignedOut(),
             },
           });
         }
       }
     };
 
-    return ToastProvider(h, {
-      view: (toastProvider) =>
-        h.div.class("min-h-svh bg-background text-foreground").children(
-          renderBody(),
-          Toaster(h, toastProvider, { closeButton: true }),
-        ),
-    });
+    return h.div.class("contents").children(
+      ToastProvider(h, {
+        view: (toastProvider) =>
+          h.div.class("min-h-svh bg-background text-foreground").children(
+            renderBody(),
+            Toaster(h, toastProvider, { closeButton: true }),
+          ),
+      }),
+      model.crashed ? CrashNotice(h) : undefined,
+    );
   },
 });

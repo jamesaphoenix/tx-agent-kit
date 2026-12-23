@@ -1,23 +1,21 @@
+import { FeedbackSchema } from "@tx-agent-kit/application/api";
 import { Schema } from "effect";
 import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { CommandFormView } from "@/components/shared/command-form";
 import { PublicShell } from "@/components/shared/public-shell";
-import { QueryView } from "@/components/shared/query-view";
+import {
+  ChoiceSelect,
+  ListView,
+  SEARCH_PAUSE,
+  searchFilter,
+} from "@/components/shared/query-view";
 import { PageHeader, SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { toast, ToastProvider } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { SessionQuery } from "@/features/auth/queries";
@@ -35,15 +33,10 @@ import {
   VoteFeedbackCommand,
 } from "./queries";
 
-const FeedbackStatusSchema = Schema.Literals([
-  "open",
-  "planned",
-  "in_progress",
-  "done",
-  "declined",
-]);
+const FeedbackStatusSchema = FeedbackSchema.fields.status;
+const ROADMAP_STATUSES = ["planned", "in_progress", "done"] as const;
 
-const FEEDBACK_STATUS_LABELS: Record<string, string> = {
+const FEEDBACK_STATUS_LABELS: Record<typeof FeedbackStatusSchema.Type, string> = {
   open: "Open",
   planned: "Planned",
   in_progress: "In progress",
@@ -51,13 +44,11 @@ const FEEDBACK_STATUS_LABELS: Record<string, string> = {
   declined: "Declined",
 };
 
-function formatFeedbackStatus(status: string): string {
-  return FEEDBACK_STATUS_LABELS[status] ?? status.replaceAll("_", " ");
-}
-
 const FeedbackMessage = UiSchema.TaggedEnum({
   UpdatedSearch: { value: Schema.String },
+  ChangedPage: { cursor: Schema.String },
   ToggledComments: { id: Schema.String },
+  ChangedCommentsPage: { cursor: Schema.String },
   UpdatedTitle: { value: Schema.String },
   UpdatedDescription: { value: Schema.String },
   UpdatedComment: { value: Schema.String },
@@ -66,6 +57,7 @@ const FeedbackMessage = UiSchema.TaggedEnum({
   ClickedVote: { id: Schema.String },
   ChangedStatus: { id: Schema.String, status: FeedbackStatusSchema },
   ActionSucceeded: { text: Schema.String, resetFeedback: Schema.Boolean, resetComment: Schema.Boolean },
+  FormFailed: { message: Schema.String },
   ActionFailed: { message: Schema.String },
 });
 
@@ -77,7 +69,9 @@ export const FeedbackPage = Html.component({
   }),
   model: Schema.Struct({
     search: Schema.String,
+    cursor: Schema.optional(Schema.String),
     selectedId: Schema.NullOr(Schema.String),
+    commentsCursor: Schema.optional(Schema.String),
     title: Schema.String,
     description: Schema.String,
     commentBody: Schema.String,
@@ -89,7 +83,19 @@ export const FeedbackPage = Html.component({
     toast: { provider: ToastProvider, optional: true },
   },
   queries: {
-    list: { query: FeedbackQuery, args: () => ({}) },
+    list: {
+      query: FeedbackQuery,
+      debounce: SEARCH_PAUSE,
+      args: ({ props, model }) => ({
+        query: {
+          cursor: model.cursor,
+          filters: {
+            status: props.roadmap ? { in: ROADMAP_STATUSES } : undefined,
+            title: searchFilter(model.search),
+          },
+        },
+      }),
+    },
     session: { query: SessionQuery, args: () => ({}) },
     access: {
       query: FeedbackAccessQuery,
@@ -101,7 +107,12 @@ export const FeedbackPage = Html.component({
     comments: {
       query: FeedbackCommentsQuery,
       args: ({ model }) =>
-        model.selectedId !== null ? { id: model.selectedId } : undefined,
+        model.selectedId !== null
+          ? {
+              params: { id: model.selectedId },
+              query: { limit: 100, cursor: model.commentsCursor },
+            }
+          : undefined,
     },
   },
 }).make({
@@ -119,12 +130,16 @@ export const FeedbackPage = Html.component({
   ],
   update: ($, message) =>
     FeedbackMessage.match(message, {
-      UpdatedSearch: ({ value }) => $.evolve({ search: value }),
+      // A cursor belongs to one search, so each change starts at the first page.
+      UpdatedSearch: ({ value }) => $.evolve({ search: value, cursor: undefined }),
+      ChangedPage: ({ cursor }) => $.evolve({ cursor }),
       ToggledComments: ({ id }) =>
         $.evolve({
           selectedId: $.model.selectedId === id ? null : id,
+          commentsCursor: undefined,
           commentBody: "",
         }),
+      ChangedCommentsPage: ({ cursor }) => $.evolve({ commentsCursor: cursor }),
       UpdatedTitle: ({ value }) => $.evolve({ title: value, formError: "" }),
       UpdatedDescription: ({ value }) =>
         $.evolve({ description: value, formError: "" }),
@@ -146,7 +161,7 @@ export const FeedbackPage = Html.component({
                   resetComment: false,
                 }),
               onFailure: (err) =>
-                FeedbackMessage.ActionFailed({
+                FeedbackMessage.FormFailed({
                   message: formatErrorMessage(err),
                 }),
             }),
@@ -220,18 +235,20 @@ export const FeedbackPage = Html.component({
         ).evolve({
           submitting: false,
           formError: "",
-          ...(resetFeedback ? { title: "", description: "" } : {}),
+          ...(resetFeedback ? { title: "", description: "", cursor: undefined } : {}),
           ...(resetComment ? { commentBody: "" } : {}),
         }),
-      ActionFailed: ({ message: error }) =>
+      FormFailed: ({ message: formError }) =>
+        $.evolve({ submitting: false, formError }),
+      ActionFailed: ({ message: description }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "feedback-error",
             title: "Feedback request failed",
-            description: error,
+            description,
           }),
-        ).evolve({ submitting: false, formError: error }),
+        ).evolve({ submitting: false }),
     }),
   view: (h, model) => {
     const authed =
@@ -240,6 +257,26 @@ export const FeedbackPage = Html.component({
       h.queries.access !== undefined &&
       h.queries.access._tag === "Success" &&
       h.queries.access.value.canModerate;
+    const empty =
+      model.search.trim() !== ""
+        ? {
+            emptyTitle: "No matching ideas",
+            emptyDescription: "Try a broader search term or clear the filter.",
+          }
+        : h.props.roadmap
+          ? {
+              emptyTitle: "No roadmap items published yet",
+              emptyDescription:
+                "Ideas move to the roadmap once planned or in progress. Browse open feedback to upvote requests.",
+              emptyAction: h.a
+                .class(buttonVariants({ variant: "outline", size: "sm" }))
+                .attr("href", AppRoute.PublicFeedback.href())
+                .children("Browse all feedback"),
+            }
+          : {
+              emptyTitle: "No feedback yet",
+              emptyDescription: "No ideas yet. Be the first to suggest an improvement.",
+            };
 
     const body = h.section
       .class(
@@ -272,7 +309,7 @@ export const FeedbackPage = Html.component({
               class: "w-full sm:w-64",
             }).attrs({
               "aria-label": "Search feedback",
-              placeholder: "Search ideas...",
+              placeholder: "Search ideas by title...",
             }),
           ),
         }),
@@ -280,53 +317,12 @@ export const FeedbackPage = Html.component({
           .class("grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_320px]")
           .children(
           h.div.class("space-y-3").children(
-            QueryView(h, h.queries.list, {
-              isEmpty: (rows) => rows.length === 0,
-              emptyTitle: "No feedback yet",
-              emptyDescription:
-                "No ideas yet. Be the first to suggest an improvement.",
-              render: (rows) => {
-                const visible = rows.filter(
-                  (item) =>
-                    (!h.props.roadmap ||
-                      ["planned", "in_progress", "done"].includes(
-                        item.status,
-                      )) &&
-                    `${item.title} ${item.description}`
-                      .toLowerCase()
-                      .includes(model.search.toLowerCase()),
-                );
-                if (visible.length === 0) {
-                  const hasSearch = model.search.trim().length > 0;
-                  return Empty(h, { class: "border border-border bg-card" }).children(
-                    EmptyHeader(h).children(
-                      EmptyTitle(h).children(
-                        hasSearch
-                          ? "No matching ideas"
-                          : h.props.roadmap
-                            ? "No roadmap items published yet"
-                            : "No feedback yet",
-                      ),
-                      EmptyDescription(h).children(
-                        hasSearch
-                          ? "Try a broader search term or clear the filter."
-                          : h.props.roadmap
-                            ? "Ideas move to the roadmap once planned or in progress. Browse open feedback to upvote requests."
-                            : "Be the first to suggest an improvement.",
-                      ),
-                    ),
-                    !hasSearch && h.props.roadmap
-                      ? EmptyContent(h).children(
-                          h.a
-                            .class(buttonVariants({ variant: "outline", size: "sm" }))
-                            .attr("href", AppRoute.PublicFeedback.href())
-                            .children("Browse all feedback"),
-                        )
-                      : undefined,
-                  );
-                }
-                return h.div.class("space-y-3").children(
-                  visible.map((item) =>
+            ListView(h, h.queries.list, {
+              ...empty,
+              onPage: (cursor) => FeedbackMessage.ChangedPage({ cursor }),
+              render: (items) =>
+                h.div.class("space-y-3").children(
+                  items.map((item) =>
                     Card(h, { class: "gap-3 p-5" })
                       .key(item.id)
                       .children(
@@ -353,7 +349,7 @@ export const FeedbackPage = Html.component({
                           Badge(h, {
                             variant: "secondary",
                             class: "shrink-0",
-                          }).children(formatFeedbackStatus(item.status)),
+                          }).children(FEEDBACK_STATUS_LABELS[item.status]),
                         ),
                         h.p
                           .class(
@@ -369,36 +365,17 @@ export const FeedbackPage = Html.component({
                             }),
                           }).children("Comments"),
                           canModerate
-                            ? NativeSelect(h, {
+                            ? ChoiceSelect(h, {
                                 size: "sm",
+                                label: `Status of ${item.title}`,
+                                labels: FEEDBACK_STATUS_LABELS,
                                 value: item.status,
-                                onChange: ({ value }) =>
+                                onPick: (status) =>
                                   FeedbackMessage.ChangedStatus({
                                     id: item.id,
-                                    status:
-                                      value === "planned" ||
-                                      value === "in_progress" ||
-                                      value === "done" ||
-                                      value === "declined"
-                                        ? value
-                                        : "open",
+                                    status,
                                   }),
                               })
-                                .attr("aria-label", `Status of ${item.title}`)
-                                .children(
-                                  [
-                                    "open",
-                                    "planned",
-                                    "in_progress",
-                                    "done",
-                                    "declined",
-                                  ].map((s) =>
-                                    NativeSelectOption(h)
-                                      .key(s)
-                                      .attr("value", s)
-                                      .children(formatFeedbackStatus(s)),
-                                  ),
-                                )
                             : undefined,
                         ),
                         model.selectedId === item.id
@@ -406,9 +383,10 @@ export const FeedbackPage = Html.component({
                               .class("space-y-3 border-t border-border pt-3")
                               .children(
                                 h.queries.comments !== undefined
-                                  ? QueryView(h, h.queries.comments, {
-                                      isEmpty: (cmts) => cmts.length === 0,
+                                  ? ListView(h, h.queries.comments, {
                                       emptyTitle: "No comments yet",
+                                      onPage: (cursor) =>
+                                        FeedbackMessage.ChangedCommentsPage({ cursor }),
                                       render: (cmts) =>
                                         h.div.class("space-y-2").children(
                                           cmts.map((c) =>
@@ -452,8 +430,7 @@ export const FeedbackPage = Html.component({
                           : undefined,
                       ),
                   ),
-                );
-              },
+                ),
             }),
           ),
           h.aside.class("lg:sticky lg:top-6").children(

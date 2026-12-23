@@ -12,42 +12,24 @@
     "agent-kit/effect-core": "error",
     "agent-kit/domain-schema": "error",
     "agent-kit/domain-layout": "error",
-    "agent-kit/validated-input": "error",
+    "agent-kit/no-unknown": "error",
     "agent-kit/financial-writes": "error",
     "agent-kit/observed-callback": "error",
     "agent-kit/operation-policy": "error",
     "agent-kit/api-surface": "error",
     "agent-kit/no-per-request-router-build": "error",
     "agent-kit/workspace-escape": "error",
+    "agent-kit/declared-imports": "error",
     "agent-kit/enforce-drizzle-list-query": "error",
     "agent-kit/no-raw-db-outside-domains": "error",
-    "agent-kit/no-raw-sql": [
-      "error",
-      {
-        "legacy": [
-          "apps/api/src/routes/native-bridge.ts",
-          "apps/worker/src/index.ts",
-          "apps/worker/src/listener.ts",
-          "packages/application/src/workflows/native-jobs.ts",
-          "packages/runtime/src/driver.ts"
-        ]
-      }
-    ],
-    "agent-kit/schema-decoders": [
-      "error",
-      {
-        "legacy": []
-      }
-    ],
-    "agent-kit/no-type-escapes": [
-      "error",
-      {
-        "legacy": []
-      }
-    ],
+    "agent-kit/no-raw-sql": "error",
+    "agent-kit/schema-decoders": "error",
+    "agent-kit/no-type-escapes": "error",
     "agent-kit/effect-ui": "error",
     "agent-kit/effect-platform-io": "error",
     "agent-kit/max-file-lines": "error",
+    "agent-kit/no-swallowed-errors": "error",
+    "eslint/preserve-caught-error": "error",
     "typescript/consistent-type-assertions": [
       "error",
       {
@@ -73,45 +55,10 @@
   "overrides": [
     {
       "files": [
-        "apps/mcp/src/index.integration.test.ts",
-        "apps/worker/src/config.ts",
-        "apps/worker/src/dispatcher.ts",
-        "apps/worker/src/ownership.ts",
-        "apps/worker/src/telemetry.ts",
-        "apps/worker/src/worker.ts",
-        "apps/worker/src/worktree-executions.ts",
-        "apps/worker/src/*.native.test.ts",
-        "apps/worker/src/*.hermetic.test.ts",
-        "scripts/setup.ts",
-        "scripts/worktree/lifecycle.ts"
-      ],
-      "rules": {
-        "agent-kit/workspace-escape": "off"
-      }
-    },
-    {
-      "files": [
-        "packages/query/src/drizzle.ts",
-        "packages/query/src/core.ts",
-        "packages/local-runtime/src/state.ts"
-      ],
-      "rules": {
-        "agent-kit/max-file-lines": [
-          "error",
-          {
-            "maxLines": 1200,
-            "tier": "legacy framework module"
-          }
-        ]
-      }
-    },
-    {
-      "files": [
         "**/*.test.ts",
         "**/*.mjs",
         "**/*.cjs",
-        "**/*.js",
-        "packages/runtime/src/testing.ts"
+        "**/*.js"
       ],
       "rules": {
         "typescript/no-unsafe-argument": "off",

@@ -1,288 +1,199 @@
 import {
   Context,
-  Duration,
   Effect,
   FileSystem,
   Layer,
   Option,
   Path,
+  Record as EffectRecord,
 } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
-import { Pool } from "pg";
-import { assertLocalEndpoint } from "@tx-agent-kit/runtime";
-import { LocalRuntimeError, WorktreeOwnershipError, causeMessage } from "./errors.ts";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { assertLocalEndpoint, errorText } from "@tx-agent-kit/runtime";
+import { pass, report, warn, fail, type CheckReport } from "./checks.ts";
+import { ProjectChoices } from "./choices.ts";
+import { LocalDatabase } from "./database.ts";
+import type { LocalRuntimeFailure } from "./errors.ts";
+import { LocalSeed, localStateDir, type LocalPersona } from "./seed.ts";
 import {
   WorktreeState,
-  localStateDir,
-  redactDatabaseUrlsInText,
-  type RuntimeStatusSnapshot,
+  worktreeUrls,
+  type DevelopmentRuntime,
 } from "./state.ts";
 
-export type DoctorCheckStatus = "pass" | "warn" | "fail";
-
-export interface DoctorCheck {
-  readonly id: string;
-  readonly status: DoctorCheckStatus;
-  readonly message: string;
-  readonly detail?: string | undefined;
+/** What `dev status` prints about a checkout, whether it runs or not. */
+export interface RuntimeStatusSnapshot {
+  readonly root: string;
+  readonly worktreeId: string | null;
+  readonly postgresSchema: string | null;
+  /** Without the passwords. */
+  readonly postgresUrls: Readonly<Record<string, string>> | null;
+  readonly apiUrl: string | null;
+  readonly webUrl: string | null;
+  readonly devtoolsMcpUrl: string | null;
+  readonly runtime: DevelopmentRuntime | null;
+  readonly persona: LocalPersona;
+  readonly organization: string | null;
+  readonly workspace: string | null;
+  readonly seeded: boolean;
+  readonly temporal: boolean | null;
 }
 
-export interface DoctorReport {
-  readonly ok: boolean;
-  readonly root: string;
-  readonly checks: readonly DoctorCheck[];
-  readonly summary: {
-    readonly pass: number;
-    readonly warn: number;
-    readonly fail: number;
-  };
+export interface DoctorReport extends CheckReport {
   readonly snapshot: RuntimeStatusSnapshot;
 }
 
-export type PostgresConnectivityProbe = (
-  connectionString: string,
-) => Effect.Effect<{ readonly ok: true } | { readonly ok: false; readonly message: string }, never>;
-
-const defaultPostgresProbe: PostgresConnectivityProbe = (connectionString) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const pool = yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          const client = new Pool({
-            connectionString,
-            max: 1,
-            connectionTimeoutMillis: 1_500,
-            statement_timeout: 2_000,
-          });
-          client.on("error", () => {});
-          return client;
-        }),
-        (client) =>
-          Effect.tryPromise({
-            try: () => client.end(),
-            catch: () => undefined,
-          }).pipe(Effect.ignore),
-      );
-      return yield* Effect.tryPromise({
-        try: () => pool.query("SELECT 1"),
-        catch: (cause) => causeMessage(cause),
-      }).pipe(
-        Effect.as({ ok: true as const }),
-        Effect.catch((message) => Effect.succeed({ ok: false as const, message })),
-      );
-    }),
-  );
+const withoutPassword = (address: string) => {
+  const url = new URL(address);
+  url.password = "***";
+  return url.toString();
+};
 
 export interface LocalDoctorService {
+  readonly readStatusSnapshot: (
+    root: string,
+    persona?: LocalPersona,
+  ) => Effect.Effect<RuntimeStatusSnapshot, LocalRuntimeFailure>;
+  /** Only reads. A doctor that repaired things would hide what was wrong. */
   readonly runDoctor: (
     root: string,
-  ) => Effect.Effect<DoctorReport, WorktreeOwnershipError | LocalRuntimeError>;
+  ) => Effect.Effect<DoctorReport, LocalRuntimeFailure>;
 }
 
 export class LocalDoctor extends Context.Service<
   LocalDoctor,
   LocalDoctorService
 >()("@tx-agent-kit/local-runtime/doctor/LocalDoctor") {
-  static readonly makeLayer = (
-    probePostgres: PostgresConnectivityProbe = defaultPostgresProbe,
-  ) =>
-    Layer.effect(
-      this,
-      Effect.gen(function* () {
-        const state = yield* WorktreeState;
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const http = yield* HttpClient.HttpClient;
+  static readonly Live = Layer.effect(
+    this,
+    Effect.gen(function* () {
+      const state = yield* WorktreeState;
+      const choices = yield* ProjectChoices;
+      const seed = yield* LocalSeed;
+      const database = yield* LocalDatabase;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const http = yield* HttpClient.HttpClient;
 
-        const probeUrlReachable = (url: string): Effect.Effect<boolean, never> =>
-          http
-            .execute(HttpClientRequest.get(url))
-            .pipe(
-              Effect.timeout(Duration.millis(1500)),
-              Effect.map((response) => response.status > 0 && response.status < 500),
-              Effect.catch(() => Effect.succeed(false)),
-            );
+      const readStatusSnapshot = (root: string, persona: LocalPersona = "owner") =>
+        Effect.gen(function* () {
+          const { temporal } = yield* choices.read(root);
+          const worktree = Option.getOrUndefined(
+            yield* state.readWorktreeContext(root),
+          );
+          const runtime = yield* state.readActiveRuntime(root);
+          const login = Option.getOrUndefined(
+            yield* seed.readPersonaContext(root, persona),
+          );
+          const databases = Option.getOrUndefined(
+            yield* database.readWorktreeDatabase(root).pipe(
+              // checkWorktreeDatabase says what is wrong with it.
+              Effect.catchTag("WorktreeOwnershipError", () => Effect.succeed(Option.none())),
+            ),
+          );
+          const urls = worktree && worktreeUrls(worktree.ports);
+          return {
+            root,
+            worktreeId: worktree?.id ?? null,
+            postgresSchema: worktree?.schema ?? null,
+            postgresUrls: databases ? EffectRecord.map(databases.urls, withoutPassword) : null,
+            apiUrl: urls?.apiUrl ?? null,
+            webUrl: urls?.webUrl ?? null,
+            devtoolsMcpUrl: urls?.devtoolsMcpUrl ?? null,
+            runtime: Option.getOrNull(runtime),
+            persona,
+            organization: login?.tenantId ?? null,
+            workspace: login?.workspaceId ?? null,
+            seeded: login?.tenantId !== undefined,
+            temporal,
+          };
+        });
 
-        const runDoctor = (
-          root: string,
-        ): Effect.Effect<
-          DoctorReport,
-          WorktreeOwnershipError | LocalRuntimeError
-        > =>
-          Effect.gen(function* () {
-            // 100% read-only diagnostics: never mutate DB, locks, or files.
-            const checks: DoctorCheck[] = [];
-            const snapshot = yield* state.readStatusSnapshot(root, "owner");
+      const checkRuntime = (snapshot: RuntimeStatusSnapshot) =>
+        Effect.gen(function* () {
+          const { runtime, worktreeId, apiUrl, webUrl, devtoolsMcpUrl } = snapshot;
+          if (!runtime || !worktreeId || !apiUrl || !devtoolsMcpUrl)
+            return [
+              warn(
+                "dev-runtime",
+                "No development runtime is active in this worktree.",
+                "Run pnpm dev to start the API, the worker and the web app.",
+              ),
+            ];
+          const api = Effect.tryPromise(() => assertLocalEndpoint(apiUrl, worktreeId));
+          const devtools = http.get(devtoolsMcpUrl).pipe(
+            Effect.flatMap(HttpClientResponse.filterStatus((status) => status < 500)),
+            Effect.timeout("1500 millis"),
+          );
+          return [
+            yield* Effect.match(api, {
+              onSuccess: () =>
+                pass(
+                  "dev-runtime",
+                  `The development runtime is active (API ${apiUrl}, web ${webUrl}).`,
+                ),
+              onFailure: (error) =>
+                fail(
+                  "dev-runtime",
+                  `The development runtime is active as process ${runtime.pid}, but ${apiUrl} does not answer for worktree ${worktreeId}: ${errorText(error)}.`,
+                ),
+            }),
+            yield* Effect.match(devtools, {
+              onSuccess: () =>
+                pass(
+                  "devtools-mcp",
+                  `The Effect UI DevTools MCP server answers at ${devtoolsMcpUrl}.`,
+                ),
+              onFailure: (error) =>
+                warn(
+                  "devtools-mcp",
+                  `The DevTools MCP server, which starts with the web app, does not answer at ${devtoolsMcpUrl}: ${errorText(error)}.`,
+                ),
+            }),
+          ];
+        });
 
-            checks.push(
-              snapshot.worktree
-                ? {
-                    id: "worktree-context",
-                    status: "pass",
-                    message: `Worktree ${snapshot.worktree.id} registered (api=${snapshot.worktree.ports.api}, web=${snapshot.worktree.ports.web}).`,
-                  }
-                : {
-                    id: "worktree-context",
-                    status: "warn",
-                    message:
-                      "Worktree state/worktree.json has not been initialized yet.",
-                    detail: "Run pnpm infra:ensure or pnpm dev to initialize.",
-                  },
-            );
-
-            const secretsPath = path.join(localStateDir(root), "dev.env");
-            const secretsExists = yield* fs
-              .exists(secretsPath)
-              .pipe(Effect.catch(() => Effect.succeed(false)));
-            checks.push(
-              secretsExists
-                ? {
-                    id: "local-secrets",
-                    status: "pass",
-                    message: "Local AUTH_SECRET descriptor exists in state/postgres/dev.env.",
-                  }
-                : {
-                    id: "local-secrets",
-                    status: "warn",
-                    message: "state/postgres/dev.env not yet generated.",
-                    detail:
-                      "Created automatically by pnpm cli dev seed or pnpm dev.",
-                  },
-            );
-
-            const pgOpt = yield* state
-              .readWorktreePostgres(root)
-              .pipe(Effect.result);
-            if (pgOpt._tag === "Failure") {
-              checks.push({
-                id: "postgres-manifest",
-                status: "fail",
-                message: pgOpt.failure.message,
-              });
-            } else if (Option.isSome(pgOpt.success)) {
-              const pg = pgOpt.success.value;
-              checks.push({
-                id: "postgres-manifest",
-                status: "pass",
-                message: `Worktree Postgres schema ${pg.schema} configured on ${pg.container}.`,
-              });
-              const controlUrl = pg.urls.CONTROL_DB;
-              if (controlUrl) {
-                const probe = yield* probePostgres(controlUrl);
-                checks.push(
-                  probe.ok
-                    ? {
-                        id: "postgres-connectivity",
-                        status: "pass",
-                        message: `Postgres control schema ${pg.schema} is reachable (SELECT 1).`,
-                      }
-                    : {
-                        id: "postgres-connectivity",
-                        status: "warn",
-                        message: `Postgres control schema ${pg.schema} is not currently reachable: ${redactDatabaseUrlsInText(probe.message)}`,
-                        detail:
-                          "Run pnpm infra:ensure to start the shared Docker Postgres container.",
-                      },
-                );
-              }
-            } else {
-              checks.push({
-                id: "postgres-manifest",
-                status: "warn",
-                message: "Worktree Postgres schemas are not provisioned yet.",
-                detail:
-                  "Run pnpm infra:ensure to provision schemas and apply migrations.",
-              });
-            }
-
-            checks.push(
+      const runDoctor = (root: string) =>
+        Effect.gen(function* () {
+          const snapshot = yield* readStatusSnapshot(root);
+          const { worktreeId, apiUrl, webUrl, organization, workspace } = snapshot;
+          const hasSecret = yield* fs.exists(path.join(localStateDir(root), "dev.env"));
+          return {
+            ...report([
+              worktreeId === null
+                ? warn(
+                    "worktree-context",
+                    "This checkout has not been set up yet.",
+                    "Run pnpm infra:ensure or pnpm dev.",
+                  )
+                : pass(
+                    "worktree-context",
+                    `This checkout is worktree ${worktreeId} (API ${apiUrl}, web ${webUrl}).`,
+                  ),
+              hasSecret
+                ? pass("local-secrets", "The local AUTH_SECRET exists.")
+                : warn(
+                    "local-secrets",
+                    "There is no local AUTH_SECRET yet.",
+                    "pnpm dev and pnpm cli dev seed create it.",
+                  ),
+              ...(yield* database.checkWorktreeDatabase(root)),
               snapshot.seeded
-                ? {
-                    id: "local-seed",
-                    status: "pass",
-                    message: `Local owner seeded (org=${snapshot.organization}, workspace=${snapshot.workspace}).`,
-                  }
-                : {
-                    id: "local-seed",
-                    status: "warn",
-                    message: "Local owner persona has not been seeded yet.",
-                    detail: "Run pnpm cli dev seed to seed local personas.",
-                  },
-            );
+                ? pass(
+                    "local-seed",
+                    `The local owner exists (organization ${organization}, workspace ${workspace}).`,
+                  )
+                : warn(
+                    "local-seed",
+                    "The local owner does not exist yet.",
+                    "Run pnpm cli dev seed.",
+                  ),
+              ...(yield* checkRuntime(snapshot)),
+            ]),
+            snapshot,
+          };
+        });
 
-            if (snapshot.runtime && snapshot.worktree) {
-              const { id: worktreeId } = snapshot.worktree;
-              const apiTarget = snapshot.runtime.apiUrl ?? snapshot.runtime.api;
-              const webTarget = snapshot.runtime.webUrl ?? snapshot.runtime.web;
-              const apiHealthy = yield* Effect.tryPromise({
-                try: () =>
-                  assertLocalEndpoint(apiTarget, worktreeId),
-                catch: () =>
-                  new LocalRuntimeError({
-                    code: "API_UNHEALTHY",
-                    message: "API health probe failed",
-                  }),
-              }).pipe(
-                Effect.as(true),
-                Effect.catch(() => Effect.succeed(false)),
-              );
-              checks.push(
-                apiHealthy
-                  ? {
-                      id: "dev-runtime",
-                      status: "pass",
-                      message: `Development runtime active (API ${apiTarget}, Web ${webTarget}).`,
-                    }
-                  : {
-                      id: "dev-runtime",
-                      status: "fail",
-                      message: `Runtime PID ${snapshot.runtime.pid} is alive, but ${apiTarget}/api/health did not match worktree ${snapshot.worktree.id}.`,
-                    },
-              );
-              if (snapshot.devtoolsMcpUrl) {
-                const devtoolsReachable = yield* probeUrlReachable(
-                  snapshot.devtoolsMcpUrl,
-                );
-                checks.push(
-                  devtoolsReachable
-                    ? {
-                        id: "devtools-mcp",
-                        status: "pass",
-                        message: `Effect UI DevTools MCP reachable at ${snapshot.devtoolsMcpUrl}.`,
-                      }
-                    : {
-                        id: "devtools-mcp",
-                        status: "warn",
-                        message: `DevTools MCP configured at ${snapshot.devtoolsMcpUrl} (waiting for web dev server).`,
-                      },
-                );
-              }
-            } else {
-              checks.push({
-                id: "dev-runtime",
-                status: "warn",
-                message: "No active development runtime in this worktree.",
-                detail:
-                  "Run pnpm dev to launch Node API + Worker + Web + DevTools MCP.",
-              });
-            }
-
-            const pass = checks.filter((c) => c.status === "pass").length;
-            const warn = checks.filter((c) => c.status === "warn").length;
-            const fail = checks.filter((c) => c.status === "fail").length;
-
-            return {
-              ok: fail === 0,
-              root,
-              checks,
-              summary: { pass, warn, fail },
-              snapshot,
-            };
-          });
-
-        return { runDoctor };
-      }),
-    );
-
-  static readonly Live = this.makeLayer();
+      return { readStatusSnapshot, runDoctor };
+    }),
+  );
 }

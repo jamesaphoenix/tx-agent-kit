@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createHttpVcr } from "./http-vcr";
 it("redacts credentials in URLs, headers and JSON while retaining model usage and strict replay", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-vcr-")),
+  const root = await mkdtemp(join(tmpdir(), "vcr-")),
     path = join(root, "provider.json");
   let calls = 0;
   const request = () =>
@@ -85,7 +85,7 @@ it("redacts credentials in URLs, headers and JSON while retaining model usage an
   }
 });
 it("fails closed on unmatched requests, unconsumed interactions and unapproved origins", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-vcr-")),
+  const root = await mkdtemp(join(tmpdir(), "vcr-")),
     path = join(root, "provider.json");
   try {
     const recorder = await createHttpVcr({
@@ -115,7 +115,7 @@ it("fails closed on unmatched requests, unconsumed interactions and unapproved o
   }
 });
 it("matches idempotency headers and refuses incomplete failed recordings", async () => {
-  const root = await mkdtemp(join(tmpdir(), "edge-vcr-")),
+  const root = await mkdtemp(join(tmpdir(), "vcr-")),
     path = join(root, "provider.json");
   try {
     const record = await createHttpVcr({

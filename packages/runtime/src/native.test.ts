@@ -1,25 +1,16 @@
 import { expect, it } from "vitest";
-import { nativeEventId, nativeResumeEventId, validNativeMessage } from "./native";
-it("keeps resume references bounded and separates ambiguous identifier pairs", async () => {
-  const id = await nativeResumeEventId("j".repeat(128), "r".repeat(256));
-  expect(id.length).toBeLessThan(256);
-  expect(
-    validNativeMessage({
-      tenantId: "tenant",
-      databaseId: "shard-0",
-      eventId: id,
-    }),
-  ).toBe(true);
-  expect(await nativeResumeEventId("a:b", "c")).not.toBe(
-    await nativeResumeEventId("a", "b:c"),
+import { nativeResumeEventId } from "./native";
+
+it("gives every approval its own short event id, and always the same one", async () => {
+  const id = await nativeResumeEventId("tenant", "j".repeat(128), "r".repeat(256));
+  expect(id).toHaveLength("native-resume-".length + 64);
+  expect(await nativeResumeEventId("tenant", "a:b", "c")).not.toBe(
+    await nativeResumeEventId("tenant", "a", "b:c"),
   );
-  expect(await nativeResumeEventId("job", "request")).toBe(
-    await nativeResumeEventId("job", "request"),
+  expect(await nativeResumeEventId("tenant-a", "job", "request")).not.toBe(
+    await nativeResumeEventId("tenant-b", "job", "request"),
   );
-  expect(await nativeResumeEventId("job", "request", "tenant-a")).not.toBe(
-    await nativeResumeEventId("job", "request", "tenant-b"),
-  );
-  expect(nativeEventId("created", "tenant-a", "job-1")).toBe(
-    "native:created:tenant-a:job-1",
+  expect(await nativeResumeEventId("tenant", "job", "request")).toBe(
+    await nativeResumeEventId("tenant", "job", "request"),
   );
 });

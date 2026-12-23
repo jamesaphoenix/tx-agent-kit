@@ -1,9 +1,8 @@
-import { CampaignListQuery, Campaigns } from "@domains/email";
+import { Campaigns } from "@domains/email";
 import type { DomainError } from "@tx-agent-kit/runtime";
 import type { Effect } from "effect";
 import { inTenant, type ApplicationContext } from "../../platform/context";
 import { implement } from "../../platform/operation";
-import { listItems } from "../../platform/list";
 import * as contract from "./contract";
 
 const campaigns = <A>(
@@ -14,7 +13,7 @@ const campaigns = <A>(
 
 export const campaignsOperations = {
   listCampaigns: implement(contract.listCampaigns, (c, i) =>
-    campaigns(c, i, (s) => listItems(i, CampaignListQuery, s.listPage)),
+    campaigns(c, i, (s) => s.listPage(i)),
   ),
   createCampaign: implement(contract.createCampaign, (c, i) => campaigns(c, i, (s) => s.create(i))),
   enrollCampaign: implement(contract.enrollCampaign, (c, i) => campaigns(c, i, (s) => s.enroll(i.id, i.email))),

@@ -9,8 +9,8 @@ export const emailSendsFactory = makeTableFactory(emailSends, {
 
 export const emailPreferencesFactory = makeTableFactory(emailPreferences, {
   required: ["tenantId"],
-  defaults: (seq) => ({
-    recipient: `recipient-${seq}@example.test`,
+  defaults: ({ unique }) => ({
+    recipient: `recipient-${unique}@example.test`,
     token: crypto.randomUUID(),
   }),
 });

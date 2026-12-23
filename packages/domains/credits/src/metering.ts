@@ -1,6 +1,5 @@
-import { BigDecimal, Context, Effect, Layer, Schema } from "effect";
+import { BigDecimal, Context, Effect, Layer } from "effect";
 import { and, asc, eq } from "drizzle-orm";
-import { createSelectSchema } from "drizzle-orm/effect-schema";
 import {
   Database,
   canonicalJson,
@@ -8,15 +7,14 @@ import {
   failure,
   required,
   type JsonObject,
+  recordColumns,
 } from "@tx-agent-kit/runtime";
+import { MeteredActionPublicSchema } from "./api";
 import { Credits } from "./service";
-import { jobBudgets, budgetRequests } from "./schema";
-import { budgetFundings, meteredActions } from "./schema.internal";
+import { budgetRequests, jobBudgets, meteredActions } from "./schema";
+import { budgetFundings } from "./schema.internal";
 import { priceUsage, type PricingPolicy } from "./cost";
 
-export const MeteredActionSchema = createSelectSchema(meteredActions, {
-  result: Schema.NullOr(Schema.JsonObject),
-});
 export interface UsageReport {
   credits: number;
   providerReference: string;
@@ -181,41 +179,10 @@ export class Metering extends Context.Service<Metering>()(
         get,
         action,
         request,
-        actions: (jobId: string) =>
-          attempt(() =>
-            db
-              .select()
-              .from(meteredActions)
-              .where(
-                and(
-                  eq(meteredActions.tenantId, tenantId),
-                  eq(meteredActions.jobId, jobId),
-                ),
-              )
-              .orderBy(
-                asc(meteredActions.createdAt),
-                asc(meteredActions.actionId),
-              )
-              .limit(100),
-          ),
         publicActions: (jobId: string) =>
           attempt(() =>
             db
-              .select({
-                tenantId: meteredActions.tenantId,
-                jobId: meteredActions.jobId,
-                actionId: meteredActions.actionId,
-                operation: meteredActions.operation,
-                maxCredits: meteredActions.maxCredits,
-                state: meteredActions.state,
-                actualCredits: meteredActions.actualCredits,
-                reconciledBy: meteredActions.reconciledBy,
-                providerReference: meteredActions.providerReference,
-                providerCostUsd: meteredActions.providerCostUsd,
-                result: meteredActions.result,
-                createdAt: meteredActions.createdAt,
-                completedAt: meteredActions.completedAt,
-              })
+              .select(recordColumns(meteredActions, MeteredActionPublicSchema))
               .from(meteredActions)
               .where(
                 and(
@@ -226,8 +193,7 @@ export class Metering extends Context.Service<Metering>()(
               .orderBy(
                 asc(meteredActions.createdAt),
                 asc(meteredActions.actionId),
-              )
-              .limit(100),
+              ),
           ),
         requests: (jobId: string) =>
           attempt(() =>
@@ -240,8 +206,7 @@ export class Metering extends Context.Service<Metering>()(
                   eq(budgetRequests.jobId, jobId),
                 ),
               )
-              .orderBy(asc(budgetRequests.createdAt))
-              .limit(100),
+              .orderBy(asc(budgetRequests.createdAt)),
           ),
         open: (
           jobId: string,
@@ -294,6 +259,8 @@ export class Metering extends Context.Service<Metering>()(
                   );
               return existing[0];
             }
+            // An error below may only mean that the answer got lost, so the credits stay held. The next
+            // try uses them, and a job that ends without a budget gives them back when it is settled.
             yield* credits.reserveInternal(
               jobId,
               limitCredits,
@@ -324,10 +291,6 @@ export class Metering extends Context.Service<Metering>()(
                   })
                   .onConflictDoNothing(),
               ]),
-            ).pipe(
-              Effect.onError(() =>
-                credits.releaseInternal(jobId).pipe(Effect.ignore),
-              ),
             );
             const final = yield* get(jobId);
             if (
@@ -511,6 +474,7 @@ export class Metering extends Context.Service<Metering>()(
               return yield* failure("conflict", "Approval is stale, too small or expired");
             const reservationId = `${jobId}:budget:${id}`,
               amount = newBudgetCredits - budget.limitCredits;
+            // As in open(): these stay held after an error, and close() gives back what nothing used.
             yield* credits.reserveInternal(
               reservationId,
               amount,
@@ -558,16 +522,8 @@ export class Metering extends Context.Service<Metering>()(
                     reservationId,
                   ),
               ]),
-            ).pipe(
-              Effect.onError(() =>
-                credits.releaseInternal(reservationId).pipe(Effect.ignore),
-              ),
             );
-            const final = yield* request(id).pipe(
-              Effect.onError(() =>
-                credits.releaseInternal(reservationId).pipe(Effect.ignore),
-              ),
-            );
+            const final = yield* request(id);
             if (
               final.status !== "approved" ||
               final.approvedBudgetCredits !== newBudgetCredits

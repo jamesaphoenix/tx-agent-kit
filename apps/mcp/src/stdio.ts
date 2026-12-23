@@ -1,71 +1,50 @@
-import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { errorText, filledIn, type Variables } from "@tx-agent-kit/runtime";
 import type { Readable, Writable } from "node:stream";
-import type { PinnedContext } from "./selection";
-import { buildServer, discoverCapabilities, resolveFetcher, type McpEnv } from "./server";
+import { buildServer, discoverTools, type ApiAccess } from "./server";
 
-export interface McpStdioServerHandle {
-  readonly server: Server;
-  readonly transport: StdioServerTransport;
-  readonly close: () => Promise<void>;
+export interface StdioOptions {
+  readonly stdin?: Readable;
+  readonly stdout?: Writable;
+  readonly fetch?: ApiAccess["fetch"];
 }
 
-/** Start the MCP Server over StdioServerTransport (default mode for coding agents). */
+/** An agent only gets to read the message of an error, so the reason has to be a part of it. */
+const explain = <Thrown>(error: Thrown) => Promise.reject(new Error(errorText(error)));
+
+/**
+ * Serves the tools over stdin and stdout. API_URL is the API to use, and MCP_AUTH_TOKEN an API key
+ * or the token of a signed-in person. MCP_TENANT_ID and MCP_WORKSPACE_ID hold every call to one
+ * organization and workspace.
+ */
 export async function startMcpStdioServer(
-  env: McpEnv,
-  options?: { readonly stdin?: Readable; readonly stdout?: Writable },
-): Promise<McpStdioServerHandle> {
-  const appOrigin = new URL(env.APP_URL).origin;
-  const apiOrigin = new URL(env.API_URL ?? env.APP_URL).origin;
-  const apiFetch = resolveFetcher(env);
-
-  const headers = new Headers({
-    "Content-Type": "application/json",
-    Origin: appOrigin,
-  });
-  if (env.AUTH_TOKEN) {
-    headers.set("authorization", `Bearer ${env.AUTH_TOKEN}`);
-  }
-  if (env.API_KEY) {
-    headers.set("x-api-key", env.API_KEY);
-  }
-  const pinned: PinnedContext = {
-    ...(env.TENANT_ID
-      ? { tenantId: env.TENANT_ID, operatorPinnedTenant: true }
-      : {}),
-    ...(env.WORKSPACE_ID ? { workspaceId: env.WORKSPACE_ID } : {}),
-  };
-
-  const server = buildServer({
-    loadAvailable: async () => {
-      const discovered = await discoverCapabilities({
-        apiOrigin,
-        headers,
-        pinned,
-        apiFetch,
-      });
-      if (!discovered.ok) {
-        await discovered.response.body?.cancel().catch(() => {});
-        throw new Error(
-          `MCP capability discovery failed (${discovered.response.status})`,
-        );
-      }
-      return discovered.tools;
-    },
-    pinned,
-    apiOrigin,
-    headers,
-    apiFetch,
-  });
-
-  const transport = new StdioServerTransport(options?.stdin, options?.stdout);
-  await server.connect(transport);
-
-  return {
-    server,
-    transport,
-    close: async () => {
-      await server.close();
+  variables: Variables,
+  { stdin, stdout, fetch = globalThis.fetch }: StdioOptions = {},
+) {
+  const { API_URL, MCP_AUTH_TOKEN, MCP_TENANT_ID, MCP_WORKSPACE_ID } =
+    filledIn(variables);
+  const api: ApiAccess = {
+    origin: new URL(API_URL ?? "http://127.0.0.1:4000").origin,
+    headers: new Headers({
+      "content-type": "application/json",
+      ...(MCP_AUTH_TOKEN ? { authorization: `Bearer ${MCP_AUTH_TOKEN}` } : {}),
+    }),
+    fetch: (request) => fetch(request).catch(explain),
+    pinned: {
+      tenantId: MCP_TENANT_ID,
+      workspaceId: MCP_WORKSPACE_ID,
+      onlyThisTenant: MCP_TENANT_ID !== undefined,
     },
   };
+
+  const server = buildServer(api, async () => {
+    const discovered = await discoverTools(api).catch(explain);
+    if (discovered.ok) return discovered.tools;
+    await discovered.response.body?.cancel();
+    throw new Error(
+      `The API did not list its tools (${discovered.response.status})`,
+    );
+  });
+  await server.connect(new StdioServerTransport(stdin, stdout));
+  return server;
 }

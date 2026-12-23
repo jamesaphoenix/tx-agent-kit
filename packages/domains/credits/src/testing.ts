@@ -6,13 +6,10 @@ import {
   creditLedger,
   creditReservations,
   jobBudgets,
+  meteredActions,
   usageRecords,
 } from "./schema";
-import {
-  budgetFundings,
-  creditReversals,
-  meteredActions,
-} from "./schema.internal";
+import { budgetFundings, creditReversals } from "./schema.internal";
 
 export const creditAccountsFactory = makeTableFactory(creditAccounts, {
   required: ["tenantId"],
@@ -20,8 +17,8 @@ export const creditAccountsFactory = makeTableFactory(creditAccounts, {
 
 export const creditLedgerFactory = makeTableFactory(creditLedger, {
   required: ["tenantId"],
-  defaults: (seq) => ({
-    reference: `ref-${seq}`,
+  defaults: ({ unique }) => ({
+    reference: `ref-${unique}`,
     amount: 1,
     kind: "grant" as const,
   }),

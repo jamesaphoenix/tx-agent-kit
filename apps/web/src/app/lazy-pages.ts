@@ -15,7 +15,7 @@ export const LazyCampaignsPage = Component.lazy("CampaignsPage", () =>
 );
 
 export const LazyAutomationsPage = Component.lazy("AutomationsPage", () =>
-  import("@/features/automations/automations-page").then((m) => m.AutomationsPage),
+  import("@/features/automation/automation-page").then((m) => m.AutomationsPage),
 );
 
 export const LazyNativeJobsPage = Component.lazy("NativeJobsPage", () =>

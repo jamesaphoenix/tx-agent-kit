@@ -1,5 +1,6 @@
 import type { JsonObject, JsonValue } from "@tx-agent-kit/runtime";
 import type { NativeTarget } from "@tx-agent-kit/runtime";
+import { setTimeout } from "node:timers/promises";
 import type { PaidAction } from "./metered";
 export interface JobContext {
   checkpoint: JsonObject;
@@ -31,18 +32,23 @@ export function registeredHandler(target: NativeTarget, kind: string) {
   return handlers && Object.hasOwn(handlers, kind) ? handlers[kind] : undefined;
 }
 
+/** Pays for three calls. Each takes as long as `input.milliseconds` says, like a real provider's. */
 async function meteredSmoke(context: JobContext): Promise<JsonObject> {
+  const milliseconds = Number(context.input.milliseconds ?? 0);
   const results: JsonObject[] = [];
   for (let index = 0; index < 3; index++) {
     const result = await context.paid({
       actionId: `fake:${index}`,
       operation: "fake-render",
       maxCredits: 10,
-      execute: async () => ({
-        providerReference: `fake:${context.job.id}:${index}`,
-        providerCostUsd: "0.005",
-        result: { index, rendered: true },
-      }),
+      execute: async () => {
+        await setTimeout(milliseconds, undefined, { signal: context.signal });
+        return {
+          providerReference: `fake:${context.job.id}:${index}`,
+          providerCostUsd: "0.005",
+          result: { index, rendered: true },
+        };
+      },
     });
     results.push(result);
     await context.saveCheckpoint({ next: index + 1 });

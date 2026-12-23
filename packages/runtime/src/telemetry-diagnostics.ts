@@ -1,26 +1,32 @@
-export type TelemetrySignal = "traces" | "metrics" | "logs" | "transport";
-export type ExportFailure =
-  | "unauthorized"
-  | "rate_limited"
-  | "unavailable"
-  | "rejected"
-  | "network"
-  | "failed";
-export function exportDiagnostics(
-  warn: (
-    message: string,
-    details: { signal: TelemetrySignal; reason: ExportFailure },
-  ) => void = console.warn,
-  now: () => number = Date.now,
-) {
-  const lastWarning = new Map<TelemetrySignal, number>();
-  return (signal: TelemetrySignal, reason: ExportFailure) => {
-    const timestamp = now();
-    const previous = lastWarning.get(signal);
-    if (previous !== undefined && timestamp - previous < 60000) return;
-    lastWarning.set(signal, timestamp);
-    // Stay on the platform console: reporting an exporter failure through OTLP recurses.
-    warn("Telemetry export failed", { signal, reason });
+// What happens when telemetry itself cannot be sent: the output says so, because nothing else can.
+import { Effect } from "effect";
+import { printLog } from "./logger";
+
+/** Lets the same thing through once a minute, for as long as the process lives. */
+export const onceAMinute = () => {
+  const passed = new Map<string, number>();
+  return (thing: string): boolean => {
+    const now = Date.now();
+    const before = passed.get(thing);
+    if (before !== undefined && now - before < 60_000) return false;
+    // So that it does not grow for ever.
+    if (passed.size >= 1000) passed.clear();
+    passed.set(thing, now);
+    return true;
   };
-}
-export const reportTelemetryExport = exportDiagnostics();
+};
+
+const isDue = onceAMinute();
+
+/** Prints why telemetry got lost. An outage would print it again and again, so once a minute is enough. */
+export const reportTelemetryExport = (
+  signal: "traces" | "metrics" | "logs" | "alerts" | "all",
+  reason: string,
+): void => {
+  if (isDue(signal))
+    printLog(
+      Effect.logWarning("Telemetry could not be sent").pipe(
+        Effect.annotateLogs({ signal, reason }),
+      ),
+    );
+};

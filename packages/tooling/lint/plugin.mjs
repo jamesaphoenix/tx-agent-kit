@@ -1,5 +1,6 @@
 // @ts-check
 import apiSurface from "./rules/api-surface.mjs";
+import declaredImports from "./rules/declared-imports.mjs";
 import domainLayout from "./rules/domain-layout.mjs";
 import domainSchema from "./rules/domain-schema.mjs";
 import effectCore from "./rules/effect-core.mjs";
@@ -13,17 +14,19 @@ import maxFileLines from "./rules/max-file-lines.mjs";
 import noPerRequestRouterBuild from "./rules/no-per-request-router-build.mjs";
 import noRawDbOutsideDomains from "./rules/no-raw-db-outside-domains.mjs";
 import noRawSql from "./rules/no-raw-sql.mjs";
+import noSwallowedErrors from "./rules/no-swallowed-errors.mjs";
 import noTypeEscapes from "./rules/no-type-escapes.mjs";
+import noUnknown from "./rules/no-unknown.mjs";
 import observedCallback from "./rules/observed-callback.mjs";
 import operationPolicy from "./rules/operation-policy.mjs";
 import schemaDecoders from "./rules/schema-decoders.mjs";
-import validatedInput from "./rules/validated-input.mjs";
 import workspaceEscape from "./rules/workspace-escape.mjs";
 
 export default {
   meta: { name: "agent-kit" },
   rules: {
     "api-surface": apiSurface,
+    "declared-imports": declaredImports,
     "domain-layout": domainLayout,
     "domain-schema": domainSchema,
     "effect-core": effectCore,
@@ -37,11 +40,12 @@ export default {
     "no-per-request-router-build": noPerRequestRouterBuild,
     "no-raw-db-outside-domains": noRawDbOutsideDomains,
     "no-raw-sql": noRawSql,
+    "no-swallowed-errors": noSwallowedErrors,
     "no-type-escapes": noTypeEscapes,
+    "no-unknown": noUnknown,
     "observed-callback": observedCallback,
     "operation-policy": operationPolicy,
     "schema-decoders": schemaDecoders,
-    "validated-input": validatedInput,
     "workspace-escape": workspaceEscape,
   },
 };

@@ -1,146 +1,154 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { NodeServices } from "@effect/platform-node";
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { describe, expect, it } from "vitest";
+import { Effect } from "effect";
+import { lock } from "proper-lockfile";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   LocalDoctor,
   LocalRuntimeLive,
-  WorktreeState,
+  LocalSeed,
+  ensureWorktreeContext,
+  repositoryIdentity,
   sharedPostgresContainerName,
-  type PostgresConnectivityProbe,
 } from "./index";
 
-const exec = promisify(execFile);
+let root = "";
+let stopDevStack: (() => Promise<void>) | undefined;
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), "local-runtime-doctor-")));
+  await promisify(execFile)("git", ["init", "-b", "main", root]);
+});
+afterEach(async () => {
+  await stopDevStack?.();
+  stopDevStack = undefined;
+  await rm(root, { recursive: true, force: true });
+});
 
-const initTempRepo = async (prefix: string): Promise<string> => {
-  const root = await mkdtemp(join(tmpdir(), prefix));
-  await exec("git", ["init", "-b", "main", root]);
-  await exec("git", ["-C", root, "config", "user.email", "test@example.test"]);
-  await exec("git", ["-C", root, "config", "user.name", "Test"]);
-  await writeFile(join(root, ".gitignore"), "state/\n.worktrees/\n");
-  await exec("git", ["-C", root, "add", "."]);
-  await exec("git", ["-C", root, "commit", "-m", "init"]);
-  return root;
+const status = () =>
+  Effect.runPromise(
+    LocalDoctor.use((doctor) => doctor.readStatusSnapshot(root)).pipe(
+      Effect.provide(LocalRuntimeLive),
+    ),
+  );
+const doctor = () =>
+  Effect.runPromise(
+    LocalDoctor.use((service) => service.runDoctor(root)).pipe(
+      Effect.provide(LocalRuntimeLive),
+    ),
+  );
+const save = (name: string, content: object) =>
+  writeFile(join(root, "state", name), JSON.stringify(content));
+/** What `pnpm dev` holds, and saves once the API answers. Nothing listens on its ports here. */
+const runDevStack = async () => {
+  stopDevStack = await lock(join(root, "state/dev"), { realpath: false, update: 1_000 });
+  await save("runtime.json", {
+    root,
+    pid: process.pid,
+    startedAt: "2026-12-22T09:00:00.000Z",
+    services: ["api", "worker", "web"],
+  });
 };
 
-describe("LocalDoctor", () => {
-  it("runs read-only diagnostics without mutating worktree state", async () => {
-    const root = await initTempRepo("local-runtime-doctor-");
-    try {
-      const report = await Effect.runPromise(
-        Effect.gen(function* () {
-          const doctor = yield* LocalDoctor;
-          return yield* doctor.runDoctor(root);
-        }).pipe(Effect.provide(LocalRuntimeLive)),
-      );
-
-      expect(report.ok).toBe(true);
-      expect(report.root).toBe(root);
-      expect(report.summary.fail).toBe(0);
-      expect(report.summary.warn).toBeGreaterThan(0);
-      expect(
-        report.checks.find((c) => c.id === "worktree-context")?.status,
-      ).toBe("warn");
-      expect(
-        report.checks.find((c) => c.id === "postgres-manifest")?.status,
-      ).toBe("warn");
-      expect(report.snapshot.seeded).toBe(false);
-
-      // Verify state/ was NOT created on disk.
-      await expect(readFile(join(root, "state/worktree.json"))).rejects.toThrow();
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+describe("the status of a checkout", () => {
+  it("is empty before it has been set up, and reading it creates nothing", async () => {
+    expect(await status()).toEqual({
+      root,
+      worktreeId: null,
+      postgresSchema: null,
+      postgresUrls: null,
+      apiUrl: null,
+      webUrl: null,
+      devtoolsMcpUrl: null,
+      runtime: null,
+      persona: "owner",
+      organization: null,
+      workspace: null,
+      seeded: false,
+      temporal: null,
+    });
+    expect(existsSync(join(root, "state"))).toBe(false);
   });
 
-  it("reports Postgres connectivity diagnostics cleanly when worktree-postgres.json exists", async () => {
-    const root = await initTempRepo("local-runtime-doctor-pg-");
-    try {
-      const probed: string[] = [];
-      const probe: PostgresConnectivityProbe = (url) =>
-        Effect.sync(() => {
-          probed.push(url);
-          return { ok: true as const };
-        });
-
-      const base = Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer);
-      const stateLayer = WorktreeState.Live.pipe(Layer.provideMerge(base));
-      const doctorLayer = LocalDoctor.makeLayer(probe).pipe(
-        Layer.provideMerge(stateLayer),
-      );
-
-      const identity = await Effect.runPromise(
-        Effect.gen(function* () {
-          const state = yield* WorktreeState;
-          return yield* state.repositoryIdentity(root);
-        }).pipe(Effect.provide(doctorLayer)),
-      );
-
-      const id = "a".repeat(24);
-      const schema = `wt_${id}`;
-      const password = "b".repeat(64);
-      const token = "c".repeat(64);
-      const container = sharedPostgresContainerName(identity.project);
-
-      await mkdir(join(root, "state/postgres"), { recursive: true });
-      await writeFile(join(root, "state/postgres/dev.env"), "AUTH_SECRET=test\n");
-      await writeFile(
-        join(root, "state/worktree.json"),
-        JSON.stringify({
-          version: 1,
-          id,
-          project: identity.project,
-          root: identity.root,
-          primary: identity.primary,
-          prefix: `tx-${identity.project}-${id}`,
-          schema,
-          token,
-          ports: { api: 4000, web: 3310, dispatcher: 14311 },
+  it("shows addresses, login and database, but no password", async () => {
+    const { id, schema, ports } = await ensureWorktreeContext(root);
+    const { project } = await repositoryIdentity(root);
+    const password = "e".repeat(64);
+    const urls = (secret: string) => ({
+      CONTROL_DB: `postgres://${schema}:${secret}@127.0.0.1:55432/control_db`,
+      SHARD_0: `postgres://${schema}:${secret}@127.0.0.1:55432/shard_0`,
+      SHARD_1: `postgres://${schema}:${secret}@127.0.0.1:55432/shard_1`,
+    });
+    await save("worktree-postgres.json", {
+      container: sharedPostgresContainerName(project),
+      root,
+      schema,
+      role: schema,
+      urls: urls(password),
+    });
+    await Effect.runPromise(
+      LocalSeed.use((seed) =>
+        seed.writePersonaContext(root, "owner", {
+          email: "owner@example.test",
+          password,
+          tenantId: "org_1",
+          workspaceId: "ws_1",
         }),
-      );
-      await writeFile(
-        join(root, "state/worktree-postgres.json"),
-        JSON.stringify({
-          version: 2,
-          container,
-          root: identity.root,
-          schema,
-          role: schema,
-          urls: {
-            CONTROL_DB: `postgres://${schema}:${password}@127.0.0.1:55432/control_db`,
-            SHARD_0: `postgres://${schema}:${password}@127.0.0.1:55432/shard_0`,
-            SHARD_1: `postgres://${schema}:${password}@127.0.0.1:55432/shard_1`,
-          },
-        }),
-      );
+      ).pipe(Effect.provide(LocalRuntimeLive)),
+    );
+    const stopped = await status();
+    expect(stopped).toMatchObject({
+      worktreeId: id,
+      postgresSchema: schema,
+      postgresUrls: urls("***"),
+      apiUrl: `http://127.0.0.1:${ports.api}`,
+      webUrl: `http://localhost:${ports.web}`,
+      devtoolsMcpUrl: `http://127.0.0.1:${ports.devtoolsMcp}/mcp`,
+      runtime: null,
+      organization: "org_1",
+      workspace: "ws_1",
+      seeded: true,
+    });
+    expect(JSON.stringify(stopped)).not.toContain(password);
 
-      const report = await Effect.runPromise(
-        Effect.gen(function* () {
-          const doctor = yield* LocalDoctor;
-          return yield* doctor.runDoctor(root);
-        }).pipe(Effect.provide(doctorLayer)),
-      );
+    await runDevStack();
+    expect((await status()).runtime?.services).toEqual(["api", "worker", "web"]);
+  });
+});
 
-      expect(report.ok).toBe(true);
-      expect(probed).toEqual([
-        `postgres://${schema}:${password}@127.0.0.1:55432/control_db`,
-      ]);
-      expect(
-        report.checks.find((c) => c.id === "postgres-connectivity")?.status,
-      ).toBe("pass");
-      expect(report.snapshot.postgresUrls).toEqual({
-        CONTROL_DB: `postgres://${schema}:***@127.0.0.1:55432/control_db`,
-        SHARD_0: `postgres://${schema}:***@127.0.0.1:55432/shard_0`,
-        SHARD_1: `postgres://${schema}:***@127.0.0.1:55432/shard_1`,
-      });
-      expect(JSON.stringify(report)).not.toContain(password);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+describe("the doctor", () => {
+  const results = async () => {
+    const { ok, checks } = await doctor();
+    return { ok, checks: Object.fromEntries(checks.map(({ id, status: result }) => [id, result])) };
+  };
+  const messageOf = async (check: string) =>
+    (await doctor()).checks.find(({ id }) => id === check)?.message;
+
+  it("warns about what has not been set up yet, and sets nothing up", async () => {
+    expect(await results()).toEqual({
+      ok: true,
+      checks: {
+        "worktree-context": "warn",
+        "local-secrets": "warn",
+        "postgres-manifest": "warn",
+        "local-seed": "warn",
+        "dev-runtime": "warn",
+      },
+    });
+    expect(existsSync(join(root, "state"))).toBe(false);
+  });
+
+  it("fails when pnpm dev runs but its API does not answer, and says why", async () => {
+    await ensureWorktreeContext(root);
+    await runDevStack();
+    expect(await results()).toMatchObject({
+      ok: false,
+      checks: { "worktree-context": "pass", "dev-runtime": "fail", "devtools-mcp": "warn" },
+    });
+    expect(await messageOf("dev-runtime")).toContain("fetch failed");
+    expect(await messageOf("devtools-mcp")).toContain("fetch failed");
   });
 });

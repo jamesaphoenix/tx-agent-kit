@@ -16,13 +16,14 @@
     "@temporalio/worker": "1.24.0",
     "@temporalio/workflow": "1.24.0",
     "@tx-agent-kit/application": "workspace:*",
+    "@tx-agent-kit/config": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
-    "pg": "catalog:",
-    "@effect/platform-node": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@temporalio/testing": "1.24.0",
-    "@domains/credits": "workspace:*"
+    "@domains/credits": "workspace:*",
+    "@domains/email": "workspace:*",
+    "@domains/outbox": "workspace:*"
   }
 }

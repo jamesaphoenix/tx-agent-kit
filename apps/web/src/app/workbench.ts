@@ -1,17 +1,22 @@
-import { Cause, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CapabilitiesQuery, SetActiveOrganizationCommand } from "@/features/auth/queries";
+import { toast, ToastProvider } from "@/components/ui/sonner";
+import {
+  CapabilitiesQuery,
+  SetActiveOrganizationCommand,
+  SignOutCommand,
+} from "@/features/auth/queries";
 import { OnboardingPage } from "@/features/onboarding/onboarding-page";
 import {
   OrganizationsQuery,
   PermissionsQuery,
   WorkspacesQuery,
 } from "@/features/organization/queries";
-import { setActiveTenantId } from "@/lib/edge-client";
-import { formatErrorMessage } from "@/lib/errors";
+import { setActiveTenantId } from "@/lib/app-client";
+import { formatErrorMessage, formatFailure } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
 import { AlertCircleIcon } from "@/lib/icons";
 import { syncProductAnalyticsIdentity } from "@/lib/product-analytics";
@@ -189,14 +194,17 @@ const TenantWorkbench = Html.component({
 
 const AuthAppEvents = UiSchema.TaggedEnum({
   ToggledTheme: {},
-  RequestedSignOut: {},
+  SignedOut: {},
 });
 
 const AuthAppMessage = UiSchema.TaggedEnum({
   SelectedOrganization: { orgId: Schema.String },
+  RememberFailed: { message: Schema.String },
   SyncedRouteOrg: { orgId: Schema.NullOr(Schema.String) },
   ToggledTheme: {},
   RequestedSignOut: {},
+  SignedOut: {},
+  SignOutFailed: { message: Schema.String },
   RedirectOnboarding: {},
 });
 
@@ -222,6 +230,9 @@ export const AuthenticatedApp = Html.component({
   }),
   message: AuthAppMessage,
   events: AuthAppEvents,
+  reads: {
+    toast: { provider: ToastProvider, optional: true },
+  },
   queries: {
     organizations: {
       query: OrganizationsQuery,
@@ -254,7 +265,10 @@ export const AuthenticatedApp = Html.component({
         }).pipe(
           Command.match({
             onSuccess: () => Component.noop,
-            onFailure: () => Component.noop,
+            onFailure: (error) =>
+              AuthAppMessage.RememberFailed({
+                message: formatErrorMessage(error),
+              }),
           }),
         );
         const selected = $.evolve({ selectedOrgId: orgId });
@@ -269,21 +283,46 @@ export const AuthenticatedApp = Html.component({
           : route._tag === "Billing"
             ? selected.run(
                 remember,
-                AppNavigation.Billing.replace({
-                  search: {
-                    ...(route.search.tab !== undefined
-                      ? { tab: route.search.tab }
-                      : {}),
-                    org: orgId,
-                  },
-                }).pipe(Command.asNoop),
+                AppNavigation.Billing.replace({ search: { org: orgId } }).pipe(
+                  Command.asNoop,
+                ),
               )
             : selected.run(remember);
       },
+      RememberFailed: ({ message: description }) =>
+        $.send(
+          ToastProvider,
+          toast.error({
+            id: "remember-failed",
+            title: "Your choice was not saved",
+            description,
+          }),
+        ),
       SyncedRouteOrg: ({ orgId }) =>
         orgId !== null ? $.evolve({ selectedOrgId: orgId }) : $.model,
       ToggledTheme: () => $.emit(AuthAppEvents.ToggledTheme()),
-      RequestedSignOut: () => $.emit(AuthAppEvents.RequestedSignOut()),
+      RequestedSignOut: () =>
+        $.run(
+          SignOutCommand.make({}).pipe(
+            Command.match({
+              onSuccess: () => AuthAppMessage.SignedOut(),
+              onFailure: (error) =>
+                AuthAppMessage.SignOutFailed({
+                  message: formatErrorMessage(error),
+                }),
+            }),
+          ),
+        ),
+      SignedOut: () => $.emit(AuthAppEvents.SignedOut()),
+      SignOutFailed: ({ message: description }) =>
+        $.send(
+          ToastProvider,
+          toast.error({
+            id: "sign-out-failed",
+            title: "You are still signed in",
+            description,
+          }),
+        ),
       RedirectOnboarding: () =>
         $.props.route._tag === "Onboarding"
           ? $.model
@@ -301,16 +340,11 @@ export const AuthenticatedApp = Html.component({
       );
     }
     if (orgsResult._tag === "Failure") {
-      const failureError = Cause.findErrorOption(orgsResult.cause);
       return h.div.class("mx-auto max-w-lg p-8").children(
         Alert(h, { variant: "destructive" }).children(
           Icon(h, AlertCircleIcon),
           AlertTitle(h).children("Unable to load organizations"),
-          AlertDescription(h).children(
-            failureError._tag === "Some"
-              ? formatErrorMessage(failureError.value)
-              : "Could not load organizations.",
-          ),
+          AlertDescription(h).children(formatFailure(orgsResult.cause)),
         ),
       );
     }

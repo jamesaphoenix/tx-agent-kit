@@ -1,4 +1,4 @@
-import { Data, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { PageHeader, SectionCard } from "@/components/shared/section-card";
@@ -13,26 +13,17 @@ const CliMcpMessage = UiSchema.TaggedEnum({
   CopyFailed: {},
 });
 
-class ClipboardUnavailableError extends Data.TaggedError(
-  "ClipboardUnavailableError",
-) {}
-
 const CopySnippetCommand = Command.make(
   "settings/CopySnippet",
   { args: { text: Schema.String } },
   ({ text }) =>
-    Effect.tryPromise({
-      try: async () => {
-        if (typeof navigator !== "undefined" && navigator.clipboard) {
-          await navigator.clipboard.writeText(text);
-        }
-      },
-      catch: () => new ClipboardUnavailableError(),
-    }).pipe(
-      Effect.match({
-        onSuccess: () => CliMcpMessage.Copied(),
-        onFailure: () => CliMcpMessage.CopyFailed(),
-      }),
+    Effect.tryPromise(() => navigator.clipboard.writeText(text)).pipe(
+      Effect.as(CliMcpMessage.Copied()),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("The browser did not copy the text", cause).pipe(
+          Effect.as(CliMcpMessage.CopyFailed()),
+        ),
+      ),
     ),
 );
 
@@ -62,7 +53,15 @@ export const SettingsCliMcpPage = Html.component({
             title: "Copied to clipboard.",
           }),
         ).evolve({ copied: true }),
-      CopyFailed: () => $.evolve({ copied: false }),
+      CopyFailed: () =>
+        $.send(
+          ToastProvider,
+          toast.error({
+            id: "snippet-copied",
+            title: "Your browser did not copy the text",
+            description: "Select it and copy it yourself.",
+          }),
+        ).evolve({ copied: false }),
     }),
   head: ({ props }) => [
     Head.title(props.mcp ? "MCP connection" : "Command line"),

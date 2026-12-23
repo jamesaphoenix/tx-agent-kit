@@ -1,76 +1,35 @@
+# Local tools to look at telemetry. `docker compose up -d` starts them, `docker compose down` stops them.
+# The database is not here: `pnpm infra:ensure` starts it.
 services:
-  postgres:
-    build:
-      context: .
-      dockerfile: monitoring/local/postgres/Dockerfile
-    # Dev-only tuning: sized for parallel integration test workers with unsafe
-    # durability settings. NOT for production - production uses PgBouncer and
-    # default durability.
-    #
-    # Sized for concurrent *stress* integration tests. Multiple billing stress
-    # tests (100-parallel reclaim, 25-parallel suspended-at) can run in the
-    # same vitest slot simultaneously; combined they exceed 125 in-flight DB
-    # calls per slot. With 4 slots that's up to 760 concurrent connections.
-    # max_connections=1000 leaves headroom for psql/admin and bursts. The
-    # earlier 500 ceiling was observed causing transient flakes in createUser
-    # (HTTP sign-up) during stress-test overlap within a slot.
-    #
-    # max_connections=1000      4 slots × (150 API + 40 worker) = 760, plus
-    #                           admin headroom.
-    # shared_buffers=1024MB     larger cache keeps hot pages in memory under
-    #                           concurrent load.
-    # fsync=off                 +
-    # synchronous_commit=off    ~3–5× write throughput in exchange for "last few
-    # full_page_writes=off      seconds lost on crash". Safe locally because test
-    #                           schemas are ephemeral - reset-test-db.sh recreates
-    #                           them, and a mid-test crash just restarts the suite.
-    command: >
-      postgres
-      -c max_connections=1000
-      -c shared_buffers=1024MB
-      -c fsync=off
-      -c synchronous_commit=off
-      -c full_page_writes=off
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: tx_agent_kit
-    ports:
-      - '${POSTGRES_PORT:-5432}:5432'
-    shm_size: 256mb
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.146.1
+    command: ['--config=/etc/otel-collector-config.yaml']
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U postgres -d tx_agent_kit']
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    profiles: ['infra']
+      - ./monitoring/local/otel-collector/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    ports:
+      - '${OTEL_GRPC_PORT:-4319}:4317'
+      - '${OTEL_HTTP_PORT:-4320}:4318'
+      - '${OTEL_METRICS_PORT:-8888}:8888'
+      - '${OTEL_HEALTH_PORT:-13133}:13133'
+    depends_on:
+      - jaeger
+      - prometheus
+      - loki
 
+  # Traces
   jaeger:
     image: jaegertracing/jaeger:2.15.1
     command:
-      # Jaeger v2 embeds its default config in the binary (there is no config
-      # file in the image), so `--set` overrides a single value rather than
-      # replacing the whole thing. The backend key `some_storage` is the name
-      # used by that embedded default - it was read out of the binary, not
-      # guessed, and the near-miss `some_store` from Jaeger's example configs
-      # silently creates a second unused backend instead of erroring.
-      #
-      # The default is max_traces: 100000, which is not a real bound here: on
-      # the Mac Studio this container reached 3.2GB RSS after 4 weeks of
-      # uptime with no memory limit set. 20000 caps it near 600MB.
-      #
-      # NB: max_traces also bounds query depth - the UI cannot request a limit
-      # >= this value ("search depth must be greater than 0 and less than max
-      # traces"), so do not lower it towards the UI's page size.
+      # Changes one value of the configuration inside the image, whose store is named `some_storage`.
+      # Its own limit of 100000 traces can take several gigabytes of memory. A search for traces must ask
+      # for fewer than this number.
       - '--set=extensions.jaeger_storage.backends.some_storage.memory.max_traces=20000'
     ports:
       - '${JAEGER_UI_PORT:-16686}:16686'
       - '${JAEGER_OTLP_GRPC_PORT:-4317}:4317'
       - '${JAEGER_OTLP_HTTP_PORT:-4318}:4318'
-    profiles: ['infra']
 
+  # Metrics
   prometheus:
     image: prom/prometheus:v3.9.1
     command:
@@ -84,28 +43,21 @@ services:
       - prometheus_data:/prometheus
     ports:
       - '${PROMETHEUS_PORT:-9090}:9090'
-    profiles: ['infra']
 
+  # Logs
   loki:
     image: grafana/loki:3.6.6
     command:
       - -config.file=/etc/loki/loki-config.yml
-      # Loki 3.x still initializes memberlist in single-binary/inmemory mode.
-      # Docker Desktop can expose no eth0/en0 address to Loki's detector, so
-      # pin the local single-node advertise address explicitly.
+      # Loki looks for its own address at start and can fail to find one in Docker Desktop.
       - -memberlist.advertise-addr=127.0.0.1
     volumes:
       - ./monitoring/local/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
       - loki_data:/loki
     ports:
-      # Host port overridable via LOKI_HOST_PORT for environments where
-      # port 3100 is taken by another process (e.g. a Next.js dev server
-      # on a neighbouring project (3100 is a common default). The
-      # container port stays 3100 because Loki's internal config is
-      # hard-coded to it.
       - '${LOKI_HOST_PORT:-3100}:3100'
-    profiles: ['infra']
 
+  # All three in one place, on http://localhost:3001 (admin / admin)
   grafana:
     image: grafana/grafana:12.3.3
     environment:
@@ -122,53 +74,8 @@ services:
       - prometheus
       - loki
       - jaeger
-    profiles: ['infra']
 
-  promtail:
-    image: grafana/promtail:3.6.6
-    command: -config.file=/etc/promtail/promtail-config.yml
-    volumes:
-      - ./monitoring/local/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - /var/lib/docker/containers:/var/lib/docker/containers:ro
-    depends_on:
-      - loki
-    profiles: ['infra']
-
-  node-exporter:
-    image: prom/node-exporter:v1.10.2
-    command:
-      - '--path.procfs=/host/proc'
-      - '--path.sysfs=/host/sys'
-      - '--path.rootfs=/rootfs'
-    volumes:
-      - /proc:/host/proc:ro
-      - /sys:/host/sys:ro
-      - /:/rootfs:ro
-    ports:
-      - '${NODE_EXPORTER_PORT:-9100}:9100'
-    profiles: ['infra']
-
-  otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.146.1
-    command: ['--config=/etc/otel-collector-config.yaml']
-    volumes:
-      - ./monitoring/local/otel-collector/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
-    ports:
-      - '${OTEL_GRPC_PORT:-4319}:4317'
-      - '${OTEL_HTTP_PORT:-4320}:4318'
-      - '${OTEL_METRICS_PORT:-8888}:8888'
-      - '${OTEL_HEALTH_PORT:-13133}:13133'
-    depends_on:
-      - jaeger
-      - prometheus
-      - loki
-    profiles: ['infra']
-
-  # Sentry Spotlight sidecar - local dev observability (errors, traces, logs).
-  # Uses port 8969. Starts automatically with `pnpm infra:ensure`.
-  # If you run the native Spotlight desktop app instead, stop this container
-  # first to avoid port conflicts.
+  # Shows Sentry errors without a Sentry account. Stop it if you run the Spotlight desktop app instead.
   spotlight:
     image: ghcr.io/getsentry/spotlight:latest
     ports:
@@ -178,25 +85,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    profiles: ['infra']
-
-  redis:
-    image: redis:8.6.0-alpine3.23
-    command: ['redis-server', '--appendonly', 'yes']
-    ports:
-      - '${REDIS_PORT:-6379}:6379'
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    profiles: ['infra']
 
 volumes:
-  postgres_data:
   prometheus_data:
   grafana_data:
   loki_data:
-  redis_data:

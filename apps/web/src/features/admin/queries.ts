@@ -1,5 +1,5 @@
 import {
-  EdgeApi,
+  AppApi,
   FeedbackHubSourceSchema,
   FeedbackSentimentSchema,
   FeedbackSinceWindowSchema,
@@ -7,7 +7,7 @@ import {
 } from "@tx-agent-kit/application/api";
 import { Layer, Option, Schema } from "effect";
 import { UiHttpApi } from "effect/ui";
-import { EdgeClient } from "@/lib/edge-client";
+import { AppClient } from "@/lib/app-client";
 import { AdminFeedbackTag, AdminTag } from "@/lib/query-tags";
 
 const decodeSource = Schema.decodeUnknownOption(FeedbackHubSourceSchema);
@@ -17,8 +17,8 @@ const decodeSentiment = Schema.decodeUnknownOption(FeedbackSentimentSchema);
 export class AdminOrganizationsQuery extends UiHttpApi.QueryService<AdminOrganizationsQuery>()(
   "admin/Organizations",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "admin",
     endpoint: "adminOrganizations",
     staleTime: "30 seconds",
@@ -29,8 +29,8 @@ export class AdminOrganizationsQuery extends UiHttpApi.QueryService<AdminOrganiz
 export class AdminFeedbackSummaryQuery extends UiHttpApi.QueryService<AdminFeedbackSummaryQuery>()(
   "adminFeedback/Summary",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "admin",
     endpoint: "getAdminFeedbackSummary",
     args: {
@@ -48,8 +48,8 @@ export class AdminFeedbackSummaryQuery extends UiHttpApi.QueryService<AdminFeedb
 export class AdminFeedbackItemsQuery extends UiHttpApi.QueryService<AdminFeedbackItemsQuery>()(
   "adminFeedback/Items",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "admin",
     endpoint: "listAdminFeedbackItems",
     args: {
@@ -58,9 +58,10 @@ export class AdminFeedbackItemsQuery extends UiHttpApi.QueryService<AdminFeedbac
       status: Schema.String,
       sentiment: Schema.String,
       q: Schema.String,
+      cursor: Schema.optional(Schema.String),
       redactPii: Schema.Boolean,
     },
-    request: ({ since, source, status, sentiment, q, redactPii }) => {
+    request: ({ since, source, status, sentiment, q, cursor, redactPii }) => {
       const sourceOpt = source ? decodeSource(source) : Option.none();
       const statusOpt = status ? decodeStatus(status) : Option.none();
       const sentimentOpt = sentiment ? decodeSentiment(sentiment) : Option.none();
@@ -68,6 +69,7 @@ export class AdminFeedbackItemsQuery extends UiHttpApi.QueryService<AdminFeedbac
       return {
         query: {
           since,
+          cursor,
           redactPii,
           ...(Option.isSome(sourceOpt) ? { source: sourceOpt.value } : {}),
           ...(Option.isSome(statusOpt) ? { status: statusOpt.value } : {}),
@@ -86,8 +88,8 @@ export class AdminFeedbackItemsQuery extends UiHttpApi.QueryService<AdminFeedbac
 export class AdminFeedbackRankingsQuery extends UiHttpApi.QueryService<AdminFeedbackRankingsQuery>()(
   "adminFeedback/Rankings",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "admin",
     endpoint: "getAdminFeedbackRankings",
     args: {
@@ -102,8 +104,8 @@ export class AdminFeedbackRankingsQuery extends UiHttpApi.QueryService<AdminFeed
 export class UpdateAdminFeedbackTriageCommand extends UiHttpApi.CommandService<UpdateAdminFeedbackTriageCommand>()(
   "adminFeedback/UpdateTriage",
   {
-    api: EdgeApi,
-    client: EdgeClient,
+    api: AppApi,
+    client: AppClient,
     group: "admin",
     endpoint: "updateAdminFeedbackTriage",
     invalidates: () => [AdminFeedbackTag],

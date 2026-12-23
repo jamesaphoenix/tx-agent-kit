@@ -1,39 +1,48 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { domains as control } from "../drizzle.control.config";
+import { domains as tenant } from "../drizzle.tenant.config";
+import {
+  migrationNames,
+  migrationsFolder,
+  planes,
+} from "./postgres-migrations";
 import { command } from "./process";
+import { readTriggers, replaceTriggers, triggersOf } from "./triggers";
 
-const list = async (plane: string) => {
-  try {
-    return await readdir(`packages/db/migrations/postgres/${plane}`);
-  } catch {
-    return [];
-  }
-};
+const domains = { control, tenant };
+const created: string[] = [];
+for (const plane of planes) {
+  const file = (name: string) =>
+    `${migrationsFolder(plane)}/${name}/migration.sql`;
+  const generate = (...options: string[]) =>
+    command("pnpm", [
+      "exec",
+      "drizzle-kit",
+      "generate",
+      "--config",
+      `drizzle.${plane}.config.ts`,
+      ...options,
+    ]);
+  const before = await migrationNames(plane);
+  const added = async () =>
+    (await migrationNames(plane)).filter((name) => !before.includes(name));
+  const newest = before.at(-1);
+  const installed = newest
+    ? triggersOf(await readFile(file(newest), "utf8"))
+    : "";
+  const current = await readTriggers(domains[plane]);
 
-for (const plane of ["control", "tenant"]) {
-  const before = new Set(await list(plane));
-  await command("pnpm", [
-    "exec",
-    "drizzle-kit",
-    "generate",
-    "--config",
-    `drizzle.${plane}.config.ts`,
-  ]);
-  let invariants = await readFile(
-    `packages/domains/${plane === "tenant" ? "credits" : "organization"}/invariants.postgres.sql`,
-    "utf8",
-  );
-  if (plane === "tenant") {
-    invariants +=
-      "\n" +
-      (await readFile(
-        "packages/domains/outbox/invariants.postgres.sql",
-        "utf8",
-      ));
-  }
-  for (const directory of await list(plane)) {
-    if (!before.has(directory)) {
-      const path = `packages/db/migrations/postgres/${plane}/${directory}/migration.sql`;
-      await writeFile(path, `${await readFile(path, "utf8")}\n${invariants}`);
-    }
+  await generate(...(newest ? [] : ["--name", "init"]));
+  // Drizzle sees no change when only trigger SQL was edited, so ask it for an empty migration.
+  if (!(await added()).length && installed !== current)
+    await generate("--custom", "--name", "triggers");
+  for (const name of await added()) {
+    const migration = await readFile(file(name), "utf8");
+    await writeFile(file(name), replaceTriggers(migration, installed, current));
+    created.push(file(name));
   }
 }
+if (process.argv.includes("--check") && created.length)
+  throw new Error(
+    `The database schema changed without a migration. Review and commit:\n${created.join("\n")}`,
+  );

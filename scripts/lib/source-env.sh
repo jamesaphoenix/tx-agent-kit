@@ -13,7 +13,7 @@
 #   - Cache directory is mode 700; cached files are mode 600.
 #   - Cache writes use mktemp + chmod 600 + atomic mv inside the cache dir.
 #   - Never `source`s or `eval`s raw env/op-inject output; parses KEY=VALUE safely.
-#   - Cache digest includes OP_VAULT and OP_ENV so vault/env changes never poison cache.
+#   - Cache digest includes OP_VAULT, so another vault never gets this one's values.
 #   - `op` executes with an isolated HOME directory so macOS TCC prompts never wedge headless runs.
 #   - Never mutates sourcing caller shell options (no top-level `set -euo pipefail`, no EXIT trap).
 
@@ -54,7 +54,7 @@ __source_env_cache_file() {
   fi
 
   local digest=""
-  digest="$({ printf '%s\n%s\n' "${OP_VAULT:-}" "${OP_ENV:-}"; cat "$env_file"; } | $hash_cmd 2>/dev/null | cut -c1-64)" || true
+  digest="$({ printf '%s\n' "${OP_VAULT:-}"; cat "$env_file"; } | $hash_cmd 2>/dev/null | cut -c1-64)" || true
   [[ -n "$digest" ]] || return 0
 
   local file="${dir}/${digest}.env"
@@ -165,7 +165,10 @@ source_env() {
 
   local op_err=""
   local op_status=0
-  op_err="$(HOME="$isolated_home" op inject -i "$env_file" -o "$resolved" -f 2>&1 >/dev/null)" || op_status=$?
+  # `op inject` looks up a reference in a comment too, and fails when that field does not exist.
+  # The quotes let __load_env_file_safely tell a value's own quotes from those of the file.
+  op_err="$(sed -E '/^[[:space:]]*#/d; s/=(op:[^[:space:]]+)/="\1"/' "$env_file" |
+    HOME="$isolated_home" op inject -o "$resolved" -f 2>&1 >/dev/null)" || op_status=$?
   rm -rf "$isolated_home" >/dev/null 2>&1 || true
 
   if [[ "$op_status" -ne 0 ]]; then

@@ -16,11 +16,30 @@ type BillingCustomer =
 export type BillingPaymentIntent = Pick<
   Stripe.PaymentIntent,
   "id" | "status" | "amount_received" | "metadata" | "client_secret"
->;
+> & {
+  readonly last_payment_error?: Pick<
+    Stripe.PaymentIntent.LastPaymentError,
+    "code"
+  > | null;
+};
 type BillingInvoice = Pick<
   Stripe.Invoice,
   "id" | "status" | "amount_paid" | "currency" | "hosted_invoice_url" | "created"
 >;
+
+/** What we write on a payment that buys credits. `kind` is for people who look at it in Stripe. */
+export const topupMetadata = (tenantId: string, credits: number) => ({
+  kind: "credits",
+  tenantId,
+  credits: String(credits),
+});
+
+/**
+ * Whether a payment bought credits. A refund or dispute only names the payment, and Stripe
+ * no longer says which invoice it paid, so this is how we tell it from a subscription.
+ */
+export const isTopup = (metadata: Stripe.Metadata | null) =>
+  metadata?.credits !== undefined;
 
 /** Provider capabilities used by Billing and recharge workflows. Ordinary tests replace this Layer. */
 export class StripePayments extends Context.Service<
@@ -28,12 +47,25 @@ export class StripePayments extends Context.Service<
   {
     readonly price: (id: string) => Effect.Effect<BillingPrice, DomainError>;
     readonly customer: (id: string) => Effect.Effect<BillingCustomer, DomainError>;
+    /** What Checkout saved last. Checkout never makes it the customer's default. */
+    readonly savedPaymentMethod: (
+      customerId: string,
+    ) => Effect.Effect<string | undefined, DomainError>;
     readonly intent: (
       id: string,
     ) => Effect.Effect<BillingPaymentIntent, DomainError>;
-    readonly charge: (
+    /** Make a payment without charging it, so its ID can be saved first. */
+    readonly createIntent: (
       input: Stripe.PaymentIntentCreateParams,
       key: string,
+    ) => Effect.Effect<BillingPaymentIntent, DomainError>;
+    /** Charge the saved card while the customer is away. Stripe charges one payment at most once. */
+    readonly confirmIntent: (
+      id: string,
+    ) => Effect.Effect<BillingPaymentIntent, DomainError>;
+    /** Stripe never charges a cancelled payment, not even when an earlier request arrives late. */
+    readonly cancelIntent: (
+      id: string,
     ) => Effect.Effect<BillingPaymentIntent, DomainError>;
     readonly createCustomer: (
       input: Stripe.CustomerCreateParams,
@@ -45,8 +77,9 @@ export class StripePayments extends Context.Service<
     readonly createCheckoutSession: (
       input: Stripe.Checkout.SessionCreateParams,
     ) => Effect.Effect<Pick<Stripe.Checkout.Session, "url">, DomainError>;
+    /** Every invoice of one customer, newest first. */
     readonly listInvoices: (
-      input: Stripe.InvoiceListParams,
+      customer: string,
     ) => Effect.Effect<ReadonlyArray<BillingInvoice>, DomainError>;
   }
 >()("@domains/billing/payments/StripePayments") {}
@@ -60,20 +93,31 @@ export const stripePaymentsLayer = (secret?: string) => {
   return Layer.succeed(StripePayments, {
     price: (id) => call((stripe) => stripe.prices.retrieve(id)),
     customer: (id) => call((stripe) => stripe.customers.retrieve(id)),
+    savedPaymentMethod: (customerId) =>
+      call((stripe) =>
+        stripe.customers.listPaymentMethods(customerId, { limit: 1 }),
+        // Stripe lists the newest first.
+      ).pipe(Effect.map((methods) => methods.data[0]?.id)),
     intent: (id) => call((stripe) => stripe.paymentIntents.retrieve(id)),
-    charge: (input, key) =>
+    createIntent: (input, key) =>
       call((stripe) =>
         stripe.paymentIntents.create(input, { idempotencyKey: key }),
       ),
+    confirmIntent: (id) =>
+      call((stripe) => stripe.paymentIntents.confirm(id, { off_session: true })),
+    cancelIntent: (id) => call((stripe) => stripe.paymentIntents.cancel(id)),
     createCustomer: (input, key) =>
       call((stripe) => stripe.customers.create(input, { idempotencyKey: key })),
     createPortalSession: (input) =>
       call((stripe) => stripe.billingPortal.sessions.create(input)),
     createCheckoutSession: (input) =>
       call((stripe) => stripe.checkout.sessions.create(input)),
-    listInvoices: (input) =>
-      call((stripe) => stripe.invoices.list(input)).pipe(
-        Effect.map((response) => response.data),
+    // The SDK reads page after page. It stops at 10,000, which no customer gets near.
+    listInvoices: (customer) =>
+      call((stripe) =>
+        stripe.invoices
+          .list({ customer, limit: 100 })
+          .autoPagingToArray({ limit: 10_000 }),
       ),
   });
 };

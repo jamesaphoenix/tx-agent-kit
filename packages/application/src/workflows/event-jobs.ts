@@ -6,24 +6,19 @@ import {
 } from "@domains/email";
 import { FeatureBoard } from "@domains/feature-board";
 import { Organizations } from "@domains/organization";
-import { Outbox } from "@domains/outbox";
-import {
-  failure,
-  observe,
-  type DomainError,
-  type EdgeEnv,
-  type TraceCarrier,
-} from "@tx-agent-kit/runtime";
+import type { OutboxEvent } from "@domains/outbox";
+import { failure, type AppEnv } from "@tx-agent-kit/runtime";
 import { Effect, Layer } from "effect";
-import { inControl, inTenant, withTenantLayer } from "../platform/context";
-import { sendPendingEmails } from "./email-jobs";
+import { inControl, inTenant } from "../platform/context";
+import { enabledModules } from "../platform/operation-access";
 import {
   captureDomainEvent,
   isOwner,
   lifecycleEnabled,
 } from "./lifecycle-jobs";
 
-export const supportedEvents = new Set([
+/** Events that people, campaigns or product analytics hear about. */
+export const supportedEvents: readonly string[] = [
   "feature.created",
   "feature.status_changed",
   "organization.created",
@@ -46,46 +41,24 @@ export const supportedEvents = new Set([
   "lifecycle.signed_up",
   "lifecycle.trial_started",
   "lifecycle.churned",
-]);
+];
 
-export function loadDomainEvent(
-  env: EdgeEnv,
-  tenantId: string,
-  eventId: string,
-) {
-  return Effect.gen(function* () {
-    const [event] = yield* inTenant(
-      env,
-      tenantId,
-      Effect.flatMap(Outbox, (s) => s.get(eventId)),
-      Outbox.Live,
-    );
-    if (!event || !supportedEvents.has(event.type))
-      return yield* failure("invalid", "Missing or unsupported domain event");
-    return {
-      id: event.id,
-      traceContext: event.traceContext,
-      type: event.type,
-      featureId:
-        typeof event.payload.featureId === "string"
-          ? event.payload.featureId
-          : null,
-    };
-  });
-}
+/** Billing news is for the people who can act on it, and none of them may miss it. */
+const isBillingNews = (type: string) => type.startsWith("billing.");
 
 export function eventRecipients(
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId: string,
-  event: {
-    type: string;
-    featureId: string | null;
-  },
+  event: Pick<OutboxEvent, "type" | "payload">,
 ) {
   return Effect.gen(function* () {
     const memberRows = yield* inControl(
       env,
-      Organizations.use((s) => s.listMembersWithUsers(tenantId, 100)),
+      Organizations.use((s) =>
+        isBillingNews(event.type)
+          ? s.listAdministratorsWithUsers(tenantId)
+          : s.listMembersWithUsers(tenantId),
+      ),
       Organizations.Live,
     );
     const members = memberRows.map((m) => ({
@@ -94,13 +67,13 @@ export function eventRecipients(
       role: m.role,
     }));
     if (event.type !== "feature.status_changed") return members;
-    if (!event.featureId)
+    const { featureId } = event.payload;
+    if (typeof featureId !== "string")
       return yield* failure("invalid", "Invalid feature status event");
-    const featureId = event.featureId;
     const voters = yield* inTenant(
       env,
       tenantId,
-      FeatureBoard.use((s) => s.voters(featureId, 100)),
+      FeatureBoard.use((s) => s.voters(featureId)),
       FeatureBoard.Live,
     );
     const ids = new Set(voters.map((v) => v.userId));
@@ -109,7 +82,7 @@ export function eventRecipients(
 }
 
 export function notifyEventRecipient(
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId: string,
   event: {
     id: string;
@@ -133,23 +106,28 @@ export function notifyEventRecipient(
     tenantId,
     Effect.gen(function* () {
       const title = event.type.replaceAll(".", ": ").replaceAll("_", " ");
+      const news = `Your organization has an update: ${title}.`;
+      const billing = isBillingNews(event.type);
       const audit = yield* Audit;
       const email = yield* Email;
       yield* audit.notify(event.id, recipient.id, title);
       if (hasLifecycleEmail) return;
-      yield* email.enqueue(
-        `${event.id}:${recipient.id}`,
-        recipient.email,
-        title,
-        `Your organization has an update: ${title}.`,
-      );
+      yield* email.enqueue({
+        id: `${event.id}:${recipient.id}`,
+        recipient: recipient.email,
+        subject: title,
+        body: billing
+          ? `${news}\n\n${new URL(`/billing?org=${encodeURIComponent(tenantId)}`, env.APP_URL).toString()}`
+          : news,
+        transactional: billing,
+      });
     }),
     Layer.mergeAll(Audit.Live, Email.Live),
   );
 }
 
 export function enrollEventCampaigns(
-  env: EdgeEnv,
+  env: AppEnv,
   tenantId: string,
   event: {
     type: string;
@@ -170,7 +148,7 @@ export function enrollEventCampaigns(
           Campaigns.Live,
         )
       : 0;
-    if (!env.ENABLED_MODULES?.split(",").includes("campaigns"))
+    if (!enabledModules(env).has("campaigns"))
       return { enrolled: lifecycle };
     const enrolled = yield* inTenant(
       env,
@@ -182,108 +160,13 @@ export function enrollEventCampaigns(
   });
 }
 
-export function publishDomainEvent(
-  env: EdgeEnv,
-  tenantId: string,
-  eventId: string,
-) {
-  return Effect.gen(function* () {
-    return yield* inTenant(
-      env,
-      tenantId,
-      Effect.flatMap(Outbox, (s) => s.published(eventId)),
-      Outbox.Live,
-    );
+/** Tells everyone who should hear about an event. Safe to run twice for one event. */
+export const announceEvent = (env: AppEnv, event: OutboxEvent) =>
+  Effect.gen(function* () {
+    const { tenantId } = event;
+    const recipients = yield* eventRecipients(env, tenantId, event);
+    for (const recipient of recipients)
+      yield* notifyEventRecipient(env, tenantId, event, recipient);
+    yield* enrollEventCampaigns(env, tenantId, event, recipients);
+    yield* captureDomainEvent(env, tenantId, event, recipients);
   });
-}
-
-export interface DrainTenantEventsResult {
-  readonly processed: number;
-  readonly failed: number;
-  readonly emailsSent: number;
-}
-
-/**
- * Drain a tenant's pending supported non-native outbox events directly (notifying recipients,
- * enrolling campaigns, marking events published) and flush queued emails for that tenant.
- */
-export function drainTenantEvents(
-  env: EdgeEnv,
-  tenantId: string,
-  limit = 100,
-): Effect.Effect<DrainTenantEventsResult, DomainError> {
-  return Effect.gen(function* () {
-    const { rows, database } = yield* withTenantLayer(
-      env,
-      tenantId,
-      Outbox.Live,
-      (_placement, database) =>
-        Effect.gen(function* () {
-          const outbox = yield* Outbox;
-          const rows = yield* outbox.pending(
-            Number.MAX_SAFE_INTEGER,
-            limit,
-            [...supportedEvents],
-          );
-          return { rows, database };
-        }),
-    );
-
-    let processed = 0;
-    let failed = 0;
-
-    // Exclude native.* events (matching apps/worker) so drainJobs never hijacks Temporal deliveries.
-    for (const row of rows) {
-      if (row.type.startsWith("native.") || !supportedEvents.has(row.type)) {
-        continue;
-      }
-      const outcome = yield* Effect.gen(function* () {
-        const event = yield* loadDomainEvent(env, tenantId, row.id);
-        const trace: TraceCarrier | undefined = event.traceContext ?? undefined;
-        yield* observe(
-          Effect.gen(function* () {
-            const recipients = yield* eventRecipients(env, tenantId, event);
-            for (const recipient of recipients) {
-              yield* notifyEventRecipient(env, tenantId, event, recipient);
-            }
-            yield* enrollEventCampaigns(env, tenantId, event, recipients);
-            yield* captureDomainEvent(env, tenantId, event, recipients);
-            yield* publishDomainEvent(env, tenantId, row.id);
-          }),
-          "application.event",
-          env,
-          trace,
-        );
-        return true;
-      }).pipe(
-        Effect.catchTag("DomainError", (error) =>
-          Effect.logWarning("Outbox domain event drain failed", {
-            tenantId,
-            eventId: row.id,
-            code: error.code,
-          }).pipe(Effect.as(false)),
-        ),
-      );
-      if (outcome) {
-        processed += 1;
-      } else {
-        failed += 1;
-      }
-    }
-
-    const emailOutcome = yield* sendPendingEmails(database, env, tenantId).pipe(
-      Effect.catchTag("DomainError", (error) =>
-        Effect.logWarning("Post-drain email flush failed", {
-          tenantId,
-          code: error.code,
-        }).pipe(Effect.as({ sent: 0 })),
-      ),
-    );
-
-    return {
-      processed,
-      failed,
-      emailsSent: emailOutcome.sent,
-    };
-  });
-}

@@ -25,6 +25,7 @@ const ApiKeysMessage = UiSchema.TaggedEnum({
   DismissedSecret: {},
   ConfirmedRevoke: { id: Schema.String },
   RevokedKey: {},
+  FormFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 });
 
@@ -99,7 +100,7 @@ export const SettingsApiKeysPage = Html.component({
             Command.match({
               onSuccess: (res) => ApiKeysMessage.CreatedKey({ key: res.key }),
               onFailure: (err) =>
-                ApiKeysMessage.Failed({ message: formatErrorMessage(err) }),
+                ApiKeysMessage.FormFailed({ message: formatErrorMessage(err) }),
             }),
           ),
         );
@@ -133,15 +134,16 @@ export const SettingsApiKeysPage = Html.component({
           ToastProvider,
           toast.success({ id: "api-key-revoked", title: "API key revoked." }),
         ).evolve({ busy: false }),
-      Failed: ({ message: error }) =>
+      FormFailed: ({ message: error }) => $.evolve({ busy: false, error }),
+      Failed: ({ message: description }) =>
         $.send(
           ToastProvider,
           toast.error({
             id: "api-key-error",
             title: "API key error",
-            description: error,
+            description,
           }),
-        ).evolve({ busy: false, error }),
+        ).evolve({ busy: false }),
     }),
   view: (h, model) =>
     h.section.class("space-y-6").children(

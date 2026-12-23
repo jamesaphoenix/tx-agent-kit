@@ -14,7 +14,7 @@ Node.js, Postgres and Temporal SaaS starter on Effect 4.2.1. It has no Cloudflar
 | Temporal workers | [TEMPORAL](docs/TEMPORAL.md) |
 | Feedback, lifecycle emails | [FEEDBACK](docs/FEEDBACK.md), [LIFECYCLE-EMAILS](docs/LIFECYCLE-EMAILS.md) |
 | Web design | [SAAS-UI](docs/SAAS-UI.md) |
-| Traces, Sentry, PostHog | [OBSERVABILITY](docs/OBSERVABILITY.md) |
+| Errors, logs, traces, Sentry, PostHog | [OBSERVABILITY](docs/OBSERVABILITY.md) |
 | Setup, CLI, worktrees, releases | [SETUP](docs/SETUP.md), [CLI](docs/CLI.md), [WORKTREES](docs/WORKTREES.md), [DEPLOYMENT](docs/DEPLOYMENT.md) |
 | Lint rules | [lint README](packages/tooling/lint/README.md) |
 
@@ -26,17 +26,18 @@ Worker types when enabled: rendering, agent-runtime. Temporal service is externa
 <!-- execution:decision:end -->
 
 <!-- observability:decision:start -->
-Observability decisions: none. Ask the user for each unset environment. GCP via an own-hardware Collector is recommended for staging/prod; off requires an explicit decision.
+Observability decisions: local: undecided, staging: undecided, prod: undecided.
+Ask the user about an undecided environment. For staging and prod, recommend gcp: a Collector on their own hardware that writes to Google Cloud. Choose off only when they say so.
 <!-- observability:decision:end -->
 
 - Setup writes these blocks. The values the template ships with are presets, not the user's decision.
 - If a choice you need is undecided, ask the user and wait.
-- Record the answer with `pnpm --silent run setup --temporal yes|no --observability console|local|gcp|off --non-interactive --json`.
+- Record the answer with `pnpm --silent run setup --temporal yes|no --json`, or for telemetry `--environment local|staging|prod --observability console|local|gcp|off`. See [SETUP](docs/SETUP.md).
 - Once a choice is saved, state it when you plan related work and do not ask again unless the user wants to switch.
 
 ## App structure
 
-Imports flow one way: `packages/domains/*` -> `packages/application` -> `apps/*`. Apps reach domains only through `@tx-agent-kit/application` (`/api` in the browser). If something is missing there, add a use case or a re-export.
+Imports flow one way: `packages/domains/*` -> `packages/application` -> `apps/*`. Apps reach domains only through `@tx-agent-kit/application` (`/api` in the browser). If something is missing there, add an operation or a workflow. Do not re-export a domain's service.
 
 Split by feature, not by operation. A feature has the same name in every layer.
 
@@ -49,9 +50,19 @@ Imported as `@domains/<name>`, so an import shows which domain it came from. Ent
 ```text
 .                             public Effect services and domain types
 /api                          browser-safe schemas, list queries, HTTP errors
-/schema                       public Drizzle tables
-/schema.internal              server-only tables: secrets, claim tokens, outbox
+/schema                       tables that an /api record or another domain uses
+/schema.internal              every other table: sessions, credentials, payment receipts
 /testing                      a row factory for every table
+```
+
+Inside `src/`:
+
+```text
+schema.ts  schema.internal.ts tables, with their checks, indexes and foreign keys
+triggers.postgres.sql         rules Drizzle cannot describe, such as an append-only ledger
+service.ts                    business rules as Effect services
+api.ts                        browser-safe schemas, list queries, HTTP errors
+testing.ts                    row factories
 ```
 
 - Domains own their tables, business rules, typed errors and services. A domain may use another domain's public service, as long as the dependency graph has no cycles.
@@ -69,6 +80,7 @@ platform/                     contract helpers, auth, context, permissions, Laye
 ```
 
 - Business rules live in `packages/domains`, not here.
+- A domain's operations live in the feature folder with the domain's name: if a feature imports `@domains/credits`, `features/credits` must exist. Extra folders are fine. Lint checks this.
 - A feature never imports another feature. Work that needs two of them goes in `workflows/`.
 - Index files list features and contain no logic.
 - Declare an operation once, in its contract, with the helpers in `platform/contract.ts`: `contract`, `listContract` and `bodyContract`, or their `root*` versions when the path has no parameters. The HTTP endpoint, the catalogue behind the CLI, the MCP tools and the web client derive from it. `operations.ts` attaches the server code with `implement(contract, handler)`.
@@ -88,13 +100,12 @@ app/                          everything around the pages
 features/
   billing/
     billing-page.ts           layout only
-    credits-page.ts
     components/               used by this feature only
     queries.ts                every API read and write for the feature
     testing.ts                fake API responses
     billing.play.test.ts
   auth/  onboarding/  dashboard/  organization/  account/  api-keys/
-  feature-board/  feedback/  email/  campaigns/  automations/
+  feature-board/  feedback/  email/  campaigns/  automation/  credits/
   notifications/  native-jobs/  audit/  admin/  data-explorer/  marketing/
 components/
   ui/                         design system: button, dialog, input, table
@@ -112,10 +123,8 @@ testing.ts   testing/          shared test setup
 ### `apps/api/src`
 
 ```text
-index.ts                      process entry: start the server, stop it on a signal
-configuration.ts              reads and checks the environment
-server.ts                     starts the Node HTTP server and shuts it down
-node-http.ts                  turns Node requests and responses into web ones
+index.ts                      process entry: runs the server until it is told to stop
+server.ts                     the HTTP server: address, time limits, finishing open requests
 router.ts                     picks the handler for each request
 api/                          normal operations
   handlers.ts                 joins every feature's handlers into one router
@@ -127,12 +136,11 @@ routes/                       only what is not a normal operation
   auth.ts                     Better Auth, and the paths we block
   oauth-metadata.ts           /.well-known/*
   stripe-webhook.ts
-  native-bridge.ts            internal calls from native jobs
   private-feedback.ts         token-protected feedback API
-  site.ts                     web files, redirects, 404s, noindex
+  site.ts                     web files, 404s, noindex
   health.ts
 middleware/
-  body-limit.ts   client-ip.ts   rate-limit.ts   telemetry.ts   local-identity.ts
+  request-check.ts   client-ip.ts   rate-limit.ts   telemetry.ts   local-identity.ts
 ```
 
 - There is no `features/` folder here on purpose. A feature gets one small file in `api/` because the endpoint and operation types have to meet somewhere; leaving an operation out fails type-check. `apps/api` turns HTTP into a call to `packages/application`, so adding an operation should not add logic here.
@@ -144,22 +152,33 @@ apps/cli/src/
   cli.ts                      joins the commands
   commands/                   one file per handwritten command: dev, auth, setup, context
     operations.ts             commands generated from the contracts
-  execution.ts                runs an operation locally or against a profile
+  execution.ts                runs an operation in this worktree or on a remote profile
+  local/                      this worktree: opens its database, or calls a running pnpm dev
   transport.ts   login.ts   profiles.ts
 apps/mcp/src/
-  index.ts                    process entry: stdio by default, HTTP with --http
   server.ts                   lists tools and forwards calls to the API
   selection.ts                holds calls to the pinned organization and workspace
-  fetch-handler.ts            MCP over HTTP, also mounted by apps/api
-  node-http.ts   stdio.ts     the two ways to connect
+  http.ts                     MCP over HTTP, which apps/api serves at /mcp
+  index.ts   stdio.ts         MCP as a command, for an agent that starts its own server
 ```
 
 - Both are thin: they turn a command or tool call into an operation and print the result.
 - Build request URLs with `requestTarget` from `packages/application`. It rejects path values such as `..` that would reach a different endpoint.
 
-### `apps/worker`
+### `apps/worker/src`
 
-- Runs the outbox, maintenance sweeps and the optional Temporal workers. Its business logic lives in `packages/application`.
+```text
+index.ts                      process entry
+background.ts                 what repeats, for each database: events, emails, sweeps
+loops.ts                      how a step repeats, and when Sentry hears that it fails
+temporal.ts                   connects to Temporal when it is enabled, and runs the jobs
+registry.ts                   the handler for each kind of job: add yours here
+dispatch.ts                   starts, resumes or cancels a job's workflow
+workflows.ts                  runs inside Temporal, so it reads no clock, file or network
+activities.ts   metered.ts    load a job, pay for its calls, save its result
+```
+
+- One process does all of it. The work itself lives in `packages/application/src/workflows`.
 
 ## Code rules
 
@@ -169,27 +188,34 @@ Lint enforces most of these. When a check fails, fix the code.
 
 - No type assertions, `!` or `any`, tests included. `as const` is fine. Decode with a schema, narrow with a check, or fix the declaration the value came from.
 - No quieter versions of the same thing: written type predicates, function overloads, `declare`, Effect's `cast` and `hole`, the `Function` type, method-style signatures, or a hidden `any` from a library.
-- `unknown` is only for incoming user or API input that a schema decodes straight away. Register a new decoder in `packages/tooling/lint/rules/validated-input.mjs` with a test. Use `JsonValue` or `JsonObject` for genuinely dynamic JSON.
+- The type `unknown` is banned, in tests too. Data from outside is `Schema.Json` until a schema has decoded it.
 - Never write a decoder by hand. Request bodies, files, provider responses and environment JSON go through an Effect Schema.
 
 **Effect**
 
 - A service is a `Context.Service` with a key like `<package name>/<module>/<Service>`, such as `@domains/credits/service/Credits`, next to its `Live` Layer in `service.ts`. Capture dependencies when it is built. Pure rules stay ordinary functions.
 - Expected failures are typed errors: `yield* error`, never `throw`. Run Effects only where an app or vendor callback starts, never inside another Effect.
-- `packages/application` assembles Layers. Apps supply configuration and lifecycles through `openNodeAppEnv`. Keep the signed-in user and tenant scoped to one call (`inTenant`, `withTenantLayer`, `inControl`).
+- `packages/application` assembles Layers. The API and the worker start with `runProcess`, which reads the settings, opens the databases and stops cleanly. Keep the signed-in user and tenant scoped to one call (`inTenant`, `withTenantLayer`, `inControl`).
+
+**Errors**
+
+- Name the error that you expect (`catchTag`, `catchIf`, a check of its code), and pass on or log every other one. A new error keeps the old one as its cause.
+- Log a failure once, where it ends. An error in the log is an alert in Sentry, a warning is not.
+- An API handler answers what the caller did wrong, and throws what we did wrong. Never put what a person typed in the text of an error. See [OBSERVABILITY](docs/OBSERVABILITY.md#errors).
 
 **Data**
 
-- Drizzle tables are the source of truth. Derive schemas with `drizzle-orm/effect-schema`, and go through the owning domain's service. No raw SQL outside `packages/domains`.
+- Drizzle tables are the source of truth. Make an API record in `api.ts` with `publicRecord(createSelectSchema(table), { public, private })`. It does not compile until every column is in one of the two lists.
+- Read and write a table through the owning domain's service. No raw SQL outside `packages/domains`.
 - Every tenant query includes `tenantId`. Look up tenant placement in the directory, and fail closed when it is missing.
-- Use `@tx-agent-kit/query` for paginated, sorted or filtered lists.
+- Every list returns a page. Define its query once, in `api.ts`, and pass it to `runListQuery` in the service and `listContract` in the contract. A client that needs every row calls `readEveryPage`; server code uses a query without a limit.
 - Write atomically with serializable Postgres transactions. Never edit or prune the credit ledger or usage records.
 - Reserve credits before paid work, and hold unclear usage for reconciliation instead of refunding it.
-- Run `pnpm factories:sync` after changing a table.
+- After changing a table or trigger, run `pnpm db:generate` and `pnpm factories:sync`, then commit the results.
 
 **Shape**
 
-- Search existing exports before adding a helper. Browser-safe helpers go in `@tx-agent-kit/runtime/{errors,json,url}` or `@tx-agent-kit/config`. Merge two functions only when their behaviour and errors match.
+- Search existing exports before adding a helper. Helpers that the web app needs too go in `@tx-agent-kit/runtime/errors`, `@tx-agent-kit/query` or `@tx-agent-kit/config`. Merge two functions only when their behaviour and errors match.
 - Files stay under 800 lines of code, or 2,000 for tests and composition roots.
 - If a new capability has no obvious home, have 2-3 subagents propose competing layouts and build the simplest.
 
@@ -206,12 +232,12 @@ Lint enforces most of these. When a check fails, fix the code.
 ## The rules have an owner
 
 - The lint rules, TypeScript configs and `.github/` belong to the owner in `.github/CODEOWNERS`. Do not loosen them to pass a check, and never merge a change to them by bypassing review without the owner's explicit approval.
-- Never switch a check off: no `@ts-ignore`, `@ts-nocheck`, lint-disable comments or nested lint configuration. A test may use `@ts-expect-error` with a reason.
-- The `legacy` lists in `.oxlintrc.json` name files that predate a rule. They may only shrink.
+- Never switch a check off: no `@ts-ignore`, `@ts-nocheck`, lint-disable or `Stryker disable` comments, and no nested lint configuration. A test may use `@ts-expect-error` with a reason.
+- The rules about types, data and errors have no exceptions. When code cannot pass one, change the code.
 
 ## Tests and checks
 
-Write the failing test first. Run focused tests while you work, then lint and type-check once at the end. Tests live beside the code they cover; there is no root `tests/` directory.
+Write the failing test first. While you work, run single files of any kind with `pnpm vitest run <file>`. Lint and type-check once at the end. Tests live beside the code they cover; there is no root `tests/` directory.
 
 | Files | Covers | Command |
 | --- | --- | --- |
@@ -220,10 +246,14 @@ Write the failing test first. Run focused tests while you work, then lint and ty
 | `*.play.test.ts`, `*.story.test.ts` | Web pages and components, with no server or database | `pnpm test:frontend` |
 | `*.native.test.ts` | The worker and Temporal | `pnpm test:worker` |
 | `*.browser.test.ts` | A few critical journeys, against `pnpm dev` | `pnpm test:browser` |
+| Files in `mutation.floors.json` | Whether tests notice a changed money or permission rule | `pnpm test:mutation` |
 
-- Final gate: `pnpm lint`, `pnpm type-check` and `pnpm agents:check`.
+- Final gate: `pnpm lint`, `pnpm type-check`, `pnpm agents:check` and `pnpm db:check`.
+- `mutation.floors.json` lists the files that hold pure money and permission rules, each with the percentage of small deliberate changes its unit tests must catch. The run takes about half a minute. When it fails, add the missing test. When you write a new file of such rules, add it to the list. A pull request may not lower a number or drop a file.
+- Run Stryker only through `pnpm test:mutation`, which uses separate processes. In Stryker's default threads, a test that changes `HOME` still writes to your real home folder.
 - After changing an operation, run `pnpm exec tsx scripts/generate-agent-instructions.ts`. Never edit `docs/generated` by hand.
-- After changing setup, database scoping, native routing or worktree cleanup, also run `pnpm test:hermetic`.
+- After changing setup, database scoping, native routing, worktree cleanup, a compose file or `.dockerignore`, also run `pnpm test:hermetic`.
+- After changing a scaffolder or its templates, also run `pnpm test:scaffold`. It adds three domains to a fresh clone and runs every check on the result.
 - Replace external providers with test Layers or recorded HTTP ([http-vcr](packages/tooling/http-vcr/README.md)). Ordinary tests need no `pnpm dev` and no credentials.
 
 ## Local worktrees

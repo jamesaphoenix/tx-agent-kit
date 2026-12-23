@@ -1,8 +1,14 @@
+import type { WebSettings } from "@tx-agent-kit/application/api";
 import { project } from "@tx-agent-kit/config";
 import type { PostHog, PostHogConfig } from "posthog-js";
-import { firstText, readWebEnv } from "./web-env";
-
-export const DEFAULT_POSTHOG_HOST = "https://eu.i.posthog.com";
+import { withoutQuery } from "./address";
+import {
+  AppRoute,
+  isPublicRoute,
+  type AppRouteTag,
+  type AppRouteValue,
+} from "./routes";
+import { webSettings } from "./web-settings";
 
 export type ProductEventProperties = Readonly<
   Record<string, string | number | boolean | null | undefined>
@@ -12,12 +18,6 @@ export interface AnalyticsUser {
   readonly userId: string;
   readonly email: string;
   readonly organizationId?: string | null;
-}
-
-export interface WebPostHogEnv {
-  readonly key?: string;
-  readonly host?: string;
-  readonly environment: string;
 }
 
 interface PostHogClient extends Pick<
@@ -40,75 +40,25 @@ interface PostHogClient extends Pick<
 
 type PostHogLoader = () => Promise<PostHogClient>;
 
-/**
- * Funnel and authenticated-app prefixes eligible for PostHog session replay
- * before sign-in. Logged-out public website, marketing, SEO, legal and
- * unsubscribe routes stay excluded so Replay Vision credits go strictly to
- * conversion and product workflows.
- */
-const REPLAY_FUNNEL_AND_APP_PREFIXES = [
-  "/pricing",
-  "/sign-up",
-  "/sign-in",
-  "/forgot-password",
-  "/reset-password",
-  "/invite",
-  "/authorize",
-  "/device",
-  "/oauth",
-  "/onboarding",
-  "/dashboard",
-  "/features",
-  "/feedback-admin",
-  "/credits",
-  "/billing",
-  "/notifications",
-  "/email",
-  "/campaigns",
-  "/automations",
-  "/native-jobs",
-  "/audit",
-  "/data",
-  "/settings",
-  "/admin",
-  "/app",
-  "/org",
-  "/account",
-] as const;
+/** Public pages on the way to an account. */
+const FUNNEL_PAGES: ReadonlySet<AppRouteTag> = new Set<AppRouteTag>([
+  "Pricing",
+  "SignUp",
+  "SignIn",
+  "ForgotPassword",
+  "ResetPassword",
+  "Invite",
+  "OAuthConsent",
+  "Device",
+]);
 
-const matchesPathPrefix = (pathname: string, prefix: string): boolean =>
-  pathname === prefix || pathname.startsWith(`${prefix}/`);
+/** Everything our own pages keep in their address, such as the token of a reset link. */
+const PAGE_PARAMETERS = Object.values(AppRoute.routes).flatMap((route) =>
+  Object.keys(route.search),
+);
 
-export function isSessionReplayAllowedPath(pathname: string): boolean {
-  const normalized = pathname.toLowerCase().replace(/\/+$/u, "") || "/";
-  return REPLAY_FUNNEL_AND_APP_PREFIXES.some((prefix) =>
-    matchesPathPrefix(normalized, prefix),
-  );
-}
-
-function shouldRecordSessionReplay(
-  pathname: string,
-  hasUser: boolean,
-): boolean {
-  return hasUser || isSessionReplayAllowedPath(pathname);
-}
-
-let envOverride: WebPostHogEnv | null = null;
+let settingsOverride: WebSettings | null = null;
 let loaderOverride: PostHogLoader | null = null;
-
-function readWebPostHogEnv(): WebPostHogEnv {
-  if (envOverride !== null) {
-    return envOverride;
-  }
-  const env = readWebEnv();
-  const key = firstText(env.VITE_POSTHOG_KEY);
-  const host = firstText(env.VITE_POSTHOG_HOST);
-  return {
-    ...(key ? { key } : {}),
-    ...(host ? { host } : {}),
-    environment: firstText(env.VITE_ENVIRONMENT, env.MODE) ?? "development",
-  };
-}
 
 let client: PostHogClient | null = null;
 let loading: Promise<PostHogClient | null> | null = null;
@@ -116,27 +66,22 @@ let identifiedUserId: string | null = null;
 let identifiedOrganizationId: string | null | undefined;
 let identityGeneration = 0;
 let desiredUser: AnalyticsUser | null = null;
-let lastPageviewKey: string | null = null;
-let currentReplayPathname: string | null = null;
+let currentRoute: AppRouteValue | null = null;
 let replayAllowed: boolean | null = null;
 let replayEverEnabled = false;
 let replayPausedByUs = false;
 
-function currentBrowserLocation(): {
-  readonly origin: string;
-  readonly pathname: string;
-} {
-  if (typeof window === "undefined") {
-    return { origin: "", pathname: "/" };
-  }
-  return {
-    origin: window.location?.origin ?? "",
-    pathname: window.location?.pathname ?? "/",
-  };
+/** Replays cost credits, so a visitor is recorded only in the funnel and in the app itself. */
+function shouldRecordSessionReplay(): boolean {
+  if (desiredUser !== null) return true;
+  return (
+    currentRoute !== null &&
+    (FUNNEL_PAGES.has(currentRoute._tag) || !isPublicRoute(currentRoute))
+  );
 }
 
-function syncSessionRecording(instance: PostHogClient, pathname: string): void {
-  const shouldRecord = shouldRecordSessionReplay(pathname, desiredUser !== null);
+function syncSessionRecording(instance: PostHogClient): void {
+  const shouldRecord = shouldRecordSessionReplay();
   if (shouldRecord === replayAllowed) {
     return;
   }
@@ -154,13 +99,9 @@ function syncSessionRecording(instance: PostHogClient, pathname: string): void {
   replayAllowed = shouldRecord;
 }
 
-export function isProductAnalyticsConfigured(): boolean {
-  return typeof readWebPostHogEnv().key === "string";
-}
-
 async function loadClient(): Promise<PostHogClient | null> {
-  const env = readWebPostHogEnv();
-  if (!env.key || typeof window === "undefined") {
+  const settings = settingsOverride ?? (await webSettings);
+  if (!settings.posthog || typeof window === "undefined") {
     return null;
   }
 
@@ -168,18 +109,13 @@ async function loadClient(): Promise<PostHogClient | null> {
     ? await loaderOverride()
     : (await import("posthog-js")).default;
 
-  const initialPathname =
-    currentReplayPathname ?? currentBrowserLocation().pathname;
-  const initialShouldRecord = shouldRecordSessionReplay(
-    initialPathname,
-    desiredUser !== null,
-  );
+  const initialShouldRecord = shouldRecordSessionReplay();
   replayAllowed = initialShouldRecord;
   replayEverEnabled = initialShouldRecord;
   replayPausedByUs = false;
 
-  posthog.init(env.key, {
-    api_host: env.host ?? DEFAULT_POSTHOG_HOST,
+  posthog.init(settings.posthog.key, {
+    api_host: settings.posthog.host,
     capture_pageview: false,
     capture_pageleave: true,
     disable_session_recording: !initialShouldRecord,
@@ -187,14 +123,20 @@ async function loadClient(): Promise<PostHogClient | null> {
     capture_exceptions: true,
     persistence: "localStorage+cookie",
     person_profiles: "identified_only",
+    mask_personal_data_properties: true,
+    custom_personal_data_properties: PAGE_PARAMETERS,
     session_recording: {
       maskAllInputs: true,
       maskTextSelector: "[data-ph-mask]",
       blockSelector: "[data-ph-no-capture]",
+      maskCapturedNetworkRequestFn: (request) => ({
+        ...request,
+        name: withoutQuery(request.name),
+      }),
     },
     loaded: (instance) => {
       instance.register({
-        environment: env.environment,
+        environment: settings.environment,
         app: `${project.slug}-web`,
       });
     },
@@ -203,7 +145,7 @@ async function loadClient(): Promise<PostHogClient | null> {
   return posthog;
 }
 
-export function initializeProductAnalytics(): Promise<PostHogClient | null> {
+function initializeProductAnalytics(): Promise<PostHogClient | null> {
   if (client) {
     return Promise.resolve(client);
   }
@@ -214,13 +156,12 @@ export function initializeProductAnalytics(): Promise<PostHogClient | null> {
   loading = (async () => {
     try {
       client = await loadClient();
-      return client;
-    } catch {
-      client = null;
-      return null;
+    } catch (error) {
+      console.warn("PostHog did not load", error);
     } finally {
       loading = null;
     }
+    return client;
   })();
 
   return loading;
@@ -228,14 +169,13 @@ export function initializeProductAnalytics(): Promise<PostHogClient | null> {
 
 function applyProductAnalyticsIdentity(instance: PostHogClient): void {
   const user = desiredUser;
-  const pathname = currentReplayPathname ?? currentBrowserLocation().pathname;
   if (user === null) {
     if (identifiedUserId !== null) {
       instance.reset();
       identifiedUserId = null;
       identifiedOrganizationId = null;
     }
-    syncSessionRecording(instance, pathname);
+    syncSessionRecording(instance);
     return;
   }
   if (identifiedUserId !== user.userId) {
@@ -256,25 +196,18 @@ function applyProductAnalyticsIdentity(instance: PostHogClient): void {
     }
     identifiedOrganizationId = organizationId;
   }
-  syncSessionRecording(instance, pathname);
+  syncSessionRecording(instance);
 }
 
 function withClient(operation: (instance: PostHogClient) => void): void {
-  if (!isProductAnalyticsConfigured()) {
-    return;
-  }
   const generation = identityGeneration;
   void (async () => {
     const instance = await initializeProductAnalytics();
     if (!instance || generation !== identityGeneration) {
       return;
     }
-    try {
-      applyProductAnalyticsIdentity(instance);
-      operation(instance);
-    } catch {
-      // Analytics must never break application flows.
-    }
+    applyProductAnalyticsIdentity(instance);
+    operation(instance);
   })();
 }
 
@@ -287,20 +220,19 @@ export function captureProductEvent(
   });
 }
 
-export function captureProductPageview(pathname: string, search: string): void {
-  currentReplayPathname = pathname;
-  const normalizedSearch =
-    search.length > 0 && !search.startsWith("?") ? `?${search}` : search;
-  const key = `${pathname}${normalizedSearch}`;
-  if (key === lastPageviewKey) {
+/** One pageview per page: a filter or a tab in the address does not make another one. */
+export function captureProductPageview(route: AppRouteValue): void {
+  const path = AppRoute.printPath(route);
+  const samePage =
+    currentRoute !== null && AppRoute.printPath(currentRoute) === path;
+  currentRoute = route;
+  if (samePage) {
     return;
   }
-  lastPageviewKey = key;
-  const { origin } = currentBrowserLocation();
   withClient((instance) => {
-    syncSessionRecording(instance, pathname);
     instance.capture("$pageview", {
-      $current_url: `${origin}${pathname}${normalizedSearch}`,
+      $current_url: `${window.location.origin}${path}`,
+      $pathname: path,
     });
   });
 }
@@ -319,26 +251,18 @@ export function syncProductAnalyticsIdentity(user: AnalyticsUser | null): void {
 }
 
 export function getSessionReplayUrl(): string | null {
-  if (!client) {
+  if (!client?.sessionRecordingStarted()) {
     return null;
   }
-  try {
-    if (!client.sessionRecordingStarted()) {
-      return null;
-    }
-    const url = client.get_session_replay_url();
-    return typeof url === "string" && url.trim().length > 0 ? url.trim() : null;
-  } catch {
-    return null;
-  }
+  return client.get_session_replay_url() || null;
 }
 
 export function _setProductAnalyticsTestOverrides(options: {
-  readonly env?: WebPostHogEnv | null;
+  readonly settings?: WebSettings | null;
   readonly loader?: PostHogLoader | null;
 }): void {
-  if (options.env !== undefined) {
-    envOverride = options.env;
+  if (options.settings !== undefined) {
+    settingsOverride = options.settings;
   }
   if (options.loader !== undefined) {
     loaderOverride = options.loader;
@@ -352,11 +276,10 @@ export function _resetProductAnalyticsForTest(): void {
   identifiedOrganizationId = undefined;
   identityGeneration = 0;
   desiredUser = null;
-  lastPageviewKey = null;
-  currentReplayPathname = null;
+  currentRoute = null;
   replayAllowed = null;
   replayEverEnabled = false;
   replayPausedByUs = false;
-  envOverride = null;
+  settingsOverride = null;
   loaderOverride = null;
 }

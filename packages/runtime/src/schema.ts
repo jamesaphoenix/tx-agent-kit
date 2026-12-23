@@ -10,6 +10,7 @@ export {
   uniqueIndex,
   primaryKey,
   check,
+  getTableConfig,
 } from "drizzle-orm/pg-core";
 
 export const currentTimestamp = sql`now()`;

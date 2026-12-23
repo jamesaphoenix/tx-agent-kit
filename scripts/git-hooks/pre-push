@@ -2,6 +2,7 @@
 # Pre-push generated-artefact drift gate.
 # Checks only invariants whose inputs changed in the commits being pushed:
 #   - factories:sync check when schema*.ts or testing.ts changed
+#   - db:check when schema*.ts, trigger SQL or migrations changed
 #   - agents:check when operations, protocols, or generated docs changed
 #   - pnpm-lock.yaml sync when package.json or pnpm-workspace.yaml changed
 #

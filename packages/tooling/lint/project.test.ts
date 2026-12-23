@@ -1,7 +1,10 @@
+import { Context } from "effect";
 import { expect, it } from "vitest";
 import {
+  checkApplicationEntry,
   checkDependencyCycles,
   checkDomainNames,
+  checkFeatureFolders,
   checkOwnership,
   schemaTables,
 } from "./project";
@@ -128,4 +131,49 @@ it("names each domain package after its folder and keeps the scope for domains",
       { directory: "packages/runtime", name: "@domains/runtime" },
     ]),
   ).toHaveLength(3);
+});
+
+it("keeps the services of domains out of what the application exports", () => {
+  const Credits = Context.Reference("@domains/credits/service/Credits", {
+    defaultValue: () => 0,
+  });
+  const RequestApp = Context.Reference(
+    "@tx-agent-kit/application/platform/application/RequestApp",
+    { defaultValue: () => "" },
+  );
+  expect(
+    checkApplicationEntry({ RequestApp, limit: 6, sweep: () => [] }),
+  ).toEqual([]);
+  expect(checkApplicationEntry({ RequestApp, Credits })).toEqual([
+    expect.stringContaining("exports Credits, the service of a domain"),
+  ]);
+});
+
+it("wants a feature folder for each domain the features import, and allows extra ones", () => {
+  const billing = {
+    path: "billing/contract.ts",
+    content:
+      'import { Invoice } from "@domains/billing/api"; import { READ } from "../../platform/contract";',
+  };
+  const jobs = {
+    path: "native-jobs/operations.ts",
+    content:
+      'import { Billing } from "@domains/billing"; import { Credits } from "@domains/credits"; import type { Account } from "@domains/credits/api";',
+  };
+  const credits = {
+    path: "credits/operations.ts",
+    content: 'import { Credits } from "@domains/credits";',
+  };
+  expect(checkFeatureFolders([billing, jobs, credits])).toEqual([]);
+  expect(
+    checkFeatureFolders([
+      billing,
+      jobs,
+      { ...credits, path: "billing/operations.ts" },
+      { path: "jobs/contract.ts", content: 'export { Job } from "@domains/outbox/api";' },
+    ]),
+  ).toEqual([
+    "packages/application/src/features/credits is missing. Features import @domains/credits, so move its operations into a folder with that name, or rename the folder that holds them. Imported by: native-jobs/operations.ts, billing/operations.ts",
+    "packages/application/src/features/outbox is missing. Features import @domains/outbox, so move its operations into a folder with that name, or rename the folder that holds them. Imported by: jobs/contract.ts",
+  ]);
 });

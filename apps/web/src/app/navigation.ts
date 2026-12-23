@@ -22,15 +22,14 @@ import {
   UserIcon,
   UserPlusIcon,
 } from "@/lib/icons";
-import { AppRoute, type AppRouteTag, type AppRouteValue } from "@/lib/routes";
+import { AppRoute, type AppRouteValue } from "@/lib/routes";
 
 export type NavGroup = "workspace" | "operations" | "settings" | "admin" | "public";
 
 export interface NavItem {
   readonly id: string;
   readonly title: string;
-  readonly path: string;
-  readonly routeTag: AppRouteTag;
+  readonly route: AppRouteValue;
   readonly group: NavGroup;
   readonly icon: IconData;
   readonly keywords: ReadonlyArray<string>;
@@ -50,8 +49,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "dashboard",
     title: "Dashboard",
-    path: AppRoute.Dashboard.href(),
-    routeTag: "Dashboard",
+    route: AppRoute.Dashboard(),
     group: "workspace",
     icon: HomeIcon,
     keywords: ["overview", "home", "workspace"],
@@ -59,8 +57,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "features",
     title: "Features",
-    path: AppRoute.Features.href(),
-    routeTag: "Features",
+    route: AppRoute.Features(),
     group: "workspace",
     icon: SparklesIcon,
     keywords: ["feature board", "votes", "roadmap", "requests"],
@@ -68,8 +65,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "feedback-admin",
     title: "Feedback",
-    path: AppRoute.FeedbackAdmin.href(),
-    routeTag: "FeedbackAdmin",
+    route: AppRoute.FeedbackAdmin(),
     group: "workspace",
     icon: MessageCircleIcon,
     keywords: ["feedback", "ideas", "moderation", "comments"],
@@ -77,8 +73,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "credits",
     title: "Credits",
-    path: AppRoute.Credits.href(),
-    routeTag: "Credits",
+    route: AppRoute.Credits(),
     group: "workspace",
     icon: PieChartIcon,
     keywords: ["ledger", "usage", "balance", "spend cap"],
@@ -86,8 +81,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "billing",
     title: "Billing",
-    path: AppRoute.Billing.href(),
-    routeTag: "Billing",
+    route: AppRoute.Billing(),
     group: "workspace",
     icon: CreditCardIcon,
     keywords: ["subscription", "invoices", "recharge", "stripe", "plan"],
@@ -95,8 +89,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "notifications",
     title: "Notifications",
-    path: AppRoute.Notifications.href(),
-    routeTag: "Notifications",
+    route: AppRoute.Notifications(),
     group: "workspace",
     icon: BellIcon,
     keywords: ["alerts", "inbox", "unread"],
@@ -106,8 +99,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "email",
     title: "Email",
-    path: AppRoute.Email.href(),
-    routeTag: "Email",
+    route: AppRoute.Email(),
     group: "operations",
     icon: InboxIcon,
     keywords: ["delivery", "previews", "preferences", "mail"],
@@ -115,8 +107,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "campaigns",
     title: "Campaigns",
-    path: AppRoute.Campaigns.href(),
-    routeTag: "Campaigns",
+    route: AppRoute.Campaigns(),
     group: "operations",
     icon: SendIcon,
     keywords: ["email campaigns", "drip", "enroll"],
@@ -125,8 +116,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "automations",
     title: "Automations",
-    path: AppRoute.Automations.href(),
-    routeTag: "Automations",
+    route: AppRoute.Automations(),
     group: "operations",
     icon: GitBranchIcon,
     keywords: ["schedules", "workflows", "rules"],
@@ -135,8 +125,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "native-jobs",
     title: "Native jobs",
-    path: AppRoute.NativeJobs.href(),
-    routeTag: "NativeJobs",
+    route: AppRoute.NativeJobs(),
     group: "operations",
     icon: BotIcon,
     keywords: ["rendering", "agent", "budget", "deliveries", "metered", "jobs"],
@@ -144,8 +133,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "audit",
     title: "Audit",
-    path: AppRoute.Audit.href(),
-    routeTag: "Audit",
+    route: AppRoute.Audit(),
     group: "operations",
     icon: FileTextIcon,
     keywords: ["events", "outbox", "jobs", "logs", "activity"],
@@ -153,8 +141,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "data",
     title: "Data",
-    path: AppRoute.Data.href(),
-    routeTag: "Data",
+    route: AppRoute.Data(),
     group: "operations",
     icon: FolderCodeIcon,
     keywords: ["resource explorer", "catalog", "api", "crud", "operations"],
@@ -164,8 +151,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "settings-profile",
     title: "Profile",
-    path: AppRoute.SettingsProfile.href(),
-    routeTag: "SettingsProfile",
+    route: AppRoute.SettingsProfile(),
     group: "settings",
     icon: UserIcon,
     keywords: ["account", "name", "email", "settings"],
@@ -173,8 +159,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "settings-organization",
     title: "Organization",
-    path: AppRoute.SettingsOrganization.href(),
-    routeTag: "SettingsOrganization",
+    route: AppRoute.SettingsOrganization(),
     group: "settings",
     icon: BlocksIcon,
     keywords: ["org", "rename", "transfer", "delete", "settings"],
@@ -182,8 +167,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "settings-members",
     title: "Members",
-    path: AppRoute.SettingsMembers.href(),
-    routeTag: "SettingsMembers",
+    route: AppRoute.SettingsMembers(),
     group: "settings",
     icon: UserPlusIcon,
     keywords: ["team", "roles", "invitations", "invite"],
@@ -191,8 +175,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "settings-workspaces",
     title: "Workspaces",
-    path: AppRoute.SettingsWorkspaces.href(),
-    routeTag: "SettingsWorkspaces",
+    route: AppRoute.SettingsWorkspaces(),
     group: "settings",
     icon: LayoutGridIcon,
     keywords: ["teams", "workspaces", "projects"],
@@ -200,8 +183,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "settings-api-keys",
     title: "API keys",
-    path: AppRoute.SettingsApiKeys.href(),
-    routeTag: "SettingsApiKeys",
+    route: AppRoute.SettingsApiKeys(),
     group: "settings",
     icon: LockKeyholeIcon,
     keywords: ["keys", "tokens", "scopes", "api", "integrations"],
@@ -209,8 +191,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "settings-security",
     title: "Security",
-    path: AppRoute.SettingsSecurity.href(),
-    routeTag: "SettingsSecurity",
+    route: AppRoute.SettingsSecurity(),
     group: "settings",
     icon: ShieldAlertIcon,
     keywords: ["password", "sessions", "devices", "security"],
@@ -218,8 +199,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "settings-billing",
     title: "Billing settings",
-    path: AppRoute.SettingsBilling.href(),
-    routeTag: "SettingsBilling",
+    route: AppRoute.SettingsBilling(),
     group: "settings",
     icon: Settings2Icon,
     keywords: ["billing", "recharge", "spending limit"],
@@ -227,8 +207,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "settings-cli",
     title: "CLI",
-    path: AppRoute.SettingsCli.href(),
-    routeTag: "SettingsCli",
+    route: AppRoute.SettingsCli(),
     group: "settings",
     icon: TerminalIcon,
     keywords: ["cli", "terminal", "command line", "agent"],
@@ -236,8 +215,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "settings-mcp",
     title: "MCP",
-    path: AppRoute.SettingsMcp.href(),
-    routeTag: "SettingsMcp",
+    route: AppRoute.SettingsMcp(),
     group: "settings",
     icon: BotIcon,
     keywords: ["mcp", "model context protocol", "agent", "tools"],
@@ -247,8 +225,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "admin",
     title: "Product admin",
-    path: AppRoute.Admin.href(),
-    routeTag: "Admin",
+    route: AppRoute.Admin(),
     group: "admin",
     icon: SettingsIcon,
     keywords: ["system admin", "all organizations"],
@@ -258,8 +235,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "admin-feedback",
     title: "Feedback Hub",
-    path: AppRoute.AdminFeedback.href(),
-    routeTag: "AdminFeedback",
+    route: AppRoute.AdminFeedback(),
     group: "admin",
     icon: MessageCircleIcon,
     keywords: ["feedback hub", "triage", "rankings", "reports", "system admin"],
@@ -270,8 +246,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     id: "public-feedback",
     title: "Public feedback board",
-    path: AppRoute.PublicFeedback.href(),
-    routeTag: "PublicFeedback",
+    route: AppRoute.PublicFeedback(),
     group: "public",
     icon: MessageCircleIcon,
     keywords: ["public", "roadmap", "community"],
@@ -317,91 +292,16 @@ export function filterNavItems(
   return items.filter(
     (item) =>
       item.title.toLowerCase().includes(needle) ||
-      item.path.toLowerCase().includes(needle) ||
+      AppRoute.print(item.route).includes(needle) ||
       item.keywords.some((kw) => kw.toLowerCase().includes(needle)),
   );
 }
-
-const SETTINGS_TAB_NAV_IDS: Readonly<Record<string, string>> = {
-  profile: "settings-profile",
-  organization: "settings-organization",
-  members: "settings-members",
-  workspaces: "settings-workspaces",
-  "api-keys": "settings-api-keys",
-  security: "settings-security",
-  billing: "settings-billing",
-  cli: "settings-cli",
-  mcp: "settings-mcp",
-};
 
 export function isNavItemActive(
   route: AppRouteValue,
   item: NavItem,
 ): boolean {
-  if (route._tag === item.routeTag) return true;
-  if (route._tag === "Settings") {
-    const tab = route.search.tab ?? "profile";
-    const activeId = Object.hasOwn(SETTINGS_TAB_NAV_IDS, tab)
-      ? SETTINGS_TAB_NAV_IDS[tab]
-      : "settings-profile";
-    return item.id === activeId;
-  }
-  return false;
-}
-
-export function navItemToRoute(item: NavItem): AppRouteValue {
-  switch (item.routeTag) {
-    case "Dashboard":
-      return AppRoute.Dashboard();
-    case "Features":
-      return AppRoute.Features();
-    case "FeedbackAdmin":
-      return AppRoute.FeedbackAdmin();
-    case "Credits":
-      return AppRoute.Credits();
-    case "Billing":
-      return AppRoute.Billing();
-    case "Notifications":
-      return AppRoute.Notifications();
-    case "Email":
-      return AppRoute.Email();
-    case "Campaigns":
-      return AppRoute.Campaigns();
-    case "Automations":
-      return AppRoute.Automations();
-    case "NativeJobs":
-      return AppRoute.NativeJobs();
-    case "Audit":
-      return AppRoute.Audit();
-    case "Data":
-      return AppRoute.Data();
-    case "Settings":
-      return AppRoute.Settings();
-    case "SettingsProfile":
-      return AppRoute.SettingsProfile();
-    case "SettingsOrganization":
-      return AppRoute.SettingsOrganization();
-    case "SettingsMembers":
-      return AppRoute.SettingsMembers();
-    case "SettingsWorkspaces":
-      return AppRoute.SettingsWorkspaces();
-    case "SettingsApiKeys":
-      return AppRoute.SettingsApiKeys();
-    case "SettingsSecurity":
-      return AppRoute.SettingsSecurity();
-    case "SettingsBilling":
-      return AppRoute.SettingsBilling();
-    case "SettingsCli":
-      return AppRoute.SettingsCli();
-    case "SettingsMcp":
-      return AppRoute.SettingsMcp();
-    case "Admin":
-      return AppRoute.Admin();
-    case "AdminFeedback":
-      return AppRoute.AdminFeedback();
-    case "PublicFeedback":
-      return AppRoute.PublicFeedback();
-    default:
-      return AppRoute.Dashboard();
-  }
+  // `/settings` alone shows the profile.
+  const shown = route._tag === "Settings" ? "SettingsProfile" : route._tag;
+  return shown === item.route._tag;
 }

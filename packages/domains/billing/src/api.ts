@@ -1,5 +1,7 @@
+import { createSelectSchema } from "drizzle-orm/effect-schema";
 import { Schema } from "effect";
-import { AppHttpErrors } from "@tx-agent-kit/runtime/errors";
+import { publicRecord } from "@tx-agent-kit/query";
+import { billingPreferences, subscriptions } from "./schema";
 
 export const BillingCapabilities = Schema.Struct({
   checkoutAvailable: Schema.Boolean,
@@ -9,37 +11,32 @@ export const BillingCapabilities = Schema.Struct({
 });
 export type BillingCapabilitiesValue = typeof BillingCapabilities.Type;
 
-/** Member-facing subscription schema omitting internal Stripe identifiers. */
-export const SubscriptionPublicSchema = Schema.Struct({
-  tenantId: Schema.String,
-  status: Schema.String,
-  priceId: Schema.NullOr(Schema.String),
-  updatedAt: Schema.Int,
-});
-export type SubscriptionPublic = typeof SubscriptionPublicSchema.Type;
+/** The subscription a member may see. */
+export const SubscriptionPublicSchema = publicRecord(
+  createSelectSchema(subscriptions),
+  {
+    public: ["tenantId", "status", "priceId", "updatedAt"],
+    private: ["stripeCustomerId", "stripeSubscriptionId"],
+  },
+);
 
-/** Member-facing billing preference schema omitting payment secret and pending intent fields. */
-export const BillingPreferencePublicSchema = Schema.Struct({
-  tenantId: Schema.String,
-  enabled: Schema.Boolean,
-  threshold: Schema.Int,
-  monthlyLimitCents: Schema.Int,
-  lastAttemptAt: Schema.Int,
-  status: Schema.String,
-});
-export type BillingPreferencePublic = typeof BillingPreferencePublicSchema.Type;
-
-/** Admin-only billing preference schema (includes 3DS confirmation secret). */
-export const BillingPreferenceAdminSchema = Schema.Struct({
-  tenantId: Schema.String,
-  enabled: Schema.Boolean,
-  threshold: Schema.Int,
-  monthlyLimitCents: Schema.Int,
-  lastAttemptAt: Schema.Int,
-  pendingPaymentIntentId: Schema.NullOr(Schema.String),
-  status: Schema.String,
-  clientSecret: Schema.NullOr(Schema.String),
-});
+/** For administrators only: `clientSecret` lets the browser confirm a 3DS payment. */
+export const BillingPreferenceAdminSchema = publicRecord(
+  createSelectSchema(billingPreferences),
+  {
+    public: [
+      "tenantId",
+      "enabled",
+      "threshold",
+      "monthlyLimitCents",
+      "lastAttemptAt",
+      "pendingPaymentIntentId",
+      "status",
+      "clientSecret",
+    ],
+    private: [],
+  },
+);
 export type BillingPreferenceAdmin = typeof BillingPreferenceAdminSchema.Type;
 
 export const UpdateRechargeInput = Schema.Struct({
@@ -55,7 +52,6 @@ export const UpdateRechargeInput = Schema.Struct({
     Schema.check(Schema.isLessThanOrEqualTo(100000000)),
   ),
 });
-export type UpdateRechargeInputValue = typeof UpdateRechargeInput.Type;
 
 export const BillingInvoiceSchema = Schema.Struct({
   id: Schema.String,
@@ -90,5 +86,3 @@ export const billingCapabilities = (
       ? "Plan checkout is not configured. Contact support to choose a plan."
       : null,
 });
-
-export const BillingErrors = AppHttpErrors;

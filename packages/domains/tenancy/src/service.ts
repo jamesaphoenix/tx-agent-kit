@@ -2,10 +2,12 @@ import type { DatabaseBinding, DomainError } from "@tx-agent-kit/runtime";
 import { attempt, connect, failure } from "@tx-agent-kit/runtime";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import type { TenantPlacement } from "./api";
 import { tenantLocations } from "./schema.internal";
 
-export type { TenantPlacement };
+export type TenantPlacement = Pick<
+  typeof tenantLocations.$inferSelect,
+  "tenantId" | "databaseId"
+>;
 
 export class Tenancy extends Context.Service<
   Tenancy,

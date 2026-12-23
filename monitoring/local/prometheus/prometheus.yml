@@ -1,5 +1,5 @@
 # Prometheus Configuration for tx-agent-kit
-# Enables both scraping and OTLP remote write receiver
+# Scrapes local targets and receives application metrics over OTLP
 
 global:
   scrape_interval: 15s
@@ -9,6 +9,11 @@ global:
     cluster: 'tx-agent-kit-local'
     environment: 'development'
 
+otlp:
+  # Without this, metrics sent over OTLP carry no service_name label to filter by.
+  promote_resource_attributes:
+    - service.name
+
 rule_files:
   - '/etc/prometheus/rules/*.yml'
 
@@ -16,15 +21,6 @@ scrape_configs:
   - job_name: 'prometheus'
     static_configs:
       - targets: ['localhost:9090']
-
-  - job_name: 'node'
-    static_configs:
-      - targets: ['node-exporter:9100']
-    scrape_interval: 60s
-    scrape_timeout: 30s
-    honor_labels: true
-    metrics_path: '/metrics'
-    scheme: 'http'
 
   - job_name: 'otel-collector'
     static_configs:

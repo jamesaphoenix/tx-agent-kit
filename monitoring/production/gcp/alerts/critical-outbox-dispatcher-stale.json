@@ -1,9 +1,9 @@
 {
-  "displayName": "[CRITICAL] tx-agent-kit - Outbox Dispatcher Not Reporting",
+  "displayName": "[CRITICAL] tx-agent-kit - Outbox Dispatcher Stuck",
   "documentation": {
-    "content": "## Outbox Dispatcher Stale Alert\n\n**Severity:** CRITICAL\n\nNo worker `application_invocations_total{operation=\"worker.event\"}` series has been reported for 10 minutes. Absence can mean the worker container stopped running or OTLP export from the worker is broken.\n\n### Triage\n1. Verify the worker container is running (`docker compose ps`) and emitting OTLP signals.\n2. Check worker logs for Postgres connectivity or OTLP exporter errors.\n3. Confirm `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, and `ENVIRONMENT` are set on the worker service.\n4. Note: in low-traffic environments with zero domain events, scope or disable this alert if no events are expected in a 10m window.\n\n### Reference\nSee `docs/OBSERVABILITY.md` and `docs/DEPLOYMENT.md`.",
+    "content": "## Outbox Dispatcher Stale Alert\n\n**Severity:** CRITICAL\n\nOnce a minute the worker sends `application_outbox_delivered_until_seconds`: the time up to which it has dealt with every event. In a quiet product that is now. An event that was given up on, or whose next try is still to come, does not hold it back.\n\nThe alert fires when that time is more than 10 minutes ago, or when the worker has sent nothing for 10 minutes.\n\n### Triage\n1. No value: check that the worker container is running (`docker compose ps`), then look for OTLP export errors in its logs. Confirm `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, and `ENVIRONMENT` are set on the worker service.\n2. An old time, with `Outbox progress check failed` in the worker logs: Postgres cannot be reached.\n3. An old time that never changes: the drain hangs. Look for `Outbox drain cycle failed` in the worker logs, and restart the worker.\n4. An old time that does move on: more events arrive than one worker can deliver.\n\n### Reference\nSee `docs/OBSERVABILITY.md` and `docs/DEPLOYMENT.md`.",
     "mimeType": "text/markdown",
-    "subject": "[CRITICAL] Outbox worker stopped reporting event invocations"
+    "subject": "[CRITICAL] Outbox worker has stopped delivering events"
   },
   "userLabels": {
     "severity": "critical",
@@ -12,10 +12,10 @@
   },
   "conditions": [
     {
-      "displayName": "worker.event invocation series absent for 10m",
+      "displayName": "Outbox more than 10m behind, or no word from the worker for 10m",
       "conditionPrometheusQueryLanguage": {
-        "query": "absent_over_time(application_invocations_total{operation=\"worker.event\"}[10m])",
-        "duration": "0s",
+        "query": "absent(application_outbox_delivered_until_seconds) or (time() - application_outbox_delivered_until_seconds > 600)",
+        "duration": "300s",
         "evaluationInterval": "60s",
         "alertRule": "outbox_dispatcher_stale_critical",
         "labels": {
