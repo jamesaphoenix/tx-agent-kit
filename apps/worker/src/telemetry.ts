@@ -22,7 +22,7 @@ export function nativeTelemetry(config: TelemetryConfig) {
   const serviceName = config.OTEL_SERVICE_NAME ?? "tx-agent-kit";
   const resource = new Resource({
     "service.name": serviceName,
-    "service.version": config.OTEL_SERVICE_VERSION ?? "development",
+    "service.version": config.RELEASE_COMMIT ?? "development",
     "service.instance.id": instanceId,
     "deployment.environment.name": config.ENVIRONMENT ?? "local",
   });

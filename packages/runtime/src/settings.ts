@@ -59,7 +59,6 @@ export const SettingsSchema = Schema.Struct({
   OTEL_ACCESS_CLIENT_SECRET: optional,
   OTEL_ALLOW_INSECURE_INTERNAL: optional,
   OTEL_SERVICE_NAME: optional,
-  OTEL_SERVICE_VERSION: optional,
 });
 
 export type Settings = typeof SettingsSchema.Type;
@@ -133,7 +132,7 @@ export const localSettings = {
   DEFAULT_SHARD: "shard-0",
 } satisfies Settings;
 
-/** Leaves out empty variables: compose files and env templates write those for "not set". */
+/** Leaves out empty variables: an env template writes those for "not set". */
 export const filledIn = (variables: Variables) =>
   Object.fromEntries(
     Object.entries(variables)

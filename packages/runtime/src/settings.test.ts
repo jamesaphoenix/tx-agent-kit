@@ -153,11 +153,11 @@ it.each([
   );
   const listed = Array.from(template.matchAll(/^(?:# )?([A-Z][A-Z0-9_]*)=/gm), ([, name]) => name);
   const setElsewhere = [
-    // The Dockerfile and the compose files.
+    // The Dockerfile and docker-compose.deploy.yml.
     "ASSETS_DIR",
     "RELEASE_COMMIT",
+    // The process itself.
     "OTEL_SERVICE_NAME",
-    "OTEL_SERVICE_VERSION",
     // pnpm dev.
     "WORKTREE_ID",
     ...(path === ".env.example" ? [] : ["LOCAL_EXTERNAL_EFFECTS", "SENTRY_SPOTLIGHT"]),

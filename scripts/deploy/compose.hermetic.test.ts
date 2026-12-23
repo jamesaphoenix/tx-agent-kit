@@ -5,10 +5,19 @@ import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { project } from "../../project.config";
 
 const exec = promisify(execFile);
-const decodeServices = Schema.decodeSync(
-  Schema.fromJsonString(Schema.Struct({ services: Schema.JsonObject })),
+const decodeConfig = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      name: Schema.String,
+      services: Schema.Record(
+        Schema.String,
+        Schema.Struct({ environment: Schema.Record(Schema.String, Schema.String) }),
+      ),
+    }),
+  ),
 );
 
 /** Every character that a template, a shell or an env file could read as its own. */
@@ -22,29 +31,26 @@ beforeAll(async () => {
 
 afterAll(() => rm(folder, { recursive: true, force: true }));
 
-describe.each(["staging", "prod"])("docker-compose.%s.yml", (environment) => {
+describe.each(["staging", "prod"])("docker-compose.deploy.yml for %s", (environment) => {
   // It stands in for the image of the API and the worker.
   const image = "postgres:17-alpine";
   const compose = (...args: readonly string[]) =>
-    exec(
-      "docker",
-      [
-        "compose",
-        `--project-name=${basename(folder).toLowerCase()}`,
-        `--file=docker-compose.${environment}.yml`,
-        ...args,
-      ],
-      {
-        env: {
-          ...process.env,
-          DEPLOY_ENV_FILE: join(folder, "rendered.env"),
-          API_IMAGE: image,
-          WORKER_IMAGE: image,
-        },
+    exec("docker", ["compose", "--file=docker-compose.deploy.yml", ...args], {
+      env: {
+        ...process.env,
+        TARGET_ENV: environment,
+        DEPLOY_ENV_FILE: join(folder, "rendered.env"),
+        API_IMAGE: image,
+        WORKER_IMAGE: image,
+        RELEASE_COMMIT: "abc1234",
       },
-    );
+    });
+  const readConfig = async (...services: readonly string[]) =>
+    decodeConfig((await compose("config", "--format=json", ...services)).stdout);
+  /** Not under the name of a deployment, because one can run on this machine. */
+  const ownName = () => `--project-name=${basename(folder).toLowerCase()}`;
   const run = (...args: readonly string[]) =>
-    compose("run", "--rm", "--no-deps", "--no-TTY", ...args);
+    compose(ownName(), "run", "--rm", "--no-deps", "--no-TTY", ...args);
 
   beforeAll(async () => {
     const template = await readFile(`deploy/env/${environment}.env.template`, "utf8");
@@ -54,14 +60,20 @@ describe.each(["staging", "prod"])("docker-compose.%s.yml", (environment) => {
     );
   });
 
-  afterAll(() => compose("down"));
+  afterAll(() => compose(ownName(), "down"));
 
-  it("requires no variable that the deployment guide does not name", async () => {
-    const file = await readFile(`docker-compose.${environment}.yml`, "utf8");
+  it("requires no variable that the command in the deployment guide does not set", async () => {
+    const file = await readFile("docker-compose.deploy.yml", "utf8");
     const guide = await readFile("docs/DEPLOYMENT.md", "utf8");
     const required = Array.from(file.matchAll(/\$\{(\w+):\?/g), ([, name]) => name);
     expect(required).not.toEqual([]);
-    expect(required.filter((name) => !guide.includes(`\`${name}\``))).toEqual([]);
+    expect(required.filter((name) => !guide.includes(`${name}=`))).toEqual([]);
+  });
+
+  it("has a name of its own, by which the collector knows its containers", async () => {
+    const { name, services } = await readConfig();
+    expect(name).toBe(`${project.slug}-${environment}`);
+    expect(services["otel-collector"].environment.OTEL_DOCKERSTATS_PROJECT).toBe(name);
   });
 
   it.each(["api", "worker"])(
@@ -73,9 +85,9 @@ describe.each(["staging", "prod"])("docker-compose.%s.yml", (environment) => {
   );
 
   it("starts the API and the worker without waiting for telemetry", async () => {
-    const { stdout } = await compose("config", "--format=json", "api", "worker");
+    const { services } = await readConfig("api", "worker");
     // These two, and everything they depend on.
-    expect(Object.keys(decodeServices(stdout).services)).toEqual(["api", "worker"]);
+    expect(Object.keys(services)).toEqual(["api", "worker"]);
   });
 
   it.each(["gcp", "oss"])("gives the collector %s settings that it accepts", async (backend) => {

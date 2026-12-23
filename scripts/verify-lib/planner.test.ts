@@ -275,7 +275,7 @@ describe("selectChecks", () => {
       "vitest.config.ts",
       "Dockerfile",
       "docker-compose.yml",
-      "docker-compose.prod.yml",
+      "docker-compose.deploy.yml",
       "execution.config.json",
       "packages/tooling/lint/rules/effect-core.mjs",
       "docs/generated/agent-operations.md",

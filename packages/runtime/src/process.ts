@@ -32,8 +32,8 @@ export const processLogger = (environment: Settings["ENVIRONMENT"]) =>
 
 /**
  * Runs the parts of a process side by side until one fails, or until the process gets SIGINT or
- * SIGTERM. The parts then finish what they are doing. That may take a minute, and the compose files
- * give a container a little longer.
+ * SIGTERM. The parts then finish what they are doing. That may take a minute, and
+ * docker-compose.deploy.yml gives a container a little longer.
  */
 export const runProcess = <E>(
   name: "api" | "worker",

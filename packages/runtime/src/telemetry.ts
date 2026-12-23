@@ -30,7 +30,6 @@ export interface TelemetryConfig {
   OTEL_ACCESS_CLIENT_ID?: string;
   OTEL_ACCESS_CLIENT_SECRET?: string;
   OTEL_SERVICE_NAME?: string;
-  OTEL_SERVICE_VERSION?: string;
   OTEL_ALLOW_INSECURE_INTERNAL?: string;
   ENVIRONMENT?: string;
   RELEASE_COMMIT?: string;
@@ -250,7 +249,7 @@ function runningExporters(config: TelemetryConfig) {
   const destination = {
     resource: {
       serviceName: config.OTEL_SERVICE_NAME ?? "tx-agent-kit",
-      serviceVersion: config.OTEL_SERVICE_VERSION ?? "development",
+      serviceVersion: config.RELEASE_COMMIT ?? "development",
       attributes: {
         "deployment.environment.name": config.ENVIRONMENT ?? "local",
         "service.instance.id": (instanceId ??= crypto.randomUUID()),

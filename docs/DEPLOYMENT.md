@@ -1,6 +1,6 @@
 # Deployment & Docker
 
-`tx-agent-kit` ships as a pure Node.js 24 multi-stage `Dockerfile` and Docker Compose stack (`docker-compose.staging.yml`, `docker-compose.prod.yml`) built and verified by `.github/workflows/quality.yml` and `.github/workflows/release.yml`.
+`tx-agent-kit` ships as a pure Node.js 24 multi-stage `Dockerfile` and Docker Compose stack (`docker-compose.deploy.yml`) built and verified by `.github/workflows/quality.yml` and `.github/workflows/release.yml`.
 
 ## Container architecture
 
@@ -11,7 +11,7 @@ The root `Dockerfile` produces two targets from one build:
 
 Both contain only the packages that the API and the worker need, and run as the user `node`.
 
-On `SIGTERM` both finish what they are doing: the API answers its open requests, and the worker ends the steps and jobs that are running. An open request gets 55 seconds and a job gets 50. That makes a minute at most, so the compose files give a container 70 seconds (`stop_grace_period`). Another platform needs the same. A process that was told to stop ends with exit code 0, or with 1 when something still runs after that minute.
+On `SIGTERM` both finish what they are doing: the API answers its open requests, and the worker ends the steps and jobs that are running. An open request gets 55 seconds and a job gets 50. That makes a minute at most, so the compose file gives a container 70 seconds (`stop_grace_period`). Another platform needs the same. A process that was told to stop ends with exit code 0, or with 1 when something still runs after that minute.
 
 Build locally:
 
@@ -53,7 +53,7 @@ Both workflows run on GitHub-hosted `ubuntu-latest` runners with explicit job ti
 
 - Store secret templates with `op://` references only; never commit plaintext `.env` files.
 - `deploy/env/staging.env.template` and `prod.env.template` list every variable. Inject the secrets at deploy time with `op run`, or with `scripts/lib/source-env.sh`, which keeps the result for 8 hours in a file only you can read.
-- The compose files give each value to the containers as it is, so a secret may contain any character but a line break. This needs Docker Compose 2.30 or newer.
+- `docker-compose.deploy.yml` gives each value to the containers as it is, so a secret may contain any character but a line break. This needs Docker Compose 2.30 or newer.
 - No workflow migrates a database. Do it before you roll out a new image, from a checkout:
 
 ```sh
@@ -69,7 +69,14 @@ grep -v '^#' deploy/env/staging.env.template | OP_VAULT=<vault> op inject -f -o 
 docker run --rm --env-file .env.staging <api image> ./node_modules/.bin/tsx scripts/migrate.ts staging
 ```
 
-The compose files need that file as well. They read its path from `DEPLOY_ENV_FILE` in your shell, and the two images and their commit from `API_IMAGE`, `WORKER_IMAGE` and `RELEASE_COMMIT`. The release workflow prints the images, and passes these three to `DEPLOY_COMMAND`. Delete the file when the new version runs, because it holds every secret as plain text.
+`docker-compose.deploy.yml` needs that file as well:
+
+```sh
+TARGET_ENV=staging DEPLOY_ENV_FILE=.env.staging RELEASE_COMMIT=<commit> API_IMAGE=<image> WORKER_IMAGE=<image> \
+  docker compose --file docker-compose.deploy.yml up --detach
+```
+
+The release workflow prints the two images, and passes everything but `DEPLOY_ENV_FILE` to `DEPLOY_COMMAND`. Delete the file when the new version runs, because it holds every secret as plain text. Staging and prod can run on one machine: give one of them another port with `API_PORT`.
 
 ## Stripe
 

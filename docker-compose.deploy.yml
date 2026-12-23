@@ -1,7 +1,19 @@
+# Runs staging or prod. What differs between them is in deploy/env/*.env.template. See docs/DEPLOYMENT.md.
+# Each has a name of its own, so that both can run on one machine.
+name: tx-agent-kit-${TARGET_ENV:?TARGET_ENV must be staging or prod}
+
 x-settings: &settings
   - path: ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE must point to rendered env}
     # Takes each value as it is, also with a # or a $ in it. Needs Docker Compose 2.30.
     format: raw
+
+x-process: &process
+  restart: unless-stopped
+  # It ends itself after a minute at most.
+  stop_grace_period: 70s
+  env_file: *settings
+  environment:
+    RELEASE_COMMIT: ${RELEASE_COMMIT:?RELEASE_COMMIT must be the commit that is deployed}
 
 services:
   # Nothing waits for it: the API and the worker run without telemetry too.
@@ -16,12 +28,9 @@ services:
     user: "0:0"
     env_file: *settings
     environment:
-      ENVIRONMENT: staging
-      # docker_stats sees every container on the host (Colima VM). The
-      # collector's filter/container_noise keeps only this compose project's
-      # containers so a staging+prod host never double-counts and the dashboard
-      # excludes foreign stacks. Defaults to "tx-agent-kit" if unset.
-      OTEL_DOCKERSTATS_PROJECT: ${COMPOSE_PROJECT_NAME:-tx-agent-kit}
+      # docker_stats sees every container on the machine. The collector's
+      # filter/container_noise keeps those whose name starts with this.
+      OTEL_DOCKERSTATS_PROJECT: ${COMPOSE_PROJECT_NAME}
     command:
       - --config=/etc/otel-collector/otel-collector.${OTEL_COLLECTOR_BACKEND:-gcp}.yaml
     volumes:
@@ -31,53 +40,21 @@ services:
       - "${OTEL_COLLECTOR_GCLOUD_CONFIG_DIR:-./deploy/gcloud-empty}:/root/.config/gcloud:ro"
       # Read-only host/docker mounts for the docker_stats + hostmetrics receivers.
       # docker.sock -> per-container stats; /proc, /sys and / under /hostfs ->
-      # host (Colima VM) CPU/RAM/load/filesystem. All :ro (observability only).
+      # host CPU/RAM/load/filesystem. All :ro (observability only).
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /proc:/hostfs/proc:ro
       - /sys:/hostfs/sys:ro
       - /:/hostfs:ro
 
   api:
+    <<: *process
     image: ${API_IMAGE:?API_IMAGE must be set to a pinned image reference}
-    restart: unless-stopped
-    # It ends itself after a minute at most.
-    stop_grace_period: 70s
-    env_file: *settings
-    environment:
-      ENVIRONMENT: staging
-      PORT: '4000'
-      HOST: 0.0.0.0
-      RELEASE_COMMIT: ${RELEASE_COMMIT:-dev}
-      OTEL_SERVICE_NAME: tx-agent-kit-staging-api
-      OTEL_SERVICE_VERSION: ${RELEASE_COMMIT:-dev}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
-      OTEL_ALLOW_INSECURE_INTERNAL: 'true'
     ports:
       - '${API_PORT:-4000}:4000'
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - "fetch('http://127.0.0.1:4000/health').then((response)=>{if(!response.ok)process.exit(1)}).catch(()=>process.exit(1))"
-      interval: 15s
-      timeout: 5s
-      retries: 8
-      start_period: 20s
 
   worker:
+    <<: *process
     image: ${WORKER_IMAGE:?WORKER_IMAGE must be set to a pinned image reference}
-    restart: unless-stopped
-    # It ends itself after a minute at most.
-    stop_grace_period: 70s
-    env_file: *settings
-    environment:
-      ENVIRONMENT: staging
-      RELEASE_COMMIT: ${RELEASE_COMMIT:-dev}
-      OTEL_SERVICE_NAME: tx-agent-kit-staging-worker
-      OTEL_SERVICE_VERSION: ${RELEASE_COMMIT:-dev}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
-      OTEL_ALLOW_INSECURE_INTERNAL: 'true'
     depends_on:
       api:
         condition: service_healthy
