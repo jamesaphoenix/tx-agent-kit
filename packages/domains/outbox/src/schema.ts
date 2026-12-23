@@ -41,6 +41,8 @@ export const eventDeliveries = table(
     acceptedAt: integer("accepted_at"),
   },
   (t) => [
+    index("event_deliveries_event_idx").on(t.tenantId, t.eventId, t.consumer),
+    index("event_deliveries_accepted_idx").on(t.acceptedAt),
     index("event_deliveries_pending_idx").on(
       t.consumer,
       t.status,

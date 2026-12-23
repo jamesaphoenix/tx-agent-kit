@@ -103,31 +103,6 @@ CREATE TABLE "account" (
 	"updated_at" timestamp(3) with time zone NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE "apikey" (
-	"id" text PRIMARY KEY,
-	"config_id" text DEFAULT 'default' NOT NULL,
-	"name" text,
-	"start" text,
-	"reference_id" text NOT NULL,
-	"prefix" text,
-	"key" text NOT NULL,
-	"refill_interval" bigint,
-	"refill_amount" bigint,
-	"last_refill_at" timestamp(3) with time zone,
-	"enabled" boolean DEFAULT true,
-	"rate_limit_enabled" boolean DEFAULT true,
-	"rate_limit_time_window" bigint DEFAULT 60000,
-	"rate_limit_max" bigint DEFAULT 1000,
-	"request_count" bigint DEFAULT 0,
-	"remaining" bigint,
-	"last_request" timestamp(3) with time zone,
-	"expires_at" timestamp(3) with time zone,
-	"created_at" timestamp(3) with time zone NOT NULL,
-	"updated_at" timestamp(3) with time zone NOT NULL,
-	"permissions" text,
-	"metadata" text
-);
---> statement-breakpoint
 CREATE TABLE "device_code" (
 	"id" text PRIMARY KEY,
 	"device_code" text NOT NULL,
@@ -284,6 +259,31 @@ CREATE TABLE "verification" (
 	"updated_at" timestamp(3) with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "apikey" (
+	"id" text PRIMARY KEY,
+	"config_id" text DEFAULT 'default' NOT NULL,
+	"name" text,
+	"start" text,
+	"reference_id" text NOT NULL,
+	"prefix" text,
+	"key" text NOT NULL,
+	"refill_interval" bigint,
+	"refill_amount" bigint,
+	"last_refill_at" timestamp(3) with time zone,
+	"enabled" boolean DEFAULT true,
+	"rate_limit_enabled" boolean DEFAULT true,
+	"rate_limit_time_window" bigint DEFAULT 60000,
+	"rate_limit_max" bigint DEFAULT 1000,
+	"request_count" bigint DEFAULT 0,
+	"remaining" bigint,
+	"last_request" timestamp(3) with time zone,
+	"expires_at" timestamp(3) with time zone,
+	"created_at" timestamp(3) with time zone NOT NULL,
+	"updated_at" timestamp(3) with time zone NOT NULL,
+	"permissions" text,
+	"metadata" text
+);
+--> statement-breakpoint
 CREATE TABLE "user" (
 	"id" text PRIMARY KEY,
 	"name" text NOT NULL,
@@ -390,19 +390,16 @@ CREATE TABLE "subscriptions" (
 	"updated_at" bigint NOT NULL
 );
 --> statement-breakpoint
-CREATE INDEX "feedback_cancellation_details_org_idx" ON "feedback_cancellation_details" ("organization_id");--> statement-breakpoint
-CREATE INDEX "feedback_cancellation_details_created_at_idx" ON "feedback_cancellation_details" ("created_at");--> statement-breakpoint
+CREATE INDEX "feedback_cancellation_updated_at_idx" ON "feedback_cancellation_details" ("updated_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "feedback_email_responses_user_source_uidx" ON "feedback_email_responses" ("user_id","source");--> statement-breakpoint
-CREATE INDEX "feedback_email_responses_created_at_idx" ON "feedback_email_responses" ("created_at");--> statement-breakpoint
+CREATE INDEX "feedback_email_responses_updated_at_idx" ON "feedback_email_responses" ("updated_at");--> statement-breakpoint
+CREATE INDEX "feedback_comments_request_time_idx" ON "feedback_comments" ("request_id","created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "feedback_ratings_surface_target_user_uidx" ON "feedback_ratings" ("surface","target_key","user_id");--> statement-breakpoint
-CREATE INDEX "feedback_ratings_created_at_idx" ON "feedback_ratings" ("created_at");--> statement-breakpoint
+CREATE INDEX "feedback_ratings_updated_at_idx" ON "feedback_ratings" ("updated_at");--> statement-breakpoint
 CREATE INDEX "feedback_reports_created_at_idx" ON "feedback_reports" ("created_at");--> statement-breakpoint
-CREATE INDEX "feedback_reports_status_idx" ON "feedback_reports" ("status");--> statement-breakpoint
+CREATE INDEX "feedback_requests_created_at_idx" ON "feedback_requests" ("created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "feedback_vote_once" ON "feedback_votes" ("request_id","user_id");--> statement-breakpoint
 CREATE INDEX "account_userId_idx" ON "account" ("user_id");--> statement-breakpoint
-CREATE INDEX "apikey_configId_idx" ON "apikey" ("config_id");--> statement-breakpoint
-CREATE INDEX "apikey_referenceId_idx" ON "apikey" ("reference_id");--> statement-breakpoint
-CREATE INDEX "apikey_key_idx" ON "apikey" ("key");--> statement-breakpoint
 CREATE UNIQUE INDEX "deviceCode_deviceCode_uidx" ON "device_code" ("device_code");--> statement-breakpoint
 CREATE UNIQUE INDEX "deviceCode_userCode_uidx" ON "device_code" ("user_code");--> statement-breakpoint
 CREATE INDEX "oauthAccessToken_clientId_idx" ON "oauth_access_token" ("client_id");--> statement-breakpoint
@@ -422,6 +419,9 @@ CREATE INDEX "oauthRefreshToken_userId_idx" ON "oauth_refresh_token" ("user_id")
 CREATE INDEX "oauthRefreshToken_authorizationCodeId_idx" ON "oauth_refresh_token" ("authorization_code_id");--> statement-breakpoint
 CREATE INDEX "session_userId_idx" ON "session" ("user_id");--> statement-breakpoint
 CREATE INDEX "verification_identifier_idx" ON "verification" ("identifier");--> statement-breakpoint
+CREATE INDEX "apikey_configId_idx" ON "apikey" ("config_id");--> statement-breakpoint
+CREATE INDEX "apikey_referenceId_idx" ON "apikey" ("reference_id");--> statement-breakpoint
+CREATE INDEX "apikey_key_idx" ON "apikey" ("key");--> statement-breakpoint
 CREATE INDEX "invitation_organizationId_idx" ON "invitation" ("organization_id");--> statement-breakpoint
 CREATE INDEX "invitation_email_idx" ON "invitation" ("email");--> statement-breakpoint
 CREATE INDEX "member_organizationId_idx" ON "member" ("organization_id");--> statement-breakpoint
@@ -429,6 +429,9 @@ CREATE INDEX "member_userId_idx" ON "member" ("user_id");--> statement-breakpoin
 CREATE INDEX "team_organizationId_idx" ON "team" ("organization_id");--> statement-breakpoint
 CREATE INDEX "teamMember_teamId_idx" ON "team_member" ("team_id");--> statement-breakpoint
 CREATE INDEX "teamMember_userId_idx" ON "team_member" ("user_id");--> statement-breakpoint
+CREATE INDEX "billing_dispute_tenant_idx" ON "billing_disputes" ("tenant_id");--> statement-breakpoint
+CREATE INDEX "credit_purchase_tenant_time_idx" ON "credit_purchases" ("tenant_id","created_at");--> statement-breakpoint
+CREATE INDEX "billing_preferences_enabled_idx" ON "billing_preferences" ("enabled");--> statement-breakpoint
 ALTER TABLE "feedback_comments" ADD CONSTRAINT "feedback_comments_request_id_feedback_requests_id_fkey" FOREIGN KEY ("request_id") REFERENCES "feedback_requests"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "feedback_votes" ADD CONSTRAINT "feedback_votes_request_id_feedback_requests_id_fkey" FOREIGN KEY ("request_id") REFERENCES "feedback_requests"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "account" ADD CONSTRAINT "account_user_id_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "user"("id") ON DELETE CASCADE;--> statement-breakpoint

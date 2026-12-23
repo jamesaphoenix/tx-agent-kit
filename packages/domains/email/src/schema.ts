@@ -24,7 +24,10 @@ export const emailSends = table(
     createdAt: integer("created_at").notNull(),
     sentAt: integer("sent_at"),
   },
-  (t) => [index("email_tenant_status_idx").on(t.tenantId, t.status, t.createdAt)],
+  (t) => [
+    index("email_tenant_time_idx").on(t.tenantId, t.createdAt),
+    index("email_status_time_idx").on(t.status, t.createdAt),
+  ],
 );
 
 export const emailPreferences = table(

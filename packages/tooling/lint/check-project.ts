@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { controlOwnership, tenantOwnership } from "@tx-agent-kit/db";
+import { getTableConfig } from "@tx-agent-kit/runtime/schema";
 import { getTableName, type Table } from "drizzle-orm";
 import { Schema } from "effect";
 import * as application from "@tx-agent-kit/application";
@@ -24,7 +25,7 @@ import {
 } from "./project";
 import { scanHardcodedSecrets } from "./secrets";
 import { scanSuppressions } from "./suppressions";
-import { checkTenantColumns } from "./tenant-columns";
+import { checkTenantColumns, checkTenantIndexes } from "./tenant-columns";
 
 const root = repositoryRoot(process.cwd());
 const domains = (
@@ -151,6 +152,12 @@ const failures = [
   ...checkFactoryCoverage(registrations, factories),
   ...checkOwnership(schemas.flat(), registrations),
   ...checkTenantColumns(tenantOwnership),
+  ...checkTenantIndexes(
+    [
+      ...Object.values(controlOwnership),
+      ...Object.values(tenantOwnership),
+    ].flatMap((tables) => Object.values(tables).map((table) => getTableConfig(table))),
+  ),
   ...checkDependencyCycles(
     Object.fromEntries(
       manifests.map(({ manifest }) => [

@@ -22,7 +22,10 @@ export const feedbackRequests = table(
       .default("open"),
     createdAt: integer("created_at").notNull(),
   },
-  (t) => [check("feedback_title", sql`length(trim(${t.title})) between 1 and 200`)],
+  (t) => [
+    check("feedback_title", sql`length(trim(${t.title})) between 1 and 200`),
+    index("feedback_requests_created_at_idx").on(t.createdAt),
+  ],
 );
 
 export const feedbackVotes = table(
@@ -38,15 +41,21 @@ export const feedbackVotes = table(
   (t) => [uniqueIndex("feedback_vote_once").on(t.requestId, t.userId)],
 );
 
-export const feedbackComments = table("feedback_comments", {
-  id: text("id").primaryKey(),
-  requestId: text("request_id")
-    .notNull()
-    .references(() => feedbackRequests.id, { onDelete: "cascade" }),
-  userId: text("user_id").notNull(),
-  body: text("body").notNull(),
-  createdAt: integer("created_at").notNull(),
-});
+export const feedbackComments = table(
+  "feedback_comments",
+  {
+    id: text("id").primaryKey(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => feedbackRequests.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    body: text("body").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("feedback_comments_request_time_idx").on(t.requestId, t.createdAt),
+  ],
+);
 
 export const feedbackReports = table(
   "feedback_reports",
@@ -78,7 +87,6 @@ export const feedbackReports = table(
       sql`length(trim(${t.message})) between 1 and 5000`,
     ),
     index("feedback_reports_created_at_idx").on(t.createdAt),
-    index("feedback_reports_status_idx").on(t.status),
   ],
 );
 
@@ -102,7 +110,7 @@ export const feedbackRatings = table(
       t.userId,
     ),
     check("feedback_rating_bounds", sql`${t.rating} between 1 and 5`),
-    index("feedback_ratings_created_at_idx").on(t.createdAt),
+    index("feedback_ratings_updated_at_idx").on(t.updatedAt),
   ],
 );
 

@@ -61,6 +61,7 @@ export const creditReservations = table(
   (t) => [
     primaryKey({ columns: [t.tenantId, t.id] }),
     index("reservation_tenant_expiry_idx").on(t.tenantId, t.state, t.expiresAt),
+    index("reservation_expiry_idx").on(t.state, t.expiresAt),
     check("reservation_amount_positive", sql`${t.amount} > 0`),
   ],
 );

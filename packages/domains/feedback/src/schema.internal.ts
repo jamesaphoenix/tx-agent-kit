@@ -30,7 +30,7 @@ export const feedbackEmailResponses = table(
       t.userId,
       t.source,
     ),
-    index("feedback_email_responses_created_at_idx").on(t.createdAt),
+    index("feedback_email_responses_updated_at_idx").on(t.updatedAt),
   ],
 );
 
@@ -49,8 +49,7 @@ export const feedbackCancellationDetails = table(
     updatedAt: integer("updated_at").notNull(),
   },
   (t) => [
-    index("feedback_cancellation_details_org_idx").on(t.organizationId),
-    index("feedback_cancellation_details_created_at_idx").on(t.createdAt),
+    index("feedback_cancellation_updated_at_idx").on(t.updatedAt),
   ],
 );
 

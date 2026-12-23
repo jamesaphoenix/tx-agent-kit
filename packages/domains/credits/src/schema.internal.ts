@@ -8,14 +8,18 @@ import {
   text,
 } from "@tx-agent-kit/runtime/schema";
 
-export const creditReversals = table("credit_reversals", {
-  id: text("id").primaryKey(),
-  tenantId: text("tenant_id").notNull(),
-  purchaseReference: text("purchase_reference").notNull(),
-  entitlement: integer("entitlement").notNull(),
-  debited: integer("debited").notNull(),
-  createdAt: integer("created_at").notNull(),
-});
+export const creditReversals = table(
+  "credit_reversals",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull(),
+    purchaseReference: text("purchase_reference").notNull(),
+    entitlement: integer("entitlement").notNull(),
+    debited: integer("debited").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("reversal_purchase_idx").on(t.tenantId, t.purchaseReference)],
+);
 
 export const budgetFundings = table(
   "budget_fundings",

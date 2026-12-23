@@ -35,25 +35,6 @@ CREATE TABLE "credit_reversals" (
 	"created_at" bigint NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE "metered_actions" (
-	"tenant_id" text,
-	"job_id" text,
-	"action_id" text,
-	"operation" text NOT NULL,
-	"max_credits" bigint NOT NULL,
-	"state" text NOT NULL,
-	"claim_token" text NOT NULL,
-	"actual_credits" bigint,
-	"reconciled_by" text,
-	"provider_reference" text,
-	"provider_cost_usd" text,
-	"result" jsonb,
-	"created_at" bigint NOT NULL,
-	"completed_at" bigint,
-	CONSTRAINT "metered_actions_pkey" PRIMARY KEY("tenant_id","job_id","action_id"),
-	CONSTRAINT "action_bounds" CHECK ("max_credits" > 0 AND ("actual_credits" IS NULL OR ("actual_credits" >= 0 AND "actual_credits" <= "max_credits")))
-);
---> statement-breakpoint
 CREATE TABLE "budget_requests" (
 	"tenant_id" text,
 	"id" text,
@@ -111,6 +92,25 @@ CREATE TABLE "job_budgets" (
 	"created_at" bigint NOT NULL,
 	CONSTRAINT "job_budgets_pkey" PRIMARY KEY("tenant_id","job_id"),
 	CONSTRAINT "budget_bounds" CHECK ("limit_credits" > 0 AND "spent_credits" >= 0 AND "allocated_credits" >= 0 AND "spent_credits" + "allocated_credits" <= "limit_credits")
+);
+--> statement-breakpoint
+CREATE TABLE "metered_actions" (
+	"tenant_id" text,
+	"job_id" text,
+	"action_id" text,
+	"operation" text NOT NULL,
+	"max_credits" bigint NOT NULL,
+	"state" text NOT NULL,
+	"claim_token" text NOT NULL,
+	"actual_credits" bigint,
+	"reconciled_by" text,
+	"provider_reference" text,
+	"provider_cost_usd" text,
+	"result" jsonb,
+	"created_at" bigint NOT NULL,
+	"completed_at" bigint,
+	CONSTRAINT "metered_actions_pkey" PRIMARY KEY("tenant_id","job_id","action_id"),
+	CONSTRAINT "action_bounds" CHECK ("max_credits" > 0 AND ("actual_credits" IS NULL OR ("actual_credits" >= 0 AND "actual_credits" <= "max_credits")))
 );
 --> statement-breakpoint
 CREATE TABLE "usage_records" (
@@ -242,12 +242,16 @@ CREATE TABLE "native_jobs" (
 	CONSTRAINT "native_jobs_pkey" PRIMARY KEY("tenant_id","id")
 );
 --> statement-breakpoint
-CREATE INDEX "automation_due" ON "automations" ("tenant_id","enabled","next_run_at");--> statement-breakpoint
+CREATE INDEX "automation_run_time_idx" ON "automation_runs" ("tenant_id","automation_id","created_at");--> statement-breakpoint
+CREATE INDEX "automation_tenant_time_idx" ON "automations" ("tenant_id","created_at");--> statement-breakpoint
+CREATE INDEX "automation_due_idx" ON "automations" ("enabled","next_run_at");--> statement-breakpoint
 CREATE INDEX "funding_job_idx" ON "budget_fundings" ("tenant_id","job_id");--> statement-breakpoint
+CREATE INDEX "reversal_purchase_idx" ON "credit_reversals" ("tenant_id","purchase_reference");--> statement-breakpoint
 CREATE INDEX "budget_request_job_idx" ON "budget_requests" ("tenant_id","job_id","created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "ledger_tenant_reference_idx" ON "credit_ledger" ("tenant_id","reference");--> statement-breakpoint
 CREATE INDEX "ledger_tenant_time_idx" ON "credit_ledger" ("tenant_id","created_at");--> statement-breakpoint
 CREATE INDEX "reservation_tenant_expiry_idx" ON "credit_reservations" ("tenant_id","state","expires_at");--> statement-breakpoint
+CREATE INDEX "reservation_expiry_idx" ON "credit_reservations" ("state","expires_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "usage_tenant_reservation_idx" ON "usage_records" ("tenant_id","reservation_id");--> statement-breakpoint
 CREATE INDEX "usage_tenant_time_idx" ON "usage_records" ("tenant_id","created_at");--> statement-breakpoint
 CREATE INDEX "features_tenant_idx" ON "feature_requests" ("tenant_id","created_at");--> statement-breakpoint
@@ -255,15 +259,19 @@ CREATE UNIQUE INDEX "features_tenant_id_idx" ON "feature_requests" ("tenant_id",
 CREATE UNIQUE INDEX "feature_vote_unique" ON "feature_votes" ("tenant_id","feature_id","user_id");--> statement-breakpoint
 CREATE INDEX "outbox_pending_idx" ON "domain_events" ("published_at","created_at");--> statement-breakpoint
 CREATE INDEX "outbox_tenant_idx" ON "domain_events" ("tenant_id");--> statement-breakpoint
+CREATE INDEX "event_deliveries_event_idx" ON "event_deliveries" ("tenant_id","event_id","consumer");--> statement-breakpoint
+CREATE INDEX "event_deliveries_accepted_idx" ON "event_deliveries" ("accepted_at");--> statement-breakpoint
 CREATE INDEX "event_deliveries_pending_idx" ON "event_deliveries" ("consumer","status","next_attempt_at","lease_until");--> statement-breakpoint
 CREATE INDEX "audit_tenant_idx" ON "audit_log" ("tenant_id","created_at");--> statement-breakpoint
 CREATE INDEX "notifications_tenant_user_idx" ON "notifications" ("tenant_id","user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "enrollment_unique_idx" ON "email_enrollments" ("tenant_id","campaign_id","recipient");--> statement-breakpoint
-CREATE INDEX "enrollment_due_idx" ON "email_enrollments" ("tenant_id","completed_at","next_step_at");--> statement-breakpoint
+CREATE INDEX "enrollment_due_idx" ON "email_enrollments" ("completed_at","next_step_at");--> statement-breakpoint
 CREATE INDEX "campaign_tenant_trigger_idx" ON "email_campaigns" ("tenant_id","trigger");--> statement-breakpoint
 CREATE UNIQUE INDEX "preference_tenant_email_idx" ON "email_preferences" ("tenant_id","recipient");--> statement-breakpoint
-CREATE INDEX "email_tenant_status_idx" ON "email_sends" ("tenant_id","status","created_at");--> statement-breakpoint
+CREATE INDEX "email_tenant_time_idx" ON "email_sends" ("tenant_id","created_at");--> statement-breakpoint
+CREATE INDEX "email_status_time_idx" ON "email_sends" ("status","created_at");--> statement-breakpoint
 CREATE INDEX "native_jobs_tenant_idx" ON "native_jobs" ("tenant_id","created_at");--> statement-breakpoint
+CREATE INDEX "native_jobs_deadline_idx" ON "native_jobs" ("status","deadline_at");--> statement-breakpoint
 ALTER TABLE "credit_ledger" ADD CONSTRAINT "credit_ledger_tenant_id_credit_accounts_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "credit_accounts"("tenant_id");--> statement-breakpoint
 ALTER TABLE "credit_reservations" ADD CONSTRAINT "credit_reservations_tenant_id_credit_accounts_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "credit_accounts"("tenant_id");
 -- Triggers of every domain

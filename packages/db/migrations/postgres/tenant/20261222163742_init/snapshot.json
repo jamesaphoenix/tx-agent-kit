@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "e419cfdc-58aa-4a46-8335-c014aa55b4a6",
+  "id": "9ef9b454-ec77-44c8-b87d-aada73c26881",
   "prevIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
@@ -32,12 +32,6 @@
     },
     {
       "isRlsEnabled": false,
-      "name": "metered_actions",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
       "name": "budget_requests",
       "entityType": "tables",
       "schema": "public"
@@ -63,6 +57,12 @@
     {
       "isRlsEnabled": false,
       "name": "job_budgets",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "metered_actions",
       "entityType": "tables",
       "schema": "public"
     },
@@ -449,188 +449,6 @@
       "entityType": "columns",
       "schema": "public",
       "table": "credit_reversals"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "tenant_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "job_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "action_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "operation",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "bigint",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "max_credits",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "state",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "claim_token",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "bigint",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "actual_credits",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "reconciled_by",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "provider_reference",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "provider_cost_usd",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "jsonb",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "result",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "bigint",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "type": "bigint",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "completed_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "metered_actions"
     },
     {
       "type": "text",
@@ -1125,6 +943,188 @@
       "entityType": "columns",
       "schema": "public",
       "table": "job_budgets"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "tenant_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "job_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "action_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "operation",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "max_credits",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "state",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "claim_token",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "actual_credits",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "reconciled_by",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "provider_reference",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "provider_cost_usd",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "result",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
+    },
+    {
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "completed_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "metered_actions"
     },
     {
       "type": "text",
@@ -2294,6 +2294,62 @@
           "opclass": null
         },
         {
+          "value": "automation_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "created_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "automation_run_time_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "automation_runs"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "tenant_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "created_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "automation_tenant_time_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "automations"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "enabled",
           "isExpression": false,
           "asc": true,
@@ -2313,7 +2369,7 @@
       "with": "",
       "method": "btree",
       "concurrently": false,
-      "name": "automation_due",
+      "name": "automation_due_idx",
       "entityType": "indexes",
       "schema": "public",
       "table": "automations"
@@ -2345,6 +2401,34 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "budget_fundings"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "tenant_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "purchase_reference",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "reversal_purchase_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "credit_reversals"
     },
     {
       "nameExplicit": true,
@@ -2468,6 +2552,34 @@
       "method": "btree",
       "concurrently": false,
       "name": "reservation_tenant_expiry_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "credit_reservations"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "state",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "expires_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "reservation_expiry_idx",
       "entityType": "indexes",
       "schema": "public",
       "table": "credit_reservations"
@@ -2672,6 +2784,62 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "tenant_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "event_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "consumer",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "event_deliveries_event_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "event_deliveries"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "accepted_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "event_deliveries_accepted_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "event_deliveries"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "consumer",
           "isExpression": false,
           "asc": true,
@@ -2805,13 +2973,6 @@
       "nameExplicit": true,
       "columns": [
         {
-          "value": "tenant_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
           "value": "completed_at",
           "isExpression": false,
           "asc": true,
@@ -2903,6 +3064,27 @@
           "opclass": null
         },
         {
+          "value": "created_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "email_tenant_time_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "email_sends"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "status",
           "isExpression": false,
           "asc": true,
@@ -2922,7 +3104,7 @@
       "with": "",
       "method": "btree",
       "concurrently": false,
-      "name": "email_tenant_status_idx",
+      "name": "email_status_time_idx",
       "entityType": "indexes",
       "schema": "public",
       "table": "email_sends"
@@ -2951,6 +3133,34 @@
       "method": "btree",
       "concurrently": false,
       "name": "native_jobs_tenant_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "native_jobs"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "status",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "deadline_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "native_jobs_deadline_idx",
       "entityType": "indexes",
       "schema": "public",
       "table": "native_jobs"
@@ -3003,18 +3213,6 @@
     {
       "columns": [
         "tenant_id",
-        "job_id",
-        "action_id"
-      ],
-      "nameExplicit": false,
-      "name": "metered_actions_pkey",
-      "entityType": "pks",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
-      "columns": [
-        "tenant_id",
         "id"
       ],
       "nameExplicit": false,
@@ -3044,6 +3242,18 @@
       "entityType": "pks",
       "schema": "public",
       "table": "job_budgets"
+    },
+    {
+      "columns": [
+        "tenant_id",
+        "job_id",
+        "action_id"
+      ],
+      "nameExplicit": false,
+      "name": "metered_actions_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "metered_actions"
     },
     {
       "columns": [
@@ -3228,13 +3438,6 @@
       "entityType": "uniques"
     },
     {
-      "value": "\"max_credits\" > 0 AND (\"actual_credits\" IS NULL OR (\"actual_credits\" >= 0 AND \"actual_credits\" <= \"max_credits\"))",
-      "name": "action_bounds",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "metered_actions"
-    },
-    {
       "value": "\"balance\" >= 0",
       "name": "credit_balance_nonnegative",
       "entityType": "checks",
@@ -3254,6 +3457,13 @@
       "entityType": "checks",
       "schema": "public",
       "table": "job_budgets"
+    },
+    {
+      "value": "\"max_credits\" > 0 AND (\"actual_credits\" IS NULL OR (\"actual_credits\" >= 0 AND \"actual_credits\" <= \"max_credits\"))",
+      "name": "action_bounds",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "metered_actions"
     },
     {
       "value": "\"amount\" >= 0",

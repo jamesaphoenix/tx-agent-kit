@@ -34,6 +34,7 @@ export const nativeJobs = table(
   (t) => [
     primaryKey({ columns: [t.tenantId, t.id] }),
     index("native_jobs_tenant_idx").on(t.tenantId, t.createdAt),
+    index("native_jobs_deadline_idx").on(t.status, t.deadlineAt),
   ],
 );
 export const tenantTables = { nativeJobs };
