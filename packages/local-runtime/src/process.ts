@@ -48,7 +48,7 @@ export const commandOutput = (
         ],
         { concurrency: "unbounded" },
       );
-      return { exitCode: Number(exitCode), stdout, stderr };
+      return { exitCode, stdout, stderr };
     }),
   );
 
@@ -64,6 +64,7 @@ export const stopOnHangup = (): void => {
 export interface RunCommandOptions {
   readonly cwd?: string | undefined;
   readonly env?: Readonly<Record<string, string>> | undefined;
+  /** Leaves stdout to the answer of the CLI. */
   readonly stderrOnly?: boolean | undefined;
 }
 
@@ -87,38 +88,21 @@ export interface FileLockOptions {
   readonly timeoutMs?: number | undefined;
 }
 
-const buildPnpmEnv = (
+/** What a command gets besides our own environment. A silent `pnpm` still reports what it starts. */
+const extraEnvironment = (
   program: string,
-  extra?: Readonly<Record<string, string>>,
-): Record<string, string> => {
-  const env: Record<string, string> = {};
-  if (program === "pnpm" && process.env.npm_config_loglevel === "silent") {
-    env.npm_config_loglevel = "info";
-    env.npm_config_reporter = "append-only";
-  }
-  if (process.env.CHOKIDAR_USEPOLLING !== undefined) {
-    env.CHOKIDAR_USEPOLLING = process.env.CHOKIDAR_USEPOLLING;
-  }
-  if (extra) {
-    for (const [key, value] of Object.entries(extra)) {
-      env[key] = value;
-    }
-  }
-  return env;
-};
+  env: Readonly<Record<string, string>> = {},
+): Record<string, string> =>
+  program === "pnpm" && process.env.npm_config_loglevel === "silent"
+    ? { npm_config_loglevel: "info", npm_config_reporter: "append-only", ...env }
+    : { ...env };
 
-const signalProcessGroup = (pid: number, signal: NodeJS.Signals): void => {
-  if (!Number.isInteger(pid) || pid <= 1) return;
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    try {
-      process.kill(pid, signal);
-    } catch {
-      // Process group already exited.
-    }
-  }
-};
+const didNotStart = (program: string) => (error: PlatformError.PlatformError) =>
+  new ProcessFailedError({
+    program,
+    exitCode: 127,
+    message: `Failed to start ${program}: ${error.message}`,
+  });
 
 /** Held until the scope closes. The library also releases it when the process exits. */
 export const withFileLock = (
@@ -153,6 +137,7 @@ export interface ProcessSupervisorService {
     args: readonly string[],
     options?: RunCommandOptions,
   ) => Effect.Effect<string, ProcessFailedError>;
+  /** Starts a long-running process. Closing the scope stops it and everything it started. */
   readonly spawnSupervised: (
     label: string,
     program: string,
@@ -176,137 +161,83 @@ export class ProcessSupervisor extends Context.Service<
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
 
-      const runCommand = (
-        program: string,
-        args: readonly string[],
-        options: RunCommandOptions = {},
-      ): Effect.Effect<void, ProcessFailedError> =>
+      const runCommand: ProcessSupervisorService["runCommand"] = (
+        program,
+        args,
+        options = {},
+      ) =>
         Effect.gen(function* () {
-          const env = buildPnpmEnv(program, options.env);
-          const cmd = ChildProcess.make(program, [...args], {
-            cwd: options.cwd,
-            env,
-            extendEnv: true,
-            stdin: "inherit",
-            stdout: options.stderrOnly ? 2 : "inherit",
-            stderr: "inherit",
-          });
-          const code = yield* spawner.exitCode(cmd).pipe(
-            Effect.mapError(
-              (error) =>
-                new ProcessFailedError({
-                  program,
-                  exitCode: 127,
-                  message: `Failed to execute ${program}: ${error.message}`,
-                }),
-            ),
-          );
-          if (code !== 0) {
+          const exitCode = yield* spawner
+            .exitCode(
+              ChildProcess.make(program, [...args], {
+                cwd: options.cwd,
+                env: extraEnvironment(program, options.env),
+                extendEnv: true,
+                stdin: "inherit",
+                stdout: options.stderrOnly ? 2 : "inherit",
+                stderr: "inherit",
+              }),
+            )
+            .pipe(Effect.mapError(didNotStart(program)));
+          if (exitCode !== 0)
             return yield* new ProcessFailedError({
               program,
-              exitCode: code,
-              message: `${program} ${args.join(" ")} exited with code ${code}`,
+              exitCode,
+              message: `${program} ${args.join(" ")} exited with code ${exitCode}`,
             });
-          }
         });
 
-      const runCommandOutput = (
-        program: string,
-        args: readonly string[],
-        options: RunCommandOptions = {},
-      ): Effect.Effect<string, ProcessFailedError> =>
+      const runCommandOutput: ProcessSupervisorService["runCommandOutput"] = (
+        program,
+        args,
+        options = {},
+      ) =>
         Effect.gen(function* () {
-          const env = buildPnpmEnv(program, options.env);
-          const cmd = ChildProcess.make(program, [...args], {
-            cwd: options.cwd,
-            env,
-            extendEnv: true,
-            stdin: "ignore",
-          });
-          const output = yield* commandOutput(spawner, cmd).pipe(
-            Effect.mapError(
-              (error) =>
-                new ProcessFailedError({
-                  program,
-                  exitCode: 127,
-                  message: `Failed to execute ${program}: ${error.message}`,
-                }),
-            ),
-          );
-          if (output.exitCode !== 0) {
-            return yield* new ProcessFailedError({
-              program,
-              exitCode: output.exitCode,
-              message: `${program} ${args.join(" ")} exited with code ${output.exitCode}: ${output.stderr.trim()}`,
-            });
-          }
-          return output.stdout.trim();
-        });
-
-      const spawnSupervised = (
-        label: string,
-        program: string,
-        args: readonly string[],
-        options: SpawnSupervisedOptions = {},
-      ): Effect.Effect<SupervisedProcess, ProcessFailedError, Scope> => {
-        const timeoutMs = options.shutdownTimeoutMs ?? SHUTDOWN_TIMEOUT_MS;
-        const stdio = options.stdio ?? "inherit";
-        const env = buildPnpmEnv(program, options.env);
-        const cmd = ChildProcess.make(program, [...args], {
-          cwd: options.cwd,
-          env,
-          extendEnv: true,
-          detached: true,
-          stdin: stdio,
-          stdout: stdio,
-          stderr: stdio,
-          killSignal: "SIGTERM",
-          forceKillAfter: Duration.millis(timeoutMs),
-        });
-
-        return Effect.acquireRelease(
-          spawner.spawn(cmd).pipe(
-            Effect.mapError(
-              (error) =>
-                new ProcessFailedError({
-                  program,
-                  exitCode: 127,
-                  message: `Failed to spawn ${label} (${program}): ${error.message}`,
-                }),
-            ),
-          ),
-          (handle) =>
-            Effect.gen(function* () {
-              const running = yield* handle.isRunning.pipe(
-                Effect.catch(() => Effect.succeed(false)),
-              );
-              if (!running) return;
-              // Tear down the full detached child process group cleanly.
-              yield* Effect.sync(() => {
-                signalProcessGroup(Number(handle.pid), "SIGTERM");
-              });
-              yield* handle
-                .kill({
-                  killSignal: "SIGTERM",
-                  forceKillAfter: Duration.millis(timeoutMs),
-                })
-                .pipe(Effect.ignore);
-              const stillRunning = yield* handle.isRunning.pipe(
-                Effect.catch(() => Effect.succeed(false)),
-              );
-              if (stillRunning) {
-                yield* Effect.sync(() => {
-                  signalProcessGroup(Number(handle.pid), "SIGKILL");
-                });
-              }
+          const { exitCode, stdout, stderr } = yield* commandOutput(
+            spawner,
+            ChildProcess.make(program, [...args], {
+              cwd: options.cwd,
+              env: extraEnvironment(program, options.env),
+              extendEnv: true,
+              stdin: "ignore",
             }),
-        ).pipe(
-          Effect.map((handle) => ({
-            label,
-            pid: Number(handle.pid),
-            waitExit: handle.exitCode.pipe(
-              Effect.map((code) => Number(code)),
-              Effect.mapError(
+          ).pipe(Effect.mapError(didNotStart(program)));
+          if (exitCode !== 0)
+            return yield* new ProcessFailedError({
+              program,
+              exitCode,
+              message: `${program} ${args.join(" ")} exited with code ${exitCode}: ${stderr.trim()}`,
+            });
+          return stdout.trim();
+        });
+
+      const spawnSupervised: ProcessSupervisorService["spawnSupervised"] = (
+        label,
+        program,
+        args,
+        { stdio = "inherit", shutdownTimeoutMs = SHUTDOWN_TIMEOUT_MS, ...options } = {},
+      ) =>
+        spawner
+          .spawn(
+            ChildProcess.make(program, [...args], {
+              cwd: options.cwd,
+              env: extraEnvironment(program, options.env),
+              extendEnv: true,
+              detached: true,
+              stdin: stdio,
+              stdout: stdio,
+              stderr: stdio,
+              killSignal: "SIGTERM",
+              forceKillAfter: Duration.millis(shutdownTimeoutMs),
+            }),
+          )
+          .pipe(
+            Effect.mapError(didNotStart(program)),
+            Effect.map(({ pid, exitCode }) => ({
+              label,
+              pid,
+              waitExit: Effect.mapError(
+                exitCode,
                 (error) =>
                   new ProcessFailedError({
                     program,
@@ -314,29 +245,25 @@ export class ProcessSupervisor extends Context.Service<
                     message: `${label} terminated unexpectedly: ${error.message}`,
                   }),
               ),
-            ),
-          })),
-        );
-      };
+            })),
+          );
 
-      const acquireDirectoryLock = (
-        directoryPath: string,
-        options: FileLockOptions = {},
-      ): Effect.Effect<void, LockError | LocalRuntimeError, Scope> =>
+      const acquireDirectoryLock: ProcessSupervisorService["acquireDirectoryLock"] = (
+        directoryPath,
+        options,
+      ) =>
         Effect.gen(function* () {
-          const normalized = path.resolve(directoryPath);
-          yield* fs
-            .makeDirectory(normalized, { recursive: true, mode: 0o700 })
-            .pipe(
-              Effect.mapError(
-                (error) =>
-                  new LocalRuntimeError({
-                    code: "FS_MKDIR_FAILED",
-                    message: `Failed to prepare lock directory ${normalized}: ${error.message}`,
-                  }),
-              ),
-            );
-          yield* withFileLock(normalized, options);
+          const directory = path.resolve(directoryPath);
+          yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 }).pipe(
+            Effect.mapError(
+              (error) =>
+                new LocalRuntimeError({
+                  code: "FS_MKDIR_FAILED",
+                  message: `Failed to prepare lock directory ${directory}: ${error.message}`,
+                }),
+            ),
+          );
+          yield* withFileLock(directory, options);
         });
 
       return {
