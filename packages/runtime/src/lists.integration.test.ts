@@ -52,10 +52,8 @@ beforeAll(async () => {
       score bigint NOT NULL, due_at bigint, changed_at timestamptz(3) NOT NULL
     )`,
   ).run();
-  await db.insert(notes).values([
-    ...rows,
-    ...rows.map((row) => ({ ...row, id: `x${row.id}`, owner: "somebody else" })),
-  ]);
+  const others = rows.map((row) => ({ ...row, id: `x${row.id}`, owner: "somebody else" }));
+  for (const row of [...rows, ...others]) await db.insert(notes).values(row);
 });
 
 /** Follows one of the cursors from a page until there is none. */
