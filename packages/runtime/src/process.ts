@@ -1,34 +1,11 @@
-// How the API and the worker run as processes: what they print, how they stop and what they report.
+// How the API and the worker run as processes: how they start and stop, and what they report.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import { project } from "@tx-agent-kit/config";
-import { Cause, Effect, Exit, Logger } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import { openNodeAppEnv, type AppEnv } from "./env";
 import { captureServerException } from "./sentry";
-import { readDatabaseUrls, readSettings, type Settings } from "./settings";
-
-/**
- * What a process prints. A deployed one prints a line of JSON with only the text and the
- * annotations of a log, because an error may quote what a user typed.
- */
-export const processLogger = (environment: Settings["ENVIRONMENT"]) =>
-  Logger.layer([
-    environment === "local"
-      ? Logger.consolePretty()
-      : Logger.withLeveledConsole(
-          Logger.map(
-            Logger.formatStructured,
-            ({ level, message, annotations }) =>
-              JSON.stringify({
-                severity: level,
-                message: [message]
-                  .flat()
-                  .filter((part) => typeof part === "string")
-                  .join(" "),
-                attributes: annotations,
-              }),
-          ),
-        ),
-  ]);
+import { readDatabaseUrls, readSettings } from "./settings";
+import { logging } from "./telemetry";
 
 /**
  * Runs the parts of a process side by side until one fails, or until the process gets SIGINT or
@@ -52,9 +29,6 @@ export const runProcess = <E>(
 
   const reportFailure = <F>(cause: Cause.Cause<F>) =>
     Effect.logError(`The ${name} process stopped with an error`, cause).pipe(
-      Effect.annotateLogs({
-        error: Cause.prettyErrors(cause).map((error) => error.name).join(", "),
-      }),
       Effect.andThen(
         Effect.promise(() =>
           captureServerException(settings, {
@@ -85,7 +59,7 @@ export const runProcess = <E>(
     Effect.ensuring(
       Effect.promise(dispose).pipe(Effect.tapCause(reportFailure)),
     ),
-    Effect.provide(processLogger(settings.ENVIRONMENT)),
+    logging(settings),
     NodeRuntime.runMain({
       disableErrorReporting: true,
       // Being told to stop is not a failure.

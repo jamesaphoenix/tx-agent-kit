@@ -204,12 +204,8 @@ export const sweepNativeJobs = (
     const settled = yield* Effect.validate(jobs, (job) =>
       settleNativeJob(env, job.tenantId, job.id, now).pipe(
         Effect.tapError((error) =>
-          Effect.logWarning("Failed to settle a native job").pipe(
-            Effect.annotateLogs({
-              tenantId: job.tenantId,
-              jobId: job.id,
-              "error.code": error.code,
-            }),
+          Effect.logWarning("Failed to settle a native job", error).pipe(
+            Effect.annotateLogs({ tenantId: job.tenantId, jobId: job.id }),
           ),
         ),
       ),

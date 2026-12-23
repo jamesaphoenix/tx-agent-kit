@@ -1,28 +1,29 @@
-import { expect, it } from "vitest";
-import { nativeLogRecord } from "./logger";
+import { printLog } from "@tx-agent-kit/runtime";
+import { expect, it, vi } from "vitest";
+import { temporalLogger } from "./logger";
 
-it("retains bounded SDK identity and severity while removing arbitrary host-log messages, causes and inputs", () => {
-  const secret = "private-sdk-log-sentinel";
-  const record = nativeLogRecord({
-    level: "WARN",
-    message: "Activity failed",
-    timestampNanos: 1n,
-    meta: {
-      workflowId: "workflow-1",
-      attempt: 2,
-      error: new Error(secret),
-      input: { password: secret },
-      durationMs: 12,
-    },
+it("logs what Temporal's SDK says and why, and which job it is about, but not its input", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const logger = temporalLogger(printLog);
+  logger.debug("Activity started", { workflowId: "workflow-1" });
+  logger.warn("Activity failed", {
+    workflowId: "workflow-1",
+    attempt: 2,
+    durationMs: 12,
+    error: new Error("The voice does not exist"),
+    input: { text: "private-input" },
   });
-  expect(record).toEqual({
+  logger.warn("Activity failed without a reason");
+
+  const [failed, bare] = warn.mock.calls.map(([line]) => JSON.parse(String(line)));
+  expect(warn).toHaveBeenCalledTimes(2);
+  expect(failed).toMatchObject({
     severity: "WARN",
     message: "Activity failed",
     attributes: { workflowId: "workflow-1", attempt: 2, durationMs: 12 },
+    error: expect.stringContaining("The voice does not exist"),
   });
-  expect(JSON.stringify(record)).not.toContain(secret);
-  expect(
-    nativeLogRecord({ level: "ERROR", message: secret, timestampNanos: 1n })
-      .message,
-  ).toBe("Temporal SDK event");
+  expect(JSON.stringify(failed)).not.toContain("private-input");
+  expect(bare).not.toHaveProperty("error");
+  warn.mockRestore();
 });

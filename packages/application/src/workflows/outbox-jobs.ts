@@ -52,14 +52,13 @@ const handleEvent = (env: AppEnv, event: OutboxEvent) => {
 const reportFailure =
   (env: AppEnv) => (event: OutboxEvent, error: DomainError, gaveUp: boolean) =>
     Effect.gen(function* () {
-      yield* Effect.logWarning("An outbox event failed").pipe(
+      yield* Effect.logWarning("An outbox event failed", error).pipe(
         Effect.annotateLogs({
           eventId: event.id,
           eventType: event.type,
           tenantId: event.tenantId,
           attempts: event.attempts,
           gaveUp,
-          "error.code": error.code,
         }),
       );
       if (gaveUp)

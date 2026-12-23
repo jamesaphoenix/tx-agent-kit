@@ -1,3 +1,5 @@
+import { failure } from "@tx-agent-kit/runtime";
+import { DrizzleQueryError } from "drizzle-orm";
 import { expect, it, vi } from "vitest";
 import { httpRoute, observeHttp } from "./telemetry";
 const traceId = "1234567890abcdef1234567890abcdef";
@@ -70,25 +72,51 @@ it.each(["/v1/email/feedback", "/.well-known/openid-configuration", "/mcp"])(
     expect(await response.text()).not.toContain("secret");
   },
 );
-it("turns unexpected handler exceptions and unsafe 5xx bodies into correlated safe responses", async () => {
-  for (const handler of [
+it.each([
+  { path: "/api/organizations", route: "/api/organizations", why: "a request" },
+  { path: "/api/health", route: "/api/health", why: "a health probe" },
+  { path: "/pricing", route: "unmatched", why: "a page" },
+])("logs once why $why failed, and tells the caller only that it did", async ({ path, route }) => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const response = await observeHttp(new Request(`https://test${path}`), {}, async () => {
+    throw new DrizzleQueryError(
+      'select "id" from "session" where "token" = $1',
+      ["private-token"],
+      new Error("connect ECONNREFUSED 127.0.0.1:5432"),
+    );
+  });
+  const lines = log.mock.calls.map(([line]) => String(line));
+  log.mockRestore();
+
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({
+    _tag: "UnavailableError",
+    code: "unavailable",
+    message: "The service is temporarily unavailable. Please try again.",
+  });
+  expect(lines).toHaveLength(1);
+  expect(JSON.parse(lines[0])).toMatchObject({
+    message: "HTTP request failed",
+    trace_id: response.headers.get("x-request-id"),
+    attributes: { "http.route": route, "http.response.status_code": 503 },
+    error: expect.stringMatching(/Failed query: select.*connect ECONNREFUSED/s),
+  });
+  expect(lines[0]).not.toContain("private-token");
+});
+it("tells the caller about a mistake of their own that a handler throws", async () => {
+  const response = await observeHttp(
+    new Request("https://test/api/organizations"),
+    {},
     async () => {
-      throw new Error("private-infrastructure-sentinel");
+      throw failure("conflict", "This name is taken.");
     },
-    async () =>
-      new Response("password=private-infrastructure-sentinel", { status: 500 }),
-  ]) {
-    const response = await observeHttp(
-      new Request("https://test/api/modules"),
-      {},
-      handler,
-    );
-    expect(response.status).toBeGreaterThanOrEqual(500);
-    expect(response.headers.get("x-request-id")).toMatch(/^[a-f0-9]{32}$/);
-    expect(await response.text()).not.toContain(
-      "private-infrastructure-sentinel",
-    );
-  }
+  );
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({
+    _tag: "ConflictError",
+    code: "conflict",
+    message: "This name is taken.",
+  });
 });
 
 it("cancels replaced 5xx response bodies and strips stale headers like content-encoding and set-cookie", async () => {

@@ -43,8 +43,13 @@ export class DomainError extends Schema.TaggedError<DomainError>()(
 
 const isDomainError = Schema.is(DomainError);
 
-export const failure = (code: DomainErrorCode, message: string): DomainError =>
-  new DomainError({ code, message });
+/** A failure in our own words. Pass on the error behind it, or nobody can see the reason. */
+export const failure = <Cause>(
+  code: DomainErrorCode,
+  message: string,
+  cause?: Cause,
+): DomainError =>
+  new DomainError({ code, message, ...(cause === undefined ? {} : { cause }) });
 
 // What the API answers: one class for each code above.
 
@@ -128,11 +133,7 @@ export const failureResponse = (
 export const fromCause = <Cause>(cause: Cause): DomainError =>
   isDomainError(cause)
     ? cause
-    : new DomainError({
-        code: "unavailable",
-        message: "Unable to complete the operation",
-        cause,
-      });
+    : failure("unavailable", "Unable to complete the operation", cause);
 
 export const required = <A>(
   value: A | undefined,

@@ -19,7 +19,7 @@ import {
   type DatabaseBinding,
   type AppEnv,
 } from "@tx-agent-kit/runtime";
-import { Effect, Result, Schema } from "effect";
+import { Console, Effect, Result, Schema } from "effect";
 import { renderLifecycleStep } from "./lifecycle-jobs";
 
 const EMAIL_IDEMPOTENCY_WINDOW_MS = 23 * 60 * 60 * 1000;
@@ -70,7 +70,7 @@ const sendEmail = (
       return "suppressed" as const;
     }
     if (env.ENVIRONMENT === "local" && !env.RESEND_API_KEY) {
-      yield* Effect.logInfo("Local email preview", {
+      yield* Console.log("Local email preview", {
         to: email.recipient,
         subject: email.subject,
         body: email.body,
@@ -258,12 +258,8 @@ export const sweepCampaigns = (database: DatabaseBinding, env: AppEnv) =>
       advanced += yield* advanceEnrollment(database, env, row, now).pipe(
         Effect.as(1),
         Effect.catchTag("DomainError", (error) =>
-          Effect.logWarning("A campaign step failed; the next sweep tries again").pipe(
-            Effect.annotateLogs({
-              enrollmentId: row.id,
-              tenantId: row.tenantId,
-              "error.code": error.code,
-            }),
+          Effect.logWarning("A campaign step failed; the next sweep tries again", error).pipe(
+            Effect.annotateLogs({ enrollmentId: row.id, tenantId: row.tenantId }),
             Effect.as(0),
           ),
         ),

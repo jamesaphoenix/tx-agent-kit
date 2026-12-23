@@ -528,11 +528,8 @@ const rechargeSweep = (database: DatabaseBinding, env: AppEnv) =>
             return true;
           }).pipe(
             Effect.catch((error) =>
-              Effect.logWarning("Recharging an organization failed").pipe(
-                Effect.annotateLogs({
-                  tenantId: pref.tenantId,
-                  "error.code": error.code,
-                }),
+              Effect.logWarning("Recharging an organization failed", error).pipe(
+                Effect.annotateLogs({ tenantId: pref.tenantId }),
                 Effect.as(false),
               ),
             ),

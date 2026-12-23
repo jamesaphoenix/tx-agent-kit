@@ -1,13 +1,13 @@
 import { assert, describe, it, expect } from "vitest";
+import { DrizzleQueryError } from "drizzle-orm";
 import { Effect } from "effect";
 import { createServer } from "node:http";
-import { failure, openNodeAppEnv } from "./index";
+import { failure, fromCause, openNodeAppEnv } from "./index";
 import {
   closeTelemetry,
   traceCarrier,
   continueTrace,
   currentTrace,
-  redactTelemetry,
   resolveAllowedOtlpUrl,
   resolveOtlpHeaders,
   observe,
@@ -54,12 +54,6 @@ describe("distributed context", () => {
     expect(results[1]?.traceparent.split("-")[1]).toBe("a".repeat(32));
     expect(results[0]?.tracestate).toBe("vendor=123");
   });
-  it("bounds and redacts diagnostic strings", () => {
-    expect(redactTelemetry("Bearer abc token=xyz password=secret")).toBe(
-      "Bearer [REDACTED] token=[REDACTED] password=[REDACTED]",
-    );
-    expect(redactTelemetry("x".repeat(9000))).toHaveLength(4096);
-  });
 });
 /**
  * Runs a collector and returns what it was sent, by path, once the exporters have closed.
@@ -93,33 +87,54 @@ async function captureSignals(
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }
-it("exports safe classified warning logs for expected domain failures", async () => {
+it("sends what a program logs, with its details and the whole reason, but no data", async () => {
+  const reason = fromCause(
+    new DrizzleQueryError(
+      'select "id" from "user" where "email" = $1',
+      ["ada@example.test"],
+      new Error('relation "user" does not exist'),
+    ),
+  );
   const signals = await captureSignals(async (endpoint) => {
-    await Effect.runPromiseExit(
+    await Effect.runPromise(
       observe(
-        Effect.fail(failure("invalid", "private-input-sentinel")),
-        "test.domain-failure",
+        Effect.logWarning("An event failed", reason).pipe(
+          Effect.annotateLogs({ eventId: "event-1" }),
+        ),
+        "test.log",
         { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint },
+        carrier,
       ),
     );
   });
-  expect(signals["/v1/logs"]).toContain('"severityText":"Warn"');
-  expect(signals["/v1/logs"]).toContain('"key":"error.code"');
-  expect(signals["/v1/logs"]).toContain('"stringValue":"invalid"');
-  expect(JSON.stringify(signals)).not.toContain("private-input-sentinel");
+  const log = signals["/v1/logs"];
+  for (const part of [
+    '"severityText":"Warn"',
+    '"stringValue":"An event failed"',
+    '"stringValue":"event-1"',
+    '"stringValue":"test.log"',
+    `"traceId":"${carrier.traceparent.split("-")[1]}"`,
+    "Failed query: select",
+    'relation \\"user\\" does not exist',
+  ])
+    expect(log).toContain(part);
+  expect(JSON.stringify(signals)).not.toContain("ada@");
 });
-it("counts defects as failures and emits safe error logs", async () => {
+it("counts what fails, and leaves it to whoever handles the failure to log it", async () => {
   const signals = await captureSignals(async (endpoint) => {
-    await Effect.runPromiseExit(
-      observe(Effect.die("private-defect-sentinel"), "test.defect", {
-        OTEL_EXPORTER_OTLP_ENDPOINT: endpoint,
-      }),
-    );
+    for (const program of [
+      Effect.fail(failure("invalid", "private-input-sentinel")),
+      Effect.die("private-defect-sentinel"),
+    ])
+      await Effect.runPromiseExit(
+        observe(program, "test.failures", { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint }),
+      );
   });
-  expect(signals["/v1/metrics"]).toContain('"name":"application.failures"');
-  expect(signals["/v1/logs"]).toContain('"severityText":"Error"');
-  expect(signals["/v1/logs"]).toContain('"stringValue":"defect"');
-  expect(JSON.stringify(signals)).not.toContain("private-defect-sentinel");
+  const metrics = signals["/v1/metrics"];
+  expect(metrics).toContain('"name":"application.failures"');
+  for (const code of ["invalid", "defect"]) expect(metrics).toContain(`"stringValue":"${code}"`);
+  expect(signals["/v1/logs"]).toBeUndefined();
+  expect(JSON.stringify(signals)).not.toContain("sentinel");
 });
 it("neither fails nor delays an operation when the collector cannot be reached", async () => {
   const started = Date.now();
@@ -149,9 +164,8 @@ it("answers before its telemetry is sent, and sends the rest when the app closes
       urls: { CONTROL_DB: "", SHARD_0: "", SHARD_1: "" },
       overrides: { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint },
     });
-    expect(
-      await Effect.runPromise(observe(Effect.succeed(42), "test.background", app.env)),
-    ).toBe(42);
+    const work = Effect.as(Effect.logInfo("Working"), 42);
+    expect(await Effect.runPromise(observe(work, "test.background", app.env))).toBe(42);
     expect(received).toEqual({});
     await app.dispose();
     expect(Object.keys(received).sort()).toEqual(["/v1/logs", "/v1/metrics", "/v1/traces"]);
@@ -161,8 +175,9 @@ it("answers before its telemetry is sent, and sends the rest when the app closes
 it("sends the work of several operations together, with one running total", async () => {
   await captureSignals(async (endpoint, received) => {
     const config = { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint };
-    await Effect.runPromise(observe(Effect.void, "test.total", config));
-    await Effect.runPromise(observe(Effect.void, "test.total", { ...config }));
+    const work = Effect.logInfo("Working");
+    await Effect.runPromise(observe(work, "test.total", config));
+    await Effect.runPromise(observe(work, "test.total", { ...config }));
     await closeTelemetry();
     expect(Object.values(received).map((sent) => sent.length)).toEqual([1, 1, 1]);
     expect(received["/v1/metrics"][0]).toContain('"asDouble":2');

@@ -1,7 +1,7 @@
 import { Layer } from "effect";
 import { HttpBody } from "effect/http";
 import { OtlpSerialization, type OtlpResource } from "effect/observability";
-import { redactTelemetry } from "./telemetry";
+import { redactTelemetry } from "./safe-errors";
 const allowed = new Set([
   "operation",
   "operation.outcome",
@@ -34,7 +34,7 @@ const attributes = (values: readonly OtlpResource.KeyValue[]) =>
           ? { stringValue: redactTelemetry(value.value.stringValue) }
           : value.value,
     }));
-/** Keep raw error stacks, headers and arbitrary payload annotations out of OTLP. */
+/** Keeps raw errors, headers and payloads out of the traces. The log is safe already (logger.ts). */
 export const safeOtlpSerialization = Layer.succeed(
   OtlpSerialization.OtlpSerialization,
   {
@@ -64,18 +64,6 @@ export const safeOtlpSerialization = Layer.succeed(
         })),
       }),
     metrics: (data) => HttpBody.jsonUnsafe(data),
-    logs: (data) =>
-      HttpBody.jsonUnsafe({
-        resourceLogs: data.resourceLogs.map((resource) => ({
-          ...resource,
-          scopeLogs: resource.scopeLogs?.map((scope) => ({
-            ...scope,
-            logRecords: scope.logRecords?.map((record) => ({
-              ...record,
-              attributes: attributes(record.attributes ?? []),
-            })),
-          })),
-        })),
-      }),
+    logs: (data) => HttpBody.jsonUnsafe(data),
   },
 );

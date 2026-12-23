@@ -3,6 +3,7 @@
 import {
   attempt,
   failure,
+  fromCause,
   type DatabaseBinding,
   type DomainError,
 } from "@tx-agent-kit/runtime";
@@ -25,14 +26,14 @@ const listen = (database: DatabaseBinding, onEvent: () => void) =>
           keepAlive: true,
           query_timeout: 10_000,
         });
-        const onLost = () => {
+        // Node ends the process when nobody listens for a connection's error.
+        listener.on("error", (error) => Deferred.doneUnsafe(lost, Effect.fail(fromCause(error))));
+        listener.on("end", () =>
           Deferred.doneUnsafe(
             lost,
-            Effect.fail(failure("unavailable", "The connection was lost")),
-          );
-        };
-        listener.on("error", onLost);
-        listener.on("end", onLost);
+            Effect.fail(failure("unavailable", "The connection was closed")),
+          ),
+        );
         listener.on("notification", onEvent);
         return listener;
       }),
@@ -69,9 +70,7 @@ export const listenForEvents = (
 ): Effect.Effect<never> =>
   listen(database, onEvent).pipe(
     Effect.catch((error) =>
-      Effect.logWarning("Listening for outbox events failed; connecting again").pipe(
-        Effect.annotateLogs({ "error.code": error.code }),
-      ),
+      Effect.logWarning("Listening for outbox events failed; connecting again", error),
     ),
     Effect.andThen(Effect.sleep("5 seconds")),
     Effect.forever,

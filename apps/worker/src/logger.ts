@@ -1,14 +1,17 @@
+// Passes on what Temporal's SDK logs, so that it goes where our own log goes.
 import { DefaultLogger, type LogEntry } from "@temporalio/worker";
-import { redactTelemetry } from "@tx-agent-kit/runtime";
+import { Cause, Effect } from "effect";
 
-const messages = new Set([
-  "Activity failed",
-  "Workflow execution failed",
-  "Worker state changed",
-  "Worker failed",
-  "No Nexus services registered, not polling for Nexus tasks",
-]);
-const identity = new Set([
+const LEVELS = {
+  TRACE: "Trace",
+  DEBUG: "Debug",
+  INFO: "Info",
+  WARN: "Warn",
+  ERROR: "Error",
+} as const satisfies Record<LogEntry["level"], string>;
+
+/** What to keep beside the text and the error. The other details can hold the input of a job. */
+const DETAILS = new Set([
   "sdkComponent",
   "taskQueue",
   "namespace",
@@ -22,32 +25,17 @@ const identity = new Set([
   "state",
   "durationMs",
 ]);
-/** SDK metadata is an external boundary. Never serialize its arbitrary error or payload objects. */
-export function nativeLogRecord(entry: LogEntry) {
-  return {
-    severity: entry.level,
-    message: messages.has(entry.message) ? entry.message : "Temporal SDK event",
-    attributes: Object.fromEntries(
-      Object.entries(entry.meta ?? {})
-        .filter(
-          ([key, value]) =>
-            identity.has(key) &&
-            (typeof value === "string" ||
-              typeof value === "number" ||
-              typeof value === "boolean"),
-        )
-        .slice(0, 16)
-        .map(([key, value]) => [
-          key,
-          typeof value === "string" ? redactTelemetry(value) : value,
-        ]),
+
+export const temporalLogger = (log: (entry: Effect.Effect<void>) => void) =>
+  new DefaultLogger("INFO", ({ level, message, meta: { error, ...details } = {} }) =>
+    log(
+      Effect.logWithLevel(LEVELS[level])(
+        message,
+        error === undefined ? Cause.empty : Cause.fail(error),
+      ).pipe(
+        Effect.annotateLogs(
+          Object.fromEntries(Object.entries(details).filter(([key]) => DETAILS.has(key))),
+        ),
+      ),
     ),
-  };
-}
-export const nativeLogger = () =>
-  new DefaultLogger("INFO", (entry) => {
-    const record = nativeLogRecord(entry);
-    if (record.severity === "ERROR") console.error(JSON.stringify(record));
-    else if (record.severity === "WARN") console.warn(JSON.stringify(record));
-    else console.info(JSON.stringify(record));
-  });
+  );

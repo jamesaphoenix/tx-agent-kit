@@ -1,4 +1,5 @@
-import { redactTelemetry, type TraceCarrier } from "./telemetry";
+import { redactTelemetry } from "./safe-errors";
+import type { TraceCarrier } from "./telemetry";
 import { isLocalhostUrl } from "./url";
 
 export const DEFAULT_SPOTLIGHT_URL = "http://127.0.0.1:8969/stream";

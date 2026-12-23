@@ -3,7 +3,6 @@ import { Client, Connection } from "@temporalio/client";
 import { NativeConnection, Runtime, Worker } from "@temporalio/worker";
 import {
   attempt,
-  errorText,
   failure,
   nativeTargets,
   type AppEnv,
@@ -15,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { activities } from "./activities";
 import { taskQueue, type TemporalConfig } from "./config";
 import { dispatchNative, type Dispatch } from "./dispatch";
-import { nativeLogger } from "./logger";
+import { temporalLogger } from "./logger";
 import { nativeSpan, nativeTelemetry } from "./telemetry";
 
 const jobsAtOnce = {
@@ -29,10 +28,7 @@ const patience = Schedule.min([
   Schedule.spaced("30 seconds"),
 ]).pipe(Schedule.jittered, Schedule.upTo({ duration: "30 minutes" }));
 
-const logFailure = (error: DomainError) =>
-  Effect.logWarning("Temporal failed").pipe(
-    Effect.annotateLogs({ reason: errorText(error) }),
-  );
+const logFailure = (error: DomainError) => Effect.logWarning("Temporal failed", error);
 
 /** Connects, however long Temporal is down. A server can accept calls before its namespaces work. */
 const connect = <C extends Connection | NativeConnection>(
@@ -86,7 +82,7 @@ export const runTemporal = (
         Effect.ignore(Effect.timeoutOption(attempt(shutdown), "5 seconds")),
     );
     Runtime.install({
-      logger: nativeLogger(),
+      logger: temporalLogger(Effect.runSyncWith(yield* Effect.context<never>())),
       // runWorker stops the workers.
       shutdownSignals: [],
       ...telemetry.runtimeOptions,

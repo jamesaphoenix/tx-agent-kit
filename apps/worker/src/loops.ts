@@ -29,7 +29,7 @@ export const repeatedSteps = (config: SentryConfig, database: string) => {
       const failures = (failedRuns.get(step) ?? 0) + 1;
       failedRuns.set(step, failures);
       yield* Effect.logWarning("A background step failed", exit.cause).pipe(
-        Effect.annotateLogs({ step, database, failures, "error.code": code }),
+        Effect.annotateLogs({ step, database, failures }),
       );
       if (failures === FAILED_RUNS_BEFORE_REPORT)
         yield* Effect.promise(() =>

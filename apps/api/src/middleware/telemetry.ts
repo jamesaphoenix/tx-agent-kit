@@ -1,4 +1,4 @@
-import { Data, Effect, Metric } from "effect";
+import { Data, Effect, Metric, Result } from "effect";
 import {
   captureServerException,
   currentTrace,
@@ -6,6 +6,7 @@ import {
   fromCause,
   observe,
   traceCarrier,
+  type DomainError,
   type TelemetryConfig,
 } from "@tx-agent-kit/runtime";
 import {
@@ -67,7 +68,10 @@ export function httpRoute(request: Request) {
   if (authRoutes.has(path) || path === "/mcp") return path;
   return protocols.find(({ pattern }) => pattern.test(path))?.route ?? "unmatched";
 }
-class HttpResponseError extends Data.TaggedError("HttpResponseError")<{
+/** An answer of 500 or more, with the reason for the log, Sentry and the trace. */
+class HttpFailure extends Data.TaggedError("HttpFailure")<{
+  readonly message: string;
+  readonly cause: DomainError | undefined;
   readonly response: Response;
 }> {
   readonly code = "unavailable";
@@ -85,26 +89,35 @@ const requests = Metric.counter("http.server.requests", { incremental: true });
 const duration = Metric.histogram("http.server.duration", {
   boundaries: [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000, 30000],
 });
-/** HTTP/process boundary: include decoding, authentication and database acquisition failures. */
+const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]);
+
+/**
+ * The one place where a request can fail. A handler answers or throws. The caller gets to read a
+ * mistake of their own. Of a failure of ours they only hear that there was one: the reason goes to
+ * the log and to Sentry.
+ */
 export async function observeHttp(
   request: Request,
   config: TelemetryConfig,
   handler: (request: Request) => Promise<Response>,
 ): Promise<Response> {
-  if (isUntracedProbe(request) || isSiteRequest(new URL(request.url)))
-    return handler(request);
+  if (!isUntracedProbe(request) && !isSiteRequest(new URL(request.url)))
+    return measure(request, config, handler);
+  try {
+    return await handler(request);
+  } catch (error) {
+    // These are too many to measure, but a failure still has to show.
+    return measure(request, config, () => Promise.reject(error));
+  }
+}
+
+const measure = (
+  request: Request,
+  config: TelemetryConfig,
+  handler: (request: Request) => Promise<Response>,
+): Promise<Response> => {
   const route = httpRoute(request);
-  const method = [
-    "GET",
-    "POST",
-    "PUT",
-    "PATCH",
-    "DELETE",
-    "OPTIONS",
-    "HEAD",
-  ].includes(request.method)
-    ? request.method
-    : "OTHER";
+  const method = METHODS.has(request.method) ? request.method : "OTHER";
   const program = Effect.gen(function* () {
     const started = Date.now();
     const carrier = yield* currentTrace;
@@ -118,98 +131,81 @@ export async function observeHttp(
       headers,
       ...(request.body !== null ? { duplex: "half" as const } : {}),
     };
-    let unhandledError: { readonly type: string; readonly message: string } | undefined;
-    const response = yield* Effect.tryPromise({
+    const answer = yield* Effect.tryPromise({
       try: () => handler(new Request(request, requestInit)),
       catch: fromCause,
-    }).pipe(
-      Effect.withSpan("http.handler"),
-      Effect.catch((error) => {
-        unhandledError = {
-          type: error._tag,
-          message: error.message,
-        };
-        return Effect.succeed(new Response(null, { status: 503 }));
-      }),
-    );
+    }).pipe(Effect.result);
+    const response = Result.match(answer, {
+      onSuccess: (response) => response,
+      onFailure: ({ code, message }) => failureResponse(code, message),
+    });
+    const { status } = response;
     const attributes = {
       "http.request.method": method,
       "http.route": route,
-      "http.response.status_code": response.status,
-      ...(response.status < 400
+      "http.response.status_code": status,
+      ...(status < 400
         ? {}
         : {
             "error.code":
-              ERROR_CODE_BY_STATUS.get(response.status) ??
-              (response.status >= 500 ? "unavailable" : "http_error"),
+              ERROR_CODE_BY_STATUS.get(status) ?? (status >= 500 ? "unavailable" : "http_error"),
           }),
     };
     yield* Effect.annotateCurrentSpan(attributes);
-    const metricAttributes = {
-      ...attributes,
-      "http.response.status_code": String(response.status),
-    };
+    const metricAttributes = { ...attributes, "http.response.status_code": String(status) };
     yield* Metric.update(Metric.withAttributes(requests, metricAttributes), 1);
     yield* Metric.update(
       Metric.withAttributes(duration, metricAttributes),
       Date.now() - started,
     );
-    const log =
-      response.status >= 500
-        ? Effect.logError("HTTP request failed")
-        : response.status >= 400
-          ? Effect.logWarning("HTTP request rejected")
-          : Effect.logInfo("HTTP request completed");
-    yield* log.pipe(Effect.annotateLogs(attributes));
-    if (response.status >= 500) {
-      const { body, status } = response;
-      // The report is sent in the background, so a slow Sentry never delays the answer.
-      yield* Effect.promise(() =>
-        captureServerException(config, {
-          errorType: unhandledError?.type ?? "HttpServerError",
-          message: unhandledError?.message ?? `HTTP ${status} on ${method} ${route}`,
-          route,
-          method,
-          statusCode: status,
-          trace: carrier,
-        }),
-      ).pipe(Effect.forkDetach({ startImmediately: true }));
-      if (body !== null) {
-        yield* Effect.promise(() => body.cancel().catch(() => {}));
-      }
-      // The real answer may name what failed, or quote someone's data.
-      const { headers, body: safeBody } = failureResponse(
-        "unavailable",
-        "The service is temporarily unavailable. Please try again.",
-      );
+
+    const withTrace = ({ body, headers }: Response) => {
+      const traced = new Headers(headers);
       if (carrier) {
-        headers.set("traceparent", carrier.traceparent);
-        headers.set("x-request-id", carrier.traceparent.split("-")[1]);
+        traced.set("traceparent", carrier.traceparent);
+        traced.set("x-request-id", carrier.traceparent.split("-")[1]);
       }
-      return yield* new HttpResponseError({
-        response: new Response(safeBody, { status, headers }),
-      });
+      return new Response(body, { status, headers: traced });
+    };
+    if (status < 500) {
+      yield* (status < 400
+        ? Effect.logDebug("HTTP request completed")
+        : Effect.logWarning("HTTP request rejected")
+      ).pipe(Effect.annotateLogs(attributes));
+      return withTrace(response);
     }
-    const responseHeaders = new Headers(response.headers);
-    if (carrier) {
-      responseHeaders.set("traceparent", carrier.traceparent);
-      responseHeaders.set("x-request-id", carrier.traceparent.split("-")[1]);
-    }
-    return new Response(response.body, {
-      status: response.status,
-      headers: responseHeaders,
+
+    const { body } = response;
+    if (body !== null) yield* Effect.promise(() => body.cancel().catch(() => {}));
+    const failed = new HttpFailure({
+      message: `HTTP ${status} on ${method} ${route}`,
+      cause: Result.isFailure(answer) ? answer.failure : undefined,
+      response: withTrace(
+        failureResponse(
+          "unavailable",
+          "The service is temporarily unavailable. Please try again.",
+        ),
+      ),
     });
+    yield* Effect.logError("HTTP request failed", failed).pipe(
+      Effect.annotateLogs(attributes),
+    );
+    // In the background, so that a slow Sentry never delays the answer.
+    yield* Effect.promise(() =>
+      captureServerException(config, {
+        errorType: failed.cause?._tag ?? "HttpServerError",
+        message: failed.cause?.message ?? failed.message,
+        route,
+        method,
+        statusCode: status,
+        trace: carrier,
+      }),
+    ).pipe(Effect.forkDetach({ startImmediately: true }));
+    return yield* failed;
   });
   return Effect.runPromise(
-    observe(
-      program,
-      "http.request",
-      config,
-      traceCarrier(request.headers),
-    ).pipe(
-      Effect.catchTag("HttpResponseError", (error) =>
-        Effect.succeed(error.response),
-      ),
+    observe(program, "http.request", config, traceCarrier(request.headers)).pipe(
+      Effect.catchTag("HttpFailure", ({ response }) => Effect.succeed(response)),
     ),
   );
-}
+};

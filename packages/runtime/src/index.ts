@@ -4,6 +4,7 @@ import {
   type DatabaseClient,
 } from "./providers/postgres/driver";
 import { Context, Effect, Layer, Result } from "effect";
+import { printing } from "./logger";
 
 export {
   DatabaseBinding,
@@ -27,7 +28,8 @@ export {
   required,
 } from "./errors";
 export { attempt } from "./attempt";
-export { errorText, safeCause, safeError } from "./safe-errors";
+export { errorText, redactTelemetry, safeCause, safeError } from "./safe-errors";
+export { printing, printLog } from "./logger";
 export { recordColumns, runListQuery, runListQueryFrom } from "./lists";
 
 export class ControlDatabase extends Context.Service<
@@ -75,7 +77,10 @@ export const provideScoped = <A, E, R, LE>(
 
 /** Promise boundary for vendor hooks, Worker entry points, CLI and test runners. */
 export const run = async <A, E>(program: Effect.Effect<A, E>) => {
-  const result = await Effect.runPromise(Effect.result(program));
+  const result = await Effect.runPromise(
+    // For what it logs outside `observe`. Effect would print an error as it is.
+    Effect.result(program).pipe(Effect.provide(printing(undefined))),
+  );
   if (Result.isFailure(result)) throw result.failure;
   return result.success;
 };
@@ -117,7 +122,6 @@ export {
   continueTrace,
   currentTrace,
   traceCarrier,
-  redactTelemetry,
   resolveAllowedOtlpUrl,
   resolveOtlpHeaders,
   closeTelemetry,

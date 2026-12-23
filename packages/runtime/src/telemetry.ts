@@ -1,9 +1,9 @@
 import { DomainErrorCode } from "./errors";
+import { printing, safeLogger } from "./logger";
 import { safeOtlpSerialization } from "./telemetry-serialization";
 import { reportTelemetryExport } from "./telemetry-diagnostics";
 import { isLocalhostUrl } from "./url";
 import {
-  Array as Arr,
   Cause,
   Context,
   Effect,
@@ -14,6 +14,7 @@ import {
   Metric,
   Option,
   Predicate,
+  References,
   Schema,
   Tracer,
 } from "effect";
@@ -269,30 +270,15 @@ function runningExporters(config: TelemetryConfig) {
     maxBatchSize: 128,
   };
 
-  const safeLogger = OtlpLogger.make({
+  const collectorLogger = OtlpLogger.make({
     ...shared,
     url: `${baseUrl}/v1/logs`,
-  }).pipe(
-    Effect.map((logger) =>
-      Logger.make((options) =>
-        logger.log({
-          ...options,
-          cause: Cause.empty,
-          message: Arr.isArray(options.message)
-            ? options.message
-                .filter((value) => typeof value === "string")
-                .map(redactTelemetry)
-            : typeof options.message === "string"
-              ? redactTelemetry(options.message)
-              : "Structured diagnostic omitted",
-        }),
-      ),
-    ),
-  );
+  }).pipe(Effect.map(safeLogger));
 
   // Side by side, so that closing them takes one shutdown timeout and not one after the other.
   const signals = Layer.mergeAll(
-    Logger.layer([safeLogger], { mergeWithExisting: false }).pipe(
+    Logger.layer([collectorLogger], { mergeWithExisting: true }).pipe(
+      Layer.provideMerge(Layer.succeedContext(printing(config.ENVIRONMENT))),
       Layer.provide(OtlpExporter.layerFlusher),
     ),
     OtlpMetrics.layer({
@@ -315,7 +301,25 @@ function runningExporters(config: TelemetryConfig) {
   return started;
 }
 
-/** An allowlist keeps tenant IDs, URLs, inputs and provider payloads out of metric labels. */
+/** What prints the logs of a program and, when there is a collector, sends them and its trace there. */
+const outlets = (config: TelemetryConfig) =>
+  runningExporters(config)?.contextEffect ?? Effect.succeed(printing(config.ENVIRONMENT));
+
+/** Makes a whole process log to the same places as the operations in it. */
+export const logging =
+  (config: TelemetryConfig) =>
+  <A, E, R>(program: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(outlets(config), (services) =>
+      Effect.provide(
+        program,
+        Context.pick(Logger.CurrentLoggers, References.MinimumLogLevel)(services),
+      ),
+    );
+
+/**
+ * Traces an operation and counts its calls, its failures and its time. It logs nothing, because
+ * whoever handles a failure does. The metric labels are names from our code: never an ID or an input.
+ */
 export function observe<A, E, R>(
   program: Effect.Effect<A, E, R>,
   name: string,
@@ -328,7 +332,6 @@ export function observe<A, E, R>(
       Metric.withAttributes(invocations, { operation: name }),
       1,
     );
-    yield* Effect.logInfo("Operation started");
     return yield* program.pipe(
       Effect.onExit((exit) =>
         Effect.gen(function* () {
@@ -351,20 +354,6 @@ export function observe<A, E, R>(
             Metric.withAttributes(duration, { operation: name }),
             Date.now() - started,
           );
-          const log =
-            outcome === "success"
-              ? Effect.logInfo("Operation succeeded")
-              : outcome === "interrupted"
-                ? Effect.logInfo("Operation interrupted")
-                : ["defect", "unavailable", "failure"].includes(outcome)
-                  ? Effect.logError("Operation failed")
-                  : Effect.logWarning("Operation rejected");
-          yield* log.pipe(
-            Effect.annotateLogs({
-              "operation.outcome": outcome,
-              ...(outcome === "success" ? {} : { "error.code": outcome }),
-            }),
-          );
         }),
       ),
     );
@@ -375,18 +364,5 @@ export function observe<A, E, R>(
     Effect.annotateLogs({ operation: name }),
   );
   const traced = continueTrace(instrumented, carrier);
-  const running = runningExporters(config);
-  return running
-    ? Effect.flatMap(running.contextEffect, (services) => Effect.provide(traced, services))
-    : traced;
-}
-
-export function redactTelemetry(value: string) {
-  return value
-    .replace(/(bearer\s+)[^\s]+/gi, "$1[REDACTED]")
-    .replace(
-      /((?:api[_-]?key|secret|password|token)\s*[:=]\s*)[^\s,}]+/gi,
-      "$1[REDACTED]",
-    )
-    .slice(0, 4096);
+  return Effect.flatMap(outlets(config), (services) => Effect.provide(traced, services));
 }
