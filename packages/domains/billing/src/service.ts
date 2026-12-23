@@ -321,7 +321,8 @@ export class Billing extends Context.Service<Billing>()(
               priceId: input.priceId,
               updatedAt: input.updatedAt,
             };
-            const newer = sql`(${subscriptions.updatedAt} < ${changed.updatedAt} OR (${subscriptions.updatedAt} = ${changed.updatedAt} AND ${changed.status} = 'canceled'))`;
+            // Stripe's times are whole seconds. Within one, `incomplete` comes first and `canceled` last.
+            const newer = sql`(${subscriptions.updatedAt} < ${changed.updatedAt} OR (${subscriptions.updatedAt} = ${changed.updatedAt} AND (${subscriptions.status} = 'incomplete' OR ${changed.status} = 'canceled')))`;
             const sameOrNoneRunning = sql`(${subscriptions.stripeSubscriptionId} IS NULL OR ${subscriptions.stripeSubscriptionId} = ${changed.stripeSubscriptionId} OR ${inArray(subscriptions.status, NOT_RUNNING)})`;
             return db
               .insert(subscriptions)

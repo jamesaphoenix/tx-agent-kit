@@ -97,6 +97,29 @@ it.each(["canceled", "incomplete_expired", "incomplete"])(
   },
 );
 
+// Stripe creates a subscription as `incomplete` and activates it when the first payment succeeds.
+// Its event times are whole seconds, and events can arrive in any order.
+it.each([
+  ["incomplete", "active"],
+  ["active", "incomplete"],
+])(
+  "keeps a subscription that was created and paid within one second (%s, then %s)",
+  async (first, second) => {
+    const tenantId = crypto.randomUUID();
+    await withBilling((billing) =>
+      Effect.gen(function* () {
+        for (const status of [first, second])
+          yield* billing.upsertSubscription(
+            subscriptionEvent(tenantId, `sub_${tenantId}`, status, 100),
+          );
+        expect(yield* billing.subscription(tenantId)).toMatchObject([
+          { status: "active" },
+        ]);
+      }),
+    );
+  },
+);
+
 it("keeps the running subscription when an earlier, abandoned Checkout expires", async () => {
   const tenantId = crypto.randomUUID();
   await withBilling((billing) =>
