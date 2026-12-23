@@ -93,5 +93,5 @@ The CLI imports the application directly and runs against the worktree's databas
 
 ## Versions
 
-- Effect packages are pinned to 4.2.1. Drizzle ORM and Kit are pinned together to `1.0.0-rc.4` for Effect 4 schema support. Better Auth packages share one `@better-auth/utils` version so plugin types agree.
+- Effect packages are pinned to 4.2.1. Drizzle ORM and Kit are pinned together to `1.0.0-rc.4` for Effect 4 schema support. Better Auth packages share one `@better-auth/utils` version so plugin types agree. After upgrading them, run `pnpm auth:schema` to write the auth and organization tables of the new version, and then `pnpm db:generate`.
 - Upgrade each group together, then regenerate schemas and run the integration tests.
