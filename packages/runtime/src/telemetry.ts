@@ -68,14 +68,13 @@ export function traceCarrier(
 }
 
 export const currentTrace = Effect.gen(function* () {
-  const span = yield* Effect.currentSpan.pipe(Effect.option);
-  if (Option.isNone(span)) return null;
+  const { traceId, spanId, sampled } = yield* Effect.currentSpan;
   const tracestate = yield* TraceState;
   return {
-    traceparent: `00-${span.value.traceId}-${span.value.spanId}-${span.value.sampled ? "01" : "00"}`,
+    traceparent: `00-${traceId}-${spanId}-${sampled ? "01" : "00"}`,
     ...(tracestate ? { tracestate } : {}),
   };
-});
+}).pipe(Effect.catchTag("NoSuchElementError", () => Effect.succeed(null)));
 
 export function continueTrace<A, E, R>(
   program: Effect.Effect<A, E, R>,
@@ -199,16 +198,9 @@ function isInternalOtlpHostname(hostname: string): boolean {
 export function resolveAllowedOtlpUrl(
   config: TelemetryConfig,
 ): URL | undefined {
-  const raw = config.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
-  if (!raw) return undefined;
-  let endpoint: URL;
-  try {
-    endpoint = new URL(raw);
-  } catch {
-    return undefined;
-  }
-  if (endpoint.protocol === "https:") return endpoint;
-  if (endpoint.protocol !== "http:") return undefined;
+  const endpoint = URL.parse(config.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() ?? "");
+  if (endpoint?.protocol === "https:") return endpoint;
+  if (endpoint?.protocol !== "http:") return undefined;
   if (
     isLocalhostUrl(endpoint) ||
     endpoint.hostname.toLowerCase() === "otel-collector"

@@ -19,24 +19,19 @@ export const lifecycleEnabled = (env: Pick<AppEnv, "LIFECYCLE_EMAILS">) =>
 export const isOwner = (member: { readonly role?: string }) =>
   member.role?.split(",").includes("owner") ?? false;
 
-/**
- * Forward one domain event to PostHog under the organization group. Never fails:
- * analytics must not block the outbox. `$insert_id` deduplicates redeliveries.
- */
+/** Forward one domain event to PostHog under the organization group. `$insert_id` deduplicates redeliveries. */
 export const captureDomainEvent = (
   env: AppEnv,
   tenantId: string,
   event: { readonly id: string; readonly type: string },
   recipients: readonly EventRecipient[],
 ) =>
-  Effect.promise(() =>
-    captureServerEvent(env, {
-      event: event.type,
-      distinctId: recipients.find(isOwner)?.id ?? tenantId,
-      properties: { $insert_id: event.id },
-      groups: { organization: tenantId },
-    }),
-  );
+  captureServerEvent(env, {
+    event: event.type,
+    distinctId: recipients.find(isOwner)?.id ?? tenantId,
+    properties: { $insert_id: event.id },
+    groups: { organization: tenantId },
+  });
 
 /**
  * Render a due step from current data. Returns null when the enrollment must end:

@@ -68,8 +68,8 @@ export class Credits extends Context.Service<Credits>()(
       const validate = (amount: number) =>
         Effect.try({
           try: () => positiveAmount(amount),
-          catch: () =>
-            failure("invalid", "Credits must be positive safe integers"),
+          catch: (error) =>
+            failure("invalid", "Credits must be positive safe integers", error),
         });
       /** Takes what a reversal debits off the balance. */
       const debitReversal = (id: string) =>

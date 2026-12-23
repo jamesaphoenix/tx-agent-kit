@@ -46,6 +46,7 @@ it("validates input before invoking business logic and rejects invalid adapter r
   handler.mockReturnValue(Effect.succeed({ count: NaN }));
   await expect(execute({ count: 1 })).rejects.toMatchObject({
     code: "unavailable",
+    cause: { message: expect.stringContaining('["count"]') },
   });
 });
 

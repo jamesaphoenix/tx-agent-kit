@@ -109,6 +109,22 @@ it.each([
   });
   expect(lines[0]).not.toContain("private-token");
 });
+it("says so when it cannot close the answer that it replaces", async () => {
+  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const body = new ReadableStream({
+    cancel: () => Promise.reject(new Error("The upstream connection broke")),
+  });
+  const response = await observeHttp(
+    new Request("https://test/api/modules"),
+    {},
+    async () => new Response(body, { status: 503 }),
+  );
+  expect(response.status).toBe(503);
+  expect(log.mock.calls).toEqual([
+    [expect.stringMatching(/An answer could not be closed.*The upstream connection broke/)],
+  ]);
+});
 it("tells the caller about a mistake of their own that a handler throws, and the log why", async () => {
   const log = vi.spyOn(console, "warn").mockImplementation(() => {});
   const response = await observeHttp(

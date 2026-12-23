@@ -52,7 +52,9 @@ export const implement = <const Id extends string, Fields extends Schema.Struct.
       handler(context, value).pipe(
         Effect.flatMap((result) =>
           checkResult(result).pipe(
-            Effect.mapError(() => failure("unavailable", "Operation returned an invalid result")),
+            Effect.mapError((error) =>
+              failure("unavailable", "Operation returned an invalid result", error),
+            ),
           ),
         ),
       ),

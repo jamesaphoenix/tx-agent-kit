@@ -167,8 +167,8 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
             yield* Schema.decodeUnknownEffect(Schema.JsonObject)(
               input.input,
             ).pipe(
-              Effect.mapError(() =>
-                failure("invalid", "Native input must be a JSON object"),
+              Effect.mapError((error) =>
+                failure("invalid", "Native input must be a JSON object", error),
               ),
             );
             if (
@@ -301,8 +301,8 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
         ) =>
           Effect.gen(function* () {
             yield* Schema.decodeUnknownEffect(Schema.JsonObject)(result).pipe(
-              Effect.mapError(() =>
-                failure("invalid", "Native result must be a JSON object"),
+              Effect.mapError((error) =>
+                failure("invalid", "Native result must be a JSON object", error),
               ),
             );
             const row = yield* get(id);

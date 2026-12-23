@@ -8,6 +8,8 @@ export const redactTelemetry = (value: string): string =>
   value
     // Drizzle ends the text of a failed query with its parameters.
     .replace(/\nparams: .*/s, "")
+    // The name and the password in the address of a database.
+    .replace(/:\/\/[^\s/@]+@/g, "://[REDACTED]@")
     .replace(/(bearer\s+)[^\s]+/gi, "$1[REDACTED]")
     .replace(
       /((?:api[_-]?key|secret|password|token)\s*[:=]\s*)[^\s,}]+/gi,

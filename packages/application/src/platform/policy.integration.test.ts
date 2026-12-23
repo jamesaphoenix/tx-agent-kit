@@ -1,12 +1,12 @@
 import { apikey } from "@domains/auth/schema";
 import { env } from "@tx-agent-kit/runtime/testing";
-import { connect, run, type Actor } from "@tx-agent-kit/runtime";
+import { connect, run, type Actor, type AppEnv } from "@tx-agent-kit/runtime";
 import { eq } from "drizzle-orm";
-import { assert, expect, it } from "vitest";
+import { assert, expect, it, vi } from "vitest";
 import { createApplication } from "../application";
 import { operations } from "../operations";
-const setup = async () => {
-  const app = createApplication(env);
+const setup = async (settings: Partial<AppEnv> = {}) => {
+  const app = createApplication({ ...env, ...settings });
   const login = await app.auth.api.signUpEmail({
     body: {
       name: "Policy",
@@ -111,6 +111,19 @@ it("accepts an API key that has made a request every few seconds for hours", asy
   await expect(
     run(app.authenticate(new Headers({ "x-api-key": created.key }))),
   ).resolves.toMatchObject({ credential: "key" });
+});
+it("answers a call with an API key, and says so, when the session of the call cannot be deleted", async () => {
+  const { app, org, key } = await setup({ ENVIRONMENT: "staging" });
+  const { actor } = await key(["api:read"]);
+  const { internalAdapter } = await app.auth.$context;
+  vi.spyOn(internalAdapter, "deleteSession").mockRejectedValue(new Error("connection reset"));
+  const print = vi.spyOn(console, "warn").mockReturnValue(undefined);
+
+  await run(app.execute("listMembers", { tenantId: org.id }, actor));
+
+  expect(print.mock.calls).toEqual([
+    [expect.stringMatching(/session of an API call was not deleted.*connection reset/)],
+  ]);
 });
 it("permits scoped key management but prevents finite-to-live and cross-organization delegation", async () => {
   const { app, org, key } = await setup();

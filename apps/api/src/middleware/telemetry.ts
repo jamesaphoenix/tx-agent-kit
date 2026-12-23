@@ -183,7 +183,11 @@ const measure = (
     }
 
     const { body } = response;
-    if (body !== null) yield* Effect.promise(() => body.cancel().catch(() => {}));
+    if (body !== null)
+      yield* Effect.ignore(Effect.tryPromise(() => body.cancel()), {
+        log: "Warn",
+        message: "An answer could not be closed",
+      });
     const failed = new HttpFailure({
       message: `HTTP ${status} on ${method} ${route}`,
       cause: reason,

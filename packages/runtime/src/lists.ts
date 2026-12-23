@@ -186,10 +186,11 @@ export const runListQueryFrom = <
         ? undefined
         : yield* Schema.decodeEffect(Cursor)(input.cursor).pipe(
             Effect.filterOrFail(({ seal, ...place }) => seal === sealOf(place)),
-            Effect.mapError(() =>
+            Effect.mapError((error) =>
               failure(
                 "invalid",
                 "Cursor belongs to another list, sort order or filter. Ask for the first page again.",
+                error,
               ),
             ),
           );

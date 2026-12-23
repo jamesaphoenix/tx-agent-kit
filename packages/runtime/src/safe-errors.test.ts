@@ -55,6 +55,10 @@ describe("an error in the log and in Sentry", () => {
     [unreadableJson(), `Unexpected token 'a', "…" is not valid JSON`],
     [new Error("Could not mail ada.l+test@mail.example.test"), "Could not mail [EMAIL]"],
     [new Error("Refused: Bearer abc.def"), "Refused: Bearer [REDACTED]"],
+    [
+      new Error("Cannot reach postgres://app:hunter2@localhost:5432/shard"),
+      "Cannot reach postgres://[REDACTED]@localhost:5432/shard",
+    ],
     [{ message: "No such price" }, "No such price"],
     ["The connection was closed", "The connection was closed"],
     [{ email: "ada@example.test" }, "object without a message"],

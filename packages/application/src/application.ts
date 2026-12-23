@@ -135,7 +135,10 @@ export const createApplication = (
           ),
         // Nobody else has this token and it expires in a minute, so failing here fails nothing.
         ({ token }) =>
-          Effect.ignore(attempt(() => internalAdapter.deleteSession(token))),
+          Effect.ignore(attempt(() => internalAdapter.deleteSession(token)), {
+            log: "Warn",
+            message: "The session of an API call was not deleted",
+          }),
       );
     });
   };
