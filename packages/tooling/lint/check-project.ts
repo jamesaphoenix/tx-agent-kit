@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { controlOwnership, tenantOwnership } from "@tx-agent-kit/db";
 import { getTableName, type Table } from "drizzle-orm";
 import { Schema } from "effect";
-import { operations, resources } from "@tx-agent-kit/application";
+import * as application from "@tx-agent-kit/application";
 import { repositoryRoot } from "./context.mjs";
 import { checkCrudContracts } from "./crud-contracts";
 import {
@@ -15,6 +15,7 @@ import {
 import { scanInternalTableLeaks } from "./internal-tables";
 import { checkOperationPolicies } from "./operation-policy";
 import {
+  checkApplicationEntry,
   checkDependencyCycles,
   checkDomainNames,
   checkFeatureFolders,
@@ -130,7 +131,7 @@ const [secretFailures, internalLeakFailures, suppressionFailures] =
 ]);
 
 const failures = [
-  ...checkOperationPolicies(operations),
+  ...checkOperationPolicies(application.operations),
   ...checkDomainNames(
     manifests.map(({ directory, manifest }) => ({
       directory,
@@ -138,6 +139,7 @@ const failures = [
     })),
   ),
   ...checkFeatureFolders(featureFiles),
+  ...checkApplicationEntry(application),
   ...manifests
     .filter(
       ({ directory, manifest }) =>
@@ -145,7 +147,7 @@ const failures = [
         manifest.exports?.["./testing"] !== "./src/testing.ts",
     )
     .map(({ manifest }) => `Missing public testing export: ${manifest.name}`),
-  ...checkCrudContracts(operations, resources),
+  ...checkCrudContracts(application.operations, application.resources),
   ...checkFactoryCoverage(registrations, factories),
   ...checkOwnership(schemas.flat(), registrations),
   ...checkTenantColumns(tenantOwnership),

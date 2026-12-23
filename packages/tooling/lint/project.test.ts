@@ -1,5 +1,7 @@
+import { Context } from "effect";
 import { expect, it } from "vitest";
 import {
+  checkApplicationEntry,
   checkDependencyCycles,
   checkDomainNames,
   checkFeatureFolders,
@@ -129,6 +131,21 @@ it("names each domain package after its folder and keeps the scope for domains",
       { directory: "packages/runtime", name: "@domains/runtime" },
     ]),
   ).toHaveLength(3);
+});
+
+it("keeps the services of domains out of what the application exports", () => {
+  class Credits extends Context.Service<Credits, { readonly balance: number }>()(
+    "@domains/credits/service/Credits",
+  ) {}
+  class AuthService extends Context.Service<AuthService, { readonly user: string }>()(
+    "@tx-agent-kit/application/platform/authentication/AuthService",
+  ) {}
+  expect(
+    checkApplicationEntry({ AuthService, limit: 6, sweep: () => [] }),
+  ).toEqual([]);
+  expect(checkApplicationEntry({ AuthService, Credits })).toEqual([
+    expect.stringContaining("exports Credits, the service of a domain"),
+  ]);
 });
 
 it("wants a feature folder for each domain the features import, and allows extra ones", () => {
