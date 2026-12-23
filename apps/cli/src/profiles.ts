@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { project } from "@tx-agent-kit/config";
+import { isPlatformNotFound } from "@tx-agent-kit/local-runtime";
 import { Context, Effect, FileSystem, Path, Schema } from "effect";
 import { RemoteTransportError } from "./errors";
 
@@ -102,18 +103,16 @@ export const writeCliProfile = (
     const file = yield* profileFile(safeName);
     // The create mode does not apply to a file that already exists: tighten it before the token
     // is written, so a profile left at 0644 never holds a world-readable bearer token.
-    const exists = yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false));
-    if (exists) {
-      yield* fs.chmod(file, 0o600).pipe(
-        Effect.mapError(
-          (error) =>
-            new RemoteTransportError({
-              code: "FS_ERROR",
-              message: `Unable to restrict profile '${safeName}' permissions: ${error.message}`,
-            }),
-        ),
-      );
-    }
+    yield* fs.chmod(file, 0o600).pipe(
+      Effect.catchIf(isPlatformNotFound, () => Effect.void),
+      Effect.mapError(
+        (error) =>
+          new RemoteTransportError({
+            code: "FS_ERROR",
+            message: `Unable to restrict profile '${safeName}' permissions: ${error.message}`,
+          }),
+      ),
+    );
     yield* fs
       .writeFileString(file, `${encoded}\n`, {
         mode: 0o600,

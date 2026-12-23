@@ -16,6 +16,7 @@ import {
   LocalRuntimeError,
   WorktreeOwnershipError,
   causeCode,
+  isPlatformNotFound,
   type LocalRuntimeFailure,
 } from "./errors.ts";
 import {
@@ -77,6 +78,7 @@ export const DevelopmentRuntimeSchema = Schema.Struct({
   services: Schema.Array(Schema.String),
 });
 export type DevelopmentRuntime = typeof DevelopmentRuntimeSchema.Type;
+const decodeRuntime = Schema.decodeOption(Schema.fromJsonString(DevelopmentRuntimeSchema));
 
 export interface RepositoryIdentity {
   readonly root: string;
@@ -90,45 +92,6 @@ export interface PublicWorktreeContext {
   readonly schema: string;
   readonly ports: WorktreePorts;
 }
-
-const LIBPQ_PASSWORD_RE =
-  /(\bpassword\s*=\s*)(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\s&;,)'"]+)/gi;
-
-const redactPostgresUrlToken = (token: string): string => {
-  const schemeMatch = /^(postgres(?:ql)?:\/\/)/i.exec(token);
-  if (!schemeMatch) return token;
-  const scheme = schemeMatch[1];
-  const rest = token.slice(scheme.length);
-  const pathStart = rest.search(/[/?#]/);
-  const authority = pathStart === -1 ? rest : rest.slice(0, pathStart);
-  const suffix = pathStart === -1 ? "" : rest.slice(pathStart);
-  const lastAt = authority.lastIndexOf("@");
-  if (lastAt === -1) return token;
-  const userInfo = authority.slice(0, lastAt);
-  const hostPort = authority.slice(lastAt + 1);
-  const firstColon = userInfo.indexOf(":");
-  if (firstColon === -1 || firstColon === userInfo.length - 1) return token;
-  const username = userInfo.slice(0, firstColon);
-  return `${scheme}${username}:***@${hostPort}${suffix}`;
-};
-
-export const redactDatabaseUrl = (raw: string): string =>
-  redactPostgresUrlToken(raw).replace(LIBPQ_PASSWORD_RE, "$1***");
-
-export const redactDatabaseUrls = (
-  urls: Readonly<Record<string, string>>,
-): Record<string, string> => {
-  const redacted: Record<string, string> = {};
-  for (const [key, value] of Object.entries(urls)) {
-    redacted[key] = redactDatabaseUrl(value);
-  }
-  return redacted;
-};
-
-export const redactDatabaseUrlsInText = (text: string): string =>
-  text
-    .replace(/\bpostgres(?:ql)?:\/\/[^\s"'`)>,;]+/gi, redactPostgresUrlToken)
-    .replace(LIBPQ_PASSWORD_RE, "$1***");
 
 export const worktreeSuffix = (root: string): string =>
   createHash("sha256").update(root).digest("hex").slice(0, 10);
@@ -218,9 +181,11 @@ export interface WorktreeStateService {
   /** The `pnpm dev` that runs in this checkout, also while it is paused. */
   readonly readActiveRuntime: (
     root: string,
-  ) => Effect.Effect<Option.Option<DevelopmentRuntime>>;
+  ) => Effect.Effect<Option.Option<DevelopmentRuntime>, LocalRuntimeFailure>;
   /** Whether `pnpm dev` runs in this checkout, or a command works on its data. */
-  readonly isWorktreeInUse: (root: string) => Effect.Effect<boolean>;
+  readonly isWorktreeInUse: (
+    root: string,
+  ) => Effect.Effect<boolean, LocalRuntimeFailure>;
   readonly writeActiveRuntime: (
     root: string,
     runtime: DevelopmentRuntime,
@@ -303,7 +268,7 @@ export class WorktreeState extends Context.Service<
         Effect.gen(function* () {
           const renewedAt = fs.stat(`${target}.lock`).pipe(
             Effect.map(({ mtime }) => Option.getOrUndefined(mtime)?.getTime()),
-            Effect.orElseSucceed(() => undefined),
+            Effect.catchIf(isPlatformNotFound, () => Effect.succeed(undefined)),
           );
           const first = yield* renewedAt;
           while (yield* Effect.promise(() => check(target, { realpath: false }))) {
@@ -316,30 +281,29 @@ export class WorktreeState extends Context.Service<
       /** A paused `pnpm dev` loses its lock, but its API answers. One whose API hangs keeps it. */
       const isDevRunning = (root: string) =>
         Effect.gen(function* () {
-          const { id, ports } = yield* Effect.fromOption(yield* readWorktreeContext(root));
-          yield* Effect.tryPromise(() => assertLocalEndpoint(worktreeUrls(ports).apiUrl, id));
-          return true;
-        }).pipe(Effect.catch(() => isLockHeld(path.join(root, "state/dev"))));
+          const context = Option.getOrUndefined(yield* readWorktreeContext(root));
+          const answers =
+            context &&
+            (yield* Effect.isSuccess(
+              Effect.tryPromise(() =>
+                assertLocalEndpoint(worktreeUrls(context.ports).apiUrl, context.id),
+              ),
+            ));
+          return answers || (yield* isLockHeld(path.join(root, "state/dev")));
+        });
 
       const readActiveRuntime = (root: string) =>
         Effect.gen(function* () {
-          const filePath = path.join(root, "state/runtime.json");
-          const raw = yield* readFileIfExists(fs, filePath);
-          if (Option.isNone(raw)) return Option.none<DevelopmentRuntime>();
-          const runtime = yield* decodeJsonText(
-            DevelopmentRuntimeSchema,
-            raw.value,
-            "state/runtime.json",
-          );
+          const text = yield* readFileIfExists(fs, path.join(root, "state/runtime.json"));
+          const runtime = Option.flatMap(text, decodeRuntime);
           // After a kill or a restart, another program can have the same process id.
-          return runtime.root === root &&
-            isProcessAlive(runtime.pid) &&
+          return Option.isSome(runtime) &&
+            runtime.value.root === root &&
+            isProcessAlive(runtime.value.pid) &&
             (yield* isDevRunning(root))
-            ? Option.some(runtime)
+            ? runtime
             : Option.none<DevelopmentRuntime>();
-        }).pipe(
-          Effect.catch(() => Effect.succeed(Option.none<DevelopmentRuntime>())),
-        );
+        });
 
       const isWorktreeInUse = (root: string) =>
         Effect.gen(function* () {
@@ -386,10 +350,10 @@ export class WorktreeState extends Context.Service<
             "state/worktree.json",
           ).pipe(
             Effect.mapError(
-              () =>
+              ({ message }) =>
                 new WorktreeOwnershipError({
                   root: identity.root,
-                  message: NOT_THIS_CHECKOUT,
+                  message: `${message}. ${NOT_THIS_CHECKOUT}`,
                 }),
             ),
           );

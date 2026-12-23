@@ -7,7 +7,7 @@ import {
   type RequestFields,
 } from "@tx-agent-kit/application";
 import { failure, type DomainError, type JsonValue } from "@tx-agent-kit/runtime";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { RemoteTransportError } from "./errors";
 import type { CliProfile } from "./profiles";
@@ -34,13 +34,18 @@ export const decodeResult = <
   result: JsonValue,
 ): Effect.Effect<S["Type"], DomainError> =>
   Schema.decodeUnknownEffect(Schema.toCodecJson(output))(result).pipe(
-    Effect.mapError(() => failure("unavailable", "Invalid API result")),
+    Effect.mapError((error) => failure("unavailable", "Invalid API result", error)),
   );
 
-const RemoteErrorBodySchema = Schema.Struct({
-  code: Schema.optional(Schema.String),
-  message: Schema.optional(Schema.String),
-});
+/** Empty for the answer of something else, such as a proxy in front of the API. */
+const decodeErrorBody = Schema.decodeOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      code: Schema.optional(Schema.String),
+      message: Schema.optional(Schema.String),
+    }),
+  ),
+);
 
 /** Checks the input of an operation, and says where to send it. */
 export const remoteTarget = (
@@ -113,22 +118,12 @@ export const executeInternalRemoteOperation = (
     );
 
     if (response.status < 200 || response.status >= 300) {
-      const parsedError = yield* Schema.decodeEffect(
-        Schema.fromJsonString(RemoteErrorBodySchema),
-      )(text).pipe(
-        Effect.catch(() =>
-          Effect.succeed<{
-            readonly code?: string | undefined;
-            readonly message?: string | undefined;
-          }>({}),
-        ),
-      );
+      const error = Option.getOrUndefined(decodeErrorBody(text));
       return yield* new RemoteTransportError({
-          code: parsedError.code ?? "HTTP_ERROR",
-          status: response.status,
-          message:
-            parsedError.message ?? `Request failed (${response.status})`,
-        });
+        code: error?.code ?? "HTTP_ERROR",
+        status: response.status,
+        message: error?.message ?? `Request failed (${response.status})`,
+      });
     }
 
     if (text.trim().length === 0) {
@@ -177,14 +172,12 @@ export const fetchRemoteCapabilities = (
   HttpClient.HttpClient
 > =>
   Effect.gen(function* () {
-    const target = yield* Effect.try({
-      try: () => new URL("/api/capabilities", profile.url),
-      catch: () =>
-        new RemoteTransportError({
-          code: "INVALID_URL",
-          message: `Invalid profile URL: ${profile.url}`,
-        }),
-    });
+    const target = URL.parse("/api/capabilities", profile.url);
+    if (!target)
+      return yield* new RemoteTransportError({
+        code: "INVALID_URL",
+        message: `Invalid profile URL: ${profile.url}`,
+      });
     if (selection.tenantId) {
       target.searchParams.set("tenantId", selection.tenantId);
     }

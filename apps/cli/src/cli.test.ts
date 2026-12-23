@@ -700,52 +700,6 @@ describe("tx-kit Effect 4 CLI", () => {
     expect(harness.stdout()).toContain("docker compose up -d");
   });
 
-  it("redacts Postgres URLs and libpq passwords in top-level CLI JSON and human error output", async () => {
-    const repo = await makeTempGitRepo();
-    tempDirs.push(repo);
-
-    const leakError = new CliCommandError({
-      code: "DB_ERROR",
-      message:
-        "connect failed: postgresql://app:my@secret123@db.internal:5432/prod password='libpq-secret'",
-    });
-
-    const jsonHarness = makeTestHarness(repo, { executeError: leakError });
-    await jsonHarness.run([
-      "api",
-      "call",
-      "createWorkspace",
-      "--input",
-      '{"name":"Alpha"}',
-      "--org",
-      "org_1",
-      "--json",
-    ]);
-    expect(jsonHarness.stderr()).not.toContain("my@secret123");
-    expect(jsonHarness.stderr()).not.toContain("libpq-secret");
-    expect(jsonHarness.stderr()).toContain(
-      "postgresql://app:***@db.internal:5432/prod",
-    );
-    expect(jsonHarness.stderr()).toContain("password=***");
-
-    const humanHarness = makeTestHarness(repo, { executeError: leakError });
-    await humanHarness.run([
-      "api",
-      "call",
-      "createWorkspace",
-      "--input",
-      '{"name":"Alpha"}',
-      "--org",
-      "org_1",
-      "--human",
-    ]);
-    expect(humanHarness.stderr()).not.toContain("my@secret123");
-    expect(humanHarness.stderr()).not.toContain("libpq-secret");
-    expect(humanHarness.stderr()).toContain(
-      "postgresql://app:***@db.internal:5432/prod",
-    );
-  });
-
   // A failing doctor exited 1 but printed {"ok": true, "data": {"ok": false}}, so a script or
   // agent reading the envelope's ok treated an unhealthy worktree as healthy.
   it("dev doctor --json reports ok:false in the envelope when a check fails", async () => {

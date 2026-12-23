@@ -1,8 +1,7 @@
-import type { Actor, createApplication } from "@tx-agent-kit/application";
+import { callAuth, type Actor, type createApplication } from "@tx-agent-kit/application";
 import {
   LocalRuntimeError,
   LocalSeed,
-  causeMessage,
   type LocalPersona,
   type LocalPersonaContext,
 } from "@tx-agent-kit/local-runtime";
@@ -16,16 +15,6 @@ interface Place {
   readonly tenantId: string;
   readonly workspaceId: string;
 }
-
-const callAuth = <A>(call: () => Promise<A>) =>
-  Effect.tryPromise({
-    try: call,
-    catch: (cause) =>
-      new LocalRuntimeError({
-        code: "LOCAL_AUTH_FAILED",
-        message: causeMessage(cause instanceof Error ? cause : String(cause)),
-      }),
-  });
 
 const newLogin = (persona: LocalPersona): LocalPersonaContext => ({
   email: `${persona}@local.example.test`,
@@ -54,10 +43,12 @@ const signIn = <E, R>(
     const { token, user } = yield* callAuth(() =>
       api.signInEmail({ body: { email, password } }),
     ).pipe(
-      Effect.catch(() =>
-        callAuth(() =>
-          api.signUpEmail({ body: { name: `Local ${persona}`, email, password } }),
-        ),
+      Effect.catchIf(
+        ({ code }) => code === "unauthorized",
+        () =>
+          callAuth(() =>
+            api.signUpEmail({ body: { name: `Local ${persona}`, email, password } }),
+          ),
       ),
     );
     if (!token)
@@ -77,7 +68,10 @@ const signIn = <E, R>(
             .execute("getWorkspace", { tenantId, id: workspaceId }, actor)
             .pipe(
               Effect.as({ tenantId, workspaceId }),
-              Effect.orElseSucceed(() => homePlace),
+              Effect.catchIf(
+                ({ code }) => code === "not_found" || code === "forbidden",
+                () => Effect.succeed(homePlace),
+              ),
             )
         : homePlace;
     const login = { email, password, ...place };

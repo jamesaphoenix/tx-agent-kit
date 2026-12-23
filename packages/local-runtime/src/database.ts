@@ -1,5 +1,6 @@
 import { createHmac, createSecretKey, randomBytes } from "node:crypto";
 import {
+  Cause,
   Console,
   Context,
   Duration,
@@ -13,13 +14,12 @@ import {
   Schema,
 } from "effect";
 import { Pool } from "pg";
-import type { DatabaseUrls } from "@tx-agent-kit/runtime";
+import { errorText, printLog, type DatabaseUrls } from "@tx-agent-kit/runtime";
 import { fail, pass, warn, type DoctorCheck } from "./checks.ts";
 import {
   LocalRuntimeError,
   WorktreeOwnershipError,
   causeCode,
-  causeMessage,
   type LocalRuntimeFailure,
 } from "./errors.ts";
 import { atomicWriteJson, readFileIfExists } from "./files.ts";
@@ -27,7 +27,6 @@ import { LocalInfra } from "./infra.ts";
 import { ProcessSupervisor } from "./process.ts";
 import {
   WorktreeState,
-  redactDatabaseUrlsInText,
   type RepositoryIdentity,
   type WorktreeContext,
 } from "./state.ts";
@@ -128,8 +127,10 @@ export const runSql = (connectionString: string, statements: readonly string[]) 
             statement_timeout: 15_000,
             lock_timeout: 3_000,
           });
-          // Without a listener, losing an idle connection would end this process.
-          created.on("error", () => {});
+          // Without a listener, losing the connection between two statements would end this process.
+          created.on("error", (error) =>
+            printLog(Effect.logWarning("A database connection was lost", Cause.fail(error))),
+          );
           return created;
         }),
         (created) => Effect.promise(() => created.end()),
@@ -140,11 +141,26 @@ export const runSql = (connectionString: string, statements: readonly string[]) 
           catch: (cause) =>
             new LocalRuntimeError({
               code: "POSTGRES_FAILED",
-              message: `Postgres failed: ${causeMessage(cause)}`,
+              message: `Postgres failed: ${errorText(cause)}`,
               details: causeCode(cause),
             }),
         });
     }),
+  );
+
+/** A server that has just started takes a moment to answer. */
+export const waitForServer = (url: string, patience: Duration.Input = "30 seconds") =>
+  runSql(url, ["SELECT 1"]).pipe(
+    Effect.retry(
+      Schedule.spaced("100 millis").pipe(Schedule.upTo({ duration: patience })),
+    ),
+    Effect.mapError(
+      ({ message }) =>
+        new LocalRuntimeError({
+          code: "POSTGRES_TIMEOUT",
+          message: `Shared Postgres did not become ready. ${message}`,
+        }),
+    ),
   );
 
 /** CREATE DATABASE and CREATE ROLE have no IF NOT EXISTS, so "already exists" counts as done. */
@@ -317,17 +333,7 @@ export class LocalDatabase extends Context.Service<
 
           const admin = databaseUrl(running, "postgres");
           yield* Effect.gen(function* () {
-            yield* runSql(admin, ["SELECT 1"]).pipe(
-              Effect.retry(Schedule.spaced(Duration.millis(100))),
-              Effect.timeout(Duration.seconds(30)),
-              Effect.mapError(
-                () =>
-                  new LocalRuntimeError({
-                    code: "POSTGRES_TIMEOUT",
-                    message: "Shared Postgres did not become ready",
-                  }),
-              ),
-            );
+            yield* waitForServer(admin);
             for (const binding of BINDINGS)
               yield* createOnce(admin, `CREATE DATABASE ${databaseOf(binding)}`);
           }).pipe(
@@ -447,8 +453,9 @@ export class LocalDatabase extends Context.Service<
             // Found by its label, so that it also stops when the descriptor is gone.
             const label = `${LABEL}=${ownerLabel(identity)}`;
             const running = yield* docker("ps", "--quiet", "--filter", `label=${label}`).pipe(
-              // Docker is off or not installed, so nothing runs in it.
-              Effect.orElseSucceed(() => ""),
+              Effect.catch(({ message }) =>
+                Effect.as(Effect.logWarning(`No database was stopped. ${message}`), ""),
+              ),
             );
             if (running !== "") yield* docker("stop", ...running.split("\n"));
           }),
@@ -492,7 +499,7 @@ export class LocalDatabase extends Context.Service<
               ? pass("postgres-connectivity", `Postgres answers for schema ${schema}.`)
               : warn(
                   "postgres-connectivity",
-                  `Postgres does not answer: ${redactDatabaseUrlsInText(reached.failure.message)}`,
+                  `Postgres does not answer: ${reached.failure.message}`,
                   "Run pnpm infra:ensure to start its container.",
                 ),
           ];

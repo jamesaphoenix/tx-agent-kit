@@ -11,8 +11,6 @@ import {
   WorktreeState,
   availablePort,
   ensureWorktreeContext,
-  redactDatabaseUrl,
-  redactDatabaseUrlsInText,
   worktreeSuffix,
 } from "./index";
 
@@ -27,28 +25,6 @@ describe("WorktreeState", () => {
 
     const port = await Effect.runPromise(availablePort(0));
     expect(port).toBeGreaterThan(1023);
-  });
-
-  it("redacts the passwords of database URLs, alone and inside text", () => {
-    expect(
-      redactDatabaseUrl("postgres://wt_abc:supersecret@127.0.0.1:5432/control_db"),
-    ).toBe("postgres://wt_abc:***@127.0.0.1:5432/control_db");
-    expect(redactDatabaseUrl("postgres://wt_abc@127.0.0.1:5432/control_db")).toBe(
-      "postgres://wt_abc@127.0.0.1:5432/control_db",
-    );
-    expect(
-      redactDatabaseUrl("postgresql://app:my@secret123@db.internal:5432/prod"),
-    ).toBe("postgresql://app:***@db.internal:5432/prod");
-    expect(
-      redactDatabaseUrl("postgres://:secret123@db.internal:5432/prod"),
-    ).toBe("postgres://:***@db.internal:5432/prod");
-    expect(
-      redactDatabaseUrlsInText(
-        "connect failed: postgresql://app:my@secret123@db.internal:5432/prod, postgres://:pw2@db:5432/s0, host=db password='my secret' password=\"other\\\"pw\" password=plainpw",
-      ),
-    ).toBe(
-      "connect failed: postgresql://app:***@db.internal:5432/prod, postgres://:***@db:5432/s0, host=db password=*** password=*** password=***",
-    );
   });
 
   it("knows a running dev stack by its lock, or by its API while it is paused", async () => {
@@ -102,20 +78,6 @@ describe("WorktreeState", () => {
       api.close();
       await rm(root, { recursive: true, force: true });
     }
-  });
-
-  it("redacts libpq passwords linearly without catastrophic backtracking on unclosed backslash runs", () => {
-    expect(
-      redactDatabaseUrlsInText(
-        "connect failed: host=db.internal password='escaped\\'secret' user=app",
-      ),
-    ).toBe("connect failed: host=db.internal password=*** user=app");
-
-    const adversarial = `password='${"\\".repeat(10_000)} `;
-    const started = performance.now();
-    const result = redactDatabaseUrlsInText(adversarial);
-    expect(performance.now() - started).toBeLessThan(200);
-    expect(result).toBe(adversarial);
   });
 
   // spawner.string collects stdout without checking the exit code, so a failed git command

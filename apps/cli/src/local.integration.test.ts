@@ -13,7 +13,7 @@ import {
 } from "@tx-agent-kit/local-runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect } from "effect";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { drainLocalJobs } from "./jobs";
 import { signInPersona } from "./local/personas";
 
@@ -86,17 +86,32 @@ it("goes back to where a persona worked last, as long as that exists", async () 
   const other = await Effect.runPromise(
     app.execute("createWorkspace", { tenantId, name: "Other" }, actor),
   );
-  await Effect.runPromise(
-    LocalSeed.use((seed) =>
-      seed.writePersonaContext(root, "owner", { ...login, workspaceId: other.id }),
-    ).pipe(Effect.provide(LocalRuntimeLive)),
-  );
+  const workAt = (place: { tenantId?: string; workspaceId: string }) =>
+    Effect.runPromise(
+      LocalSeed.use((seed) =>
+        seed.writePersonaContext(root, "owner", { ...login, ...place }),
+      ).pipe(Effect.provide(LocalRuntimeLive)),
+    );
+  await workAt({ workspaceId: other.id });
   expect((await signIn("owner")).login.workspaceId).toBe(other.id);
 
   await Effect.runPromise(
     app.execute("deleteWorkspace", { tenantId, id: other.id }, actor),
   );
   expect((await signIn("owner")).login).toEqual(login);
+
+  // Resetting the data deletes the organization as well.
+  await workAt({ tenantId: "deleted", workspaceId: "deleted" });
+  expect((await signIn("owner")).login).toEqual(login);
+});
+
+it("says why a persona could not sign in, and makes no account for it", async () => {
+  const signUp = vi.spyOn(app.auth.api, "signUpEmail");
+  vi.spyOn(app.auth.api, "signInEmail").mockRejectedValue(new Error("The database is down"));
+  await expect(signIn("owner")).rejects.toMatchObject({
+    cause: { message: "The database is down" },
+  });
+  expect(signUp).not.toHaveBeenCalled();
 });
 
 it("does the work that waits for the worker, once", async () => {

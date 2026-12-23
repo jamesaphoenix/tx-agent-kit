@@ -94,6 +94,24 @@ describe("CLI remote Effect HttpClient transport", () => {
     ).toEqual({ ...workspace, createdAt: new Date("2026-01-02T03:04:05.000Z") });
   });
 
+  it("says what is wrong with an API result that it cannot read back", async () => {
+    const error = await Effect.runPromise(
+      Effect.flip(decodeResult(operationsById.getWorkspace.output, { id: "team-1" })),
+    );
+    expect(error.cause).toMatchObject({ message: expect.stringContaining('["name"]') });
+  });
+
+  it("shows the status of an answer that is not from the API", async () => {
+    const { layer } = mockHttpClient(() => new Response("<h1>Bad gateway</h1>", { status: 502 }));
+    const refusal = await Effect.runPromise(
+      executeRemoteOperation("https://api.example.test", "credential", operation, {
+        tenantId: "org",
+        name: "Prototype",
+      }).pipe(Effect.flip, Effect.provide(layer)),
+    );
+    expect(refusal).toMatchObject({ code: "HTTP_ERROR", message: "Request failed (502)" });
+  });
+
   // Without this, "remove from workspace .." reached the endpoint that removes a member from the
   // whole organization.
   it.each(["..", ".", "a/b", "a%2Fb", ""])(

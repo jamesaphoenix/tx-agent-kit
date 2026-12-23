@@ -148,7 +148,11 @@ export class DevRuntime extends Context.Service<
                 startedAt: new Date().toISOString(),
                 services: supervised.map(({ label }) => label),
               }),
-              () => state.removeActiveRuntime(root).pipe(Effect.ignore),
+              () =>
+                Effect.ignore(state.removeActiveRuntime(root), {
+                  log: "Warn",
+                  message: "state/runtime.json was not removed",
+                }),
             );
 
             yield* Console.log(

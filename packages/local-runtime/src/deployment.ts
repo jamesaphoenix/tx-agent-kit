@@ -1,6 +1,7 @@
 // Checks what staging and prod need before they start. The API and the worker read their settings
 // with the same functions, so what passes here is what they accept.
 import {
+  errorText,
   filledIn,
   readDatabaseUrls,
   readSettings,
@@ -11,16 +12,10 @@ import { Effect, Result } from "effect";
 import { fail, pass, report, warn, type CheckReport } from "./checks.ts";
 import type { Environment } from "./choices.ts";
 import { runSql } from "./database.ts";
-import { causeMessage } from "./errors.ts";
-import { redactDatabaseUrlsInText } from "./state.ts";
 
 type DeployedEnvironment = Exclude<Environment, "local">;
 
-const attempt = <A>(read: () => A) =>
-  Result.try({
-    try: read,
-    catch: (cause) => redactDatabaseUrlsInText(causeMessage(cause)),
-  });
+const attempt = <A>(read: () => A) => Result.try({ try: read, catch: errorText });
 
 const checkSecrets = (environment: DeployedEnvironment, variables: Variables) => {
   const unresolved = Object.entries(filledIn(variables))
@@ -73,7 +68,7 @@ const checkDatabase = (name: string, url: string) =>
     Effect.match({
       onSuccess: () => pass("database", `${name} answers.`),
       onFailure: ({ message }) =>
-        fail("database", `${name} does not answer: ${redactDatabaseUrlsInText(message)}`),
+        fail("database", `${name} does not answer: ${message}`),
     }),
   );
 

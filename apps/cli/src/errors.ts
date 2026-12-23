@@ -1,7 +1,4 @@
-import {
-  redactDatabaseUrlsInText,
-  type LocalRuntimeFailure,
-} from "@tx-agent-kit/local-runtime";
+import type { LocalRuntimeFailure } from "@tx-agent-kit/local-runtime";
 import { errorText, type DomainError } from "@tx-agent-kit/runtime";
 import { Schema } from "effect";
 import type { CliError } from "effect/cli";
@@ -38,6 +35,6 @@ const messageOf = (error: CliFailure | CliError.CliError) =>
 
 export const formatErrorDetails = (error: CliFailure | CliError.CliError) => ({
   code: "code" in error && typeof error.code === "string" ? error.code : error._tag,
-  message: redactDatabaseUrlsInText(messageOf(error)),
+  message: messageOf(error),
   silent: error._tag === "CliCommandError" && error.silent === true,
 });

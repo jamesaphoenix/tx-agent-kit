@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import {
   Context,
+  Duration,
   Effect,
   FileSystem,
   Layer,
@@ -9,7 +10,7 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import { assertLocalEndpoint } from "@tx-agent-kit/runtime";
+import { assertLocalEndpoint, errorText } from "@tx-agent-kit/runtime";
 import {
   ReadinessTimeoutError,
   isPlatformNotFound,
@@ -51,6 +52,7 @@ export interface LocalInfraService {
   readonly waitForLocalEndpoint: (
     url: string,
     worktreeId: string,
+    patience?: Duration.Input,
   ) => Effect.Effect<void, ReadinessTimeoutError>;
   /** Registers this worktree and brings its database up to date. */
   readonly ensureLocalInfra: (
@@ -109,11 +111,13 @@ export class LocalInfra extends Context.Service<
             const entry = decodeRegisteredContext(json);
             if (Option.isNone(entry)) continue;
             // The worktree's own file decides, so a copied or edited entry never grants access.
-            const actual = yield* state
-              .readWorktreeContext(entry.value.root)
-              .pipe(
-                Effect.catch(() => Effect.succeed(Option.none<WorktreeContext>())),
-              );
+            const actual = yield* state.readWorktreeContext(entry.value.root).pipe(
+              // Its folder is gone, or is not this worktree any more.
+              Effect.catchIf(
+                (error) => error._tag !== "PlatformError" || isPlatformNotFound(error),
+                () => Effect.succeed(Option.none<WorktreeContext>()),
+              ),
+            );
             if (
               Option.isSome(actual) &&
               actual.value.id === entry.value.id &&
@@ -182,16 +186,21 @@ export class LocalInfra extends Context.Service<
           );
         });
 
-      const waitForLocalEndpoint = (url: string, worktreeId: string) =>
+      const waitForLocalEndpoint = (
+        url: string,
+        worktreeId: string,
+        patience: Duration.Input = "45 seconds",
+      ) =>
         Effect.tryPromise(() => assertLocalEndpoint(url, worktreeId)).pipe(
-          Effect.retry(Schedule.spaced("200 millis")),
-          Effect.timeout("45 seconds"),
+          Effect.retry(
+            Schedule.spaced("200 millis").pipe(Schedule.upTo({ duration: patience })),
+          ),
           Effect.mapError(
-            () =>
+            (error) =>
               new ReadinessTimeoutError({
                 label: "local-endpoint",
                 url,
-                message: `Development API at ${url} did not become ready within 45 seconds.`,
+                message: `The API at ${url} did not become ready. ${errorText(error)}`,
               }),
           ),
         );

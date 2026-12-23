@@ -11,13 +11,9 @@ import {
 import type * as PlatformError from "effect/PlatformError";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { Scope } from "effect/Scope";
+import { errorText } from "@tx-agent-kit/runtime";
 import { lock } from "proper-lockfile";
-import {
-  LockError,
-  ProcessFailedError,
-  causeCode,
-  causeMessage,
-} from "./errors.ts";
+import { LockError, ProcessFailedError, causeCode } from "./errors.ts";
 import { makePrivateDirectory } from "./files.ts";
 
 /** How long a process gets to stop by itself. */
@@ -114,8 +110,10 @@ let hasLostLock = false;
 export const withFileLock = (
   target: string,
   { staleMs = 10_000, timeoutMs = 60_000 }: FileLockOptions = {},
-): Effect.Effect<void, LockError, Scope> =>
-  Effect.acquireRelease(
+): Effect.Effect<void, LockError, Scope> => {
+  const lockError = <Thrown>(thrown: Thrown) =>
+    new LockError({ target, code: causeCode(thrown), message: errorText(thrown) });
+  return Effect.acquireRelease(
     Effect.tryPromise({
       try: () =>
         lock(target, {
@@ -132,8 +130,7 @@ export const withFileLock = (
             process.kill(process.pid, "SIGTERM");
           },
         }),
-      catch: (cause) =>
-        new LockError({ target, code: causeCode(cause), message: causeMessage(cause) }),
+      catch: lockError,
     }).pipe(
       Effect.retry({
         while: ({ code }) => code === "ELOCKED",
@@ -142,9 +139,15 @@ export const withFileLock = (
         ),
       }),
     ),
-    (release) => Effect.ignore(Effect.tryPromise(() => release())),
+    (release) =>
+      Effect.tryPromise({ try: () => release(), catch: lockError }).pipe(
+        // Losing the lock has been reported already.
+        Effect.catchIf(({ code }) => code === "ERELEASED", () => Effect.void),
+        Effect.ignore({ log: "Warn", message: `The lock on ${target} was not released` }),
+      ),
     { interruptible: true },
   ).pipe(Effect.asVoid);
+};
 
 export interface ProcessSupervisorService {
   readonly runCommand: (

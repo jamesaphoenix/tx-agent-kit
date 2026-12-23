@@ -4,6 +4,7 @@ export { listenForEvents } from "@domains/outbox";
 export { deriveMcpTools } from "./api";
 export { createApplication } from "./application";
 export { createAuth } from "./platform/auth";
+export { callAuth } from "./platform/auth-call";
 export { sweepAutomations } from "./workflows/automation-jobs";
 export { applyStripeEvent, sweepRecharge } from "./workflows/billing-events";
 export { Capability } from "./platform/capabilities";

@@ -12,7 +12,7 @@ import {
   type ProcessSupervisor,
   type ResetLocalOutcome,
 } from "@tx-agent-kit/local-runtime";
-import type { JsonValue } from "@tx-agent-kit/runtime";
+import { errorText, type JsonValue } from "@tx-agent-kit/runtime";
 import {
   Context,
   Effect,
@@ -102,10 +102,10 @@ const decodeJsonText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.J
 const toJsonOutput = <A>(operationId: string, result: A): Effect.Effect<JsonValue, CliCommandError> =>
   decodeJsonText(JSON.stringify(result)).pipe(
     Effect.mapError(
-      () =>
+      (error) =>
         new CliCommandError({
           code: "INVALID_OUTPUT",
-          message: `Operation ${operationId} returned a result that is not JSON.`,
+          message: `Operation ${operationId} returned a result that is not JSON: ${errorText(error)}`,
         }),
     ),
   );

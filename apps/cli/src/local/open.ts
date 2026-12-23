@@ -16,7 +16,7 @@ export const closeWithin =
     Effect.tryPromise(() => dispose()).pipe(
       Effect.interruptible,
       Effect.timeout(limit),
-      Effect.ignore,
+      Effect.ignore({ log: "Warn", message: "Something that this command opened did not close" }),
     );
 
 /** The application on this worktree's own databases, in this process, until the scope closes. */

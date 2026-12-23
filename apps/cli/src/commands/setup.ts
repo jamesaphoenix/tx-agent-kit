@@ -151,12 +151,13 @@ export const setupCommand = Command.make(
         if (decided !== null && decided !== undefined) return Effect.succeed(decided);
         return asks
           ? Prompt.run(prompt).pipe(
-              Effect.mapError(
-                () =>
+              Effect.catchTag("QuitError", () =>
+                Effect.fail(
                   new CliCommandError({
                     code: "SETUP_CANCELLED",
                     message: "Setup was cancelled. Nothing was changed.",
                   }),
+                ),
               ),
             )
           : Effect.fail(

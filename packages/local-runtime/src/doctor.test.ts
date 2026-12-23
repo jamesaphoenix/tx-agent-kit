@@ -124,6 +124,8 @@ describe("the doctor", () => {
     const { ok, checks } = await doctor();
     return { ok, checks: Object.fromEntries(checks.map(({ id, status: result }) => [id, result])) };
   };
+  const messageOf = async (check: string) =>
+    (await doctor()).checks.find(({ id }) => id === check)?.message;
 
   it("warns about what has not been set up yet, and sets nothing up", async () => {
     expect(await results()).toEqual({
@@ -139,12 +141,14 @@ describe("the doctor", () => {
     expect(existsSync(join(root, "state"))).toBe(false);
   });
 
-  it("fails when pnpm dev runs but its API does not answer", async () => {
+  it("fails when pnpm dev runs but its API does not answer, and says why", async () => {
     await ensureWorktreeContext(root);
     await runDevStack();
     expect(await results()).toMatchObject({
       ok: false,
       checks: { "worktree-context": "pass", "dev-runtime": "fail", "devtools-mcp": "warn" },
     });
+    expect(await messageOf("dev-runtime")).toContain("fetch failed");
+    expect(await messageOf("devtools-mcp")).toContain("fetch failed");
   });
 });

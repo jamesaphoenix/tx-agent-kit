@@ -12,6 +12,7 @@ import {
   repositoryIdentity,
   runSql,
   sharedPostgresContainerName,
+  waitForServer,
   type LocalDatabaseService,
 } from "./index";
 
@@ -146,6 +147,24 @@ describe("the shared server", () => {
       await expect(change(root)).rejects.toThrow(
         "Invalid shared Postgres origin ownership",
       );
+  });
+
+  it("says that it could not be stopped when Docker does not answer", async () => {
+    const { root } = await worktree();
+    await fakeDocker(root, "echo 'Cannot connect to the Docker daemon' >&2; exit 1");
+    const print = vi.spyOn(console, "error").mockReturnValue(undefined);
+    await changes.stop(root);
+    expect(inspect(print.mock.calls)).toContain("Cannot connect to the Docker daemon");
+  });
+
+  it("says why it did not become ready", async () => {
+    const error = await Effect.runPromise(
+      Effect.flip(waitForServer(address("postgres"), "200 millis")),
+    );
+    expect(error).toMatchObject({
+      code: "POSTGRES_TIMEOUT",
+      message: expect.stringContaining("connect ECONNREFUSED 127.0.0.1:1"),
+    });
   });
 
   it("keeps its password out of errors", async () => {

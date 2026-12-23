@@ -42,7 +42,14 @@ export const atomicWriteText = (
     yield* fs.writeFileString(temporary, text, { mode: 0o600, flag: "wx" });
     yield* fs
       .rename(temporary, filePath)
-      .pipe(Effect.tapError(() => Effect.ignore(fs.remove(temporary, { force: true }))));
+      .pipe(
+        Effect.tapError(() =>
+          Effect.ignore(fs.remove(temporary, { force: true }), {
+            log: "Warn",
+            message: `${temporary} was not removed`,
+          }),
+        ),
+      );
   });
 
 /** Writes `directory/name` in one step. Indented, because people open these files too. */

@@ -1,5 +1,6 @@
+import { inspect } from "node:util";
 import { Effect } from "effect";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { closeWithin } from "./open";
 
 it("stops waiting for a database that does not close", async () => {
@@ -17,3 +18,11 @@ it("stops waiting for a database that does not close", async () => {
   expect(await Effect.runPromise(answer)).toBe("answer");
   expect(closing).toBe(true);
 }, 2_000);
+
+it("says why something did not close", async () => {
+  const print = vi.spyOn(console, "log").mockReturnValue(undefined);
+  await Effect.runPromise(
+    closeWithin("1 second")({ dispose: () => Promise.reject(new Error("A query still runs")) }),
+  );
+  expect(inspect(print.mock.calls)).toContain("A query still runs");
+});

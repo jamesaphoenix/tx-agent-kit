@@ -20,14 +20,12 @@ const validateProfileOrigin = (
   rawUrl: string,
 ): Effect.Effect<string, RemoteTransportError> =>
   Effect.gen(function* () {
-    const parsed = yield* Effect.try({
-      try: () => new URL(rawUrl),
-      catch: () =>
-        new RemoteTransportError({
-          code: "INVALID_URL",
-          message: `Invalid profile URL: ${rawUrl}`,
-        }),
-    });
+    const parsed = URL.parse(rawUrl);
+    if (!parsed)
+      return yield* new RemoteTransportError({
+        code: "INVALID_URL",
+        message: `Invalid profile URL: ${rawUrl}`,
+      });
     if (
       parsed.protocol !== "https:" &&
       !isLocalhostUrl(parsed, { requireHttp: true, allowCredentials: false })

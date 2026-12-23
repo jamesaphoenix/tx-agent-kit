@@ -106,7 +106,10 @@ it("works through the API of a running pnpm dev", async () => {
 it("sends no password to the API of another worktree", async () => {
   await runDevStack("another-worktree");
   await saveLogin();
-  await expect(listWorkspaces()).rejects.toMatchObject({ code: "LOCAL_ENDPOINT_MISMATCH" });
+  await expect(listWorkspaces()).rejects.toMatchObject({
+    code: "LOCAL_ENDPOINT_MISMATCH",
+    message: expect.stringContaining("belongs to another worktree"),
+  });
   expect(requests).toEqual([]);
 });
 

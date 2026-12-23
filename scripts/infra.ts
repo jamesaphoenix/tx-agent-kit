@@ -5,8 +5,8 @@ import {
   LocalRuntimeError,
   LocalRuntimeLive,
   WorktreeState,
-  causeMessage,
 } from "@tx-agent-kit/local-runtime";
+import { errorText } from "@tx-agent-kit/runtime";
 import { stopSharedInfrastructure } from "./worktree/infra";
 
 const [action = "ensure", ...flags] = process.argv.slice(2);
@@ -28,7 +28,7 @@ const program = Effect.gen(function* () {
       catch: (cause) =>
         new LocalRuntimeError({
           code: "INFRA_STOP_FAILED",
-          message: causeMessage(cause),
+          message: errorText(cause),
         }),
     });
     yield* Console.log(JSON.stringify(result));

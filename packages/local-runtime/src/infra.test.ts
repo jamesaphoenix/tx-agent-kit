@@ -1,10 +1,14 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  LocalInfra,
+  LocalRuntimeLive,
+  availablePort,
   ensureWorktreeContext,
   readWorktreeContext,
   registeredContexts,
@@ -34,6 +38,17 @@ const addWorktree = async (root: string) => {
   await exec("git", ["-C", root, "worktree", "add", "-b", "other", path]);
   return path;
 };
+
+it("says why the API of pnpm dev did not become ready", async () => {
+  const url = `http://127.0.0.1:${await Effect.runPromise(availablePort(0))}`;
+  const error = await Effect.runPromise(
+    LocalInfra.use((infra) => infra.waitForLocalEndpoint(url, "worktree", "300 millis")).pipe(
+      Effect.flip,
+      Effect.provide(LocalRuntimeLive),
+    ),
+  );
+  expect(error.message).toContain("fetch failed");
+});
 
 describe("worktree registry", () => {
   it("gives concurrent setups one identity per checkout and ports of their own, and rejects a copied identity", async () => {
@@ -69,7 +84,7 @@ describe("worktree registry", () => {
       JSON.stringify({ ...identity, ports: olderPorts }),
     );
     await expect(ensureWorktreeContext(root)).rejects.toThrow(
-      "Delete state/worktree.json to set this one up again",
+      /"devtoolsMcp".*Delete state\/worktree\.json to set this one up again/s,
     );
   });
 
@@ -79,6 +94,22 @@ describe("worktree registry", () => {
     await mkdir(registry, { recursive: true });
     await writeFile(join(registry, `${"a".repeat(24)}.json`), "{");
     await expect(registeredContexts(root)).rejects.toThrow("Invalid");
+  });
+
+  it("forgets a worktree whose folder is gone, but not one that it cannot look into", async () => {
+    const root = await repository();
+    const other = await addWorktree(root);
+    const context = await ensureWorktreeContext(root);
+    await ensureWorktreeContext(other);
+
+    await chmod(join(other, "state"), 0o000);
+    try {
+      await expect(registeredContexts(root)).rejects.toThrow("PermissionDenied");
+    } finally {
+      await chmod(join(other, "state"), 0o700);
+    }
+    await rm(other, { recursive: true });
+    expect(await registeredContexts(root)).toEqual([context]);
   });
 
   it("does not set up a worktree that is being removed", async () => {

@@ -10,7 +10,7 @@ import {
   worktreeUrls,
   type LocalPersona,
 } from "@tx-agent-kit/local-runtime";
-import { assertLocalEndpoint } from "@tx-agent-kit/runtime";
+import { assertLocalEndpoint, errorText } from "@tx-agent-kit/runtime";
 import { Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { decodeResult, executeInternalRemoteOperation } from "../transport";
@@ -33,10 +33,10 @@ export const attachToApi = (root: string, persona: LocalPersona) =>
     // Another worktree can hold the port by now, and must not be sent the password.
     yield* Effect.tryPromise({
       try: () => assertLocalEndpoint(apiUrl, worktree.id),
-      catch: () =>
+      catch: (error) =>
         new LocalRuntimeError({
           code: "LOCAL_ENDPOINT_MISMATCH",
-          message: `The API of this worktree does not answer at ${apiUrl}. Restart pnpm dev.`,
+          message: `The API of this worktree does not answer at ${apiUrl}: ${errorText(error)}. Restart pnpm dev.`,
         }),
     });
     const { email, password, tenantId, workspaceId } = login;

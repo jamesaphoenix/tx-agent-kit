@@ -9,10 +9,11 @@ export const redactTelemetry = (value: string): string =>
     // Drizzle ends the text of a failed query with its parameters.
     .replace(/\nparams: .*/s, "")
     // The name and the password in the address of a database.
-    .replace(/:\/\/[^\s/@]+@/g, "://[REDACTED]@")
+    .replace(/:\/\/[^\s/]+@/g, "://[REDACTED]@")
     .replace(/(bearer\s+)[^\s]+/gi, "$1[REDACTED]")
+    // SQL has a placeholder instead of the value: `"token" = $1` or `"token" = ?`.
     .replace(
-      /((?:api[_-]?key|secret|password|token)\s*[:=]\s*)[^\s,}]+/gi,
+      /((?:api[_-]?key|secret|password|token)["']?\s*[:=]\s*)(?!(?:\$\d+|\?)(?:[\s),]|$))("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,}]+)/gi,
       "$1[REDACTED]",
     )
     .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/gi, "[EMAIL]")
@@ -42,6 +43,9 @@ const causeOf = <Thrown>(thrown: Thrown) => {
 };
 
 const copyOf = <Thrown>(thrown: Thrown, causes: number): Error => {
+  // Effect.tryPromise puts what was thrown into an error that says nothing itself.
+  if (Cause.isUnknownError(thrown) && thrown.cause !== undefined)
+    return copyOf(thrown.cause, causes);
   const message = messageOf(thrown);
   const copy = new Error(message);
   copy.name = [textOf(thrown, "name") ?? "Error", textOf(thrown, "code")]

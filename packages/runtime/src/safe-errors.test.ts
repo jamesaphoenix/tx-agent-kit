@@ -56,9 +56,18 @@ describe("an error in the log and in Sentry", () => {
     [new Error("Could not mail ada.l+test@mail.example.test"), "Could not mail [EMAIL]"],
     [new Error("Refused: Bearer abc.def"), "Refused: Bearer [REDACTED]"],
     [
-      new Error("Cannot reach postgres://app:hunter2@localhost:5432/shard"),
-      "Cannot reach postgres://[REDACTED]@localhost:5432/shard",
+      new Error("Cannot reach redis://app:hunter@2@localhost:6379/0"),
+      "Cannot reach redis://[REDACTED]@localhost:6379/0",
     ],
+    [
+      new Error(`Refused {"token": "a \\"b\\" c", "id": 1} with password='hunter 2'`),
+      `Refused {"token": [REDACTED], "id": 1} with password=[REDACTED]`,
+    ],
+    [
+      new Error('where ("token" = $1 and "secret" = ?), password = $1$salt$hash'),
+      'where ("token" = $1 and "secret" = ?), password = [REDACTED]',
+    ],
+    [new Cause.UnknownError(new Error("It is down"), "An error occurred"), "It is down"],
     [{ message: "No such price" }, "No such price"],
     ["The connection was closed", "The connection was closed"],
     [{ email: "ada@example.test" }, "object without a message"],

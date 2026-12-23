@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Layer } from "effect";
+import { Layer, Logger } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { ProjectChoices } from "./choices.ts";
 import { LocalDatabase } from "./database.ts";
@@ -17,7 +17,14 @@ export const LocalServicesLive = LocalSeed.Live.pipe(
   Layer.provideMerge(
     Layer.mergeAll(WorktreeState.Live, ProjectChoices.Live, ProcessSupervisor.Live),
   ),
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      NodeServices.layer,
+      FetchHttpClient.layer,
+      // Stdout holds only the answer of a command.
+      Layer.succeed(Logger.LogToStderr, true),
+    ),
+  ),
 );
 
 /** Every service of this package, for the CLI and the scripts. */
