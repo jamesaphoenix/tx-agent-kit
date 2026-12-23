@@ -1,5 +1,5 @@
 import { controlTables } from "@domains/organization";
-import { run } from "@tx-agent-kit/runtime";
+import { authDatabaseProvider, run } from "@tx-agent-kit/runtime";
 import { env } from "@tx-agent-kit/runtime/testing";
 import { Effect, Schema } from "effect";
 import { expect, it, vi } from "vitest";
@@ -26,7 +26,7 @@ it("validates input before invoking business logic and rejects invalid adapter r
   const context: ApplicationContext = {
     env,
     auth: createAuth({
-      schemaOnly: true,
+      schemaOnly: authDatabaseProvider,
       organizationSchema: controlTables,
       secret: "operation-test-secret-not-a-runtime-secret",
       baseURL: "http://localhost:3310",

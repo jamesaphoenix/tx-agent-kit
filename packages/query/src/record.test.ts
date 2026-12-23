@@ -1,17 +1,13 @@
-import { createSelectSchema } from "drizzle-orm/effect-schema";
-import { integer, pgTable, text } from "drizzle-orm/pg-core";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { publicRecord } from "./record";
 
-const row = createSelectSchema(
-  pgTable("people", {
-    id: text("id").primaryKey(),
-    plan: text("plan", { enum: ["free", "paid"] }).notNull(),
-    score: integer("score"),
-    passwordHash: text("password_hash").notNull(),
-  }),
-);
+const row = Schema.Struct({
+  id: Schema.String,
+  plan: Schema.Literals(["free", "paid"]),
+  score: Schema.NullOr(Schema.Int),
+  passwordHash: Schema.String,
+});
 
 describe("publicRecord", () => {
   const Person = publicRecord(row, {
@@ -31,7 +27,7 @@ describe("publicRecord", () => {
     ).toEqual({ id: "1", plan: "free", score: null });
   });
 
-  it("takes types, enums and nullability from the table", () => {
+  it("takes types, enums and nullability from the row", () => {
     const decode = Schema.decodeUnknownExit(Person);
     const valid = { id: "1", plan: "paid", score: 3 };
     expect(decode(valid)._tag).toBe("Success");

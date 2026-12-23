@@ -58,7 +58,7 @@ export const shardBindings = (
   "shard-1": env.SHARD_1,
 });
 
-export const authDatabaseProvider = "pg" as const;
+export const authDatabaseProvider = "pg";
 
 class Statement {
   constructor(

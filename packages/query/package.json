@@ -9,8 +9,5 @@
   },
   "dependencies": {
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "drizzle-orm": "catalog:"
   }
 }

@@ -1,6 +1,6 @@
 import type { DatabaseBinding } from "@tx-agent-kit/runtime";
 import { apiKey } from "@better-auth/api-key";
-import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { drizzleAdapter, type DrizzleAdapterConfig } from "@better-auth/drizzle-adapter";
 import { getOAuthProviderApi, oauthProvider } from "@better-auth/oauth-provider";
 import { authAdapterSchema } from "@domains/auth";
 import { Organizations } from "@domains/organization";
@@ -44,11 +44,11 @@ interface AuthOptions {
   ) => Promise<void>;
 }
 
-/** Offline schema generation has no database; every running app must supply one. */
+/** Every running app has a database. Generating a schema needs none, only the kind of its tables. */
 export type AuthConfig = AuthOptions &
   (
-    | { schemaOnly: true; control?: undefined }
-    | { schemaOnly?: false; control: DatabaseBinding }
+    | { schemaOnly: DrizzleAdapterConfig["provider"]; control?: undefined }
+    | { schemaOnly?: undefined; control: DatabaseBinding }
   );
 const baseOAuthOptions = (operationScopes: readonly string[] = []) => ({
   loginPage: "/sign-in",
@@ -154,7 +154,7 @@ export const createAuth = (config: AuthConfig) => {
     baseURL: config.baseURL,
     basePath: "/api/auth",
     database: drizzleAdapter(config.schemaOnly ? {} : connect(config.control), {
-      provider: config.schemaOnly ? "sqlite" : authDatabaseProvider,
+      provider: config.schemaOnly ?? authDatabaseProvider,
       schema: {
         ...authAdapterSchema,
         ...config.organizationSchema,
