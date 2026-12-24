@@ -24,6 +24,8 @@ const listen = (database: DatabaseBinding, onEvent: () => void) =>
         const listener = new Client({
           ...database.pool.options,
           keepAlive: true,
+          keepAliveInitialDelayMillis: 10_000,
+          connectionTimeoutMillis: 10_000,
           query_timeout: 10_000,
         });
         // Node ends the process when nobody listens for a connection's error.
@@ -38,10 +40,26 @@ const listen = (database: DatabaseBinding, onEvent: () => void) =>
         return listener;
       }),
       (listener) =>
-        Effect.ignore(Effect.timeout(attempt(() => listener.end()), "5 seconds"), {
-          log: "Warn",
-          message: "The outbox listener did not close",
-        }),
+        attempt(() => listener.end()).pipe(
+          Effect.timeout("5 seconds"),
+          Effect.tapErrorTag("TimeoutError", () =>
+            Effect.try({
+              try: () => {
+                listener.connection?.stream?.destroy?.();
+              },
+              catch: fromCause,
+            }).pipe(
+              Effect.ignore({
+                log: "Warn",
+                message: "The outbox listener socket could not be destroyed",
+              }),
+            ),
+          ),
+          Effect.ignore({
+            log: "Warn",
+            message: "The outbox listener did not close",
+          }),
+        ),
     );
     yield* attempt(() => client.connect());
     const { rows } = yield* attempt(() =>
@@ -57,6 +75,7 @@ const listen = (database: DatabaseBinding, onEvent: () => void) =>
     return yield* Effect.raceFirst(
       Deferred.await(lost),
       attempt(() => client.query("SELECT 1")).pipe(
+        Effect.timeout("10 seconds"),
         Effect.delay("30 seconds"),
         Effect.forever,
       ),

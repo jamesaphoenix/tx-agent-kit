@@ -15,6 +15,8 @@ import { domainEvents, eventDeliveries } from "./schema";
 
 /** How many events are claimed together. */
 const BATCH = 10;
+/** How many batches a single drain pass may claim before yielding to the next cycle. */
+export const MAX_DRAIN_BATCHES = 20;
 /** How long a claimed event stays with the process that claimed it. */
 const LEASE_MS = 60_000;
 
@@ -33,6 +35,8 @@ export interface DeliveryOptions {
   readonly tenantId?: string;
   /** How many events to handle side by side. One keeps them in order. */
   readonly atOnce: number;
+  /** Maximum number of batches to claim in one drain pass. Defaults to `MAX_DRAIN_BATCHES`. */
+  readonly maxBatches?: number;
   /** Must be safe to run twice for one event. */
   readonly handle: (event: OutboxEvent) => Effect.Effect<void, DomainError>;
   /** `gaveUp` is true when the event will not be tried again. */
@@ -241,14 +245,27 @@ export const deliverEvents = (
     );
 
     yield* addReceipts(database, options);
+    const maxBatches = Math.max(1, options.maxBatches ?? MAX_DRAIN_BATCHES);
     let delivered = 0;
     let failed = 0;
     let claimed = BATCH;
-    while (claimed === BATCH) {
+    for (
+      let batchIndex = 0;
+      batchIndex < maxBatches && claimed === BATCH;
+      batchIndex += 1
+    ) {
       const outcomes = yield* deliverBatch;
       claimed = outcomes.length;
-      delivered += outcomes.filter((worked) => worked).length;
-      failed += outcomes.filter((worked) => !worked).length;
+      const deliveredInBatch = outcomes.filter((worked) => worked).length;
+      const failedInBatch = outcomes.filter((worked) => !worked).length;
+      delivered += deliveredInBatch;
+      failed += failedInBatch;
+      if (deliveredInBatch === 0 && failedInBatch > 0) {
+        yield* Effect.logWarning(
+          "Outbox delivery circuit-breaking after full-batch failure",
+        );
+        break;
+      }
     }
     return { delivered, failed };
   });

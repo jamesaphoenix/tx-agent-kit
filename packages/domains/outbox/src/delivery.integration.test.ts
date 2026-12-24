@@ -6,6 +6,7 @@ import { Effect, Fiber } from "effect";
 import { expect, it, vi } from "vitest";
 import {
   deliverEvents,
+  MAX_DRAIN_BATCHES,
   type DeliveryOptions,
   type OutboxEvent,
 } from "./delivery";
@@ -304,4 +305,40 @@ it("finishes what it has claimed when it is interrupted, and claims nothing more
   // Nobody else could take the first ten for a minute.
   expect(seen).toHaveLength(10);
   expect(await deliver({ handle })).toEqual({ delivered: 5, failed: 0 });
+});
+
+it("caps the number of batches claimed per drain pass", async () => {
+  expect(MAX_DRAIN_BATCHES).toBe(20);
+  const { add, deliver } = outbox();
+  for (let event = 0; event < 25; event++) await add({ age: (25 - event) * 1000 });
+  const { seen, handle } = recorder();
+
+  expect(await deliver({ handle, maxBatches: 2 })).toEqual({
+    delivered: 20,
+    failed: 0,
+  });
+  expect(seen).toHaveLength(20);
+
+  expect(await deliver({ handle, maxBatches: 2 })).toEqual({
+    delivered: 5,
+    failed: 0,
+  });
+  expect(seen).toHaveLength(25);
+});
+
+it("circuit-breaks after a full-batch delivery failure instead of claiming remaining batches", async () => {
+  const { add, deliver } = outbox();
+  for (let event = 0; event < 15; event++) await add({ age: (15 - event) * 1000 });
+  const onFailure = vi.fn(() => Effect.void);
+
+  expect(await deliver({ handle: refuse, onFailure, maxBatches: 5 })).toEqual({
+    delivered: 0,
+    failed: 10,
+  });
+  expect(onFailure).toHaveBeenCalledTimes(10);
+
+  // The remaining 5 events were not claimed during the failing pass.
+  const { seen, handle } = recorder();
+  expect(await deliver({ handle })).toEqual({ delivered: 5, failed: 0 });
+  expect(seen).toHaveLength(5);
 });
