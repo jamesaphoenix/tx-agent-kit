@@ -22,7 +22,7 @@ catalog:
   oxlint: 1.86.0
   oxlint-tsgolint: 7.1.2000
   typescript: ^5.9.3
-  tsx: ^4.21.0
+  tsx: ^4.23.16
   pg: ^8.23.1
   "@types/pg": ^8.23.1
   stripe: ^22.0.0

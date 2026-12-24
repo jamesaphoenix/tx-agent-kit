@@ -73,7 +73,7 @@
     "@types/node": "^24.0.0",
     "@types/pg": "catalog:",
     "@types/proper-lockfile": "^4.1.4",
-    "auth": "1.7.30",
+    "auth": "1.7.32",
     "drizzle-kit": "catalog:",
     "drizzle-orm": "catalog:",
     "effect": "catalog:",
