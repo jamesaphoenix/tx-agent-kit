@@ -12,7 +12,7 @@
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.32",
     "@sentry/browser": "^10.78.2",
-    "@stripe/stripe-js": "^9.17.0",
+    "@stripe/stripe-js": "^10.5.1",
     "@tx-agent-kit/application": "workspace:*",
     "@tx-agent-kit/config": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
