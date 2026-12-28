@@ -30,7 +30,7 @@
     "@effect/vitest": "catalog:",
     "@tailwindcss/vite": "^4.3.5",
     "happy-dom": "^21.0.4",
-    "playwright": "1.61.1",
+    "playwright": "1.66.1",
     "tailwindcss": "^4.3.5",
     "vite": "7.3.2"
   }
