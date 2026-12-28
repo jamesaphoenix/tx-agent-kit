@@ -78,7 +78,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
 
@@ -108,7 +108,7 @@ jobs:
         run: bash scripts/deploy/ci/runner-disk-guard.sh
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
 
@@ -155,7 +155,7 @@ jobs:
         run: bash scripts/deploy/ci/runner-disk-guard.sh
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
 
@@ -193,7 +193,7 @@ jobs:
         run: bash scripts/deploy/ci/runner-disk-guard.sh
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
 
@@ -230,7 +230,7 @@ jobs:
         run: bash scripts/deploy/ci/runner-disk-guard.sh
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
 
@@ -301,7 +301,7 @@ jobs:
         run: bash scripts/deploy/ci/runner-disk-guard.sh
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
 
