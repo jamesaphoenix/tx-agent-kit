@@ -14,13 +14,17 @@ import { handlePrivateFeedback } from "./routes/private-feedback";
 import { handleSite, isSiteRequest } from "./routes/site";
 import { handleStripeWebhook } from "./routes/stripe-webhook";
 
+interface RouteContext {
+  readonly env: AppEnv;
+  readonly app: ReturnType<typeof createApplication>;
+  readonly remoteAddress: string | undefined;
+  readonly isToolCall?: boolean;
+}
+
 /** Picks the handler for a request. The order matters: the Stripe webhook must skip the rate limit. */
 async function route(
   request: Request,
-  env: AppEnv,
-  app: ReturnType<typeof createApplication>,
-  remoteAddress: string | undefined,
-  isToolCall = false,
+  { env, app, remoteAddress, isToolCall = false }: RouteContext,
 ): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/api/billing/webhook" && request.method === "POST")
@@ -37,7 +41,9 @@ async function route(
     return handleMcp(request, {
       APP_URL: env.APP_URL,
       fetch: (call) =>
-        observeHttp(call, env, (traced) => route(traced, env, app, remoteAddress, true)),
+        observeHttp(call, env, (traced) =>
+          route(traced, { env, app, remoteAddress, isToolCall: true }),
+        ),
     });
 
   return (
@@ -60,7 +66,7 @@ export function createApiFetchHandler(
     const health = handleHealth(request, env);
     if (health) return localIdentity(health, env);
     const response = await observeHttp(request, env, (traced) =>
-      withCheckedRequest(traced, (checked) => route(checked, env, app, remoteAddress)),
+      withCheckedRequest(traced, (checked) => route(checked, { env, app, remoteAddress })),
     );
     return localIdentity(response, env);
   };

@@ -17,21 +17,14 @@ import {
 } from "@tx-agent-kit/application";
 import { isSiteRequest } from "../routes/site";
 
+const segmentPattern = (part: string): string => {
+  if (part === "*") return ".*";
+  if (part.startsWith(":")) return "[^/]+";
+  return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
 const routePattern = (path: string) =>
-  new RegExp(
-    "^" +
-      path
-        .split("/")
-        .map((part) =>
-          part === "*"
-            ? ".*"
-            : part.startsWith(":")
-              ? "[^/]+"
-              : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-        )
-        .join("/") +
-      "/?$",
-  );
+  new RegExp("^" + path.split("/").map(segmentPattern).join("/") + "/?$");
 const routes = operations.map((operation) => ({
   method: operation.method,
   route: operation.path,

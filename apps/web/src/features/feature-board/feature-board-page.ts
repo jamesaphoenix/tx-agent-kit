@@ -66,6 +66,107 @@ const FeaturesMessage = UiSchema.TaggedEnum({
   },
 });
 
+type FeaturesMessage = typeof FeaturesMessage.Type;
+
+function renderFeatureCard(
+  h: Html.H<FeaturesMessage>,
+  feature: typeof FeatureSchema.Type,
+  voted: boolean,
+  admin: boolean,
+) {
+  return Card(h, { class: "gap-3 p-5" })
+    .key(feature.id)
+    .children(
+      h.div.class("flex items-start gap-3").children(
+        Button(h, {
+          variant: voted ? "default" : "secondary",
+          size: "sm",
+          class: "shrink-0",
+          onPress: FeaturesMessage.ClickedVote({ id: feature.id }),
+        })
+          .attr("aria-label", `Vote for ${feature.title}`)
+          .children(
+            Icon(h, ChevronUpIcon, { class: "size-3.5" }),
+            voted ? "Voted" : "Upvote",
+          ),
+        h.h3
+          .class("min-w-0 flex-1 pt-0.5 text-sm font-semibold leading-snug")
+          .children(feature.title),
+        Badge(h, { variant: "secondary", class: "shrink-0" }).children(
+          STATUS_LABELS[feature.status],
+        ),
+      ),
+      feature.description.length > 0
+        ? h.p
+            .class("text-sm text-muted-foreground")
+            .children(feature.description)
+        : undefined,
+      admin
+        ? h.div.class("flex items-center gap-2").children(
+            h.span.class("text-xs text-muted-foreground").children("Status:"),
+            ChoiceSelect(h, {
+              size: "sm",
+              label: `Status for ${feature.title}`,
+              labels: STATUS_LABELS,
+              value: feature.status,
+              onPick: (status) =>
+                FeaturesMessage.ChangedFeatureStatus({
+                  id: feature.id,
+                  status,
+                }),
+            }),
+          )
+        : undefined,
+    );
+}
+
+function renderProposeFeatureCard(
+  h: Html.H<FeaturesMessage>,
+  model: {
+    readonly newTitle: string;
+    readonly newDescription: string;
+    readonly submitting: boolean;
+    readonly formError: string;
+  },
+) {
+  return SectionCard(
+    h,
+    {
+      title: "Propose a feature",
+      description: "Submit a new feature request for this organization.",
+      class: "lg:sticky lg:top-6",
+    },
+    CommandFormView(
+      h,
+      {
+        submitting: model.submitting,
+        submitLabel: "Create feature",
+        submittingLabel: "Creating...",
+        error: model.formError,
+        onSubmit: FeaturesMessage.SubmittedFeature(),
+      },
+      Field(h).children(
+        FieldLabel(h).attr("for", "feature-title").children("Feature title"),
+        Input(h, {
+          props: { value: model.newTitle, disabled: model.submitting },
+          onUpdate: ({ value }) => FeaturesMessage.UpdatedNewTitle({ value }),
+        }).attrs({ id: "feature-title", placeholder: "Add dark mode toggle" }),
+      ),
+      Field(h).children(
+        FieldLabel(h).attr("for", "feature-desc").children("Description"),
+        Textarea(h, {
+          props: { value: model.newDescription, disabled: model.submitting },
+          onUpdate: ({ value }) =>
+            FeaturesMessage.UpdatedNewDescription({ value }),
+        }).attrs({
+          id: "feature-desc",
+          placeholder: "Describe the user problem and expected outcome",
+        }),
+      ),
+    ),
+  );
+}
+
 export const FeaturesPage = Html.component({
   name: "FeaturesPage",
   props: Schema.Struct({
@@ -262,122 +363,30 @@ export const FeaturesPage = Html.component({
       h.div
         .class("grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]")
         .children(
-        h.div.class("space-y-4").children(
-          ListView(h, h.queries.features, {
-            emptyTitle: filtered ? "No features match" : "No features yet",
-            emptyDescription: filtered
-              ? "Try another search or status."
-              : "Create the first feature request to start prioritizing work.",
-            onPage: (cursor) => FeaturesMessage.ChangedPage({ cursor }),
-            render: (features) =>
-              h.div.class("space-y-3").children(
-                features.map((feature) => {
-                  const voted = model.votedIds.includes(feature.id);
-                  return Card(h, {
-                    class: "gap-3 p-5",
-                  })
-                    .key(feature.id)
-                    .children(
-                      h.div
-                        .class("flex items-start gap-3")
-                        .children(
-                          Button(h, {
-                            variant: voted ? "default" : "secondary",
-                            size: "sm",
-                            class: "shrink-0",
-                            onPress: FeaturesMessage.ClickedVote({
-                              id: feature.id,
-                            }),
-                          })
-                            .attr("aria-label", `Vote for ${feature.title}`)
-                            .children(
-                              Icon(h, ChevronUpIcon, { class: "size-3.5" }),
-                              voted ? "Voted" : "Upvote",
-                            ),
-                          h.h3
-                            .class("min-w-0 flex-1 pt-0.5 text-sm font-semibold leading-snug")
-                            .children(feature.title),
-                          Badge(h, {
-                            variant: "secondary",
-                            class: "shrink-0",
-                          }).children(STATUS_LABELS[feature.status]),
-                        ),
-                      feature.description.length > 0
-                        ? h.p
-                            .class("text-sm text-muted-foreground")
-                            .children(feature.description)
-                        : undefined,
-                      h.props.admin
-                        ? h.div.class("flex items-center gap-2").children(
-                            h.span
-                              .class("text-xs text-muted-foreground")
-                              .children("Status:"),
-                            ChoiceSelect(h, {
-                              size: "sm",
-                              label: `Status for ${feature.title}`,
-                              labels: STATUS_LABELS,
-                              value: feature.status,
-                              onPick: (status) =>
-                                FeaturesMessage.ChangedFeatureStatus({
-                                  id: feature.id,
-                                  status,
-                                }),
-                            }),
-                          )
-                        : undefined,
-                    );
-                }),
-              ),
-          }),
-        ),
-        SectionCard(
-          h,
-          {
-            title: "Propose a feature",
-            description: "Submit a new feature request for this organization.",
-            class: "lg:sticky lg:top-6",
-          },
-          CommandFormView(
-            h,
-            {
-              submitting: model.submitting,
-              submitLabel: "Create feature",
-              submittingLabel: "Creating...",
-              error: model.formError,
-              onSubmit: FeaturesMessage.SubmittedFeature(),
-            },
-            Field(h).children(
-              FieldLabel(h)
-                .attr("for", "feature-title")
-                .children("Feature title"),
-              Input(h, {
-                props: { value: model.newTitle, disabled: model.submitting },
-                onUpdate: ({ value }) =>
-                  FeaturesMessage.UpdatedNewTitle({ value }),
-              }).attrs({
-                id: "feature-title",
-                placeholder: "Add dark mode toggle",
-              }),
-            ),
-            Field(h).children(
-              FieldLabel(h)
-                .attr("for", "feature-desc")
-                .children("Description"),
-              Textarea(h, {
-                props: {
-                  value: model.newDescription,
-                  disabled: model.submitting,
-                },
-                onUpdate: ({ value }) =>
-                  FeaturesMessage.UpdatedNewDescription({ value }),
-              }).attrs({
-                id: "feature-desc",
-                placeholder: "Describe the user problem and expected outcome",
-              }),
-            ),
+          h.div.class("space-y-4").children(
+            ListView(h, h.queries.features, {
+              emptyTitle: filtered ? "No features match" : "No features yet",
+              emptyDescription: filtered
+                ? "Try another search or status."
+                : "Create the first feature request to start prioritizing work.",
+              onPage: (cursor) => FeaturesMessage.ChangedPage({ cursor }),
+              render: (features) =>
+                h.div
+                  .class("space-y-3")
+                  .children(
+                    features.map((feature) =>
+                      renderFeatureCard(
+                        h,
+                        feature,
+                        model.votedIds.includes(feature.id),
+                        h.props.admin,
+                      ),
+                    ),
+                  ),
+            }),
           ),
+          renderProposeFeatureCard(h, model),
         ),
-      ),
     );
   },
 });

@@ -5,6 +5,20 @@ import Stripe from "stripe";
 export const stripeClient = (secret: string) =>
   new Stripe(secret, { httpClient: Stripe.createFetchHttpClient() });
 
+export const constructStripeWebhookEvent = (params: {
+  readonly secretKey: string;
+  readonly webhookSecret: string;
+  readonly body: string;
+  readonly signature: string;
+}) =>
+  stripeClient(params.secretKey).webhooks.constructEventAsync(
+    params.body,
+    params.signature,
+    params.webhookSecret,
+    undefined,
+    Stripe.createSubtleCryptoProvider(),
+  );
+
 // The Stripe fields Billing and recharge read. Kept narrow on purpose so a test
 // double supplies exactly these fields, and the live SDK objects still conform.
 type BillingPrice = Pick<Stripe.Price, "active" | "unit_amount" | "recurring" | "currency">;

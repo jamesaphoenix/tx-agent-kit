@@ -45,20 +45,30 @@ const availableOperations = (shared: SharedCliOptions) =>
     }),
   );
 
+const formatOperationList = (
+  operations: ReadonlyArray<{
+    readonly command: string;
+    readonly id: string;
+    readonly method: string;
+    readonly access: string;
+  }>,
+) =>
+  operations
+    .map(
+      ({ command, id, method, access }) =>
+        `${command.padEnd(28)} ${id.padEnd(26)} ${method.padEnd(6)} ${access}`,
+    )
+    .join("\n");
+
 const listCommand = Command.make("list", { static: staticFlag }, (flags) =>
   Effect.gen(function* () {
     const shared = yield* rootBaseCommand;
     const items = flags.static
       ? cliCatalog().map(operationSummary)
       : yield* availableOperations(shared);
-    yield* emitCommandOutput("api list", items, shared, (operations) =>
-      operations
-        .map(
-          ({ command, id, method, access }) =>
-            `${command.padEnd(28)} ${id.padEnd(26)} ${method.padEnd(6)} ${access}`,
-        )
-        .join("\n"),
-    );
+    yield* emitCommandOutput("api list", items, shared, {
+      formatHuman: formatOperationList,
+    });
   }),
 ).pipe(Command.withDescription("List the operations"));
 
@@ -96,14 +106,14 @@ const callCommand = Command.make(
       const fields = Object.entries(field).map(
         ([name, value]) => [kebabToCamel(name), value] as const,
       );
-      yield* runOperation(
-        "api call",
-        yield* findOperation(operation),
-        yield* rootBaseCommand,
+      yield* runOperation({
+        label: "api call",
+        operation: yield* findOperation(operation),
+        shared: yield* rootBaseCommand,
         input,
         fields,
-        "--field cursor=",
-      );
+        cursorFlag: "--field cursor=",
+      });
     }),
 ).pipe(Command.withDescription("Run an operation by its id"));
 

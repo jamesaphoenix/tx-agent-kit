@@ -28,9 +28,7 @@ export const releaseExpiredReservations = (
     );
     const outcomes = yield* Effect.validate(expired, (row) =>
       inTenantDatabase(
-        env,
-        database,
-        row.tenantId,
+        { env, database, tenantId: row.tenantId },
         Credits.use((credits) => credits.releaseExpiredInternal(row.id, now)),
         Credits.Live,
       ),

@@ -118,48 +118,63 @@ function extractNamesFromObjectLiteral(
   return names;
 }
 
+function findVariableExportTestFactories(
+  statement: ts.VariableStatement,
+  locals: ReadonlyMap<string, ts.Expression>,
+): ts.ObjectLiteralExpression | undefined {
+  const isExported = statement.modifiers?.some(
+    (m) => m.kind === ts.SyntaxKind.ExportKeyword,
+  );
+  if (!isExported) return undefined;
+  for (const declaration of statement.declarationList.declarations) {
+    if (
+      ts.isIdentifier(declaration.name) &&
+      declaration.name.text === "testFactories" &&
+      declaration.initializer
+    ) {
+      return resolveObjectLiteral(
+        declaration.initializer,
+        locals,
+        new Set(["testFactories"]),
+      );
+    }
+  }
+  return undefined;
+}
+
+function findLocalReexportTestFactories(
+  statement: ts.ExportDeclaration,
+  locals: ReadonlyMap<string, ts.Expression>,
+): ts.ObjectLiteralExpression | undefined {
+  if (
+    statement.moduleSpecifier ||
+    !statement.exportClause ||
+    !ts.isNamedExports(statement.exportClause)
+  ) {
+    return undefined;
+  }
+  const element = statement.exportClause.elements.find(
+    (el) => el.name.text === "testFactories",
+  );
+  if (!element) return undefined;
+  const localName = (element.propertyName ?? element.name).text;
+  const initializer = locals.get(localName);
+  if (!initializer) return undefined;
+  return resolveObjectLiteral(initializer, locals, new Set([localName]));
+}
+
 /** Locate the exported `testFactories` object literal inside a single SourceFile. */
 export function findTestFactoriesObjectLiteral(
   source: ts.SourceFile,
 ): ts.ObjectLiteralExpression | undefined {
   const locals = collectLocalBindings(source);
   for (const statement of source.statements) {
-    if (
-      ts.isVariableStatement(statement) &&
-      statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
-    ) {
-      for (const declaration of statement.declarationList.declarations) {
-        if (
-          ts.isIdentifier(declaration.name) &&
-          declaration.name.text === "testFactories" &&
-          declaration.initializer
-        ) {
-          return resolveObjectLiteral(
-            declaration.initializer,
-            locals,
-            new Set(["testFactories"]),
-          );
-        }
-      }
-    }
-    if (
-      ts.isExportDeclaration(statement) &&
-      !statement.moduleSpecifier &&
-      statement.exportClause &&
-      ts.isNamedExports(statement.exportClause)
-    ) {
-      for (const element of statement.exportClause.elements) {
-        if (element.name.text !== "testFactories") continue;
-        const localName = (element.propertyName ?? element.name).text;
-        const initializer = locals.get(localName);
-        if (initializer) {
-          return resolveObjectLiteral(
-            initializer,
-            locals,
-            new Set([localName]),
-          );
-        }
-      }
+    if (ts.isVariableStatement(statement)) {
+      const found = findVariableExportTestFactories(statement, locals);
+      if (found) return found;
+    } else if (ts.isExportDeclaration(statement)) {
+      const found = findLocalReexportTestFactories(statement, locals);
+      if (found) return found;
     }
   }
   return undefined;
@@ -188,6 +203,71 @@ export function createFsModuleResolver(filePath: string): ModuleResolver {
   };
 }
 
+function extractAliasedFactoryNames(
+  specifier: string,
+  targetContent: string,
+  aliasName: string,
+): string[] | undefined {
+  const targetSource = ts.createSourceFile(
+    `${specifier}.ts`,
+    targetContent,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const targetLocals = collectLocalBindings(targetSource);
+  const targetExpr = targetLocals.get(aliasName);
+  if (!targetExpr) return undefined;
+  const obj = resolveObjectLiteral(
+    targetExpr,
+    targetLocals,
+    new Set([aliasName]),
+  );
+  return obj
+    ? extractNamesFromObjectLiteral(obj, targetLocals, new Set([aliasName]))
+    : undefined;
+}
+
+function resolveReexportFactories(
+  statement: ts.ExportDeclaration,
+  resolveModule: ModuleResolver,
+  visited: ReadonlySet<string>,
+): string[] | undefined {
+  if (
+    !statement.moduleSpecifier ||
+    !ts.isStringLiteral(statement.moduleSpecifier)
+  ) {
+    return undefined;
+  }
+  const specifier = statement.moduleSpecifier.text;
+  if (visited.has(specifier)) return undefined;
+
+  const namedElement =
+    statement.exportClause && ts.isNamedExports(statement.exportClause)
+      ? statement.exportClause.elements.find(
+          (element) => element.name.text === "testFactories",
+        )
+      : undefined;
+  if (statement.exportClause && !namedElement) return undefined;
+
+  const targetContent = resolveModule(specifier);
+  if (targetContent === undefined) return undefined;
+
+  const reexportedTargetName = namedElement?.propertyName?.text;
+  if (reexportedTargetName && reexportedTargetName !== "testFactories") {
+    const aliased = extractAliasedFactoryNames(
+      specifier,
+      targetContent,
+      reexportedTargetName,
+    );
+    if (aliased) return aliased;
+  }
+
+  const nextVisited = new Set(visited);
+  nextVisited.add(specifier);
+  const found = factoryNames(targetContent, resolveModule, nextVisited);
+  return found.length > 0 ? found : undefined;
+}
+
 export function factoryNames(
   content: string,
   resolveModule?: ModuleResolver,
@@ -210,56 +290,9 @@ export function factoryNames(
   }
   if (!resolveModule) return [];
   for (const statement of source.statements) {
-    if (
-      !ts.isExportDeclaration(statement) ||
-      !statement.moduleSpecifier ||
-      !ts.isStringLiteral(statement.moduleSpecifier)
-    )
-      continue;
-    const specifier = statement.moduleSpecifier.text;
-    if (visited.has(specifier)) continue;
-    const exportsTestFactories =
-      !statement.exportClause ||
-      (ts.isNamedExports(statement.exportClause) &&
-        statement.exportClause.elements.some(
-          (element) => element.name.text === "testFactories",
-        ));
-    if (!exportsTestFactories) continue;
-    const targetContent = resolveModule(specifier);
-    if (targetContent === undefined) continue;
-    const nextVisited = new Set(visited);
-    nextVisited.add(specifier);
-    const reexportedTargetName =
-      statement.exportClause && ts.isNamedExports(statement.exportClause)
-        ? statement.exportClause.elements.find(
-            (element) => element.name.text === "testFactories",
-          )?.propertyName?.text
-        : undefined;
-    if (reexportedTargetName && reexportedTargetName !== "testFactories") {
-      const targetSource = ts.createSourceFile(
-        `${specifier}.ts`,
-        targetContent,
-        ts.ScriptTarget.Latest,
-        true,
-      );
-      const targetLocals = collectLocalBindings(targetSource);
-      const targetExpr = targetLocals.get(reexportedTargetName);
-      if (targetExpr) {
-        const obj = resolveObjectLiteral(
-          targetExpr,
-          targetLocals,
-          new Set([reexportedTargetName]),
-        );
-        if (obj)
-          return extractNamesFromObjectLiteral(
-            obj,
-            targetLocals,
-            new Set([reexportedTargetName]),
-          );
-      }
-    }
-    const found = factoryNames(targetContent, resolveModule, nextVisited);
-    if (found.length > 0) return found;
+    if (!ts.isExportDeclaration(statement)) continue;
+    const found = resolveReexportFactories(statement, resolveModule, visited);
+    if (found) return found;
   }
   return [];
 }

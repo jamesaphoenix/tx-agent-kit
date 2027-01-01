@@ -12,11 +12,27 @@ import {
   correlatedLogs,
   freshMetrics,
 } from "./observability-canary-lib";
-async function main() {
-  if (!process.argv.includes("--gcp"))
+
+interface CanaryConfig {
+  readonly project: string;
+  readonly origin: URL;
+  readonly timeout: number;
+}
+
+interface CanaryChecks {
+  readonly trace: boolean;
+  readonly logs: boolean;
+  readonly metrics: boolean;
+}
+
+type CanaryStatuses = Partial<Record<keyof CanaryChecks, number>>;
+
+function parseCanaryConfig(): CanaryConfig {
+  if (!process.argv.includes("--gcp")) {
     throw new Error("Use --gcp with GCP_PROJECT_ID and CANARY_API_URL");
-  const project = process.env.GCP_PROJECT_ID,
-    api = process.env.CANARY_API_URL;
+  }
+  const project = process.env.GCP_PROJECT_ID;
+  const api = process.env.CANARY_API_URL;
   const timeout = Number(process.env.CANARY_TIMEOUT_MS ?? 240000);
   if (
     !project ||
@@ -25,10 +41,11 @@ async function main() {
     !Number.isSafeInteger(timeout) ||
     timeout < 15000 ||
     timeout > 600000
-  )
+  ) {
     throw new Error(
       "Provide a valid project, HTTPS API origin and bounded CANARY_TIMEOUT_MS",
     );
+  }
   const origin = new URL(api);
   if (
     origin.protocol !== "https:" ||
@@ -36,93 +53,142 @@ async function main() {
     origin.password ||
     origin.search ||
     origin.hash
-  )
+  ) {
     throw new Error(
       "Provide an HTTPS API origin without credentials or query parameters",
     );
-  const traceId = crypto.randomUUID().replaceAll("-", "");
-  const started = Date.now();
+  }
+  return { project, origin, timeout };
+}
+
+async function triggerCanaryRequest(origin: URL, traceId: string): Promise<void> {
   const response = await fetch(new URL(canaryRoute, origin), {
     headers: { traceparent: `00-${traceId}-1234567890abcdef-01` },
     signal: AbortSignal.timeout(10000),
   });
-  if (!response.ok || response.headers.get("x-request-id") !== traceId)
+  if (!response.ok || response.headers.get("x-request-id") !== traceId) {
     throw new Error(`Canary HTTP/correlation failed (${response.status})`);
+  }
   await response.body?.cancel();
-  const token = (
-    await promisify(execFile)("gcloud", [
-      "auth",
-      "print-access-token",
-      `--project=${project}`,
-      `--billing-project=${project}`,
-    ])
-  ).stdout.trim();
+}
+
+async function getGcloudAccessToken(project: string): Promise<string> {
+  const { stdout } = await promisify(execFile)("gcloud", [
+    "auth",
+    "print-access-token",
+    `--project=${project}`,
+    `--billing-project=${project}`,
+  ]);
+  return stdout.trim();
+}
+
+async function checkMetricsOnce(
+  project: string,
+  service: string,
+  started: number,
+  headers: Readonly<Record<string, string>>,
+): Promise<{ readonly status: number; readonly ok: boolean }> {
+  const query = `max(timestamp(application_invocations_total{operation="${canaryOperation}",job=${JSON.stringify(service)}} > 0))`;
+  const metrics = await fetch(
+    `https://monitoring.googleapis.com/v1/projects/${project}/location/global/prometheus/api/v1/query?query=${encodeURIComponent(query)}`,
+    { headers, signal: AbortSignal.timeout(10000) },
+  );
+  const ok =
+    metrics.ok &&
+    freshMetrics(
+      Schema.decodeUnknownSync(MetricDocument)(await metrics.json()),
+      started / 1000,
+    );
+  return { status: metrics.status, ok };
+}
+
+async function pollCanaryOnce(params: {
+  readonly project: string;
+  readonly tracePath: string;
+  readonly started: number;
+  readonly headers: Readonly<Record<string, string>>;
+}): Promise<{ readonly checks: CanaryChecks; readonly statuses: CanaryStatuses }> {
+  const { project, tracePath, started, headers } = params;
+  const result = await fetch(
+    `https://cloudtrace.googleapis.com/v1/${tracePath}`,
+    { headers, signal: AbortSignal.timeout(10000) },
+  );
+  const trace = result.ok
+    ? Schema.decodeUnknownSync(TraceDocument)(await result.json())
+    : { spans: [] };
+  const traceOk = result.ok && canaryTrace(trace);
+  const service = trace.spans?.find((span) => span.name === "http.request")
+    ?.labels?.["service.name"];
+
+  const logs = await fetch("https://logging.googleapis.com/v2/entries:list", {
+    method: "POST",
+    headers,
+    signal: AbortSignal.timeout(10000),
+    body: JSON.stringify({
+      resourceNames: [`projects/${project}`],
+      filter: `trace="${tracePath}" AND timestamp>="${new Date(started - 1000).toISOString()}"`,
+      orderBy: "timestamp desc",
+      pageSize: 100,
+    }),
+  });
+  const logsOk =
+    logs.ok &&
+    correlatedLogs(
+      Schema.decodeUnknownSync(LogDocument)(await logs.json()),
+      trace,
+      tracePath,
+    );
+
+  const metricsOutcome = service
+    ? await checkMetricsOnce(project, service, started, headers)
+    : undefined;
+
+  return {
+    checks: {
+      trace: traceOk,
+      logs: logsOk,
+      metrics: metricsOutcome?.ok ?? false,
+    },
+    statuses: {
+      trace: result.status,
+      logs: logs.status,
+      ...(metricsOutcome ? { metrics: metricsOutcome.status } : {}),
+    },
+  };
+}
+
+async function main() {
+  const { project, origin, timeout } = parseCanaryConfig();
+  const traceId = crypto.randomUUID().replaceAll("-", "");
+  const started = Date.now();
+  await triggerCanaryRequest(origin, traceId);
+
+  const token = await getGcloudAccessToken(project);
   const headers = {
     authorization: `Bearer ${token}`,
     "content-type": "application/json",
   };
-  const checks = { trace: false, logs: false, metrics: false };
-  const statuses: Partial<Record<keyof typeof checks, number>> = {};
   const tracePath = `projects/${project}/traces/${traceId}`;
+
+  let checks: CanaryChecks = { trace: false, logs: false, metrics: false };
+  let statuses: CanaryStatuses = {};
   let attempts = 0;
   let problem: string | undefined;
+
   while (Date.now() - started < timeout) {
     attempts++;
     problem = undefined;
     try {
-      const result = await fetch(
-        `https://cloudtrace.googleapis.com/v1/${tracePath}`,
-        { headers, signal: AbortSignal.timeout(10000) },
-      );
-      statuses.trace = result.status;
-      const trace = result.ok
-        ? Schema.decodeUnknownSync(TraceDocument)(await result.json())
-        : { spans: [] };
-      checks.trace = result.ok && canaryTrace(trace);
-      const service = trace.spans?.find((span) => span.name === "http.request")
-        ?.labels?.["service.name"];
-      const logs = await fetch(
-        "https://logging.googleapis.com/v2/entries:list",
-        {
-          method: "POST",
-          headers,
-          signal: AbortSignal.timeout(10000),
-          body: JSON.stringify({
-            resourceNames: [`projects/${project}`],
-            filter: `trace="${tracePath}" AND timestamp>="${new Date(started - 1000).toISOString()}"`,
-            orderBy: "timestamp desc",
-            pageSize: 100,
-          }),
-        },
-      );
-      statuses.logs = logs.status;
-      checks.logs =
-        logs.ok &&
-        correlatedLogs(
-          Schema.decodeUnknownSync(LogDocument)(await logs.json()),
-          trace,
-          tracePath,
-        );
-      if (service) {
-        const query = `max(timestamp(application_invocations_total{operation="${canaryOperation}",job=${JSON.stringify(service)}} > 0))`;
-        const metrics = await fetch(
-          `https://monitoring.googleapis.com/v1/projects/${project}/location/global/prometheus/api/v1/query?query=${encodeURIComponent(query)}`,
-          { headers, signal: AbortSignal.timeout(10000) },
-        );
-        statuses.metrics = metrics.status;
-        checks.metrics =
-          metrics.ok &&
-          freshMetrics(
-            Schema.decodeUnknownSync(MetricDocument)(await metrics.json()),
-            started / 1000,
-          );
-      }
+      const poll = await pollCanaryOnce({ project, tracePath, started, headers });
+      checks = poll.checks;
+      statuses = { ...statuses, ...poll.statuses };
       if (Object.values(checks).every(Boolean)) break;
     } catch (error) {
       problem = errorText(error);
     }
     await new Promise((resolve) => setTimeout(resolve, 3000));
   }
+
   console.log(
     JSON.stringify({
       project,
@@ -136,6 +202,7 @@ async function main() {
   );
   if (!Object.values(checks).every(Boolean)) process.exitCode = 1;
 }
+
 main().catch((error: Error) => {
   console.error(errorText(error));
   process.exitCode = 1;

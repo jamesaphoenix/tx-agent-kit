@@ -14,13 +14,10 @@ export class Automations extends Context.Service<Automations>()(
         listPage: (
           input: ListQueryInput<typeof AutomationListQuery> = {},
         ) =>
-          runListQuery(
-            db,
-            automations,
-            AutomationListQuery,
-            input,
-            eq(automations.tenantId, tenantId),
-          ),
+          runListQuery(db, AutomationListQuery, input, {
+            table: automations,
+            where: eq(automations.tenantId, tenantId),
+          }),
         create: (
           input: Pick<
             typeof automations.$inferInsert,
@@ -67,13 +64,13 @@ export class Automations extends Context.Service<Automations>()(
           id: string,
           input: ListQueryInput<typeof AutomationRunListQuery> = {},
         ) =>
-          runListQuery(
-            db,
-            automationRuns,
-            AutomationRunListQuery,
-            input,
-            and(eq(automationRuns.tenantId, tenantId), eq(automationRuns.automationId, id)),
-          ),
+          runListQuery(db, AutomationRunListQuery, input, {
+            table: automationRuns,
+            where: and(
+              eq(automationRuns.tenantId, tenantId),
+              eq(automationRuns.automationId, id),
+            ),
+          }),
       };
     }),
   },

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Command, Head, UiSchema } from "effect/ui";
+import { Command, Head, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AdminGate } from "@/components/shared/admin-gate";
 import { CommandFormView } from "@/components/shared/command-form";
@@ -31,6 +31,114 @@ const AutomationsMessage = UiSchema.TaggedEnum({
   FormFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 });
+
+type AutomationsMessage = typeof AutomationsMessage.Type;
+
+function renderScheduleAutomationCard(
+  h: Html.H<AutomationsMessage>,
+  model: {
+    readonly name: string;
+    readonly minutes: string;
+    readonly submitting: boolean;
+    readonly formError: string;
+  },
+) {
+  return SectionCard(
+    h,
+    {
+      title: "Schedule notification",
+      description: "Create a recurring interval automation.",
+    },
+    CommandFormView(
+      h,
+      {
+        submitting: model.submitting,
+        submitLabel: "Schedule notification",
+        submittingLabel: "Scheduling...",
+        error: model.formError,
+        onSubmit: AutomationsMessage.SubmittedCreate(),
+      },
+      h.div.class("grid gap-4 sm:grid-cols-2").children(
+        Field(h).children(
+          FieldLabel(h)
+            .attr("for", "automation-name")
+            .children("Automation name"),
+          Input(h, {
+            props: { value: model.name, disabled: model.submitting },
+            onUpdate: ({ value }) => AutomationsMessage.UpdatedName({ value }),
+          }).attrs({
+            id: "automation-name",
+            placeholder: "Hourly health digest",
+          }),
+        ),
+        Field(h).children(
+          FieldLabel(h)
+            .attr("for", "automation-minutes")
+            .children("Interval in minutes"),
+          Input(h, {
+            props: { value: model.minutes, disabled: model.submitting },
+            onUpdate: ({ value }) =>
+              AutomationsMessage.UpdatedMinutes({ value }),
+          }).attrs({ id: "automation-minutes", type: "number", min: "1" }),
+        ),
+      ),
+    ),
+  );
+}
+
+function renderAutomationCard(
+  h: Html.H<AutomationsMessage>,
+  item: {
+    readonly id: string;
+    readonly name: string;
+    readonly enabled: boolean;
+    readonly intervalMs: number;
+  },
+  options: {
+    readonly selected: boolean;
+    readonly submitting: boolean;
+    readonly historySection: View.Content<AutomationsMessage> | undefined;
+  },
+) {
+  return Card(h, { class: "gap-3 p-4" })
+    .key(item.id)
+    .children(
+      h.div
+        .class("flex flex-wrap items-center justify-between gap-3")
+        .children(
+          h.div.class("space-y-1").children(
+            h.div.class("flex items-center gap-2").children(
+              h.span.class("text-sm font-semibold").children(item.name),
+              Badge(h, {
+                variant: item.enabled ? "default" : "secondary",
+              }).children(item.enabled ? "Enabled" : "Paused"),
+            ),
+            h.p
+              .class("text-xs text-muted-foreground")
+              .children(`Every ${Math.round(item.intervalMs / 60000)} min`),
+          ),
+          h.div.class("flex items-center gap-2").children(
+            Button(h, {
+              size: "sm",
+              variant: "outline",
+              onPress: AutomationsMessage.SelectedHistory({ id: item.id }),
+            }).children(options.selected ? "Hide runs" : "Run history"),
+            Button(h, {
+              size: "sm",
+              variant: "secondary",
+              props: { disabled: options.submitting },
+              onPress: AutomationsMessage.ClickedToggle({
+                id: item.id,
+                enabled: !item.enabled,
+              }),
+            }).children(item.enabled ? "Pause" : "Resume"),
+          ),
+        ),
+      options.selected && options.historySection !== undefined
+        ? h.div.class("border-t border-border pt-3").children(options.historySection)
+        : undefined,
+    );
+}
 
 export const AutomationsPage = Html.component({
   name: "AutomationsPage",
@@ -161,68 +269,47 @@ export const AutomationsPage = Html.component({
     }),
   view: (h, model) => {
     const moduleDisabled = isModuleDisabledFailure(h.queries.automations);
+    const historySection =
+      h.queries.history !== undefined
+        ? ListView(h, h.queries.history, {
+            emptyTitle: "No runs yet",
+            onPage: (cursor) =>
+              AutomationsMessage.ChangedHistoryPage({ cursor }),
+            render: (runs) =>
+              h.ul.class("space-y-1 text-xs").children(
+                runs.map((run) =>
+                  h.li
+                    .key(run.id)
+                    .class("flex items-center justify-between")
+                    .children(
+                      h.span.children(run.status),
+                      h.span
+                        .class("text-muted-foreground")
+                        .children(new Date(run.createdAt).toLocaleString()),
+                    ),
+                ),
+              ),
+          })
+        : undefined;
+
     return h.section.class("space-y-6 px-5 pb-8 md:px-7").children(
       PageHeader(h, {
         eyebrow: "Scheduled workflows",
         title: "Automations",
-        description: "Schedule recurring organization notifications and inspect execution history.",
+        description:
+          "Schedule recurring organization notifications and inspect execution history.",
       }),
       AdminGate(
         h,
         { allowed: h.props.admin },
-        !moduleDisabled
-          ? SectionCard(
-              h,
-              {
-                title: "Schedule notification",
-                description: "Create a recurring interval automation.",
-              },
-              CommandFormView(
-                h,
-                {
-                  submitting: model.submitting,
-                  submitLabel: "Schedule notification",
-                  submittingLabel: "Scheduling...",
-                  error: model.formError,
-                  onSubmit: AutomationsMessage.SubmittedCreate(),
-                },
-                h.div.class("grid gap-4 sm:grid-cols-2").children(
-                  Field(h).children(
-                    FieldLabel(h)
-                      .attr("for", "automation-name")
-                      .children("Automation name"),
-                    Input(h, {
-                      props: { value: model.name, disabled: model.submitting },
-                      onUpdate: ({ value }) =>
-                        AutomationsMessage.UpdatedName({ value }),
-                    }).attrs({
-                      id: "automation-name",
-                      placeholder: "Hourly health digest",
-                    }),
-                  ),
-                  Field(h).children(
-                    FieldLabel(h)
-                      .attr("for", "automation-minutes")
-                      .children("Interval in minutes"),
-                    Input(h, {
-                      props: { value: model.minutes, disabled: model.submitting },
-                      onUpdate: ({ value }) =>
-                        AutomationsMessage.UpdatedMinutes({ value }),
-                    }).attrs({
-                      id: "automation-minutes",
-                      type: "number",
-                      min: "1",
-                    }),
-                  ),
-                ),
-              ),
-            )
-          : undefined,
+        !moduleDisabled ? renderScheduleAutomationCard(h, model) : undefined,
         h.queries.automations !== undefined
           ? SectionCard(
               h,
               {
-                title: moduleDisabled ? "Module status" : "Configured automations",
+                title: moduleDisabled
+                  ? "Module status"
+                  : "Configured automations",
                 description: moduleDisabled
                   ? "Automations is an optional module."
                   : "Pause, resume, or inspect recent execution runs.",
@@ -235,87 +322,11 @@ export const AutomationsPage = Html.component({
                 render: (rows) =>
                   h.div.class("space-y-3").children(
                     rows.map((item) =>
-                      Card(h, { class: "gap-3 p-4" })
-                        .key(item.id)
-                        .children(
-                          h.div
-                            .class("flex flex-wrap items-center justify-between gap-3")
-                            .children(
-                              h.div.class("space-y-1").children(
-                                h.div.class("flex items-center gap-2").children(
-                                  h.span
-                                    .class("text-sm font-semibold")
-                                    .children(item.name),
-                                  Badge(h, {
-                                    variant: item.enabled
-                                      ? "default"
-                                      : "secondary",
-                                  }).children(
-                                    item.enabled ? "Enabled" : "Paused",
-                                  ),
-                                ),
-                                h.p
-                                  .class("text-xs text-muted-foreground")
-                                  .children(
-                                    `Every ${Math.round(item.intervalMs / 60000)} min`,
-                                  ),
-                              ),
-                              h.div.class("flex items-center gap-2").children(
-                                Button(h, {
-                                  size: "sm",
-                                  variant: "outline",
-                                  onPress: AutomationsMessage.SelectedHistory({
-                                    id: item.id,
-                                  }),
-                                }).children(
-                                  model.selectedId === item.id
-                                    ? "Hide runs"
-                                    : "Run history",
-                                ),
-                                Button(h, {
-                                  size: "sm",
-                                  variant: "secondary",
-                                  props: { disabled: model.submitting },
-                                  onPress: AutomationsMessage.ClickedToggle({
-                                    id: item.id,
-                                    enabled: !item.enabled,
-                                  }),
-                                }).children(item.enabled ? "Pause" : "Resume"),
-                              ),
-                            ),
-                          model.selectedId === item.id &&
-                            h.queries.history !== undefined
-                            ? h.div
-                                .class("border-t border-border pt-3")
-                                .children(
-                                  ListView(h, h.queries.history, {
-                                    emptyTitle: "No runs yet",
-                                    onPage: (cursor) =>
-                                      AutomationsMessage.ChangedHistoryPage({ cursor }),
-                                    render: (runs) =>
-                                      h.ul.class("space-y-1 text-xs").children(
-                                        runs.map((run) =>
-                                          h.li
-                                            .key(run.id)
-                                            .class(
-                                              "flex items-center justify-between",
-                                            )
-                                            .children(
-                                              h.span.children(run.status),
-                                              h.span
-                                                .class("text-muted-foreground")
-                                                .children(
-                                                  new Date(
-                                                    run.createdAt,
-                                                  ).toLocaleString(),
-                                                ),
-                                            ),
-                                        ),
-                                      ),
-                                  }),
-                                )
-                            : undefined,
-                        ),
+                      renderAutomationCard(h, item, {
+                        selected: model.selectedId === item.id,
+                        submitting: model.submitting,
+                        historySection,
+                      }),
                     ),
                   ),
               }),

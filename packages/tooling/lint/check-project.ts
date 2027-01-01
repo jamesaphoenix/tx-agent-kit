@@ -24,6 +24,7 @@ import {
   schemaTables,
 } from "./project";
 import { scanHardcodedSecrets } from "./secrets";
+import { scanStructuralHealth } from "./structural";
 import { scanSuppressions } from "./suppressions";
 import { checkTenantColumns, checkTenantIndexes } from "./tenant-columns";
 
@@ -124,11 +125,16 @@ const featureFiles = await Promise.all(
     })),
 );
 
-const [secretFailures, internalLeakFailures, suppressionFailures] =
-  await Promise.all([
+const [
+  secretFailures,
+  internalLeakFailures,
+  suppressionFailures,
+  structuralFailures,
+] = await Promise.all([
   scanHardcodedSecrets(root),
   scanInternalTableLeaks(root),
   scanSuppressions(root),
+  scanStructuralHealth(root),
 ]);
 
 const failures = [
@@ -169,6 +175,7 @@ const failures = [
   ...secretFailures,
   ...internalLeakFailures,
   ...suppressionFailures,
+  ...structuralFailures,
 ];
 
 if (failures.length) {
@@ -176,6 +183,6 @@ if (failures.length) {
   process.exitCode = 1;
 } else {
   console.log(
-    `Project invariants OK: ${schemas.length} domain schemas; ${registrations.length} tables with one owner; acyclic package dependencies; no hardcoded secrets, internal table leaks or lint suppressions.`,
+    `Project invariants OK: ${schemas.length} domain schemas; ${registrations.length} tables with one owner; acyclic package and module dependencies; no folder sprawl, hardcoded secrets, internal table leaks or lint suppressions.`,
   );
 }

@@ -11,7 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+} from "@/components/ui/overlays/alert-dialog";
 import { Button } from "@/components/ui/button";
 
 export const ConfirmActionEvents = UiSchema.TaggedEnum({

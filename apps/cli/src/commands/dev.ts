@@ -32,7 +32,9 @@ const devStatusCommand = Command.make("status", {}, () =>
     const doctor = yield* LocalDoctor;
     const root = yield* state.repositoryRoot();
     const snapshot = yield* doctor.readStatusSnapshot(root, shared.persona);
-    yield* emitCommandOutput("dev status", snapshot, shared, formatDevStatusHuman);
+    yield* emitCommandOutput("dev status", snapshot, shared, {
+      formatHuman: formatDevStatusHuman,
+    });
   }),
 ).pipe(
   Command.withDescription(

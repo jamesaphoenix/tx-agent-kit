@@ -43,7 +43,10 @@ export class Audit extends Context.Service<Audit>()("@domains/audit/service/Audi
       auditLogPage: (
         input: ListQueryInput<typeof AuditLogListQuery> = {},
       ) =>
-        runListQuery(db, auditLog, AuditLogListQuery, input, eq(auditLog.tenantId, tenantId)),
+        runListQuery(db, AuditLogListQuery, input, {
+          table: auditLog,
+          where: eq(auditLog.tenantId, tenantId),
+        }),
       notify: (eventId: string, userId: string, title: string) =>
         attempt(() =>
           db
@@ -61,13 +64,13 @@ export class Audit extends Context.Service<Audit>()("@domains/audit/service/Audi
         userId: string,
         input: ListQueryInput<typeof NotificationListQuery> = {},
       ) =>
-        runListQuery(
-          db,
-          notifications,
-          NotificationListQuery,
-          input,
-          and(eq(notifications.tenantId, tenantId), eq(notifications.userId, userId)),
-        ),
+        runListQuery(db, NotificationListQuery, input, {
+          table: notifications,
+          where: and(
+            eq(notifications.tenantId, tenantId),
+            eq(notifications.userId, userId),
+          ),
+        }),
     };
   }),
 }) {

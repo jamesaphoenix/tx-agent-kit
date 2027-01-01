@@ -33,6 +33,17 @@ export interface SyncFactoriesResult {
   readonly updatedFiles: readonly string[];
 }
 
+interface SchemaTableBindings {
+  readonly factories: ReadonlySet<string>;
+  readonly namespaces: ReadonlySet<string>;
+}
+
+interface PlannedFactoryAddition {
+  readonly table: DiscoveredTable;
+  readonly factoryName: string;
+  readonly declaration: string;
+}
+
 const SCHEMA_MODULES = new Set([
   "drizzle-orm/sqlite-core",
   "drizzle-orm/pg-core",
@@ -72,44 +83,71 @@ function analyzeColumnExpression(
   expression: ts.Expression,
   compositePkCols: ReadonlySet<string>,
 ): DiscoveredColumn {
-  let notNull = compositePkCols.has(property);
-  let hasDefault = false;
-  let primaryKey = compositePkCols.has(property);
-  let references = false;
-  let sqlName = property;
+  const isCompositePk = compositePkCols.has(property);
+  const state = {
+    notNull: isCompositePk,
+    hasDefault: false,
+    primaryKey: isCompositePk,
+    references: false,
+    sqlName: property,
+  };
 
   let current: ts.Expression = expression;
   while (ts.isCallExpression(current)) {
     const callee = current.expression;
     if (ts.isPropertyAccessExpression(callee)) {
       const method = callee.name.text;
-      if (method === "notNull") notNull = true;
+      if (method === "notNull") state.notNull = true;
       else if (method === "primaryKey") {
-        primaryKey = true;
-        notNull = true;
+        state.primaryKey = true;
+        state.notNull = true;
       } else if (method === "references") {
-        references = true;
+        state.references = true;
       } else if (DEFAULT_CHAIN_METHODS.has(method)) {
-        hasDefault = true;
+        state.hasDefault = true;
       }
       current = callee.expression;
       continue;
     }
     const firstArg = current.arguments[0];
     if (firstArg && ts.isStringLiteral(firstArg)) {
-      sqlName = firstArg.text;
+      state.sqlName = firstArg.text;
     }
     break;
   }
 
-  return {
-    property,
-    sqlName,
-    notNull,
-    hasDefault,
-    primaryKey,
-    references,
-  };
+  return { property, ...state };
+}
+
+function isPrimaryKeyCall(node: ts.CallExpression): boolean {
+  const callee = node.expression;
+  if (ts.isIdentifier(callee)) return callee.text === "primaryKey";
+  return (
+    ts.isPropertyAccessExpression(callee) && callee.name.text === "primaryKey"
+  );
+}
+
+function collectPrimaryKeyCallColumns(
+  call: ts.CallExpression,
+  columns: Set<string>,
+): void {
+  const arg = call.arguments[0];
+  if (!arg || !ts.isObjectLiteralExpression(arg)) return;
+  for (const prop of arg.properties) {
+    if (
+      !ts.isPropertyAssignment(prop) ||
+      !ts.isIdentifier(prop.name) ||
+      prop.name.text !== "columns" ||
+      !ts.isArrayLiteralExpression(prop.initializer)
+    ) {
+      continue;
+    }
+    for (const element of prop.initializer.elements) {
+      if (ts.isPropertyAccessExpression(element)) {
+        columns.add(element.name.text);
+      }
+    }
+  }
 }
 
 function collectCompositePrimaryKeyColumns(
@@ -118,36 +156,130 @@ function collectCompositePrimaryKeyColumns(
   const columns = new Set<string>();
   if (!extraConfigArg) return columns;
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node)) {
-      const callee = node.expression;
-      const isPk =
-        (ts.isIdentifier(callee) && callee.text === "primaryKey") ||
-        (ts.isPropertyAccessExpression(callee) &&
-          callee.name.text === "primaryKey");
-      if (isPk) {
-        const arg = node.arguments[0];
-        if (arg && ts.isObjectLiteralExpression(arg)) {
-          for (const prop of arg.properties) {
-            if (
-              ts.isPropertyAssignment(prop) &&
-              ts.isIdentifier(prop.name) &&
-              prop.name.text === "columns" &&
-              ts.isArrayLiteralExpression(prop.initializer)
-            ) {
-              for (const element of prop.initializer.elements) {
-                if (ts.isPropertyAccessExpression(element)) {
-                  columns.add(element.name.text);
-                }
-              }
-            }
-          }
-        }
-      }
+    if (ts.isCallExpression(node) && isPrimaryKeyCall(node)) {
+      collectPrimaryKeyCallColumns(node, columns);
     }
     ts.forEachChild(node, visit);
   };
   visit(extraConfigArg);
   return columns;
+}
+
+function recordSchemaBindings(
+  bindings: ts.NamedImportBindings | undefined,
+  factories: Set<string>,
+  namespaces: Set<string>,
+): void {
+  if (!bindings) return;
+  if (ts.isNamespaceImport(bindings)) {
+    namespaces.add(bindings.name.text);
+    return;
+  }
+  for (const element of bindings.elements) {
+    const imported = (element.propertyName ?? element.name).text;
+    if (TABLE_FACTORIES.includes(imported)) {
+      factories.add(element.name.text);
+    }
+  }
+}
+
+function collectSchemaTableBindings(
+  source: ts.SourceFile,
+): SchemaTableBindings {
+  const factories = new Set<string>();
+  const namespaces = new Set<string>();
+
+  for (const statement of source.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      !SCHEMA_MODULES.has(statement.moduleSpecifier.text)
+    ) {
+      continue;
+    }
+    recordSchemaBindings(
+      statement.importClause?.namedBindings,
+      factories,
+      namespaces,
+    );
+  }
+  return { factories, namespaces };
+}
+
+function isTableCallExpression(
+  expr: ts.CallExpression,
+  bindings: SchemaTableBindings,
+): boolean {
+  const callee = expr.expression;
+  if (ts.isIdentifier(callee)) return bindings.factories.has(callee.text);
+  if (
+    ts.isPropertyAccessExpression(callee) &&
+    ts.isIdentifier(callee.expression) &&
+    bindings.namespaces.has(callee.expression.text)
+  ) {
+    return TABLE_FACTORIES.includes(callee.name.text);
+  }
+  return (
+    ts.isElementAccessExpression(callee) &&
+    ts.isIdentifier(callee.expression) &&
+    bindings.namespaces.has(callee.expression.text) &&
+    ts.isStringLiteral(callee.argumentExpression) &&
+    TABLE_FACTORIES.includes(callee.argumentExpression.text)
+  );
+}
+
+function columnPropertyKey(name: ts.PropertyName): string | undefined {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
+  return undefined;
+}
+
+function parseTableColumns(
+  columnsArg: ts.Expression | undefined,
+  compositePkCols: ReadonlySet<string>,
+): DiscoveredColumn[] {
+  if (!columnsArg || !ts.isObjectLiteralExpression(columnsArg)) return [];
+  const parsedColumns: DiscoveredColumn[] = [];
+  for (const prop of columnsArg.properties) {
+    if (!ts.isPropertyAssignment(prop)) continue;
+    const colKey = columnPropertyKey(prop.name);
+    if (!colKey) continue;
+    parsedColumns.push(
+      analyzeColumnExpression(colKey, prop.initializer, compositePkCols),
+    );
+  }
+  return parsedColumns;
+}
+
+function discoverDeclarationTable(
+  declaration: ts.VariableDeclaration,
+  bindings: SchemaTableBindings,
+  meta: {
+    readonly owner: string;
+    readonly schemaFile: "schema" | "schema.internal";
+    readonly path: string;
+  },
+): DiscoveredTable | undefined {
+  if (
+    !ts.isIdentifier(declaration.name) ||
+    !declaration.initializer ||
+    !ts.isCallExpression(declaration.initializer) ||
+    !isTableCallExpression(declaration.initializer, bindings)
+  ) {
+    return undefined;
+  }
+  const call = declaration.initializer;
+  const nameArg = call.arguments[0];
+  if (!nameArg || !ts.isStringLiteral(nameArg)) return undefined;
+  const compositePkCols = collectCompositePrimaryKeyColumns(call.arguments[2]);
+  const parsedColumns = parseTableColumns(call.arguments[1], compositePkCols);
+  return {
+    owner: meta.owner,
+    symbol: declaration.name.text,
+    sqlName: nameArg.text,
+    schemaFile: meta.schemaFile,
+    path: meta.path,
+    requiredColumns: inferRequiredColumns(parsedColumns),
+  };
 }
 
 /**
@@ -172,95 +304,20 @@ export function parseSchemaTableSpecs(
     ts.ScriptTarget.Latest,
     true,
   );
-  const factories = new Set<string>();
-  const namespaces = new Set<string>();
-
-  for (const statement of source.statements) {
-    if (
-      !ts.isImportDeclaration(statement) ||
-      !ts.isStringLiteral(statement.moduleSpecifier) ||
-      !SCHEMA_MODULES.has(statement.moduleSpecifier.text)
-    )
-      continue;
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings && ts.isNamespaceImport(bindings)) {
-      namespaces.add(bindings.name.text);
-    } else if (bindings && ts.isNamedImports(bindings)) {
-      for (const element of bindings.elements) {
-        const imported = (element.propertyName ?? element.name).text;
-        if (TABLE_FACTORIES.includes(imported)) {
-          factories.add(element.name.text);
-        }
-      }
-    }
-  }
-
-  const isTableCall = (expr: ts.CallExpression): boolean => {
-    const callee = expr.expression;
-    if (ts.isIdentifier(callee) && factories.has(callee.text)) return true;
-    if (
-      ts.isPropertyAccessExpression(callee) &&
-      ts.isIdentifier(callee.expression) &&
-      namespaces.has(callee.expression.text) &&
-      TABLE_FACTORIES.includes(callee.name.text)
-    )
-      return true;
-    if (
-      ts.isElementAccessExpression(callee) &&
-      ts.isIdentifier(callee.expression) &&
-      namespaces.has(callee.expression.text) &&
-      ts.isStringLiteral(callee.argumentExpression) &&
-      TABLE_FACTORIES.includes(callee.argumentExpression.text)
-    )
-      return true;
-    return false;
-  };
-
+  const bindings = collectSchemaTableBindings(source);
+  const meta = { owner, schemaFile, path };
   const discovered: DiscoveredTable[] = [];
+
   for (const statement of source.statements) {
     if (
       !ts.isVariableStatement(statement) ||
       !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
-    )
+    ) {
       continue;
+    }
     for (const declaration of statement.declarationList.declarations) {
-      if (
-        !ts.isIdentifier(declaration.name) ||
-        !declaration.initializer ||
-        !ts.isCallExpression(declaration.initializer) ||
-        !isTableCall(declaration.initializer)
-      )
-        continue;
-      const call = declaration.initializer;
-      const nameArg = call.arguments[0];
-      const columnsArg = call.arguments[1];
-      if (!nameArg || !ts.isStringLiteral(nameArg)) continue;
-      const compositePkCols = collectCompositePrimaryKeyColumns(
-        call.arguments[2],
-      );
-      const parsedColumns: DiscoveredColumn[] = [];
-      if (columnsArg && ts.isObjectLiteralExpression(columnsArg)) {
-        for (const prop of columnsArg.properties) {
-          if (!ts.isPropertyAssignment(prop)) continue;
-          const colKey = ts.isIdentifier(prop.name)
-            ? prop.name.text
-            : ts.isStringLiteral(prop.name)
-              ? prop.name.text
-              : undefined;
-          if (!colKey) continue;
-          parsedColumns.push(
-            analyzeColumnExpression(colKey, prop.initializer, compositePkCols),
-          );
-        }
-      }
-      discovered.push({
-        owner,
-        symbol: declaration.name.text,
-        sqlName: nameArg.text,
-        schemaFile,
-        path,
-        requiredColumns: inferRequiredColumns(parsedColumns),
-      });
+      const table = discoverDeclarationTable(declaration, bindings, meta);
+      if (table) discovered.push(table);
     }
   }
   return discovered;
@@ -371,80 +428,49 @@ function ensureNamedImports(
   );
 }
 
-/**
- * Produce updated `src/testing.ts` source registering every missing table via
- * `makeTableFactory(table, { required: [...] })` inside `testFactories`.
- */
-export function buildFactoryFileUpdate(
-  existingContent: string | undefined,
+function renderNewTestingFile(
   missingTables: readonly DiscoveredTable[],
 ): string {
-  if (missingTables.length === 0) return existingContent ?? "";
-
-  if (existingContent === undefined) {
-    const publicSymbols = missingTables
-      .filter((t) => t.schemaFile === "schema")
-      .map((t) => t.symbol);
-    const internalSymbols = missingTables
-      .filter((t) => t.schemaFile === "schema.internal")
-      .map((t) => t.symbol);
-    const lines: string[] = [
-      "// Test-only row builders. References are explicit; defaults never create related rows.",
-      'import { makeTableFactory } from "@tx-agent-kit/testing";',
-    ];
-    if (publicSymbols.length > 0) {
-      lines.push(`import { ${publicSymbols.join(", ")} } from "./schema";`);
-    }
-    if (internalSymbols.length > 0) {
-      lines.push(
-        `import { ${internalSymbols.join(", ")} } from "./schema.internal";`,
-      );
-    }
-    lines.push("");
-    const entries: string[] = [];
-    for (const table of missingTables) {
-      const factoryName = `create${toPascalCase(table.symbol)}Factory`;
-      lines.push(formatFactoryDeclaration(table, factoryName));
-      entries.push(`  ${JSON.stringify(table.sqlName)}: ${factoryName},`);
-    }
-    lines.push("");
-    lines.push("export const testFactories = {");
-    lines.push(...entries);
-    lines.push("} as const;");
-    lines.push("");
-    return lines.join("\n");
-  }
-
-  let updated = ensureNamedImports(existingContent, "@tx-agent-kit/testing", [
-    "makeTableFactory",
-  ]);
   const publicSymbols = missingTables
     .filter((t) => t.schemaFile === "schema")
     .map((t) => t.symbol);
   const internalSymbols = missingTables
     .filter((t) => t.schemaFile === "schema.internal")
     .map((t) => t.symbol);
-  updated = ensureNamedImports(updated, "./schema", publicSymbols);
-  updated = ensureNamedImports(updated, "./schema.internal", internalSymbols);
-
-  const source = ts.createSourceFile(
-    "testing.ts",
-    updated,
-    ts.ScriptTarget.Latest,
-    true,
-  );
-  const existingDecls = collectDeclaredNames(source);
-  const additions: {
-    readonly table: DiscoveredTable;
-    readonly factoryName: string;
-    readonly declaration: string;
-  }[] = [];
-
+  const lines: string[] = [
+    "// Test-only row builders. References are explicit; defaults never create related rows.",
+    'import { makeTableFactory } from "@tx-agent-kit/testing";',
+  ];
+  if (publicSymbols.length > 0) {
+    lines.push(`import { ${publicSymbols.join(", ")} } from "./schema";`);
+  }
+  if (internalSymbols.length > 0) {
+    lines.push(
+      `import { ${internalSymbols.join(", ")} } from "./schema.internal";`,
+    );
+  }
+  lines.push("");
+  const entries: string[] = [];
   for (const table of missingTables) {
-    let factoryName = `create${toPascalCase(table.symbol)}Factory`;
-    if (existingDecls.has(factoryName)) {
-      factoryName = `create${toPascalCase(table.sqlName)}Factory`;
-    }
+    const factoryName = `create${toPascalCase(table.symbol)}Factory`;
+    lines.push(formatFactoryDeclaration(table, factoryName));
+    entries.push(`  ${JSON.stringify(table.sqlName)}: ${factoryName},`);
+  }
+  lines.push("", "export const testFactories = {", ...entries, "} as const;", "");
+  return lines.join("\n");
+}
+
+function planFactoryAdditions(
+  source: ts.SourceFile,
+  missingTables: readonly DiscoveredTable[],
+): PlannedFactoryAddition[] {
+  const existingDecls = collectDeclaredNames(source);
+  const additions: PlannedFactoryAddition[] = [];
+  for (const table of missingTables) {
+    const preferred = `create${toPascalCase(table.symbol)}Factory`;
+    const factoryName = existingDecls.has(preferred)
+      ? `create${toPascalCase(table.sqlName)}Factory`
+      : preferred;
     existingDecls.add(factoryName);
     additions.push({
       table,
@@ -452,44 +478,39 @@ export function buildFactoryFileUpdate(
       declaration: formatFactoryDeclaration(table, factoryName),
     });
   }
+  return additions;
+}
 
-  const obj = findTestFactoriesObjectLiteral(source);
-  if (!obj) {
-    const declarationsBlock = additions.map((a) => a.declaration).join("\n");
-    const entriesBlock = additions
-      .map((a) => `  ${JSON.stringify(a.table.sqlName)}: ${a.factoryName},`)
-      .join("\n");
-    const trailing = updated.endsWith("\n") ? "" : "\n";
-    return `${updated}${trailing}${declarationsBlock}\nexport const testFactories = {\n${entriesBlock}\n} as const;\n`;
-  }
-
-  // Insert entries into the existing `testFactories` object literal first
-  // (higher offset in file), then insert factory declarations before the
-  // enclosing statement (lower offset in file).
+function insertEntriesIntoTestFactories(
+  updated: string,
+  source: ts.SourceFile,
+  obj: ts.ObjectLiteralExpression,
+  additions: readonly PlannedFactoryAddition[],
+): string {
   const closeBrace = obj.end - 1;
   const beforeClose = updated.slice(obj.getStart(source), closeBrace);
-  const hasExistingProps = obj.properties.length > 0;
   const isMultiline = beforeClose.includes("\n");
   const trimmedBeforeClose = beforeClose.trimEnd();
   const needsComma =
-    hasExistingProps && !trimmedBeforeClose.endsWith(",");
+    obj.properties.length > 0 && !trimmedBeforeClose.endsWith(",");
 
   const entryText = additions
     .map((a) => `${JSON.stringify(a.table.sqlName)}: ${a.factoryName}`)
     .join(isMultiline ? ",\n  " : ", ");
-
   const insertion = isMultiline
     ? `${needsComma ? "," : ""}\n  ${entryText},\n`
     : `${needsComma ? ", " : ""}${entryText}`;
-
   const insertPos = isMultiline
     ? obj.getStart(source) + trimmedBeforeClose.length
     : closeBrace;
 
-  updated =
-    updated.slice(0, insertPos) + insertion + updated.slice(closeBrace);
+  return updated.slice(0, insertPos) + insertion + updated.slice(closeBrace);
+}
 
-  // Re-parse to locate the top-level statement owning `testFactories`
+function insertDeclarationsBeforeTestFactories(
+  updated: string,
+  additions: readonly PlannedFactoryAddition[],
+): string {
   const reparsed = ts.createSourceFile(
     "testing.ts",
     updated,
@@ -507,13 +528,118 @@ export function buildFactoryFileUpdate(
   const declBlock = `${additions.map((a) => a.declaration).join("\n")}\n`;
   if (targetStatement) {
     const stmtStart = targetStatement.getStart(reparsed);
-    updated =
-      updated.slice(0, stmtStart) + declBlock + updated.slice(stmtStart);
-  } else {
-    const trailing = updated.endsWith("\n") ? "" : "\n";
-    updated = `${updated}${trailing}${declBlock}`;
+    return updated.slice(0, stmtStart) + declBlock + updated.slice(stmtStart);
   }
-  return updated;
+  const trailing = updated.endsWith("\n") ? "" : "\n";
+  return `${updated}${trailing}${declBlock}`;
+}
+
+/**
+ * Produce updated `src/testing.ts` source registering every missing table via
+ * `makeTableFactory(table, { required: [...] })` inside `testFactories`.
+ */
+export function buildFactoryFileUpdate(
+  existingContent: string | undefined,
+  missingTables: readonly DiscoveredTable[],
+): string {
+  if (missingTables.length === 0) return existingContent ?? "";
+  if (existingContent === undefined) return renderNewTestingFile(missingTables);
+
+  const publicSymbols = missingTables
+    .filter((t) => t.schemaFile === "schema")
+    .map((t) => t.symbol);
+  const internalSymbols = missingTables
+    .filter((t) => t.schemaFile === "schema.internal")
+    .map((t) => t.symbol);
+  const withTestingImport = ensureNamedImports(
+    existingContent,
+    "@tx-agent-kit/testing",
+    ["makeTableFactory"],
+  );
+  const withPublicImport = ensureNamedImports(
+    withTestingImport,
+    "./schema",
+    publicSymbols,
+  );
+  const updated = ensureNamedImports(
+    withPublicImport,
+    "./schema.internal",
+    internalSymbols,
+  );
+
+  const source = ts.createSourceFile(
+    "testing.ts",
+    updated,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const additions = planFactoryAdditions(source, missingTables);
+  const obj = findTestFactoriesObjectLiteral(source);
+  if (!obj) {
+    const declarationsBlock = additions.map((a) => a.declaration).join("\n");
+    const entriesBlock = additions
+      .map((a) => `  ${JSON.stringify(a.table.sqlName)}: ${a.factoryName},`)
+      .join("\n");
+    const trailing = updated.endsWith("\n") ? "" : "\n";
+    return `${updated}${trailing}${declarationsBlock}\nexport const testFactories = {\n${entriesBlock}\n} as const;\n`;
+  }
+
+  // Insert entries into `testFactories` first (higher offset), then declarations before it.
+  const withEntries = insertEntriesIntoTestFactories(
+    updated,
+    source,
+    obj,
+    additions,
+  );
+  return insertDeclarationsBeforeTestFactories(withEntries, additions);
+}
+
+async function readDomainTables(
+  root: string,
+  owner: string,
+): Promise<DiscoveredTable[]> {
+  const tables: DiscoveredTable[] = [];
+  for (const file of ["schema.ts", "schema.internal.ts"] as const) {
+    const relPath = `packages/domains/${owner}/src/${file}`;
+    const absPath = join(root, relPath);
+    if (!existsSync(absPath)) continue;
+    const content = await readFile(absPath, "utf8");
+    tables.push(...parseSchemaTableSpecs(relPath, content));
+  }
+  return tables;
+}
+
+async function syncDomainFactories(
+  root: string,
+  owner: string,
+  fix: boolean,
+): Promise<{
+  readonly missing: readonly DiscoveredTable[];
+  readonly updatedFile: string | undefined;
+}> {
+  const tables = await readDomainTables(root, owner);
+  if (tables.length === 0) return { missing: [], updatedFile: undefined };
+
+  const testingRel = `packages/domains/${owner}/src/testing.ts`;
+  const testingAbs = join(root, testingRel);
+  const existingContent = existsSync(testingAbs)
+    ? await readFile(testingAbs, "utf8")
+    : undefined;
+  const registered = new Set(
+    existingContent !== undefined
+      ? factoryNames(existingContent, createFsModuleResolver(testingAbs))
+      : [],
+  );
+
+  const domainMissing = tables.filter((t) => !registered.has(t.sqlName));
+  if (domainMissing.length === 0) {
+    return { missing: [], updatedFile: undefined };
+  }
+  if (!fix) return { missing: domainMissing, updatedFile: undefined };
+
+  const nextContent = buildFactoryFileUpdate(existingContent, domainMissing);
+  await writeFile(testingAbs, nextContent, "utf8");
+  return { missing: domainMissing, updatedFile: testingRel };
 }
 
 /**
@@ -537,36 +663,9 @@ export async function syncFactories(
   const updatedFiles: string[] = [];
 
   for (const owner of domains) {
-    const tables: DiscoveredTable[] = [];
-    for (const file of ["schema.ts", "schema.internal.ts"] as const) {
-      const relPath = `packages/domains/${owner}/src/${file}`;
-      const absPath = join(root, relPath);
-      if (!existsSync(absPath)) continue;
-      const content = await readFile(absPath, "utf8");
-      tables.push(...parseSchemaTableSpecs(relPath, content));
-    }
-    if (tables.length === 0) continue;
-
-    const testingRel = `packages/domains/${owner}/src/testing.ts`;
-    const testingAbs = join(root, testingRel);
-    const existingContent = existsSync(testingAbs)
-      ? await readFile(testingAbs, "utf8")
-      : undefined;
-    const registered = new Set(
-      existingContent !== undefined
-        ? factoryNames(existingContent, createFsModuleResolver(testingAbs))
-        : [],
-    );
-
-    const domainMissing = tables.filter((t) => !registered.has(t.sqlName));
-    if (domainMissing.length === 0) continue;
-    missing.push(...domainMissing);
-
-    if (options?.fix) {
-      const nextContent = buildFactoryFileUpdate(existingContent, domainMissing);
-      await writeFile(testingAbs, nextContent, "utf8");
-      updatedFiles.push(testingRel);
-    }
+    const result = await syncDomainFactories(root, owner, Boolean(options?.fix));
+    missing.push(...result.missing);
+    if (result.updatedFile) updatedFiles.push(result.updatedFile);
   }
 
   return { missing, updatedFiles };

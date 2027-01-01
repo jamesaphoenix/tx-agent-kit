@@ -145,13 +145,13 @@ export const approveNativeBudget = (input: {
         "conflict",
         "The job has not paused for this budget request yet",
       );
-    const budget = yield* meteringService.approve(
-      input.jobId,
-      input.requestId,
-      input.expectedRevision,
-      input.newBudgetCredits,
-      input.actorId,
-    );
+    const budget = yield* meteringService.approve({
+      jobId: input.jobId,
+      id: input.requestId,
+      expectedRevision: input.expectedRevision,
+      newBudgetCredits: input.newBudgetCredits,
+      actorId: input.actorId,
+    });
     yield* (yield* NativeJobs).resume(input.jobId, input.requestId);
     return budget;
   });
@@ -169,13 +169,13 @@ export const reconcileNativeUsage = (input: {
     // Closing an ended job's budget marks its interrupted calls uncertain, so they can be priced.
     if (nativeJobs.isTerminal((yield* nativeJobs.get(input.jobId)).status))
       yield* meteringService.close(input.jobId);
-    yield* meteringService.reconcile(
-      input.jobId,
-      input.actionId,
-      input.actualCredits,
-      input.evidence,
-      input.actorId,
-    );
+    yield* meteringService.reconcile({
+      jobId: input.jobId,
+      actionId: input.actionId,
+      actualCredits: input.actualCredits,
+      evidence: input.evidence,
+      actorId: input.actorId,
+    });
     const job = yield* nativeJobs.get(input.jobId);
     if (nativeJobs.isTerminal(job.status))
       return yield* meteringService.close(input.jobId);

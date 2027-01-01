@@ -43,16 +43,16 @@ export const operationCommand = (operation: Operation) =>
     { input: inputFlag, fields: fieldFlags(operation) },
     ({ input, fields }) =>
       Effect.gen(function* () {
-        yield* runOperation(
-          operation.command,
+        yield* runOperation({
+          label: operation.command,
           operation,
-          yield* rootBaseCommand,
+          shared: yield* rootBaseCommand,
           input,
-          Object.entries(fields).flatMap(([name, value]) =>
+          fields: Object.entries(fields).flatMap(([name, value]) =>
             Option.isSome(value) ? [[name, value.value] as const] : [],
           ),
-          "--cursor ",
-        );
+          cursorFlag: "--cursor ",
+        });
       }),
   ).pipe(
     Command.withDescription(`${operation.method} ${operation.path} (${operation.id})`),

@@ -3,6 +3,18 @@ import { Organizations } from "@domains/organization";
 import { failure } from "@tx-agent-kit/runtime";
 import { Context, Effect, Layer } from "effect";
 
+const hasRole = (roleCsv: string, target: string): boolean =>
+  roleCsv.split(",").includes(target);
+
+const isAdminOrOwner = (roleCsv: string): boolean =>
+  hasRole(roleCsv, "owner") || hasRole(roleCsv, "admin");
+
+const hasAnotherAdmin = (
+  members: ReadonlyArray<{ readonly id: string; readonly role: string }>,
+  currentId: string,
+): boolean =>
+  members.some((row) => row.id !== currentId && isAdminOrOwner(row.role));
+
 /** Cross-domain guards also cover callers using Better Auth's own endpoints. */
 export class AuthGuards extends Context.Service<AuthGuards>()(
   "@tx-agent-kit/application/platform/auth-guards/AuthGuards",
@@ -30,7 +42,7 @@ export class AuthGuards extends Context.Service<AuthGuards>()(
           organizationId: string;
         }) =>
           Effect.gen(function* () {
-            if (current.role.split(",").includes("owner"))
+            if (hasRole(current.role, "owner"))
               return yield* failure(
                   "conflict",
                   "Transfer ownership before removing an owner.",
@@ -38,24 +50,14 @@ export class AuthGuards extends Context.Service<AuthGuards>()(
             const others = yield* organizations.listMembers(
               current.organizationId,
             );
-            if (
-              current.role.split(",").includes("admin") &&
-              !others.some(
-                (row) =>
-                  row.id !== current.id &&
-                  row.role
-                    .split(",")
-                    .some((role) => role === "owner" || role === "admin"),
-              )
-            )
+            if (hasRole(current.role, "admin") && !hasAnotherAdmin(others, current.id))
               return yield* failure(
                   "conflict",
                   "The last administrator cannot be removed.",
                 );
           }),
         updateRole: (currentRole: string, newRole: string) =>
-          currentRole.split(",").includes("owner") &&
-          !newRole.split(",").includes("owner")
+          hasRole(currentRole, "owner") && !hasRole(newRole, "owner")
             ? Effect.fail(
                 failure(
                   "conflict",

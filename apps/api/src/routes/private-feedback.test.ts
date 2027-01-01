@@ -118,6 +118,16 @@ function tableKeyFromDrizzleTable(tbl: object): string {
   return "";
 }
 
+function upsertRow<T>(
+  rows: T[],
+  matches: (item: T) => boolean,
+  next: T,
+): void {
+  const idx = rows.findIndex(matches);
+  if (idx >= 0) rows.splice(idx, 1, next);
+  else rows.push(next);
+}
+
 function makeFakeControlDb(store: FakeFeedbackStore) {
   const getTableRows = (name: string): readonly object[] => {
     switch (name) {
@@ -176,40 +186,36 @@ function makeFakeControlDb(store: FakeFeedbackStore) {
           const applyInsert = () => {
             if (name === "feedback_triage_states") {
               const typed = Schema.decodeUnknownSync(TriageRow)(row);
-              const idx = store.feedback_triage_states.findIndex(
-                (item) =>
-                  item.source === typed.source && item.itemId === typed.itemId,
+              upsertRow(
+                store.feedback_triage_states,
+                (item) => item.source === typed.source && item.itemId === typed.itemId,
+                typed,
               );
-              if (idx >= 0) store.feedback_triage_states[idx] = typed;
-              else store.feedback_triage_states.push(typed);
             } else if (name === "feedback_email_responses") {
               const typed = Schema.decodeUnknownSync(EmailResponseRow)(row);
-              const idx = store.feedback_email_responses.findIndex(
-                (item) =>
-                  item.userId === typed.userId && item.source === typed.source,
+              upsertRow(
+                store.feedback_email_responses,
+                (item) => item.userId === typed.userId && item.source === typed.source,
+                typed,
               );
-              if (idx >= 0) store.feedback_email_responses[idx] = typed;
-              else store.feedback_email_responses.push(typed);
             } else if (name === "feedback_cancellation_details") {
-              const typed =
-                Schema.decodeUnknownSync(CancellationRow)(row);
-              const idx = store.feedback_cancellation_details.findIndex(
-                (item) =>
-                  item.stripeSubscriptionId === typed.stripeSubscriptionId,
+              const typed = Schema.decodeUnknownSync(CancellationRow)(row);
+              upsertRow(
+                store.feedback_cancellation_details,
+                (item) => item.stripeSubscriptionId === typed.stripeSubscriptionId,
+                typed,
               );
-              if (idx >= 0) store.feedback_cancellation_details[idx] = typed;
-              else store.feedback_cancellation_details.push(typed);
             } else if (name === "billing_webhook_events") {
               store.billing_webhook_events.push(
                 Schema.decodeUnknownSync(WebhookEventRow)(row),
               );
             } else if (name === "subscriptions") {
               const typed = Schema.decodeUnknownSync(SubscriptionRow)(row);
-              const idx = store.subscriptions.findIndex(
-                (s) => s.tenantId === typed.tenantId,
+              upsertRow(
+                store.subscriptions,
+                (item) => item.tenantId === typed.tenantId,
+                typed,
               );
-              if (idx >= 0) store.subscriptions[idx] = typed;
-              else store.subscriptions.push(typed);
             }
             return [row];
           };
@@ -229,19 +235,23 @@ function makeFakeControlDb(store: FakeFeedbackStore) {
       return {
         set: (patch: Record<string, string | number | boolean | null>) => ({
           where: () => {
-            if (name === "feedback_reports" && store.feedback_reports[0]) {
+            const firstReport = store.feedback_reports[0];
+            if (name === "feedback_reports" && firstReport) {
               const status = patch.status;
-              if (
+              const nextStatus =
                 status === "new" ||
                 status === "reviewed" ||
                 status === "resolved" ||
                 status === "ignored"
-              ) {
-                store.feedback_reports[0].status = status;
-              }
-              if (typeof patch.updatedAt === "number") {
-                store.feedback_reports[0].updatedAt = patch.updatedAt;
-              }
+                  ? status
+                  : firstReport.status;
+              const nextUpdatedAt =
+                typeof patch.updatedAt === "number" ? patch.updatedAt : firstReport.updatedAt;
+              store.feedback_reports.splice(0, 1, {
+                ...firstReport,
+                status: nextStatus,
+                updatedAt: nextUpdatedAt,
+              });
             }
             return Promise.resolve([]);
           },

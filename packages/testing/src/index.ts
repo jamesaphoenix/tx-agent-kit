@@ -282,6 +282,55 @@ const definedProperty = (
     ? Option.none()
     : Option.fromUndefinedOr(Object.getOwnPropertyDescriptor(source, key)?.value);
 
+const buildTableRecord = <
+  TTable extends Table,
+  TRequired extends keyof InferInsertModel<TTable>,
+>(
+  meta: {
+    readonly tableName: string;
+    readonly columns: Readonly<Record<string, AnyColumn>>;
+    readonly config?: TableFactoryConfig<TTable, TRequired> | undefined;
+  },
+  { namespace, nextNumber }: FactoryContext,
+  mode: "insert" | "row",
+  overrides?: FactoryOverridesInput<TTable, TRequired>,
+): Record<string, ColumnData> => {
+  const seq = nextNumber();
+  const row = { seq, unique: `${namespace}-${seq}` };
+  const sources = [
+    overrides,
+    mode === "row" ? meta.config?.rowDefaults?.(row) : undefined,
+    meta.config?.defaults?.(row),
+  ];
+  const record: Record<string, ColumnData> = {};
+  for (const [key, column] of Object.entries(meta.columns)) {
+    const given = Arr.findFirst(sources, (source) => definedProperty(source, key));
+    if (Option.isSome(given)) record[key] = given.value;
+    else if (mode === "row" || !isAssignedByDatabase(column))
+      record[key] = columnValue({ ...row, namespace, table: meta.tableName, key, column });
+  }
+  return record;
+};
+
+const insertTableRow = async <TTable extends Table>(
+  table: TTable,
+  tableName: string,
+  db: DrizzleInsertDb<TTable>,
+  row: InferInsertModel<TTable>,
+): Promise<InferSelectModel<TTable>> => {
+  const inserted = await db.insert(table).values(row).returning();
+  const first = inserted[0];
+  if (first === undefined) {
+    return Promise.reject(
+      new FactoryError({
+        table: tableName,
+        message: `Insert into "${tableName}" returned no rows`,
+      }),
+    );
+  }
+  return first;
+};
+
 export function makeTableFactory<
   TTable extends Table,
   const TRequired extends keyof InferInsertModel<TTable> = never,
@@ -291,6 +340,7 @@ export function makeTableFactory<
 ): TableFactory<TTable, TRequired> {
   const tableName = getTableName(table);
   const columns = getTableColumns(table);
+  const meta = { tableName, columns, config };
   const insertSchema = createInsertSchema(table);
   const selectSchema = createSelectSchema(table);
   const arbitrary: Arbitrary.Arbitrary<InferInsertModel<TTable>> =
@@ -298,39 +348,17 @@ export function makeTableFactory<
   const decodeInsert = Schema.decodeUnknownSync(Schema.toType(insertSchema));
   const decodeRow = Schema.decodeUnknownSync(Schema.toType(selectSchema));
 
-  const buildRecord = (
-    { namespace, nextNumber }: FactoryContext,
-    mode: "insert" | "row",
-    overrides?: FactoryOverridesInput<TTable, TRequired>,
-  ): Record<string, ColumnData> => {
-    const seq = nextNumber();
-    const row = { seq, unique: `${namespace}-${seq}` };
-    const sources = [
-      overrides,
-      mode === "row" ? config?.rowDefaults?.(row) : undefined,
-      config?.defaults?.(row),
-    ];
-    const record: Record<string, ColumnData> = {};
-    for (const [key, column] of Object.entries(columns)) {
-      const given = Arr.findFirst(sources, (source) => definedProperty(source, key));
-      if (Option.isSome(given)) record[key] = given.value;
-      else if (mode === "row" || !isAssignedByDatabase(column))
-        record[key] = columnValue({ ...row, namespace, table: tableName, key, column });
-    }
-    return record;
-  };
-
   const buildInsert = (
     context: FactoryContext,
     ...[overrides]: FactoryOverridesArgs<TTable, TRequired>
   ): InferInsertModel<TTable> =>
-    decodeInsert(buildRecord(context, "insert", overrides));
+    decodeInsert(buildTableRecord(meta, context, "insert", overrides));
 
   const buildRow = (
     context: FactoryContext,
     ...[overrides]: FactoryOverridesArgs<TTable, TRequired>
   ): InferSelectModel<TTable> =>
-    decodeRow(buildRecord(context, "row", overrides));
+    decodeRow(buildTableRecord(meta, context, "row", overrides));
 
   const buildMany = (
     context: FactoryContext,
@@ -339,7 +367,8 @@ export function makeTableFactory<
   ): Array<InferInsertModel<TTable>> =>
     Array.from({ length: count }, (_, index) =>
       decodeInsert(
-        buildRecord(
+        buildTableRecord(
+          meta,
           context,
           "insert",
           typeof overrides === "function" ? overrides(index) : overrides,
@@ -359,24 +388,12 @@ export function makeTableFactory<
       seed !== undefined ? { count, seed } : { count },
     );
 
-  const insert = async (
+  const insert = (
     context: FactoryContext,
     db: DrizzleInsertDb<TTable>,
     ...args: FactoryOverridesArgs<TTable, TRequired>
-  ): Promise<InferSelectModel<TTable>> => {
-    const row = buildInsert(context, ...args);
-    const inserted = await db.insert(table).values(row).returning();
-    const first = inserted[0];
-    if (first === undefined) {
-      return Promise.reject(
-        new FactoryError({
-          table: tableName,
-          message: `Insert into "${tableName}" returned no rows`,
-        }),
-      );
-    }
-    return first;
-  };
+  ): Promise<InferSelectModel<TTable>> =>
+    insertTableRow(table, tableName, db, buildInsert(context, ...args));
 
   const insertMany = async (
     context: FactoryContext,

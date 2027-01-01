@@ -51,6 +51,71 @@ export function parseVerifyArgs(argv) {
 }
 
 /**
+ * @param {import("./planner.mjs").VerificationPlan} plan
+ * @returns {Array<{ readonly executable: string; readonly args: string[] }>}
+ */
+function buildUnitSteps(plan) {
+  if (plan.selection === "full") {
+    return [{ executable: "pnpm", args: ["test"] }];
+  }
+  const testFiles = [
+    ...new Set([
+      ...plan.packages.flatMap((pkg) => pkg.testFiles),
+      ...plan.rootTestFiles,
+    ]),
+  ].sort();
+  if (testFiles.length === 0) return [];
+  return [
+    {
+      executable: "pnpm",
+      args: [
+        "exec",
+        "vitest",
+        "run",
+        "--config",
+        "vitest.config.ts",
+        ...testFiles,
+      ],
+    },
+  ];
+}
+
+/**
+ * @param {import("./planner.mjs").VerificationPlan} plan
+ * @param {"fast" | "pr"} command
+ * @returns {Array<{ readonly executable: string; readonly args: string[] }>}
+ */
+function buildLintSteps(plan, command) {
+  if (plan.selection === "full" || command === "pr") {
+    return [{ executable: "pnpm", args: ["lint"] }];
+  }
+  const lintPaths = [
+    ...new Set([
+      ...plan.packages.map((pkg) => pkg.path),
+      ...(plan.rootTestFiles.length > 0 ? ["scripts"] : []),
+    ]),
+  ].sort();
+  return [
+    ...(lintPaths.length > 0
+      ? [
+          {
+            executable: "pnpm",
+            args: [
+              "exec",
+              "oxlint",
+              "--config",
+              ".oxlintrc.json",
+              "--deny-warnings",
+              ...lintPaths,
+            ],
+          },
+        ]
+      : []),
+    { executable: "pnpm", args: ["lint:project"] },
+  ];
+}
+
+/**
  * Build lane commands for a verification plan.
  * @param {import("./planner.mjs").VerificationPlan} plan
  * @param {"fast" | "pr"} command
@@ -59,7 +124,8 @@ export function parseVerifyArgs(argv) {
 export function buildVerifyLanes(plan, command) {
   if (plan.docsOnly) {
     return {
-      skipReason: "Docs-only changes detected; skipping test, lint, and type-check lanes.",
+      skipReason:
+        "Docs-only changes detected; skipping test, lint, and type-check lanes.",
       lanes: [],
     };
   }
@@ -74,53 +140,8 @@ export function buildVerifyLanes(plan, command) {
     };
   }
 
-  /** @type {Array<{ readonly executable: string; readonly args: string[] }>} */
-  const unitSteps = [];
-  if (plan.selection === "full") {
-    unitSteps.push({ executable: "pnpm", args: ["test"] });
-  } else {
-    const testFiles = [
-      ...new Set([
-        ...plan.packages.flatMap((pkg) => pkg.testFiles),
-        ...plan.rootTestFiles,
-      ]),
-    ].sort();
-    if (testFiles.length > 0) {
-      unitSteps.push({
-        executable: "pnpm",
-        args: ["exec", "vitest", "run", "--config", "vitest.config.ts", ...testFiles],
-      });
-    }
-  }
-
-  /** @type {Array<{ readonly executable: string; readonly args: string[] }>} */
-  const lintSteps = [];
-  if (plan.selection === "full" || command === "pr") {
-    lintSteps.push({ executable: "pnpm", args: ["lint"] });
-  } else {
-    const lintPaths = [
-      ...new Set([
-        ...plan.packages.map((pkg) => pkg.path),
-        ...(plan.rootTestFiles.length > 0 ? ["scripts"] : []),
-      ]),
-    ].sort();
-    if (lintPaths.length > 0) {
-      lintSteps.push({
-        executable: "pnpm",
-        args: [
-          "exec",
-          "oxlint",
-          "--config",
-          ".oxlintrc.json",
-          "--deny-warnings",
-          ...lintPaths,
-        ],
-      });
-    }
-    lintSteps.push({ executable: "pnpm", args: ["lint:project"] });
-  }
-
-  /** @type {Array<{ readonly executable: string; readonly args: string[] }>} */
+  const unitSteps = buildUnitSteps(plan);
+  const lintSteps = buildLintSteps(plan, command);
   const typeSteps = [{ executable: "pnpm", args: ["type-check"] }];
 
   const lanes = [

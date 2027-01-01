@@ -64,6 +64,22 @@ export const evaluateCallerAccess = (
   return undefined;
 };
 
+const evaluateTenantAccess = (
+  snapshot: AuthorizationSnapshot,
+  operation: OperationContract,
+): AccessDecision | undefined => {
+  const { workspaceId, membershipRoles: roles } = snapshot;
+  const { access } = operation;
+  const needsAdmin = access === "admin" || access === "owner";
+  if (!roles || (needsAdmin && !roles.has("admin") && !roles.has("owner")))
+    return refuse("forbidden", "Organization membership or role required");
+  if (access === "owner" && !roles.has("owner"))
+    return refuse("forbidden", "Organization owner access required.");
+  if (workspaceId && !snapshot.workspaceAuthorized)
+    return refuse("forbidden", "You are not assigned to this workspace.");
+  return undefined;
+};
+
 /**
  * Every access rule, used both to list what a caller may do and to check each call. `authorize` in
  * context.ts already refused a key from another organization when it looked up the membership.
@@ -74,20 +90,16 @@ export const evaluateOperationAccess = (
 ): AccessDecision => {
   const decided = evaluateCallerAccess(snapshot, operation);
   if (decided) return decided;
-  const { tenantId, workspaceId, membershipRoles: roles } = snapshot;
+  const { tenantId, workspaceId } = snapshot;
   const { access, path } = operation;
-  const needsAdmin = access === "admin" || access === "owner";
   if (access === "systemAdmin" && !snapshot.isSystemAdmin)
     return refuse("forbidden", "Product administrator access required.");
   if (tenantId) {
-    if (!roles || (needsAdmin && !roles.has("admin") && !roles.has("owner")))
-      return refuse("forbidden", "Organization membership or role required");
-    if (access === "owner" && !roles.has("owner"))
-      return refuse("forbidden", "Organization owner access required.");
-    if (workspaceId && !snapshot.workspaceAuthorized)
-      return refuse("forbidden", "You are not assigned to this workspace.");
+    const denied = evaluateTenantAccess(snapshot, operation);
+    if (denied) return denied;
   }
-  const needsTenant = needsAdmin || access === "member" || workspaceId;
+  const needsTenant =
+    access === "admin" || access === "owner" || access === "member" || workspaceId;
   const needsWorkspace = path.includes(":workspaceId");
   const missing = (needsTenant && !tenantId) || (needsWorkspace && !workspaceId);
   return { allowed: true, status: missing ? "requires_context" : "allowed" };

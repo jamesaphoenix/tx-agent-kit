@@ -35,15 +35,20 @@ export interface SharedCliOptions {
   readonly dryRun: boolean;
 }
 
+export interface EmitOutputOptions<A> {
+  readonly formatHuman?: (value: A) => string;
+  /** False when the command is about to fail (for example a failing doctor). */
+  readonly ok?: boolean;
+}
+
 export const emitCommandOutput = <A>(
   commandName: string,
   data: A,
   shared: SharedCliOptions,
-  formatHuman?: (value: A) => string,
-  /** False when the command is about to fail (for example a failing doctor). */
-  ok = true,
-): Effect.Effect<void, never, CliOutputWriter> =>
-  Effect.gen(function* () {
+  options: EmitOutputOptions<A> = {},
+): Effect.Effect<void, never, CliOutputWriter> => {
+  const { formatHuman, ok = true } = options;
+  return Effect.gen(function* () {
     const writer = yield* CliOutputWriter;
     if (shared.human && !shared.json) {
       const rendered = formatHuman
@@ -62,3 +67,4 @@ export const emitCommandOutput = <A>(
     };
     yield* writer.writeStdout(`${JSON.stringify(envelope, null, 2)}\n`);
   });
+};

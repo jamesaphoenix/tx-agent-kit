@@ -59,13 +59,13 @@ describe("domain-templates", () => {
     expect(schema).toContain('workspaceId: text("workspace_id").notNull()');
     expect(schema).toContain('published: boolean("published").notNull()');
 
-    const ext = domainExtensions(
-      "fixture-notes",
-      "fixture_notes",
-      "FixtureNotes",
-      "workspace",
+    const ext = domainExtensions({
+      name: "fixture-notes",
+      id: "fixture_notes",
+      typeName: "FixtureNotes",
+      scope: "workspace",
       fields,
-    );
+    });
 
     // The table is the only place that says what type a column has.
     expect(ext.api).toContain(
@@ -118,21 +118,16 @@ describe("domain-templates", () => {
       "../packages/application/src/features/fixture-notes",
     );
     const fields = [{ key: "title", type: "text" as const }];
+    const spec = {
+      name: "fixture-notes",
+      id: "fixture_notes",
+      typeName: "FixtureNotes",
+      scope: "workspace" as const,
+      fields,
+    };
     const sources = [
-      domainOperationsSource(
-        "fixture-notes",
-        "fixture_notes",
-        "FixtureNotes",
-        "workspace",
-        fields,
-      ),
-      domainContractSource(
-        "fixture-notes",
-        "fixture_notes",
-        "FixtureNotes",
-        "workspace",
-        fields,
-      ),
+      domainOperationsSource(spec),
+      domainContractSource(spec),
     ];
     const imports = sources.flatMap((source) =>
       [...source.matchAll(/from "(\.\.\/[^"]+)"/g)].map((match) => match[1] ?? ""),
@@ -148,13 +143,14 @@ describe("domain-templates", () => {
       { key: "title", type: "text" as const },
       { key: "priority", type: "integer" as const },
     ];
-    const contract = domainContractSource(
-      "fixture-notes",
-      "fixture_notes",
-      "FixtureNotes",
-      "workspace",
+    const workspaceSpec = {
+      name: "fixture-notes",
+      id: "fixture_notes",
+      typeName: "FixtureNotes",
+      scope: "workspace" as const,
       fields,
-    );
+    };
+    const contract = domainContractSource(workspaceSpec);
     expect(contract).toContain(
       'path: "/api/organizations/:tenantId/workspaces/:workspaceId/fixture-notes/:id"',
     );
@@ -163,16 +159,16 @@ describe("domain-templates", () => {
     expect(contract).toContain("  query: FixtureNotesListQuery,\n  item: FixtureNotesSchema,");
     expect(contract).toContain("export const fixture_notesResource");
     expect(
-      domainContractSource("notes", "notes", "Notes", "organization", fields),
+      domainContractSource({
+        name: "notes",
+        id: "notes",
+        typeName: "Notes",
+        scope: "organization",
+        fields,
+      }),
     ).not.toContain("workspaceId");
 
-    const operations = domainOperationsSource(
-      "fixture-notes",
-      "fixture_notes",
-      "FixtureNotes",
-      "workspace",
-      fields,
-    );
+    const operations = domainOperationsSource(workspaceSpec);
     expect(operations).toContain("implement(contract.list,");
     expect(operations).toContain("s.get(i.workspaceId, i.id)");
     expect(operations).not.toContain("/api/organizations");

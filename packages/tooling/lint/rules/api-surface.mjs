@@ -71,6 +71,92 @@ const insidePublicRecord = (node) => {
   );
 };
 
+/** @param {string} path */
+function classifyApiSurfaceScope(path) {
+  const isApiSurface =
+    path === "packages/application/src/api.ts" ||
+    /^packages\/application\/src\/(?:features\/[^/]+|platform)\/contract\.ts$/.test(
+      path,
+    ) ||
+    /^packages\/domains\/[^/]+\/src\/api\.ts$/.test(path) ||
+    /^packages\/query\/src\/[^/]+(?<!\.test)\.ts$/.test(path);
+  const domainFile = /^packages\/domains\/[^/]+\/src\/(.+)$/.exec(path)?.[1];
+  const apiMayImport =
+    domainFile !== undefined &&
+    !SERVER_RELATIVE_FILES.has(domainFile) &&
+    !domainFile.endsWith(".test.ts");
+  return { isApiSurface, apiMayImport };
+}
+
+/** @param {string} specifier */
+function isInternalSchemaSpecifier(specifier) {
+  return (
+    /(?:^|\/)schema\.internal(?:\.[cm]?ts)?$/.test(specifier) ||
+    specifier.endsWith("/schema/internal")
+  );
+}
+
+/** @param {string} specifier */
+function isServerPackageSpecifier(specifier) {
+  return (
+    NODE_BUILTINS.has(specifier) ||
+    SERVER_DRIVERS_AND_RUNTIMES.has(specifier) ||
+    SERVER_PREFIXES.some((prefix) => specifier.startsWith(prefix))
+  );
+}
+
+/**
+ * Domain root packages export Effect services (server-only); /api and /schema are allowed.
+ * @param {string} specifier
+ * @param {ReadonlySet<string>} domains
+ */
+function isServerDomainSubpath(specifier, domains) {
+  const match = /^@(?:tx-agent-kit|domains)\/([^/]+)(?:\/(.*))?$/.exec(specifier);
+  if (!match) return false;
+  const pkg = match[1];
+  const subpath = match[2];
+  if (pkg && domains.has(pkg) && !subpath) return true;
+  return Boolean(
+    subpath && (subpath === "testing" || subpath.startsWith("testing/")),
+  );
+}
+
+/**
+ * @param {string} root
+ * @param {string} path
+ * @param {string} specifier
+ * @returns {"internalSchema" | "serverModule" | undefined}
+ */
+function classifyRelativeSpecifier(root, path, specifier) {
+  if (!specifier.startsWith(".")) return undefined;
+  const destination = relative(root, resolve(root, path, "..", specifier))
+    .split(sep)
+    .join("/");
+  const basename = destination.split("/").at(-1) ?? "";
+  if (basename === "schema.internal" || basename === "schema.internal.ts") {
+    return "internalSchema";
+  }
+  return SERVER_RELATIVE_FILES.has(basename) ? "serverModule" : undefined;
+}
+
+/**
+ * @param {string} root
+ * @param {string} path
+ * @param {string} specifier
+ * @param {ReadonlySet<string>} domains
+ * @returns {"internalSchema" | "serverModule" | undefined}
+ */
+function classifySpecifierViolation(root, path, specifier, domains) {
+  if (isInternalSchemaSpecifier(specifier)) return "internalSchema";
+  if (
+    isServerPackageSpecifier(specifier) ||
+    isServerDomainSubpath(specifier, domains)
+  ) {
+    return "serverModule";
+  }
+  return classifyRelativeSpecifier(root, path, specifier);
+}
+
 /** @type {import('../types.ts').Rule} */
 const rule = {
   meta: {
@@ -91,23 +177,10 @@ const rule = {
   },
   create(context) {
     const { root, path } = fileContext(context);
-    const isApiSurface =
-      path === "packages/application/src/api.ts" ||
-      /^packages\/application\/src\/(?:features\/[^/]+|platform)\/contract\.ts$/.test(
-        path,
-      ) ||
-      /^packages\/domains\/[^/]+\/src\/api\.ts$/.test(path) ||
-      /^packages\/query\/src\/[^/]+(?<!\.test)\.ts$/.test(path);
-    const domainFile = /^packages\/domains\/[^/]+\/src\/(.+)$/.exec(path)?.[1];
-    const apiMayImport =
-      domainFile !== undefined &&
-      !SERVER_RELATIVE_FILES.has(domainFile) &&
-      !domainFile.endsWith(".test.ts");
+    const { isApiSurface, apiMayImport } = classifyApiSurfaceScope(path);
     if (!isApiSurface && !apiMayImport) return {};
 
-    /** Local names of what this file imports from drizzle-orm/effect-schema. */
     const derivations = new Set();
-
     /** @param {import('../types.ts').AstNode} node */
     const undecided = (node) =>
       context.report({ node, messageId: "undecidedColumns" });
@@ -137,93 +210,21 @@ const rule = {
         undecided(node);
     };
 
-    if (!isApiSurface)
+    if (!isApiSurface) {
       return {
         ImportDeclaration: checkDerivationImport,
         Identifier: checkDerivation,
       };
+    }
 
     const domains = new Set(domainNames(root));
-
     /** @param {import('../types.ts').AstNode | null | undefined} node */
     const check = (node) => {
       const specifier = staticString(node);
       if (specifier === undefined || node == null) return;
-
-      // Internal schema check (relative or package subpath)
-      if (
-        /(?:^|\/)schema\.internal(?:\.[cm]?ts)?$/.test(specifier) ||
-        specifier.endsWith("/schema/internal")
-      ) {
-        context.report({
-          node,
-          messageId: "internalSchema",
-          data: { specifier },
-        });
-        return;
-      }
-
-      // Direct banned server packages, drivers, Node builtins, Cloudflare modules
-      if (
-        NODE_BUILTINS.has(specifier) ||
-        SERVER_DRIVERS_AND_RUNTIMES.has(specifier) ||
-        SERVER_PREFIXES.some((prefix) => specifier.startsWith(prefix))
-      ) {
-        context.report({
-          node,
-          messageId: "serverModule",
-          data: { specifier },
-        });
-        return;
-      }
-
-      // Domain root packages export Effect services (server-only); /api and /schema are allowed
-      const domainMatch = /^@(?:tx-agent-kit|domains)\/([^/]+)(?:\/(.*))?$/.exec(specifier);
-      if (domainMatch) {
-        const pkg = domainMatch[1];
-        const subpath = domainMatch[2];
-        if (pkg && domains.has(pkg) && !subpath) {
-          context.report({
-            node,
-            messageId: "serverModule",
-            data: { specifier },
-          });
-          return;
-        }
-        if (subpath && (subpath === "testing" || subpath.startsWith("testing/"))) {
-          context.report({
-            node,
-            messageId: "serverModule",
-            data: { specifier },
-          });
-          return;
-        }
-      }
-
-      // Relative imports inside the domain/application pointing at service/internal modules
-      if (specifier.startsWith(".")) {
-        const destination = relative(root, resolve(root, path, "..", specifier))
-          .split(sep)
-          .join("/");
-        const basename = destination.split("/").at(-1) ?? "";
-        if (
-          basename === "schema.internal" ||
-          basename === "schema.internal.ts"
-        ) {
-          context.report({
-            node,
-            messageId: "internalSchema",
-            data: { specifier },
-          });
-          return;
-        }
-        if (SERVER_RELATIVE_FILES.has(basename)) {
-          context.report({
-            node,
-            messageId: "serverModule",
-            data: { specifier },
-          });
-        }
+      const messageId = classifySpecifierViolation(root, path, specifier, domains);
+      if (messageId) {
+        context.report({ node, messageId, data: { specifier } });
       }
     };
 

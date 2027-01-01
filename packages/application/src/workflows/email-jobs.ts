@@ -39,6 +39,69 @@ const unsubscribeLinks = (env: AppEnv, tenantId: string, token: string) => {
 
 type PendingSend = Effect.Success<ReturnType<typeof pendingSends>>[number];
 
+type RecipientPreference = Effect.Success<ReturnType<typeof recipientPreference>>;
+type ResendError = Effect.Error<ReturnType<typeof sendWithResend>>;
+
+const handleResendFailure = (
+  database: DatabaseBinding,
+  email: PendingSend,
+  error: ResendError,
+) =>
+  Effect.gen(function* () {
+    if (error._tag === "EmailRefused") {
+      const { status } = error;
+      // Every other email would be rejected too, and this must not pass for a sweep that worked.
+      if (status === 401 || status === 403)
+        return yield* failure("unavailable", "Resend rejected the API key", error);
+      if (status < 500 && ![408, 409, 429].includes(status)) {
+        yield* settleSend(database, email, { status: "failed" });
+        yield* Effect.logError("Resend refused an email for good", error);
+        return "failed" as const;
+      }
+    }
+    yield* Effect.logWarning("An email was not sent; the next sweep tries again", error);
+    return "pending" as const;
+  });
+
+const deliverViaResend = (
+  database: DatabaseBinding,
+  env: AppEnv,
+  email: PendingSend,
+  preference: RecipientPreference,
+) =>
+  Effect.gen(function* () {
+    const { RESEND_API_KEY: apiKey, EMAIL_FROM: from } = env;
+    if (!apiKey || !from) return "held" as const;
+
+    const optOut =
+      preference && unsubscribeLinks(env, email.tenantId, preference.token);
+    const answer = yield* Effect.result(
+      sendWithResend(
+        { apiKey, from },
+        {
+          key: email.id,
+          to: email.recipient,
+          subject: email.subject,
+          ...(optOut
+            ? {
+                text: `${email.body}\n\nUnsubscribe: ${optOut.pageUrl}`,
+                headers: optOut.headers,
+              }
+            : { text: email.body }),
+        },
+      ),
+    );
+    if (Result.isSuccess(answer)) {
+      yield* settleSend(database, email, {
+        status: "sent",
+        providerId: answer.success,
+        sentAt: Date.now(),
+      });
+      return "sent" as const;
+    }
+    return yield* handleResendFailure(database, email, answer.failure);
+  });
+
 /** Sends one email, or says what else became of it. An error means that no email can be sent. */
 const sendEmail = (
   database: DatabaseBinding,
@@ -72,49 +135,7 @@ const sendEmail = (
       yield* Effect.logError("An email could not be sent for 23 hours and was dropped");
       return "expired" as const;
     }
-    const { RESEND_API_KEY: apiKey, EMAIL_FROM: from } = env;
-    if (!apiKey || !from) return "held" as const;
-
-    const optOut =
-      preference && unsubscribeLinks(env, email.tenantId, preference.token);
-    const answer = yield* Effect.result(
-      sendWithResend(
-        { apiKey, from },
-        {
-          key: email.id,
-          to: email.recipient,
-          subject: email.subject,
-          ...(optOut
-            ? {
-                text: `${email.body}\n\nUnsubscribe: ${optOut.pageUrl}`,
-                headers: optOut.headers,
-              }
-            : { text: email.body }),
-        },
-      ),
-    );
-    if (Result.isSuccess(answer)) {
-      yield* settleSend(database, email, {
-        status: "sent",
-        providerId: answer.success,
-        sentAt: Date.now(),
-      });
-      return "sent" as const;
-    }
-    const error = answer.failure;
-    if (error._tag === "EmailRefused") {
-      const { status } = error;
-      // Every other email would be rejected too, and this must not pass for a sweep that worked.
-      if (status === 401 || status === 403)
-        return yield* failure("unavailable", "Resend rejected the API key", error);
-      if (status < 500 && ![408, 409, 429].includes(status)) {
-        yield* settleSend(database, email, { status: "failed" });
-        yield* Effect.logError("Resend refused an email for good", error);
-        return "failed" as const;
-      }
-    }
-    yield* Effect.logWarning("An email was not sent; the next sweep tries again", error);
-    return "pending" as const;
+    return yield* deliverViaResend(database, env, email, preference);
   }).pipe(
     Effect.annotateLogs({ emailId: email.id, tenantId: email.tenantId }),
   );
@@ -150,13 +171,12 @@ const resolveDueStep = (env: AppEnv, row: DueEnrollment) =>
     if (isLifecycleCampaignId(row.campaignId)) {
       const campaign = findLifecycleCampaign(row.campaignId);
       if (!campaign) return null;
-      const content = yield* renderLifecycleStep(
-        env,
-        row.tenantId,
-        row.recipient,
+      const content = yield* renderLifecycleStep(env, {
+        tenantId: row.tenantId,
+        recipient: row.recipient,
         campaign,
-        row.step,
-      );
+        stepIndex: row.step,
+      });
       return (
         content && {
           ...content,
@@ -200,7 +220,7 @@ const advanceEnrollment = (
         );
     }
     yield* ensureUnsubscribeToken(database, row.tenantId, row.recipient);
-    yield* queueEnrollmentStep(database, row, step, now, step.nextDelayMs);
+    yield* queueEnrollmentStep(database, row, step, now);
   });
 
 /** Advance due enrollments. One failing recipient is logged and retried without blocking the rest. */

@@ -15,23 +15,27 @@ import { isNavItemActive, type NavItem } from "./navigation";
 import { PageShellMessage, type PageShellProps } from "./shell-events";
 import { shellNavItems } from "./shell-nav";
 
+interface SidebarNavSection {
+  readonly route: AppRouteValue;
+  readonly items: ReadonlyArray<NavItem>;
+  readonly label: string;
+  readonly navLabel: string;
+}
+
 function renderSidebarNavList(
   h: Html.H<PageShellMessage>,
-  route: AppRouteValue,
-  items: ReadonlyArray<NavItem>,
-  label: string,
-  navLabel: string,
+  section: SidebarNavSection,
 ) {
   return h.div.class("space-y-1").children(
     h.p
       .class(
         "px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground",
       )
-      .children(label),
-    h.nav.attr("aria-label", navLabel).children(
+      .children(section.label),
+    h.nav.attr("aria-label", section.navLabel).children(
       h.ul.class("flex flex-col gap-0.5").children(
-        items.map((item) => {
-          const active = isNavItemActive(route, item);
+        section.items.map((item) => {
+          const active = isNavItemActive(section.route, item);
           return h.li.key(item.id).children(
             h.a
               .class(
@@ -63,19 +67,11 @@ function renderSidebarNavList(
   );
 }
 
-/** Workspace switcher and navigation. The mobile drawer lists every group at once. */
-export function shellSidebar(
+function renderWorkspaceHeader(
   h: Html.H<PageShellMessage>,
   props: PageShellProps,
   isMobile: boolean,
 ) {
-  const settingsActive = isSettingsRoute(props.route);
-  const allNav = shellNavItems(props);
-  const workspaceNav = allNav.filter((item) => item.group === "workspace");
-  const operationsNav = allNav.filter((item) => item.group === "operations");
-  const settingsNav = allNav.filter((item) => item.group === "settings");
-  const adminNav = allNav.filter((item) => item.group === "admin");
-
   const workspaceSwitcher = NativeSelect(h, {
     value: props.workspaceId ?? props.workspaces[0]?.id ?? "",
     onChange: ({ value }) =>
@@ -96,88 +92,109 @@ export function shellSidebar(
         .children("Manage workspaces..."),
     ]);
 
-  return h.div.class("flex h-full flex-col").children(
-    h.div
-      .class(
-        cn(
-          "border-b border-sidebar-border px-3 py-3",
-          isMobile ? "space-y-3 pt-4" : "space-y-2",
-        ),
-      )
-      .children(
-        h.div
-          .class(
-            cn(
-              "flex items-center justify-between",
-              isMobile && "min-h-6 pr-8",
-            ),
-          )
-          .children(
-            h.span
-              .class(
-                "text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground",
-              )
-              .children("Workspace"),
-          ),
-        workspaceSwitcher,
+  return h.div
+    .class(
+      cn(
+        "border-b border-sidebar-border px-3 py-3",
+        isMobile ? "space-y-3 pt-4" : "space-y-2",
       ),
-    h.div.class("flex-1 space-y-4 overflow-y-auto px-2 py-3").children(
-      isMobile
-        ? h.div.class("space-y-4").children(
-            renderSidebarNavList(
-              h,
-              props.route,
-              workspaceNav,
-              "General",
-              "Mobile workspace navigation",
-            ),
-            renderSidebarNavList(
-              h,
-              props.route,
-              operationsNav,
-              "Operations",
-              "Mobile operations navigation",
-            ),
-            renderSidebarNavList(
-              h,
-              props.route,
-              settingsNav,
-              "Settings",
-              "Mobile settings navigation",
-            ),
-          )
-        : settingsActive
-          ? renderSidebarNavList(
-              h,
-              props.route,
-              settingsNav,
-              "Settings",
-              "Settings navigation",
+    )
+    .children(
+      h.div
+        .class(
+          cn("flex items-center justify-between", isMobile && "min-h-6 pr-8"),
+        )
+        .children(
+          h.span
+            .class(
+              "text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground",
             )
-          : h.div.class("space-y-4").children(
-              renderSidebarNavList(
-                h,
-                props.route,
-                workspaceNav,
-                "General",
-                "Workspace navigation",
-              ),
-              renderSidebarNavList(
-                h,
-                props.route,
-                operationsNav,
-                "Operations",
-                "Operations navigation",
-              ),
-            ),
+            .children("Workspace"),
+        ),
+      workspaceSwitcher,
+    );
+}
+
+function renderSidebarNavGroups(
+  h: Html.H<PageShellMessage>,
+  props: PageShellProps,
+  isMobile: boolean,
+) {
+  const allNav = shellNavItems(props);
+  const workspaceNav = allNav.filter((item) => item.group === "workspace");
+  const operationsNav = allNav.filter((item) => item.group === "operations");
+  const settingsNav = allNav.filter((item) => item.group === "settings");
+  const route = props.route;
+
+  if (isMobile) {
+    return h.div.class("space-y-4").children(
+      renderSidebarNavList(h, {
+        route,
+        items: workspaceNav,
+        label: "General",
+        navLabel: "Mobile workspace navigation",
+      }),
+      renderSidebarNavList(h, {
+        route,
+        items: operationsNav,
+        label: "Operations",
+        navLabel: "Mobile operations navigation",
+      }),
+      renderSidebarNavList(h, {
+        route,
+        items: settingsNav,
+        label: "Settings",
+        navLabel: "Mobile settings navigation",
+      }),
+    );
+  }
+
+  if (isSettingsRoute(route)) {
+    return renderSidebarNavList(h, {
+      route,
+      items: settingsNav,
+      label: "Settings",
+      navLabel: "Settings navigation",
+    });
+  }
+
+  return h.div.class("space-y-4").children(
+    renderSidebarNavList(h, {
+      route,
+      items: workspaceNav,
+      label: "General",
+      navLabel: "Workspace navigation",
+    }),
+    renderSidebarNavList(h, {
+      route,
+      items: operationsNav,
+      label: "Operations",
+      navLabel: "Operations navigation",
+    }),
+  );
+}
+
+/** Workspace switcher and navigation. The mobile drawer lists every group at once. */
+export function shellSidebar(
+  h: Html.H<PageShellMessage>,
+  props: PageShellProps,
+  isMobile: boolean,
+) {
+  const adminNav = shellNavItems(props).filter(
+    (item) => item.group === "admin",
+  );
+
+  return h.div.class("flex h-full flex-col").children(
+    renderWorkspaceHeader(h, props, isMobile),
+    h.div.class("flex-1 space-y-4 overflow-y-auto px-2 py-3").children(
+      renderSidebarNavGroups(h, props, isMobile),
       adminNav.length > 0
-        ? renderSidebarNavList(
-            h,
-            props.route,
-            adminNav,
-            "Administration",
-            isMobile ? "Mobile admin navigation" : "Admin navigation",
-          )
+        ? renderSidebarNavList(h, {
+            route: props.route,
+            items: adminNav,
+            label: "Administration",
+            navLabel: isMobile ? "Mobile admin navigation" : "Admin navigation",
+          })
         : undefined,
     ),
     h.div.class("border-t border-sidebar-border p-3 space-y-1").children(

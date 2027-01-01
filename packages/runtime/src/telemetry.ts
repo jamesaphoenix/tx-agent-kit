@@ -129,33 +129,43 @@ export async function closeTelemetry(): Promise<void> {
   await Promise.all(open.map((running) => running.dispose()));
 }
 
-const telemetryHttpClientLayer = Layer.effect(
-  HttpClient.HttpClient,
-  Effect.map(HttpClient.HttpClient, (client) =>
-    client.pipe(
-      // Without a limit, a collector that never answers would hold up every later batch.
-      HttpClient.timeout("10 seconds"),
-      HttpClient.transformResponse((response) =>
-        response.pipe(
-          Effect.tap((response) =>
-            Effect.sync(() => {
-              if (response.status < 400) return;
-              const path = new URL(response.request.url).pathname;
-              const signal = path.endsWith("/v1/traces")
-                ? "traces"
-                : path.endsWith("/v1/metrics")
-                  ? "metrics"
-                  : "logs";
-              reportTelemetryExport(signal, `HTTP ${response.status}`);
-            }),
-          ),
-          Effect.tapError((error) =>
-            Effect.sync(() => reportTelemetryExport("all", errorText(error))),
-          ),
-        ),
+const otlpSignalFromUrl = (url: string): "traces" | "metrics" | "logs" => {
+  const { pathname } = new URL(url);
+  if (pathname.endsWith("/v1/traces")) return "traces";
+  if (pathname.endsWith("/v1/metrics")) return "metrics";
+  return "logs";
+};
+
+const reportTelemetryHttpResponse = (response: {
+  readonly status: number;
+  readonly request: { readonly url: string };
+}) =>
+  Effect.sync(() => {
+    if (response.status < 400) return;
+    reportTelemetryExport(
+      otlpSignalFromUrl(response.request.url),
+      `HTTP ${response.status}`,
+    );
+  });
+
+const reportTelemetryHttpError = <E>(error: E) =>
+  Effect.sync(() => reportTelemetryExport("all", errorText(error)));
+
+const instrumentTelemetryClient = (client: HttpClient.HttpClient) =>
+  client.pipe(
+    // Without a limit, a collector that never answers would hold up every later batch.
+    HttpClient.timeout("10 seconds"),
+    HttpClient.transformResponse((response) =>
+      response.pipe(
+        Effect.tap(reportTelemetryHttpResponse),
+        Effect.tapError(reportTelemetryHttpError),
       ),
     ),
-  ),
+  );
+
+const telemetryHttpClientLayer = Layer.effect(
+  HttpClient.HttpClient,
+  Effect.map(HttpClient.HttpClient, instrumentTelemetryClient),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const SINGLE_LABEL_HOST_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -166,6 +176,17 @@ const INTERNAL_HOST_SUFFIXES = [
   ".svc",
   ".cluster.local",
 ] as const;
+
+function isPrivateIpv4(host: string): boolean {
+  const match = IPV4_PATTERN.exec(host);
+  if (!match) return false;
+  const octets = match.slice(1).map(Number);
+  if (octets.some((octet) => octet > 255)) return false;
+  const [a, b] = octets;
+  if (a === 127 || a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return a === 192 && b === 168;
+}
 
 function isInternalOtlpHostname(hostname: string): boolean {
   const host = hostname.toLowerCase();
@@ -180,18 +201,7 @@ function isInternalOtlpHostname(hostname: string): boolean {
   ) {
     return true;
   }
-  const ipv4 = IPV4_PATTERN.exec(host);
-  if (ipv4) {
-    const a = Number(ipv4[1]);
-    const b = Number(ipv4[2]);
-    const c = Number(ipv4[3]);
-    const d = Number(ipv4[4]);
-    if (a > 255 || b > 255 || c > 255 || d > 255) return false;
-    if (a === 127 || a === 10) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-  }
-  return false;
+  return isPrivateIpv4(host);
 }
 
 /** Validate and return an allowed OTLP collector URL, rejecting unsafe plaintext external HTTP and non-HTTP(S) schemes. */

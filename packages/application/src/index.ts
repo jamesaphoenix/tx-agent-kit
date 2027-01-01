@@ -1,4 +1,4 @@
-export { stripeClient } from "@domains/billing";
+export { constructStripeWebhookEvent, stripeClient } from "@domains/billing";
 export { verifyFeedbackApiToken } from "@domains/feedback";
 export { listenForEvents } from "@domains/outbox";
 export { deriveMcpTools } from "./api";

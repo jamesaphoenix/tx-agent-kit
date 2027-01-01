@@ -65,13 +65,10 @@ export class Outbox extends Context.Service<Outbox>()("@domains/outbox/service/O
             .limit(1),
         ),
       eventsPage: (input: ListQueryInput<typeof DomainEventListQuery> = {}) =>
-        runListQuery(
-          db,
-          domainEvents,
-          DomainEventListQuery,
-          input,
-          eq(domainEvents.tenantId, tenantId),
-        ),
+        runListQuery(db, DomainEventListQuery, input, {
+          table: domainEvents,
+          where: eq(domainEvents.tenantId, tenantId),
+        }),
       recordEvent: (row: typeof domainEvents.$inferInsert) =>
         attempt(() =>
           db

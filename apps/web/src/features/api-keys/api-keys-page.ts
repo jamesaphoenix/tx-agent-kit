@@ -16,9 +16,12 @@ import { toast, ToastProvider } from "@/components/ui/sonner";
 import { formatErrorMessage } from "@/lib/errors";
 import { ApiKeysQuery, CreateApiKeyCommand, RevokeApiKeyCommand } from "./queries";
 
+const KeyAccessSchema = Schema.Literals(["read", "read-write", "custom"]);
+type KeyAccess = typeof KeyAccessSchema.Type;
+
 const ApiKeysMessage = UiSchema.TaggedEnum({
   UpdatedName: { value: Schema.String },
-  UpdatedAccess: { value: Schema.Literals(["read", "read-write", "custom"]) },
+  UpdatedAccess: { value: KeyAccessSchema },
   UpdatedOperations: { value: Schema.String },
   SubmittedCreate: {},
   CreatedKey: { key: Schema.String },
@@ -28,6 +31,103 @@ const ApiKeysMessage = UiSchema.TaggedEnum({
   FormFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 });
+
+type ApiKeysMessage = typeof ApiKeysMessage.Type;
+
+function resolveKeyOperations(
+  access: KeyAccess,
+  rawOperations: string,
+): Array<string> {
+  switch (access) {
+    case "custom":
+      return rawOperations
+        .split(/[\s,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    case "read-write":
+      return ["api:read", "api:write"];
+    case "read":
+      return ["api:read"];
+  }
+}
+
+function renderCreateApiKeyCard(
+  h: Html.H<ApiKeysMessage>,
+  model: {
+    readonly name: string;
+    readonly access: KeyAccess;
+    readonly operations: string;
+    readonly busy: boolean;
+    readonly error: string;
+  },
+) {
+  return SectionCard(
+    h,
+    {
+      title: "Create an API key",
+      description:
+        "Choose read/write presets or fixed operation scopes. Every key follows your organization role.",
+    },
+    CommandFormView(
+      h,
+      {
+        submitting: model.busy,
+        submitLabel: "Create key",
+        submittingLabel: "Creating...",
+        error: model.error,
+        onSubmit: ApiKeysMessage.SubmittedCreate(),
+      },
+      h.div.class("grid max-w-2xl gap-4 sm:grid-cols-2").children(
+        Field(h).children(
+          FieldLabel(h).attr("for", "api-key-name").children("Key name"),
+          Input(h, {
+            props: { value: model.name, disabled: model.busy },
+            onUpdate: ({ value }) => ApiKeysMessage.UpdatedName({ value }),
+          }).attrs({ id: "api-key-name", placeholder: "e.g. CLI integration" }),
+        ),
+        Field(h).children(
+          FieldLabel(h).attr("for", "api-key-access").children("Access"),
+          NativeSelect(h, {
+            value: model.access,
+            class: "w-full",
+            onChange: ({ value }) =>
+              ApiKeysMessage.UpdatedAccess({
+                value:
+                  value === "read-write" || value === "custom" ? value : "read",
+              }),
+          })
+            .attrs({ id: "api-key-access", "aria-label": "Key access" })
+            .children(
+              NativeSelectOption(h)
+                .attr("value", "read")
+                .children("Read operations"),
+              NativeSelectOption(h)
+                .attr("value", "read-write")
+                .children("Read and write operations"),
+              NativeSelectOption(h)
+                .attr("value", "custom")
+                .children("Fixed operation scopes"),
+            ),
+        ),
+      ),
+      model.access === "custom"
+        ? Field(h, { class: "max-w-2xl" }).children(
+            FieldLabel(h)
+              .attr("for", "api-key-scopes")
+              .children("Fixed operation scopes"),
+            Input(h, {
+              props: { value: model.operations, disabled: model.busy },
+              onUpdate: ({ value }) =>
+                ApiKeysMessage.UpdatedOperations({ value }),
+            }).attrs({
+              id: "api-key-scopes",
+              placeholder: "op:getCreditAccount, op:listWorkspaces",
+            }),
+          )
+        : undefined,
+    ),
+  );
+}
 
 export const SettingsApiKeysPage = Html.component({
   name: "SettingsApiKeysPage",
@@ -74,15 +174,10 @@ export const SettingsApiKeysPage = Html.component({
         if (!name) {
           return $.evolve({ error: "Key name is required." });
         }
-        const operations =
-          $.model.access === "custom"
-            ? $.model.operations
-                .split(/[\s,]+/)
-                .map((s) => s.trim())
-                .filter(Boolean)
-            : $.model.access === "read-write"
-              ? ["api:read", "api:write"]
-              : ["api:read"];
+        const operations = resolveKeyOperations(
+          $.model.access,
+          $.model.operations,
+        );
         if (operations.length === 0) {
           return $.evolve({
             error: "Specify at least one operation scope for custom keys.",
@@ -156,77 +251,7 @@ export const SettingsApiKeysPage = Html.component({
       AdminGate(
         h,
         { allowed: h.props.admin },
-        SectionCard(
-          h,
-          {
-            title: "Create an API key",
-            description:
-              "Choose read/write presets or fixed operation scopes. Every key follows your organization role.",
-          },
-          CommandFormView(
-            h,
-            {
-              submitting: model.busy,
-              submitLabel: "Create key",
-              submittingLabel: "Creating...",
-              error: model.error,
-              onSubmit: ApiKeysMessage.SubmittedCreate(),
-            },
-            h.div.class("grid max-w-2xl gap-4 sm:grid-cols-2").children(
-              Field(h).children(
-                FieldLabel(h).attr("for", "api-key-name").children("Key name"),
-                Input(h, {
-                  props: { value: model.name, disabled: model.busy },
-                  onUpdate: ({ value }) => ApiKeysMessage.UpdatedName({ value }),
-                }).attrs({
-                  id: "api-key-name",
-                  placeholder: "e.g. CLI integration",
-                }),
-              ),
-              Field(h).children(
-                FieldLabel(h).attr("for", "api-key-access").children("Access"),
-                NativeSelect(h, {
-                  value: model.access,
-                  class: "w-full",
-                  onChange: ({ value }) =>
-                    ApiKeysMessage.UpdatedAccess({
-                      value:
-                        value === "read-write" || value === "custom"
-                          ? value
-                          : "read",
-                    }),
-                })
-                  .attrs({ id: "api-key-access", "aria-label": "Key access" })
-                  .children(
-                    NativeSelectOption(h)
-                      .attr("value", "read")
-                      .children("Read operations"),
-                    NativeSelectOption(h)
-                      .attr("value", "read-write")
-                      .children("Read and write operations"),
-                    NativeSelectOption(h)
-                      .attr("value", "custom")
-                      .children("Fixed operation scopes"),
-                  ),
-              ),
-            ),
-            model.access === "custom"
-              ? Field(h, { class: "max-w-2xl" }).children(
-                  FieldLabel(h)
-                    .attr("for", "api-key-scopes")
-                    .children("Fixed operation scopes"),
-                  Input(h, {
-                    props: { value: model.operations, disabled: model.busy },
-                    onUpdate: ({ value }) =>
-                      ApiKeysMessage.UpdatedOperations({ value }),
-                  }).attrs({
-                    id: "api-key-scopes",
-                    placeholder: "op:getCreditAccount, op:listWorkspaces",
-                  }),
-                )
-              : undefined,
-          ),
-        ),
+        renderCreateApiKeyCard(h, model),
         model.createdSecret
           ? Card(h, { class: "gap-3 p-5 border-primary/40" }).children(
               h.p

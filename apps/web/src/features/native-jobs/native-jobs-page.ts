@@ -59,6 +59,314 @@ const NativeJobsMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 });
 
+type NativeJobsMessage = typeof NativeJobsMessage.Type;
+
+function nativeJobHandlers(text: string, formError = false) {
+  return {
+    onSuccess: () => NativeJobsMessage.Succeeded({ text }),
+    onFailure: (err: Parameters<typeof formatErrorMessage>[0]) =>
+      formError
+        ? NativeJobsMessage.FormFailed({ message: formatErrorMessage(err) })
+        : NativeJobsMessage.Failed({ message: formatErrorMessage(err) }),
+  };
+}
+
+interface NativeJobRow {
+  readonly id: string;
+  readonly kind: string;
+  readonly status: string;
+  readonly target: string;
+  readonly billingMode: string;
+  readonly credits: number;
+}
+
+interface BudgetDetailsData {
+  readonly budget: {
+    readonly status: string;
+    readonly limitCredits: number;
+    readonly spentCredits: number;
+    readonly allocatedCredits: number;
+  };
+  readonly requests: ReadonlyArray<{
+    readonly id: string;
+    readonly status: string;
+    readonly expectedRevision: number;
+    readonly requestedBudgetCredits: number;
+  }>;
+  readonly actions: ReadonlyArray<{
+    readonly actionId: string;
+    readonly operation: string;
+    readonly state: string;
+    readonly actualCredits: number | null;
+  }>;
+}
+
+interface DeliveryRow {
+  readonly id: string;
+  readonly consumer: string;
+  readonly status: string;
+  readonly attempts: number;
+}
+
+function renderJobCard(
+  h: Html.H<NativeJobsMessage>,
+  job: NativeJobRow,
+  activeJobId: string | undefined,
+  admin: boolean,
+) {
+  const canCancel =
+    admin && job.status !== "cancelled" && job.status !== "succeeded";
+  const billingLabel =
+    job.billingMode === "metered" ? "Metered budget" : "Fixed price";
+
+  return Card(h, {
+    class:
+      job.id === activeJobId
+        ? "gap-2 p-4 ring-2 ring-primary/40"
+        : "gap-2 p-4",
+  })
+    .key(job.id)
+    .children(
+      h.div
+        .class("flex flex-wrap items-center justify-between gap-2")
+        .children(
+          Button(h, {
+            variant: "link",
+            class: "h-auto p-0 font-semibold",
+            onPress: NativeJobsMessage.SelectedJob({ jobId: job.id }),
+          }).children(job.kind),
+          Badge(h, { variant: "secondary" }).children(job.status),
+        ),
+      h.p
+        .class("text-xs text-muted-foreground")
+        .children(`${job.target} · ${billingLabel}: ${job.credits} credits`),
+      canCancel
+        ? h.div.class("pt-1").children(
+            ConfirmAction(h, {
+              key: `cancel-job-${job.id}`,
+              props: {
+                label: "Cancel job",
+                size: "xs",
+                description:
+                  "Verified metered usage remains billed when a job is cancelled.",
+              },
+              onEmit: {
+                Confirmed: () =>
+                  NativeJobsMessage.ConfirmedCancelJob({ jobId: job.id }),
+              },
+            }),
+          )
+        : undefined,
+    );
+}
+
+function renderBudgetApproveForm(
+  h: Html.H<NativeJobsMessage>,
+  jobId: string,
+  pending: BudgetDetailsData["requests"][number],
+  model: {
+    readonly budgetAmount: string;
+    readonly busy: boolean;
+    readonly error: string;
+  },
+) {
+  return CommandFormView(
+    h,
+    {
+      submitting: model.busy,
+      submitLabel: "Reserve and resume",
+      submittingLabel: "Approving...",
+      error: model.error,
+      onSubmit: NativeJobsMessage.SubmittedApprove({
+        jobId,
+        requestId: pending.id,
+        expectedRevision: pending.expectedRevision,
+        defaultCredits: pending.requestedBudgetCredits,
+      }),
+      footerExtra: Button(h, {
+        variant: "destructive",
+        props: { disabled: model.busy },
+        onPress: NativeJobsMessage.ClickedReject({
+          jobId,
+          requestId: pending.id,
+          expectedRevision: pending.expectedRevision,
+        }),
+      }).children("Reject and cancel"),
+    },
+    Field(h).children(
+      FieldLabel(h).attr("for", "new-budget").children("Approve total budget"),
+      Input(h, {
+        props: {
+          value: model.budgetAmount || String(pending.requestedBudgetCredits),
+          disabled: model.busy,
+        },
+        onUpdate: ({ value }) =>
+          NativeJobsMessage.UpdatedBudgetAmount({ value }),
+      }).attrs({
+        id: "new-budget",
+        type: "number",
+        min: String(pending.requestedBudgetCredits),
+        step: "1",
+      }),
+    ),
+  );
+}
+
+function renderBudgetReconcileForm(
+  h: Html.H<NativeJobsMessage>,
+  jobId: string,
+  model: {
+    readonly actionId: string;
+    readonly actualCredits: string;
+    readonly evidence: string;
+    readonly busy: boolean;
+    readonly error: string;
+  },
+) {
+  return CommandFormView(
+    h,
+    {
+      submitting: model.busy,
+      submitLabel: "Reconcile verified usage",
+      error: model.error,
+      onSubmit: NativeJobsMessage.SubmittedReconcile({ jobId }),
+    },
+    Field(h).children(
+      FieldLabel(h).attr("for", "action-id").children("Action ID"),
+      Input(h, {
+        props: { value: model.actionId, disabled: model.busy },
+        onUpdate: ({ value }) => NativeJobsMessage.UpdatedActionId({ value }),
+      }).attr("id", "action-id"),
+    ),
+    Field(h).children(
+      FieldLabel(h).attr("for", "actual-credits").children("Verified credits"),
+      Input(h, {
+        props: { value: model.actualCredits, disabled: model.busy },
+        onUpdate: ({ value }) =>
+          NativeJobsMessage.UpdatedActualCredits({ value }),
+      }).attrs({ id: "actual-credits", type: "number", min: "0" }),
+    ),
+    Field(h).children(
+      FieldLabel(h)
+        .attr("for", "usage-evidence")
+        .children("Provider evidence reference"),
+      Input(h, {
+        props: { value: model.evidence, disabled: model.busy },
+        onUpdate: ({ value }) => NativeJobsMessage.UpdatedEvidence({ value }),
+      }).attr("id", "usage-evidence"),
+    ),
+  );
+}
+
+function renderBudgetDetails(
+  h: Html.H<NativeJobsMessage>,
+  details: BudgetDetailsData,
+  options: {
+    readonly jobId: string;
+    readonly admin: boolean;
+    readonly budgetAmount: string;
+    readonly actionId: string;
+    readonly actualCredits: string;
+    readonly evidence: string;
+    readonly busy: boolean;
+    readonly error: string;
+  },
+) {
+  const pending = details.requests.find((r) => r.status === "pending");
+  return h.div.class("space-y-5").children(
+    h.dl.class("grid grid-cols-3 gap-4 text-sm").children(
+      h.div.children(
+        h.dt.class("text-xs text-muted-foreground").children("Reserved"),
+        h.dd
+          .class("text-lg font-semibold tabular-nums")
+          .children(String(details.budget.limitCredits)),
+      ),
+      h.div.children(
+        h.dt.class("text-xs text-muted-foreground").children("Spent"),
+        h.dd
+          .class("text-lg font-semibold tabular-nums")
+          .children(String(details.budget.spentCredits)),
+      ),
+      h.div.children(
+        h.dt.class("text-xs text-muted-foreground").children("In progress"),
+        h.dd
+          .class("text-lg font-semibold tabular-nums")
+          .children(String(details.budget.allocatedCredits)),
+      ),
+    ),
+    pending && options.admin
+      ? renderBudgetApproveForm(h, options.jobId, pending, options)
+      : undefined,
+    details.budget.status === "reconciliation" && options.admin
+      ? renderBudgetReconcileForm(h, options.jobId, options)
+      : undefined,
+    details.actions.length > 0
+      ? h.ul.class("divide-y divide-border text-sm").children(
+          details.actions.map((action) =>
+            h.li
+              .key(action.actionId)
+              .class("flex items-center justify-between gap-2 py-2")
+              .children(
+                h.span
+                  .class("font-mono text-xs")
+                  .children(`${action.actionId} (${action.operation})`),
+                Badge(h, { variant: "outline" }).children(
+                  action.actualCredits !== null
+                    ? `${action.state} · ${action.actualCredits} cr`
+                    : action.state,
+                ),
+              ),
+          ),
+        )
+      : undefined,
+  );
+}
+
+function renderDeliveriesTable(
+  h: Html.H<NativeJobsMessage>,
+  rows: ReadonlyArray<DeliveryRow>,
+  busy: boolean,
+) {
+  return Table(h).children(
+    TableHeader(h).children(
+      TableRow(h).children(
+        TableHead(h).children("Delivery"),
+        TableHead(h).children("Consumer"),
+        TableHead(h).children("Status"),
+        TableHead(h).children("Attempts"),
+        TableHead(h).children("Actions"),
+      ),
+    ),
+    TableBody(h).children(
+      rows.map((del) =>
+        TableRow(h)
+          .key(del.id)
+          .children(
+            TableCell(h, { class: "font-mono text-xs" }).children(del.id),
+            TableCell(h).children(del.consumer),
+            TableCell(h).children(
+              Badge(h, {
+                variant: del.status === "dead" ? "destructive" : "secondary",
+                class: "capitalize",
+              }).children(del.status),
+            ),
+            TableCell(h).children(String(del.attempts)),
+            TableCell(h).children(
+              Button(h, {
+                size: "xs",
+                variant: "outline",
+                props: { disabled: busy },
+                onPress: NativeJobsMessage.ClickedReplayDelivery({
+                  id: del.id,
+                }),
+              }).children("Replay"),
+            ),
+          ),
+      ),
+    ),
+  );
+}
+
 export const NativeJobsPage = Html.component({
   name: "NativeJobsPage",
   props: Schema.Struct({
@@ -169,16 +477,9 @@ export const NativeJobsPage = Html.component({
               newBudgetCredits: parsed,
             },
           }).pipe(
-            Command.match({
-              onSuccess: () =>
-                NativeJobsMessage.Succeeded({
-                  text: "Budget approved and job resumed.",
-                }),
-              onFailure: (err) =>
-                NativeJobsMessage.FormFailed({
-                  message: formatErrorMessage(err),
-                }),
-            }),
+            Command.match(
+              nativeJobHandlers("Budget approved and job resumed.", true),
+            ),
           ),
         );
       },
@@ -188,14 +489,9 @@ export const NativeJobsPage = Html.component({
             params: { tenantId: $.props.tenantId, id: jobId },
             payload: { requestId, expectedRevision },
           }).pipe(
-            Command.match({
-              onSuccess: () =>
-                NativeJobsMessage.Succeeded({
-                  text: "Budget request rejected and job cancelled.",
-                }),
-              onFailure: (err) =>
-                NativeJobsMessage.Failed({ message: formatErrorMessage(err) }),
-            }),
+            Command.match(
+              nativeJobHandlers("Budget request rejected and job cancelled."),
+            ),
           ),
         ),
       SubmittedReconcile: ({ jobId }) => {
@@ -219,16 +515,9 @@ export const NativeJobsPage = Html.component({
               evidence: $.model.evidence.trim(),
             },
           }).pipe(
-            Command.match({
-              onSuccess: () =>
-                NativeJobsMessage.Succeeded({
-                  text: "Verified usage reconciled.",
-                }),
-              onFailure: (err) =>
-                NativeJobsMessage.FormFailed({
-                  message: formatErrorMessage(err),
-                }),
-            }),
+            Command.match(
+              nativeJobHandlers("Verified usage reconciled.", true),
+            ),
           ),
         );
       },
@@ -236,28 +525,14 @@ export const NativeJobsPage = Html.component({
         $.evolve({ busy: true, error: "" }).run(
           CancelNativeJobCommand.make({
             params: { tenantId: $.props.tenantId, id: jobId },
-          }).pipe(
-            Command.match({
-              onSuccess: () =>
-                NativeJobsMessage.Succeeded({ text: "Native job cancelled." }),
-              onFailure: (err) =>
-                NativeJobsMessage.Failed({ message: formatErrorMessage(err) }),
-            }),
-          ),
+          }).pipe(Command.match(nativeJobHandlers("Native job cancelled."))),
         ),
       ClickedReplayDelivery: ({ id }) =>
         $.evolve({ busy: true, error: "" }).run(
           ReplayNativeDeliveryCommand.make({
             params: { tenantId: $.props.tenantId, id },
           }).pipe(
-            Command.match({
-              onSuccess: () =>
-                NativeJobsMessage.Succeeded({
-                  text: "Delivery queued for replay.",
-                }),
-              onFailure: (err) =>
-                NativeJobsMessage.Failed({ message: formatErrorMessage(err) }),
-            }),
+            Command.match(nativeJobHandlers("Delivery queued for replay.")),
           ),
         ),
       Succeeded: ({ text }) =>
@@ -308,57 +583,13 @@ export const NativeJobsPage = Html.component({
             "Rendering and agent-runtime jobs appear here once requested.",
           onPage: (cursor) => NativeJobsMessage.ChangedJobsPage({ cursor }),
           render: (rows) =>
-            h.div.class("grid gap-3 md:grid-cols-2").children(
-              rows.map((job) =>
-                Card(h, {
-                  class:
-                    job.id === activeJob?.id
-                      ? "gap-2 p-4 ring-2 ring-primary/40"
-                      : "gap-2 p-4",
-                })
-                  .key(job.id)
-                  .children(
-                    h.div
-                      .class("flex flex-wrap items-center justify-between gap-2")
-                      .children(
-                        Button(h, {
-                          variant: "link",
-                          class: "h-auto p-0 font-semibold",
-                          onPress: NativeJobsMessage.SelectedJob({
-                            jobId: job.id,
-                          }),
-                        }).children(job.kind),
-                        Badge(h, { variant: "secondary" }).children(job.status),
-                      ),
-                    h.p
-                      .class("text-xs text-muted-foreground")
-                      .children(
-                        `${job.target} · ${job.billingMode === "metered" ? "Metered budget" : "Fixed price"}: ${job.credits} credits`,
-                      ),
-                    h.props.admin &&
-                      job.status !== "cancelled" &&
-                      job.status !== "succeeded"
-                      ? h.div.class("pt-1").children(
-                          ConfirmAction(h, {
-                            key: `cancel-job-${job.id}`,
-                            props: {
-                              label: "Cancel job",
-                              size: "xs",
-                              description:
-                                "Verified metered usage remains billed when a job is cancelled.",
-                            },
-                            onEmit: {
-                              Confirmed: () =>
-                                NativeJobsMessage.ConfirmedCancelJob({
-                                  jobId: job.id,
-                                }),
-                            },
-                          }),
-                        )
-                      : undefined,
-                  ),
+            h.div
+              .class("grid gap-3 md:grid-cols-2")
+              .children(
+                rows.map((job) =>
+                  renderJobCard(h, job, activeJob?.id, h.props.admin),
+                ),
               ),
-            ),
         }),
       ),
       activeJob &&
@@ -372,164 +603,17 @@ export const NativeJobsPage = Html.component({
                 "Budget approvals preserve the original execution deadline.",
             },
             QueryView(h, h.queries.budget, {
-              render: (details) => {
-                const pending = details.requests.find(
-                  (r) => r.status === "pending",
-                );
-                return h.div.class("space-y-5").children(
-                  h.dl.class("grid grid-cols-3 gap-4 text-sm").children(
-                    h.div.children(
-                      h.dt
-                        .class("text-xs text-muted-foreground")
-                        .children("Reserved"),
-                      h.dd
-                        .class("text-lg font-semibold tabular-nums")
-                        .children(String(details.budget.limitCredits)),
-                    ),
-                    h.div.children(
-                      h.dt
-                        .class("text-xs text-muted-foreground")
-                        .children("Spent"),
-                      h.dd
-                        .class("text-lg font-semibold tabular-nums")
-                        .children(String(details.budget.spentCredits)),
-                    ),
-                    h.div.children(
-                      h.dt
-                        .class("text-xs text-muted-foreground")
-                        .children("In progress"),
-                      h.dd
-                        .class("text-lg font-semibold tabular-nums")
-                        .children(String(details.budget.allocatedCredits)),
-                    ),
-                  ),
-                  pending && h.props.admin
-                    ? CommandFormView(
-                        h,
-                        {
-                          submitting: model.busy,
-                          submitLabel: "Reserve and resume",
-                          submittingLabel: "Approving...",
-                          error: model.error,
-                          onSubmit: NativeJobsMessage.SubmittedApprove({
-                            jobId: activeJob.id,
-                            requestId: pending.id,
-                            expectedRevision: pending.expectedRevision,
-                            defaultCredits: pending.requestedBudgetCredits,
-                          }),
-                          footerExtra: Button(h, {
-                            variant: "destructive",
-                            props: { disabled: model.busy },
-                            onPress: NativeJobsMessage.ClickedReject({
-                              jobId: activeJob.id,
-                              requestId: pending.id,
-                              expectedRevision: pending.expectedRevision,
-                            }),
-                          }).children("Reject and cancel"),
-                        },
-                        Field(h).children(
-                          FieldLabel(h)
-                            .attr("for", "new-budget")
-                            .children("Approve total budget"),
-                          Input(h, {
-                            props: {
-                              value:
-                                model.budgetAmount ||
-                                String(pending.requestedBudgetCredits),
-                              disabled: model.busy,
-                            },
-                            onUpdate: ({ value }) =>
-                              NativeJobsMessage.UpdatedBudgetAmount({ value }),
-                          }).attrs({
-                            id: "new-budget",
-                            type: "number",
-                            min: String(pending.requestedBudgetCredits),
-                            step: "1",
-                          }),
-                        ),
-                      )
-                    : undefined,
-                  details.budget.status === "reconciliation" && h.props.admin
-                    ? CommandFormView(
-                        h,
-                        {
-                          submitting: model.busy,
-                          submitLabel: "Reconcile verified usage",
-                          error: model.error,
-                          onSubmit: NativeJobsMessage.SubmittedReconcile({
-                            jobId: activeJob.id,
-                          }),
-                        },
-                        Field(h).children(
-                          FieldLabel(h)
-                            .attr("for", "action-id")
-                            .children("Action ID"),
-                          Input(h, {
-                            props: {
-                              value: model.actionId,
-                              disabled: model.busy,
-                            },
-                            onUpdate: ({ value }) =>
-                              NativeJobsMessage.UpdatedActionId({ value }),
-                          }).attr("id", "action-id"),
-                        ),
-                        Field(h).children(
-                          FieldLabel(h)
-                            .attr("for", "actual-credits")
-                            .children("Verified credits"),
-                          Input(h, {
-                            props: {
-                              value: model.actualCredits,
-                              disabled: model.busy,
-                            },
-                            onUpdate: ({ value }) =>
-                              NativeJobsMessage.UpdatedActualCredits({ value }),
-                          }).attrs({
-                            id: "actual-credits",
-                            type: "number",
-                            min: "0",
-                          }),
-                        ),
-                        Field(h).children(
-                          FieldLabel(h)
-                            .attr("for", "usage-evidence")
-                            .children("Provider evidence reference"),
-                          Input(h, {
-                            props: {
-                              value: model.evidence,
-                              disabled: model.busy,
-                            },
-                            onUpdate: ({ value }) =>
-                              NativeJobsMessage.UpdatedEvidence({ value }),
-                          }).attr("id", "usage-evidence"),
-                        ),
-                      )
-                    : undefined,
-                  details.actions.length > 0
-                    ? h.ul.class("divide-y divide-border text-sm").children(
-                        details.actions.map((action) =>
-                          h.li
-                            .key(action.actionId)
-                            .class(
-                              "flex items-center justify-between gap-2 py-2",
-                            )
-                            .children(
-                              h.span
-                                .class("font-mono text-xs")
-                                .children(
-                                  `${action.actionId} (${action.operation})`,
-                                ),
-                              Badge(h, { variant: "outline" }).children(
-                                action.actualCredits !== null
-                                  ? `${action.state} · ${action.actualCredits} cr`
-                                  : action.state,
-                              ),
-                            ),
-                        ),
-                      )
-                    : undefined,
-                );
-              },
+              render: (details) =>
+                renderBudgetDetails(h, details, {
+                  jobId: activeJob.id,
+                  admin: h.props.admin,
+                  budgetAmount: model.budgetAmount,
+                  actionId: model.actionId,
+                  actualCredits: model.actualCredits,
+                  evidence: model.evidence,
+                  busy: model.busy,
+                  error: model.error,
+                }),
             }),
           )
         : undefined,
@@ -545,51 +629,9 @@ export const NativeJobsPage = Html.component({
               emptyTitle: "No native deliveries",
               emptyDescription:
                 "Outbox deliveries targeting native consumers appear here.",
-              onPage: (cursor) => NativeJobsMessage.ChangedDeliveriesPage({ cursor }),
-              render: (rows) =>
-                Table(h).children(
-                  TableHeader(h).children(
-                    TableRow(h).children(
-                      TableHead(h).children("Delivery"),
-                      TableHead(h).children("Consumer"),
-                      TableHead(h).children("Status"),
-                      TableHead(h).children("Attempts"),
-                      TableHead(h).children("Actions"),
-                    ),
-                  ),
-                  TableBody(h).children(
-                    rows.map((del) =>
-                      TableRow(h)
-                        .key(del.id)
-                        .children(
-                          TableCell(h, { class: "font-mono text-xs" }).children(
-                            del.id,
-                          ),
-                          TableCell(h).children(del.consumer),
-                          TableCell(h).children(
-                            Badge(h, {
-                              variant:
-                                del.status === "dead"
-                                  ? "destructive"
-                                  : "secondary",
-                              class: "capitalize",
-                            }).children(del.status),
-                          ),
-                          TableCell(h).children(String(del.attempts)),
-                          TableCell(h).children(
-                            Button(h, {
-                              size: "xs",
-                              variant: "outline",
-                              props: { disabled: model.busy },
-                              onPress: NativeJobsMessage.ClickedReplayDelivery({
-                                id: del.id,
-                              }),
-                            }).children("Replay"),
-                          ),
-                        ),
-                    ),
-                  ),
-                ),
+              onPage: (cursor) =>
+                NativeJobsMessage.ChangedDeliveriesPage({ cursor }),
+              render: (rows) => renderDeliveriesTable(h, rows, model.busy),
             }),
           )
         : undefined,

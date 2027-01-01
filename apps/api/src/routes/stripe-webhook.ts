@@ -1,4 +1,4 @@
-import { applyStripeEvent, stripeClient } from "@tx-agent-kit/application";
+import { applyStripeEvent, constructStripeWebhookEvent } from "@tx-agent-kit/application";
 import {
   failure,
   failureResponse,
@@ -8,7 +8,6 @@ import {
   type AppEnv,
 } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
-import Stripe from "stripe";
 
 export const handleStripeWebhook = async (
   request: Request,
@@ -24,13 +23,12 @@ export const handleStripeWebhook = async (
   const receive = Effect.gen(function* () {
     const event = yield* Effect.tryPromise({
       try: () =>
-        stripeClient(STRIPE_SECRET_KEY).webhooks.constructEventAsync(
+        constructStripeWebhookEvent({
+          secretKey: STRIPE_SECRET_KEY,
+          webhookSecret: STRIPE_WEBHOOK_SECRET,
           body,
           signature,
-          STRIPE_WEBHOOK_SECRET,
-          undefined,
-          Stripe.createSubtleCryptoProvider(),
-        ),
+        }),
       catch: (error) => failure("invalid", "The Stripe signature is wrong.", error),
     }).pipe(
       // Anybody can send this. But when Stripe did, no payment arrives until somebody looks into it.

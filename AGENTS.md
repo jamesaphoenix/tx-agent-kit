@@ -217,7 +217,15 @@ Lint enforces most of these. When a check fails, fix the code.
 **Shape**
 
 - Search existing exports before adding a helper. Helpers that the web app needs too go in `@tx-agent-kit/runtime/errors`, `@tx-agent-kit/query` or `@tx-agent-kit/config`. Merge two functions only when their behaviour and errors match.
-- Files stay under 800 lines of code, or 2,000 for tests and composition roots.
+- Files stay under 800 lines of code, or 2,000 for tests and composition roots. Non-barrel files stay at or under 25 imports, directories stay at or under 25 non-test `.ts`/`.tsx` files, and relative imports must remain acyclic.
+- Functions stay small and flat: at most 120 code lines (60 in HTTP routes and `.handle`/`.handleRaw` callbacks, 80 in worker activities), 35 statements (20 in route handlers), cognitive complexity 15 (10 in route handlers), cyclomatic complexity 15, nesting depth 4, nested callbacks 3, 4 parameters, and 4 mutable `let` bindings per function scope. No nested ternaries and no parameter mutation.
+- Satisfy complexity and state limits structurally, never by gaming them with shallow `step1`/`step2` slicing:
+  - Model multi-step lifecycles and parser/UI modes as discriminated-union state machines (`switch (state.kind)`) instead of flag soup.
+  - Extract a focused stateful class when coordinating mutable traversal or connection state instead of piling up closure `let` bindings.
+  - Decode and validate inputs once at the boundary (Effect Schema) so inner domain functions operate on narrow, trusted types with minimal branching.
+  - Keep HTTP routes and `.handle` callbacks thin: parse, authorize, delegate to `@tx-agent-kit/application`, and format the response without touching DB drivers or external provider SDKs.
+  - Group related function arguments into a single readonly options object rather than passing 5+ positional parameters.
+- Run `pnpm audit:quality` on demand to inspect 90-day git churn x cognitive complexity hotspots, temporal co-change pairs, and structural rule counts.
 - If a new capability has no obvious home, have 2-3 subagents propose competing layouts and build the simplest.
 
 **Web**

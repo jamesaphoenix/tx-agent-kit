@@ -14,7 +14,45 @@ export interface BrowserSurfaceFile {
   readonly content: string;
 }
 
-const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
+const SOURCE_EXTENSIONS = new Set([
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+]);
+
+function hasExportModifier(statement: ts.Statement): boolean {
+  return Boolean(
+    ts.canHaveModifiers(statement) &&
+      ts
+        .getModifiers(statement)
+        ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword),
+  );
+}
+
+function collectExportedDeclarationNames(
+  statement: ts.Statement,
+  symbols: Set<string>,
+): void {
+  if (ts.isVariableStatement(statement)) {
+    for (const decl of statement.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name)) symbols.add(decl.name.text);
+    }
+    return;
+  }
+  const isNamedDecl =
+    ts.isFunctionDeclaration(statement) ||
+    ts.isClassDeclaration(statement) ||
+    ts.isInterfaceDeclaration(statement) ||
+    ts.isTypeAliasDeclaration(statement);
+  if (isNamedDecl && statement.name) {
+    symbols.add(statement.name.text);
+  }
+}
 
 /**
  * Extract every exported symbol name declared in a domain's `src/schema.internal.ts`.
@@ -37,25 +75,8 @@ export function internalTableExports(
   const symbols = new Set<string>();
 
   for (const statement of source.statements) {
-    const isExported =
-      ts.canHaveModifiers(statement) &&
-      ts
-        .getModifiers(statement)
-        ?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
-    if (isExported) {
-      if (ts.isVariableStatement(statement)) {
-        for (const decl of statement.declarationList.declarations) {
-          if (ts.isIdentifier(decl.name)) symbols.add(decl.name.text);
-        }
-      } else if (
-        (ts.isFunctionDeclaration(statement) ||
-          ts.isClassDeclaration(statement) ||
-          ts.isInterfaceDeclaration(statement) ||
-          ts.isTypeAliasDeclaration(statement)) &&
-        statement.name
-      ) {
-        symbols.add(statement.name.text);
-      }
+    if (hasExportModifier(statement)) {
+      collectExportedDeclarationNames(statement, symbols);
     }
     if (
       ts.isExportDeclaration(statement) &&
@@ -80,7 +101,62 @@ interface ModuleRef {
   readonly importedNames: readonly string[];
 }
 
-export function collectModuleReferences(path: string, content: string): ModuleRef[] {
+function extractNamedSpecifiers(
+  elements: readonly (ts.ImportSpecifier | ts.ExportSpecifier)[],
+): string[] {
+  return elements.map((el) => (el.propertyName ?? el.name).text);
+}
+
+function staticModuleRef(node: ts.Node): ModuleRef | undefined {
+  if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+    const bindings = node.importClause?.namedBindings;
+    const importedNames =
+      bindings && ts.isNamedImports(bindings)
+        ? extractNamedSpecifiers(bindings.elements)
+        : [];
+    return { specifier: node.moduleSpecifier.text, importedNames };
+  }
+  if (
+    ts.isExportDeclaration(node) &&
+    node.moduleSpecifier &&
+    ts.isStringLiteral(node.moduleSpecifier)
+  ) {
+    const importedNames =
+      node.exportClause && ts.isNamedExports(node.exportClause)
+        ? extractNamedSpecifiers(node.exportClause.elements)
+        : [];
+    return { specifier: node.moduleSpecifier.text, importedNames };
+  }
+  return undefined;
+}
+
+function dynamicModuleRef(node: ts.Node): ModuleRef | undefined {
+  if (
+    ts.isCallExpression(node) &&
+    node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+    node.arguments[0] &&
+    ts.isStringLiteral(node.arguments[0])
+  ) {
+    return { specifier: node.arguments[0].text, importedNames: [] };
+  }
+  if (
+    ts.isImportTypeNode(node) &&
+    ts.isLiteralTypeNode(node.argument) &&
+    ts.isStringLiteral(node.argument.literal)
+  ) {
+    return { specifier: node.argument.literal.text, importedNames: [] };
+  }
+  return undefined;
+}
+
+function moduleRefFromNode(node: ts.Node): ModuleRef | undefined {
+  return staticModuleRef(node) ?? dynamicModuleRef(node);
+}
+
+export function collectModuleReferences(
+  path: string,
+  content: string,
+): ModuleRef[] {
   const source = ts.createSourceFile(
     path,
     content,
@@ -90,52 +166,79 @@ export function collectModuleReferences(path: string, content: string): ModuleRe
   const refs: ModuleRef[] = [];
 
   const visit = (node: ts.Node) => {
-    if (
-      ts.isImportDeclaration(node) &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
-      const names: string[] = [];
-      const bindings = node.importClause?.namedBindings;
-      if (bindings && ts.isNamedImports(bindings)) {
-        for (const el of bindings.elements) {
-          names.push((el.propertyName ?? el.name).text);
-        }
-      }
-      refs.push({ specifier: node.moduleSpecifier.text, importedNames: names });
-    } else if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
-      const names: string[] = [];
-      if (node.exportClause && ts.isNamedExports(node.exportClause)) {
-        for (const el of node.exportClause.elements) {
-          names.push((el.propertyName ?? el.name).text);
-        }
-      }
-      refs.push({ specifier: node.moduleSpecifier.text, importedNames: names });
-    } else if (
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      node.arguments[0] &&
-      ts.isStringLiteral(node.arguments[0])
-    ) {
-      refs.push({ specifier: node.arguments[0].text, importedNames: [] });
-    } else if (
-      ts.isImportTypeNode(node) &&
-      ts.isLiteralTypeNode(node.argument) &&
-      ts.isStringLiteral(node.argument.literal)
-    ) {
-      refs.push({
-        specifier: node.argument.literal.text,
-        importedNames: [],
-      });
-    }
+    const ref = moduleRefFromNode(node);
+    if (ref) refs.push(ref);
     ts.forEachChild(node, visit);
   };
 
   visit(source);
   return refs;
+}
+
+function isDirectInternalSchemaRef(specifier: string): boolean {
+  return (
+    /(?:^|\/)schema\.internal(?:\.[cm]?ts)?$/.test(specifier) ||
+    specifier.endsWith("/schema/internal")
+  );
+}
+
+function findLeakedSymbolFailures(
+  filePath: string,
+  targetOwner: string,
+  importedNames: readonly string[],
+  byOwner: ReadonlyMap<string, ReadonlySet<string>>,
+): string[] {
+  const internalSymbols = byOwner.get(targetOwner);
+  if (!internalSymbols) return [];
+  return importedNames
+    .filter((name) => internalSymbols.has(name))
+    .map(
+      (name) =>
+        `${filePath}: internal table export "${name}" from "${targetOwner}/src/schema.internal.ts" cannot be imported by browser/API surfaces`,
+    );
+}
+
+function checkModuleRefLeak(
+  filePath: string,
+  fileOwner: string | undefined,
+  ref: ModuleRef,
+  byOwner: ReadonlyMap<string, ReadonlySet<string>>,
+): string[] {
+  const { specifier, importedNames } = ref;
+
+  if (isDirectInternalSchemaRef(specifier)) {
+    return [
+      `${filePath}: internal table module "${specifier}" cannot be imported by browser/API surfaces`,
+    ];
+  }
+
+  if (specifier.startsWith(".")) {
+    const normalized = relative("/", resolve("/", filePath, "..", specifier))
+      .split(sep)
+      .join("/");
+    if (
+      /^packages\/domains\/[^/]+\/src\/schema\.internal(?:\.ts)?$/.test(
+        normalized,
+      )
+    ) {
+      return [
+        `${filePath}: internal table module "${specifier}" cannot be imported by browser/API surfaces`,
+      ];
+    }
+    if (
+      fileOwner &&
+      /^packages\/domains\/[^/]+\/src\/schema(?:\.ts)?$/.test(normalized)
+    ) {
+      return findLeakedSymbolFailures(filePath, fileOwner, importedNames, byOwner);
+    }
+    return [];
+  }
+
+  const targetOwner = /^@(?:tx-agent-kit|domains)\/([^/]+)(?:\/(.*))?$/.exec(
+    specifier,
+  )?.[1];
+  if (!targetOwner) return [];
+  return findLeakedSymbolFailures(filePath, targetOwner, importedNames, byOwner);
 }
 
 /**
@@ -153,81 +256,14 @@ export function checkInternalTableLeaks(
   }
 
   const failures: string[] = [];
-
   for (const file of surfaceFiles) {
     const fileOwner = /^packages\/domains\/([^/]+)\/src\/api\.ts$/.exec(
       file.path,
     )?.[1];
-    const refs = collectModuleReferences(file.path, file.content);
-
-    for (const ref of refs) {
-      const { specifier, importedNames } = ref;
-
-      // 1. Direct reference to schema.internal (relative or package subpath)
-      if (
-        /(?:^|\/)schema\.internal(?:\.[cm]?ts)?$/.test(specifier) ||
-        specifier.endsWith("/schema/internal")
-      ) {
-        failures.push(
-          `${file.path}: internal table module "${specifier}" cannot be imported by browser/API surfaces`,
-        );
-        continue;
-      }
-
-      // 2. Relative resolution pointing directly to any domain's schema.internal.ts
-      if (specifier.startsWith(".")) {
-        const normalized = relative(
-          "/",
-          resolve("/", file.path, "..", specifier),
-        )
-          .split(sep)
-          .join("/");
-        if (
-          /^packages\/domains\/[^/]+\/src\/schema\.internal(?:\.ts)?$/.test(
-            normalized,
-          )
-        ) {
-          failures.push(
-            `${file.path}: internal table module "${specifier}" cannot be imported by browser/API surfaces`,
-          );
-          continue;
-        }
-        // Check if `./schema` leaks an internal symbol owned by the same domain
-        if (
-          fileOwner &&
-          /^packages\/domains\/[^/]+\/src\/schema(?:\.ts)?$/.test(normalized)
-        ) {
-          const internalSymbols = byOwner.get(fileOwner);
-          if (internalSymbols) {
-            for (const name of importedNames) {
-              if (internalSymbols.has(name)) {
-                failures.push(
-                  `${file.path}: internal table export "${name}" from "${fileOwner}/src/schema.internal.ts" cannot be imported by browser/API surfaces`,
-                );
-              }
-            }
-          }
-        }
-      }
-
-      // 3. Package-specifier import leaking an internal symbol from `@domains/<owner>`
-      const pkgMatch = /^@(?:tx-agent-kit|domains)\/([^/]+)(?:\/(.*))?$/.exec(specifier);
-      if (pkgMatch) {
-        const targetOwner = pkgMatch[1];
-        const internalSymbols = targetOwner ? byOwner.get(targetOwner) : undefined;
-        if (internalSymbols) {
-          for (const name of importedNames) {
-            if (internalSymbols.has(name)) {
-              failures.push(
-                `${file.path}: internal table export "${name}" from "${targetOwner}/src/schema.internal.ts" cannot be imported by browser/API surfaces`,
-              );
-            }
-          }
-        }
-      }
+    for (const ref of collectModuleReferences(file.path, file.content)) {
+      failures.push(...checkModuleRefLeak(file.path, fileOwner, ref, byOwner));
     }
   }
-
   return failures;
 }
 

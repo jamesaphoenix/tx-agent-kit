@@ -317,8 +317,7 @@ export class WorktreeState extends Context.Service<
       const writeActiveRuntime = (root: string, runtime: DevelopmentRuntime) =>
         atomicWriteJson(
           fs,
-          path.join(root, "state"),
-          "runtime.json",
+          { directory: path.join(root, "state"), name: "runtime.json" },
           DevelopmentRuntimeSchema,
           runtime,
         );
@@ -364,8 +363,7 @@ export class WorktreeState extends Context.Service<
       const writeWorktreeContext = (root: string, context: WorktreeContext) =>
         atomicWriteJson(
           fs,
-          path.join(root, "state"),
-          "worktree.json",
+          { directory: path.join(root, "state"), name: "worktree.json" },
           WorktreeContextSchema,
           context,
         );

@@ -23,6 +23,23 @@ export interface UsageReport {
   reconciledBy?: string;
 }
 const positive = (value: number) => Number.isSafeInteger(value) && value > 0;
+
+const isValidUsageReport = (report: UsageReport, maxCredits: number) =>
+  Number.isSafeInteger(report.credits) &&
+  report.credits >= 0 &&
+  report.credits <= maxCredits &&
+  Boolean(report.providerReference) &&
+  JSON.stringify(report.result).length <= 16384;
+
+const matchesRecordedEvidence = (
+  row: typeof meteredActions.$inferSelect,
+  report: UsageReport,
+) =>
+  row.state === "recorded" &&
+  row.actualCredits === report.credits &&
+  row.providerReference === report.providerReference &&
+  row.providerCostUsd === report.providerCostUsd &&
+  canonicalJson(row.result) === canonicalJson(report.result);
 export class Metering extends Context.Service<Metering>()(
   "@domains/credits/metering",
   {
@@ -86,17 +103,11 @@ export class Metering extends Context.Service<Metering>()(
             yield* action(jobId, actionId),
             "Action not found",
           );
-          if (
-            !Number.isSafeInteger(report.credits) ||
-            report.credits < 0 ||
-            report.credits > row.maxCredits ||
-            !report.providerReference ||
-            JSON.stringify(report.result).length > 16384
-          )
+          if (!isValidUsageReport(report, row.maxCredits))
             return yield* failure(
-                "invalid",
-                "Usage needs a provider reference, bounded result and cost within its allocation",
-              );
+              "invalid",
+              "Usage needs a provider reference, bounded result and cost within its allocation",
+            );
           if (!report.reconciledBy) {
             const budget = yield* get(jobId);
             const priced = yield* priceUsage(
@@ -105,17 +116,12 @@ export class Metering extends Context.Service<Metering>()(
             );
             if (priced.chargedCredits !== report.credits)
               return yield* failure(
-                  "invalid",
-                  "Usage credits do not match the frozen pricing policy",
-                );
+                "invalid",
+                "Usage credits do not match the frozen pricing policy",
+              );
           }
           if (row.state === "recorded") {
-            if (
-              row.actualCredits !== report.credits ||
-              row.providerReference !== report.providerReference ||
-              row.providerCostUsd !== report.providerCostUsd ||
-              canonicalJson(row.result) !== canonicalJson(report.result)
-            )
+            if (!matchesRecordedEvidence(row, report))
               return yield* failure("conflict", "Usage retry changed its evidence");
             return row;
           }
@@ -162,18 +168,104 @@ export class Metering extends Context.Service<Metering>()(
             yield* action(jobId, actionId),
             "Action not found",
           );
-          if (
-            final.state !== "recorded" ||
-            final.actualCredits !== report.credits ||
-            final.providerReference !== report.providerReference ||
-            final.providerCostUsd !== report.providerCostUsd ||
-            canonicalJson(final.result) !== canonicalJson(report.result)
-          )
+          if (!matchesRecordedEvidence(final, report))
             return yield* failure(
-                "conflict",
-                "Action was recorded concurrently with different evidence",
-              );
+              "conflict",
+              "Action was recorded concurrently with different evidence",
+            );
           return final;
+        });
+
+      const releaseUnfundedIncreaseHolds = (
+        jobId: string,
+        fundings: ReadonlyArray<typeof budgetFundings.$inferSelect>,
+      ) =>
+        Effect.gen(function* () {
+          // approve() holds an increase before writing its funding. A crash in between
+          // leaves a hold no funding covers and the expiry sweep skips. No request can be
+          // approved after closing, so release those holds now.
+          const funded = new Set(fundings.map((row) => row.reservationId));
+          const requests = yield* attempt(() =>
+            db
+              .select({ id: budgetRequests.id })
+              .from(budgetRequests)
+              .where(
+                and(
+                  eq(budgetRequests.tenantId, tenantId),
+                  eq(budgetRequests.jobId, jobId),
+                ),
+              ),
+          );
+          for (const { id } of requests) {
+            const reservationId = `${jobId}:budget:${id}`;
+            if (funded.has(reservationId)) continue;
+            yield* credits
+              .releaseInternal(reservationId)
+              .pipe(
+                Effect.catchIf(
+                  (error) => error.code === "not_found",
+                  () => Effect.void,
+                ),
+              );
+          }
+        });
+
+      const settleClosedBudget = (
+        jobId: string,
+        budget: typeof jobBudgets.$inferSelect,
+        fundings: ReadonlyArray<typeof budgetFundings.$inferSelect>,
+      ) =>
+        Effect.gen(function* () {
+          const recorded = yield* attempt(() =>
+            db
+              .select()
+              .from(meteredActions)
+              .where(
+                and(
+                  eq(meteredActions.tenantId, tenantId),
+                  eq(meteredActions.jobId, jobId),
+                  eq(meteredActions.state, "recorded"),
+                ),
+              ),
+          );
+          let providerCost = BigDecimal.fromNumberUnsafe(0),
+            reconciledCredits = 0;
+          for (const row of recorded) {
+            if (row.reconciledBy) reconciledCredits += row.actualCredits ?? 0;
+            else
+              providerCost = BigDecimal.sum(
+                providerCost,
+                BigDecimal.fromStringUnsafe(row.providerCostUsd ?? "0"),
+              );
+          }
+          // Intermediate action costs stay exact. Round once at the final job settlement boundary.
+          const price = yield* priceUsage(
+            BigDecimal.format(providerCost),
+            budget.policy,
+          );
+          const finalCredits = price.chargedCredits + reconciledCredits;
+          if (
+            !Number.isSafeInteger(finalCredits) ||
+            finalCredits > budget.limitCredits
+          )
+            return yield* failure("conflict", "Verified usage exceeds its funded budget");
+          yield* attempt(() =>
+            tenant
+              .prepare(
+                "UPDATE job_budgets SET spent_credits=? WHERE tenant_id=? AND job_id=? AND status='closed'",
+              )
+              .bind(finalCredits, tenantId, jobId)
+              .run(),
+          );
+          let remaining = finalCredits;
+          for (const funding of fundings) {
+            const cost = Math.min(remaining, funding.amount);
+            remaining -= cost;
+            yield* cost > 0
+              ? credits.commitInternal(funding.reservationId, cost)
+              : credits.releaseInternal(funding.reservationId);
+          }
+          return yield* get(jobId);
         });
       return {
         get,
@@ -441,14 +533,16 @@ export class Metering extends Context.Service<Metering>()(
             );
             return yield* request(id);
           }),
-        approve: (
-          jobId: string,
-          id: string,
-          expectedRevision: number,
-          newBudgetCredits: number,
-          actorId: string,
-        ) =>
+        approve: (input: {
+          readonly jobId: string;
+          readonly id: string;
+          readonly expectedRevision: number;
+          readonly newBudgetCredits: number;
+          readonly actorId: string;
+        }) =>
           Effect.gen(function* () {
+            const { jobId, id, expectedRevision, newBudgetCredits, actorId } =
+              input;
             const req = yield* request(id);
             const budget = yield* get(jobId);
             if (
@@ -561,19 +655,20 @@ export class Metering extends Context.Service<Metering>()(
               return yield* failure("conflict", "Budget request was decided concurrently");
             return final;
           }),
-        reconcile: (
-          jobId: string,
-          actionId: string,
-          actualCredits: number,
-          evidence: string,
-          actorId: string,
-        ) =>
+        reconcile: (input: {
+          readonly jobId: string;
+          readonly actionId: string;
+          readonly actualCredits: number;
+          readonly evidence: string;
+          readonly actorId: string;
+        }) =>
           Effect.gen(function* () {
+            const { jobId, actionId, actualCredits, evidence, actorId } = input;
             if (!evidence || !actorId)
               return yield* failure(
-                  "invalid",
-                  "Reconciliation needs evidence and an administrator",
-                );
+                "invalid",
+                "Reconciliation needs evidence and an administrator",
+              );
             const row = yield* required(
               yield* action(jobId, actionId),
               "Action not found",
@@ -589,9 +684,9 @@ export class Metering extends Context.Service<Metering>()(
             // calls interrupted by the end of their job as uncertain.
             if (row.state !== "uncertain")
               return yield* failure(
-                  "conflict",
-                  "Only uncertain actions need reconciliation",
-                );
+                "conflict",
+                "Only uncertain actions need reconciliation",
+              );
             const result = yield* record(jobId, actionId, row.claimToken, {
               credits: actualCredits,
               providerReference: evidence,
@@ -657,84 +752,10 @@ export class Metering extends Context.Service<Metering>()(
                   asc(budgetFundings.reservationId),
                 ),
             );
-            // approve() holds an increase before writing its funding. A crash in between
-            // leaves a hold no funding covers and the expiry sweep skips. No request can be
-            // approved after the batch above, so release those holds now.
-            const funded = new Set(fundings.map((row) => row.reservationId));
-            for (const { id } of yield* attempt(() =>
-              db
-                .select({ id: budgetRequests.id })
-                .from(budgetRequests)
-                .where(
-                  and(
-                    eq(budgetRequests.tenantId, tenantId),
-                    eq(budgetRequests.jobId, jobId),
-                  ),
-                ),
-            )) {
-              const reservationId = `${jobId}:budget:${id}`;
-              if (funded.has(reservationId)) continue;
-              yield* credits
-                .releaseInternal(reservationId)
-                .pipe(
-                  Effect.catchIf(
-                    (error) => error.code === "not_found",
-                    () => Effect.void,
-                  ),
-                );
-            }
+            yield* releaseUnfundedIncreaseHolds(jobId, fundings);
             const budget = yield* get(jobId);
             if (budget.status !== "closed") return budget;
-            const recorded = yield* attempt(() =>
-              db
-                .select()
-                .from(meteredActions)
-                .where(
-                  and(
-                    eq(meteredActions.tenantId, tenantId),
-                    eq(meteredActions.jobId, jobId),
-                    eq(meteredActions.state, "recorded"),
-                  ),
-                ),
-            );
-            let providerCost = BigDecimal.fromNumberUnsafe(0),
-              reconciledCredits = 0;
-            for (const row of recorded) {
-              if (row.reconciledBy) reconciledCredits += row.actualCredits ?? 0;
-              else
-                providerCost = BigDecimal.sum(
-                  providerCost,
-                  BigDecimal.fromStringUnsafe(row.providerCostUsd ?? "0"),
-                );
-            }
-            // Intermediate action costs stay exact. Round once at the final job settlement boundary.
-            const price = yield* priceUsage(
-              BigDecimal.format(providerCost),
-              budget.policy,
-            );
-            const finalCredits = price.chargedCredits + reconciledCredits;
-            if (
-              !Number.isSafeInteger(finalCredits) ||
-              finalCredits > budget.limitCredits
-            )
-              return yield* failure("conflict", "Verified usage exceeds its funded budget");
-            yield* attempt(() =>
-              tenant
-                .prepare(
-                  "UPDATE job_budgets SET spent_credits=? WHERE tenant_id=? AND job_id=? AND status='closed'",
-                )
-                .bind(finalCredits, tenantId, jobId)
-                .run(),
-            );
-            let remaining = finalCredits;
-            for (const funding of fundings) {
-              const cost = Math.min(remaining, funding.amount);
-              remaining -= cost;
-              yield* cost > 0
-                ? credits.commitInternal(funding.reservationId, cost)
-                : credits.releaseInternal(funding.reservationId);
-            }
-            return yield* get(jobId);
+            return yield* settleClosedBudget(jobId, budget, fundings);
           }),
       };
     }),

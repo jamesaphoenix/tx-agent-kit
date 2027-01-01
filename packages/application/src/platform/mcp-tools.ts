@@ -94,6 +94,70 @@ const dereferenceSchema = (
   return result;
 };
 
+const buildToolInputSchema = (
+  operation: typeof OpenApiOperationSpec.Type,
+  components: Readonly<Record<string, Schema.JsonObject>>,
+): McpToolDefinition["inputSchema"] => {
+  const parameters = (operation.parameters ?? []).filter(
+    (param) => param.in === "path" || param.in === "query",
+  );
+  const bodySchema = operation.requestBody?.content?.["application/json"]?.schema;
+  const properties: Record<string, Schema.JsonObject> = {};
+  for (const param of parameters) {
+    properties[param.name] = param.schema
+      ? dereferenceSchema(param.schema, components)
+      : { type: "string" };
+  }
+  if (bodySchema) {
+    properties.body = dereferenceSchema(bodySchema, components);
+  }
+  const required = [
+    ...parameters.filter((param) => param.required).map((param) => param.name),
+    ...(bodySchema ? ["body"] : []),
+  ];
+  return {
+    type: "object",
+    properties,
+    required,
+    additionalProperties: false,
+  };
+};
+
+const toMcpTool = (
+  route: { readonly path: string; readonly method: string },
+  operation: typeof OpenApiOperationSpec.Type,
+  context: {
+    readonly byId: ReadonlyMap<string, OperationContract>;
+    readonly components: Readonly<Record<string, Schema.JsonObject>>;
+  },
+): McpToolDefinition | undefined => {
+  if (!operation.operationId || operation.operationId === "health.health") {
+    return undefined;
+  }
+  const id = operation.operationId.split(".").at(-1);
+  if (!id) return undefined;
+  const meta = context.byId.get(id);
+  if (!meta || !exposed(meta, "mcp")) return undefined;
+
+  const upperMethod = route.method.toUpperCase();
+  return {
+    operation: id,
+    ...(meta.module ? { module: meta.module } : {}),
+    annotations: {
+      readOnlyHint: meta.effects.readOnly,
+      destructiveHint: meta.effects.destructive,
+      idempotentHint: meta.effects.idempotent,
+      openWorldHint: true,
+    },
+    effects: meta.effects,
+    name: operation.operationId.replaceAll(".", "_"),
+    description: operation.description ?? `${upperMethod} ${route.path}`,
+    path: route.path,
+    method: upperMethod,
+    inputSchema: buildToolInputSchema(operation, context.components),
+  };
+};
+
 /** Derive one MCP tool per exposed operation from the API's own OpenAPI document. */
 export const mcpTools = <Id extends string, Groups extends HttpApiGroup.Constraint>(
   api: HttpApi.HttpApi<Id, Groups>,
@@ -101,60 +165,16 @@ export const mcpTools = <Id extends string, Groups extends HttpApiGroup.Constrai
 ): readonly McpToolDefinition[] => {
   const raw = OpenApi.fromApi(api);
   const spec = Schema.decodeUnknownSync(OpenApiDocumentSpec)(raw);
-  const components = spec.components?.schemas ?? {};
-  const byId = new Map(catalog.map((item) => [item.id, item]));
+  const context = {
+    components: spec.components?.schemas ?? {},
+    byId: new Map(catalog.map((item) => [item.id, item])),
+  };
   const tools: McpToolDefinition[] = [];
 
   for (const [path, methods] of Object.entries(spec.paths ?? {})) {
     for (const [method, operation] of Object.entries(methods)) {
-      if (!operation.operationId || operation.operationId === "health.health") {
-        continue;
-      }
-      const id = operation.operationId.split(".").at(-1);
-      if (!id) continue;
-      const meta = byId.get(id);
-      if (!meta || !exposed(meta, "mcp")) continue;
-
-      const parameters = (operation.parameters ?? []).filter(
-        (param) => param.in === "path" || param.in === "query",
-      );
-      const bodySchema = operation.requestBody?.content?.["application/json"]?.schema;
-      const properties: Record<string, Schema.JsonObject> = {};
-      for (const param of parameters) {
-        properties[param.name] = param.schema
-          ? dereferenceSchema(param.schema, components)
-          : { type: "string" };
-      }
-      if (bodySchema) {
-        properties.body = dereferenceSchema(bodySchema, components);
-      }
-
-      const required = [
-        ...parameters.filter((param) => param.required).map((param) => param.name),
-        ...(bodySchema ? ["body"] : []),
-      ];
-
-      tools.push({
-        operation: id,
-        ...(meta.module ? { module: meta.module } : {}),
-        annotations: {
-          readOnlyHint: meta.effects.readOnly,
-          destructiveHint: meta.effects.destructive,
-          idempotentHint: meta.effects.idempotent,
-          openWorldHint: true,
-        },
-        effects: meta.effects,
-        name: operation.operationId.replaceAll(".", "_"),
-        description: operation.description ?? `${method.toUpperCase()} ${path}`,
-        path,
-        method: method.toUpperCase(),
-        inputSchema: {
-          type: "object",
-          properties,
-          required,
-          additionalProperties: false,
-        },
-      });
+      const tool = toMcpTool({ path, method }, operation, context);
+      if (tool) tools.push(tool);
     }
   }
 

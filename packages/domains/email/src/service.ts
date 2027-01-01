@@ -47,7 +47,10 @@ export class Email extends Context.Service<Email>()("@domains/email/service/Emai
       previewsPage: (
         input: ListQueryInput<typeof EmailSendListQuery> = {},
       ) =>
-        runListQuery(db, emailSends, EmailSendListQuery, input, eq(emailSends.tenantId, tenantId)),
+        runListQuery(db, EmailSendListQuery, input, {
+          table: emailSends,
+          where: eq(emailSends.tenantId, tenantId),
+        }),
       preferences: (recipient: string) =>
         attempt(() =>
           db

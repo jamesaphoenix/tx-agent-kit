@@ -131,13 +131,10 @@ export class FeedbackService extends Context.Service<FeedbackService>()(
         ) =>
           Effect.gen(function* () {
             yield* find(id);
-            return yield* runListQuery(
-              db,
-              feedbackComments,
-              FeedbackCommentListQuery,
-              input,
-              eq(feedbackComments.requestId, id),
-            );
+            return yield* runListQuery(db, FeedbackCommentListQuery, input, {
+              table: feedbackComments,
+              where: eq(feedbackComments.requestId, id),
+            });
           }),
       };
     }),

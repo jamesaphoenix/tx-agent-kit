@@ -42,11 +42,13 @@ export const FieldSet = <Msg>(
       )
     )
     .attr("data-slot", "field-set")
-  return options.fieldset !== undefined
-    ? options.fieldset.root(element)
-    : options.field !== undefined
-    ? options.field.group(element)
-    : element
+  if (options.fieldset !== undefined) {
+    return options.fieldset.root(element)
+  }
+  if (options.field !== undefined) {
+    return options.field.group(element)
+  }
+  return element
 }
 
 /**
@@ -64,11 +66,13 @@ export const FieldLegend = <Msg>(
   const element = h.legend
     .class(cn("mb-1.5 font-medium data-[variant=label]:text-sm data-[variant=legend]:text-base", options.class))
     .attrs({ "data-slot": "field-legend", "data-variant": options.variant ?? "legend" })
-  return options.fieldset !== undefined
-    ? options.fieldset.legend(element)
-    : options.field !== undefined
-    ? options.field.legend(element)
-    : element
+  if (options.fieldset !== undefined) {
+    return options.fieldset.legend(element)
+  }
+  if (options.field !== undefined) {
+    return options.field.legend(element)
+  }
+  return element
 }
 
 /** Stacks fields, with the spacing shadcn/ui uses between them. Container queries for `orientation: "responsive"` read it. */

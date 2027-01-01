@@ -54,111 +54,170 @@ function stripQuotes(raw) {
 }
 
 /**
+ * Focused stateful parser for GitHub Actions workflow `jobs.<id>.name` and
+ * `jobs.<id>.strategy.matrix.<key>` arrays.
+ */
+class WorkflowJobParser {
+  /** @type {Record<string, { name?: string; strategy?: { matrix?: Record<string, string[]> } }>} */
+  jobs = {};
+  inJobs = false;
+  currentJobId = "";
+  inStrategy = false;
+  inMatrix = false;
+  currentMatrixKey = "";
+
+  resetJobScope() {
+    this.currentJobId = "";
+    this.inStrategy = false;
+    this.inMatrix = false;
+    this.currentMatrixKey = "";
+  }
+
+  /** @returns {Record<string, string[]>} */
+  ensureMatrix() {
+    const job = this.jobs[this.currentJobId];
+    job.strategy ??= {};
+    job.strategy.matrix ??= {};
+    return job.strategy.matrix;
+  }
+
+  /** @param {string} trimmed */
+  handleIndent2(trimmed) {
+    const jobMatch = /^([A-Za-z0-9_-]+)\s*:/u.exec(trimmed);
+    this.resetJobScope();
+    this.currentJobId = jobMatch ? jobMatch[1] : "";
+    if (this.currentJobId && !this.jobs[this.currentJobId]) {
+      this.jobs[this.currentJobId] = {};
+    }
+  }
+
+  /** @param {string} trimmed */
+  handleIndent4(trimmed) {
+    this.inMatrix = false;
+    this.currentMatrixKey = "";
+    const nameMatch = /^name\s*:\s*(.+)$/u.exec(trimmed);
+    if (nameMatch) {
+      this.jobs[this.currentJobId].name = stripQuotes(nameMatch[1]);
+      this.inStrategy = false;
+      return;
+    }
+    this.inStrategy = /^strategy\s*:/u.test(trimmed);
+  }
+
+  /** @param {string} trimmed */
+  handleMatrixKey(trimmed) {
+    const inlineMatch = /^([A-Za-z0-9_-]+)\s*:\s*\[([^\]]*)\]/u.exec(trimmed);
+    if (inlineMatch) {
+      const values = inlineMatch[2]
+        .split(",")
+        .map((item) => stripQuotes(item))
+        .filter((item) => item.length > 0);
+      this.ensureMatrix()[inlineMatch[1]] = values;
+      this.currentMatrixKey = "";
+      return;
+    }
+    const blockMatch = /^([A-Za-z0-9_-]+)\s*:\s*$/u.exec(trimmed);
+    if (blockMatch) {
+      this.currentMatrixKey = blockMatch[1];
+      this.ensureMatrix()[this.currentMatrixKey] = [];
+    }
+  }
+
+  /**
+   * @param {number} indent
+   * @param {string} trimmed
+   */
+  handleStrategyLine(indent, trimmed) {
+    if (!this.inStrategy) return;
+    if (indent === 6) {
+      this.currentMatrixKey = "";
+      this.inMatrix = /^matrix\s*:/u.test(trimmed);
+      if (this.inMatrix) this.ensureMatrix();
+      return;
+    }
+    if (!this.inMatrix) return;
+    if (indent === 8) {
+      this.handleMatrixKey(trimmed);
+      return;
+    }
+    if (indent >= 10 && this.currentMatrixKey) {
+      const itemMatch = /^-\s*(.+)$/u.exec(trimmed);
+      const value = itemMatch ? stripQuotes(itemMatch[1]) : "";
+      if (value.length > 0) {
+        this.jobs[this.currentJobId].strategy?.matrix?.[
+          this.currentMatrixKey
+        ]?.push(value);
+      }
+    }
+  }
+
+  /** @param {string} rawLine */
+  processLine(rawLine) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) return;
+    const indent = rawLine.length - rawLine.trimStart().length;
+
+    if (indent === 0) {
+      this.inJobs = /^jobs\s*:/u.test(trimmed);
+      this.resetJobScope();
+      return;
+    }
+    if (!this.inJobs) return;
+    if (indent === 2) {
+      this.handleIndent2(trimmed);
+      return;
+    }
+    if (!this.currentJobId) return;
+    if (indent === 4) {
+      this.handleIndent4(trimmed);
+      return;
+    }
+    this.handleStrategyLine(indent, trimmed);
+  }
+}
+
+/**
  * Minimal zero-dependency YAML parser for workflow `jobs.<id>.name` and
  * `jobs.<id>.strategy.matrix.<key>` arrays.
  * @param {string} workflowSource
  * @returns {ParsedWorkflow}
  */
 export function parseWorkflowJobs(workflowSource) {
-  /** @type {Record<string, { name?: string; strategy?: { matrix?: Record<string, string[]> } }>} */
-  const jobs = {};
-  const lines = workflowSource.split(/\r?\n/u);
-  let inJobs = false;
-  let currentJobId = "";
-  let inStrategy = false;
-  let inMatrix = false;
-  let currentMatrixKey = "";
-
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-
-    const indent = rawLine.length - rawLine.trimStart().length;
-
-    if (indent === 0) {
-      inJobs = /^jobs\s*:/u.test(trimmed);
-      currentJobId = "";
-      inStrategy = false;
-      inMatrix = false;
-      currentMatrixKey = "";
-      continue;
-    }
-
-    if (!inJobs) continue;
-
-    if (indent === 2) {
-      const jobMatch = /^([A-Za-z0-9_-]+)\s*:/u.exec(trimmed);
-      currentJobId = jobMatch ? jobMatch[1] : "";
-      inStrategy = false;
-      inMatrix = false;
-      currentMatrixKey = "";
-      if (currentJobId && !jobs[currentJobId]) {
-        jobs[currentJobId] = {};
-      }
-      continue;
-    }
-
-    if (!currentJobId) continue;
-
-    if (indent === 4) {
-      inMatrix = false;
-      currentMatrixKey = "";
-      const nameMatch = /^name\s*:\s*(.+)$/u.exec(trimmed);
-      if (nameMatch) {
-        jobs[currentJobId].name = stripQuotes(nameMatch[1]);
-        inStrategy = false;
-        continue;
-      }
-      inStrategy = /^strategy\s*:/u.test(trimmed);
-      continue;
-    }
-
-    if (indent === 6 && inStrategy) {
-      currentMatrixKey = "";
-      inMatrix = /^matrix\s*:/u.test(trimmed);
-      if (inMatrix) {
-        jobs[currentJobId].strategy ??= {};
-        jobs[currentJobId].strategy.matrix ??= {};
-      }
-      continue;
-    }
-
-    if (indent === 8 && inStrategy && inMatrix) {
-      const inlineMatch = /^([A-Za-z0-9_-]+)\s*:\s*\[([^\]]*)\]/u.exec(trimmed);
-      if (inlineMatch) {
-        const key = inlineMatch[1];
-        const values = inlineMatch[2]
-          .split(",")
-          .map((item) => stripQuotes(item))
-          .filter((item) => item.length > 0);
-        jobs[currentJobId].strategy ??= {};
-        jobs[currentJobId].strategy.matrix ??= {};
-        jobs[currentJobId].strategy.matrix[key] = values;
-        currentMatrixKey = "";
-        continue;
-      }
-      const blockMatch = /^([A-Za-z0-9_-]+)\s*:\s*$/u.exec(trimmed);
-      if (blockMatch) {
-        currentMatrixKey = blockMatch[1];
-        jobs[currentJobId].strategy ??= {};
-        jobs[currentJobId].strategy.matrix ??= {};
-        jobs[currentJobId].strategy.matrix[currentMatrixKey] = [];
-        continue;
-      }
-    }
-
-    if (indent >= 10 && inStrategy && inMatrix && currentMatrixKey) {
-      const itemMatch = /^-\s*(.+)$/u.exec(trimmed);
-      if (itemMatch) {
-        const value = stripQuotes(itemMatch[1]);
-        if (value.length > 0) {
-          jobs[currentJobId].strategy?.matrix?.[currentMatrixKey]?.push(value);
-        }
-      }
-    }
+  const parser = new WorkflowJobParser();
+  for (const rawLine of workflowSource.split(/\r?\n/u)) {
+    parser.processLine(rawLine);
   }
+  return { jobs: parser.jobs };
+}
 
-  return { jobs };
+/**
+ * @param {string} id
+ * @param {ParsedWorkflowJob | undefined} job
+ * @returns {string[]}
+ */
+function expandJobMatrixNames(id, job) {
+  if (!job?.name) {
+    throw new Error(`Workflow has no named full-tier job: ${id}`);
+  }
+  const matrix = job.strategy?.matrix;
+  const matrixKeys = matrix ? Object.keys(matrix) : [];
+  if (matrixKeys.length === 0) return [job.name];
+
+  let expanded = [job.name];
+  for (const key of matrixKeys) {
+    const values = matrix?.[key];
+    if (!Array.isArray(values) || values.length === 0) continue;
+    const placeholder = `\${{ matrix.${key} }}`;
+    if (!job.name.includes(placeholder)) {
+      throw new Error(
+        `Matrix job ${id} must include ${placeholder} in its job name`,
+      );
+    }
+    expanded = expanded.flatMap((template) =>
+      values.map((value) => template.replace(placeholder, String(value))),
+    );
+  }
+  return expanded;
 }
 
 /**
@@ -174,37 +233,7 @@ export function requiredJobNames(
   jobIds = FULL_TIER_JOB_IDS,
 ) {
   const workflow = parse(workflowSource);
-  /** @type {string[]} */
-  const names = [];
-  for (const id of jobIds) {
-    const job = workflow.jobs?.[id];
-    if (!job?.name) {
-      throw new Error(`Workflow has no named full-tier job: ${id}`);
-    }
-    const matrix = job.strategy?.matrix;
-    const matrixKeys = matrix ? Object.keys(matrix) : [];
-    if (matrixKeys.length === 0) {
-      names.push(job.name);
-      continue;
-    }
-
-    let expanded = [job.name];
-    for (const key of matrixKeys) {
-      const values = matrix?.[key];
-      if (!Array.isArray(values) || values.length === 0) continue;
-      const placeholder = `\${{ matrix.${key} }}`;
-      if (!job.name.includes(placeholder)) {
-        throw new Error(
-          `Matrix job ${id} must include ${placeholder} in its job name`,
-        );
-      }
-      expanded = expanded.flatMap((template) =>
-        values.map((value) => template.replace(placeholder, String(value))),
-      );
-    }
-    names.push(...expanded);
-  }
-  return names;
+  return jobIds.flatMap((id) => expandJobMatrixNames(id, workflow.jobs?.[id]));
 }
 
 /**
@@ -326,6 +355,22 @@ export function computeLocalTreeEvidenceKeys(
  */
 
 /**
+ * @typedef {(path: string) => Record<string, never> | {
+ *   readonly workflow_runs?: readonly WorkflowRunRecord[];
+ *   readonly jobs?: ReadonlyArray<{ readonly name: string; readonly status: string; readonly conclusion: string | null }>;
+ *   readonly tree?: { readonly sha?: string } | ReadonlyArray<{ readonly mode: string; readonly type: string; readonly sha: string; readonly path: string }>;
+ *   readonly truncated?: boolean;
+ * }} EvidenceApi
+ */
+
+/** @param {object} error */
+function extractErrorStatus(error) {
+  if ("status" in error) return error.status;
+  if ("statusCode" in error) return error.statusCode;
+  return undefined;
+}
+
+/**
  * Return true when a GitHub API error represents HTTP 404 (e.g. a workflow file
  * not yet registered on a fork or new branch).
  * @param {object | string | number | boolean | null | undefined} error
@@ -333,13 +378,7 @@ export function computeLocalTreeEvidenceKeys(
  */
 function isNotFoundError(error) {
   if (!error || typeof error !== "object") return false;
-  const status =
-    "status" in error
-      ? error.status
-      : "statusCode" in error
-        ? error.statusCode
-        : undefined;
-  if (status === 404) return true;
+  if (extractErrorStatus(error) === 404) return true;
   /** @type {string[]} */
   const parts = [];
   if ("message" in error && typeof error.message === "string") {
@@ -357,51 +396,14 @@ function isNotFoundError(error) {
 }
 
 /**
- * Search completed workflow runs for full-tier evidence matching the exact tree
- * SHA or docs-only-stripped verification key.
  * @param {{
  *   readonly repo: string;
- *   readonly tree: string;
- *   readonly runId?: string;
- *   readonly required: readonly string[];
- *   readonly now?: number;
- *   readonly lookbackDays?: number;
- *   readonly maxCandidates?: number;
- *   readonly maxListings?: number;
- *   readonly callerFoundNoEvidence?: boolean;
- *   readonly api: (path: string) => Record<string, never> | {
- *     readonly workflow_runs?: readonly WorkflowRunRecord[];
- *     readonly jobs?: ReadonlyArray<{ readonly name: string; readonly status: string; readonly conclusion: string | null }>;
- *     readonly tree?: { readonly sha?: string } | ReadonlyArray<{ readonly mode: string; readonly type: string; readonly sha: string; readonly path: string }>;
- *     readonly truncated?: boolean;
- *   };
- *   readonly workflows?: readonly string[];
- *   readonly isDocumentation?: ((filePath: string) => boolean) | null;
- * }} options
- * @returns {EvidenceResult}
+ *   readonly maxListings: number;
+ *   readonly api: EvidenceApi;
+ *   readonly isDocumentation: ((filePath: string) => boolean) | null;
+ * }} params
  */
-export function findEvidence({
-  repo,
-  tree,
-  runId = "",
-  required,
-  now = Date.now(),
-  lookbackDays = 7,
-  maxCandidates = 40,
-  maxListings = 8,
-  callerFoundNoEvidence = false,
-  api,
-  workflows = EVIDENCE_WORKFLOWS,
-  isDocumentation = documentationOnly,
-}) {
-  if (callerFoundNoEvidence) {
-    return { reuse: false, skippedLookup: true };
-  }
-
-  const since = new Date(now - lookbackDays * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-
+function createEvidenceCaches({ repo, maxListings, api, isDocumentation }) {
   /** @type {Map<string, string | undefined>} */
   const trees = new Map();
   /** @type {Map<string, string | null>} */
@@ -409,10 +411,7 @@ export function findEvidence({
   /** @type {Map<string, ReadonlyArray<{ readonly name: string; readonly status: string; readonly conclusion: string | null }>>} */
   const jobListings = new Map();
 
-  /**
-   * @param {string} treeSha
-   * @returns {string | null}
-   */
+  /** @param {string} treeSha */
   const keyOf = (treeSha) => {
     if (!isDocumentation) return null;
     if (!keys.has(treeSha)) {
@@ -431,23 +430,19 @@ export function findEvidence({
     return keys.get(treeSha) ?? null;
   };
 
-  /**
-   * @param {WorkflowRunRecord} run
-   */
+  /** @param {WorkflowRunRecord} run */
   const jobsOf = (run) => {
     const path = `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`;
     if (!jobListings.has(path)) {
       const response = api(path);
-      const jobs = "jobs" in response && Array.isArray(response.jobs) ? response.jobs : [];
+      const jobs =
+        "jobs" in response && Array.isArray(response.jobs) ? response.jobs : [];
       jobListings.set(path, jobs);
     }
     return jobListings.get(path) ?? [];
   };
 
-  /**
-   * @param {WorkflowRunRecord} run
-   * @returns {string | undefined}
-   */
+  /** @param {WorkflowRunRecord} run */
   const treeOf = (run) => {
     if (!trees.has(run.head_sha)) {
       let resolvedTree = run.head_commit?.tree_id;
@@ -466,78 +461,186 @@ export function findEvidence({
     return trees.get(run.head_sha);
   };
 
+  return { keyOf, jobsOf, treeOf };
+}
+
+/**
+ * @param {WorkflowRunRecord} run
+ * @param {string} workflow
+ * @param {string} repo
+ * @param {string} runId
+ */
+function isEligibleCandidateRun(run, workflow, repo, runId) {
+  if (String(run.id) === String(runId)) return false;
+  if (
+    run.head_repository?.full_name !== repo ||
+    run.repository?.full_name !== repo
+  ) {
+    return false;
+  }
+  // Pull request runs execute PR-tier checks only. Release runs may still
+  // carry passing inline full-tier jobs even if a later deploy step failed.
+  return !(
+    workflow === "quality.yml" &&
+    (run.conclusion !== "success" || run.event === "pull_request")
+  );
+}
+
+/**
+ * @param {EvidenceApi} api
+ * @param {string} repo
+ * @param {string} workflow
+ * @param {string} since
+ * @returns {readonly WorkflowRunRecord[]}
+ */
+function fetchWorkflowRuns(api, repo, workflow, since) {
+  try {
+    const response = api(
+      `repos/${repo}/actions/workflows/${workflow}/runs?status=completed&created=%3E%3D${since}&per_page=100`,
+    );
+    return "workflow_runs" in response && Array.isArray(response.workflow_runs)
+      ? response.workflow_runs
+      : [];
+  } catch (error) {
+    if (
+      isNotFoundError(
+        error && typeof error === "object" ? error : String(error),
+      )
+    ) {
+      return [];
+    }
+    throw error;
+  }
+}
+
+/**
+ * @param {{
+ *   readonly repo: string;
+ *   readonly runId: string;
+ *   readonly since: string;
+ *   readonly maxCandidates: number;
+ *   readonly workflows: readonly string[];
+ *   readonly api: EvidenceApi;
+ * }} params
+ */
+function collectCandidateRuns({
+  repo,
+  runId,
+  since,
+  maxCandidates,
+  workflows,
+  api,
+}) {
   /** @type {Array<{ readonly run: WorkflowRunRecord; readonly workflow: string }>} */
   const candidates = [];
   for (const workflow of workflows) {
-    let response;
-    try {
-      response = api(
-        `repos/${repo}/actions/workflows/${workflow}/runs?status=completed&created=%3E%3D${since}&per_page=100`,
-      );
-    } catch (error) {
-      if (isNotFoundError(error && typeof error === "object" ? error : String(error))) {
-        continue;
-      }
-      throw error;
-    }
-    const runs =
-      "workflow_runs" in response && Array.isArray(response.workflow_runs)
-        ? response.workflow_runs
-        : [];
+    const runs = fetchWorkflowRuns(api, repo, workflow, since);
     for (const run of runs.slice(0, maxCandidates)) {
-      if (String(run.id) === String(runId)) continue;
-      if (
-        run.head_repository?.full_name !== repo ||
-        run.repository?.full_name !== repo
-      ) {
-        continue;
+      if (isEligibleCandidateRun(run, workflow, repo, runId)) {
+        candidates.push({ run, workflow });
       }
-      // Pull request runs execute PR-tier checks only. Release runs may still
-      // carry passing inline full-tier jobs even if a later deploy step failed.
-      if (
-        workflow === "quality.yml" &&
-        (run.conclusion !== "success" || run.event === "pull_request")
-      ) {
-        continue;
-      }
-      candidates.push({ run, workflow });
     }
   }
-
-  candidates.sort((left, right) =>
+  return candidates.sort((left, right) =>
     String(right.run.created_at ?? "").localeCompare(
       String(left.run.created_at ?? ""),
     ),
   );
+}
 
-  for (const { run, workflow } of candidates) {
-    const candidateTree = treeOf(run);
-    if (candidateTree === tree) {
-      if (qualifies(jobsOf(run), required)) {
-        return {
-          reuse: true,
-          runId: run.id,
-          headSha: run.head_sha,
-          workflow,
-          matchedBy: "tree",
-        };
-      }
-      continue;
-    }
-    if (!isDocumentation || !candidateTree) continue;
-    if (!qualifies(jobsOf(run), required)) continue;
-    const currentKey = keyOf(tree);
-    if (currentKey && keyOf(candidateTree) === currentKey) {
-      return {
-        reuse: true,
-        runId: run.id,
-        headSha: run.head_sha,
-        workflow,
-        matchedBy: "verification",
-      };
-    }
+/**
+ * @param {{ readonly run: WorkflowRunRecord; readonly workflow: string }} candidate
+ * @param {{
+ *   readonly tree: string;
+ *   readonly required: readonly string[];
+ *   readonly isDocumentation: ((filePath: string) => boolean) | null;
+ *   readonly caches: ReturnType<typeof createEvidenceCaches>;
+ * }} ctx
+ * @returns {EvidenceResult | null}
+ */
+function matchCandidateEvidence({ run, workflow }, ctx) {
+  const candidateTree = ctx.caches.treeOf(run);
+  if (candidateTree === ctx.tree) {
+    if (!qualifies(ctx.caches.jobsOf(run), ctx.required)) return null;
+    return {
+      reuse: true,
+      runId: run.id,
+      headSha: run.head_sha,
+      workflow,
+      matchedBy: "tree",
+    };
   }
+  if (!ctx.isDocumentation || !candidateTree) return null;
+  if (!qualifies(ctx.caches.jobsOf(run), ctx.required)) return null;
+  const currentKey = ctx.caches.keyOf(ctx.tree);
+  if (!currentKey || ctx.caches.keyOf(candidateTree) !== currentKey) return null;
+  return {
+    reuse: true,
+    runId: run.id,
+    headSha: run.head_sha,
+    workflow,
+    matchedBy: "verification",
+  };
+}
 
+/**
+ * Search completed workflow runs for full-tier evidence matching the exact tree
+ * SHA or docs-only-stripped verification key.
+ * @param {{
+ *   readonly repo: string;
+ *   readonly tree: string;
+ *   readonly runId?: string;
+ *   readonly required: readonly string[];
+ *   readonly now?: number;
+ *   readonly lookbackDays?: number;
+ *   readonly maxCandidates?: number;
+ *   readonly maxListings?: number;
+ *   readonly callerFoundNoEvidence?: boolean;
+ *   readonly api: EvidenceApi;
+ *   readonly workflows?: readonly string[];
+ *   readonly isDocumentation?: ((filePath: string) => boolean) | null;
+ * }} options
+ * @returns {EvidenceResult}
+ */
+export function findEvidence(options) {
+  if (options.callerFoundNoEvidence) {
+    return { reuse: false, skippedLookup: true };
+  }
+  const now = options.now ?? Date.now();
+  const lookbackDays = options.lookbackDays ?? 7;
+  const isDocumentation =
+    options.isDocumentation === undefined
+      ? documentationOnly
+      : options.isDocumentation;
+  const since = new Date(now - lookbackDays * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+  const caches = createEvidenceCaches({
+    repo: options.repo,
+    maxListings: options.maxListings ?? 8,
+    api: options.api,
+    isDocumentation,
+  });
+  const candidates = collectCandidateRuns({
+    repo: options.repo,
+    runId: options.runId ?? "",
+    since,
+    maxCandidates: options.maxCandidates ?? 40,
+    workflows: options.workflows ?? EVIDENCE_WORKFLOWS,
+    api: options.api,
+  });
+
+  const ctx = {
+    tree: options.tree,
+    required: options.required,
+    isDocumentation,
+    caches,
+  };
+  for (const candidate of candidates) {
+    const matched = matchCandidateEvidence(candidate, ctx);
+    if (matched) return matched;
+  }
   return { reuse: false };
 }
 
@@ -589,10 +692,8 @@ export function lookupEvidence(options) {
   });
 }
 
-/**
- * @param {readonly string[]} argv
- */
-function main(argv) {
+/** @param {readonly string[]} argv */
+function parseEvidenceCliArgs(argv) {
   const options = {
     repo: process.env.GITHUB_REPOSITORY ?? "",
     tree: "",
@@ -600,8 +701,7 @@ function main(argv) {
     workflowFile: resolve(root, ".github/workflows/quality.yml"),
     lookbackDays: 7,
     maxCandidates: 40,
-    callerFoundNoEvidence:
-      process.env.CALLER_FOUND_NO_EVIDENCE === "true",
+    callerFoundNoEvidence: process.env.CALLER_FOUND_NO_EVIDENCE === "true",
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -611,9 +711,7 @@ function main(argv) {
       continue;
     }
     const value = argv[index + 1];
-    if (value === undefined) {
-      throw new Error(`Missing value for ${flag}`);
-    }
+    if (value === undefined) throw new Error(`Missing value for ${flag}`);
     index += 1;
     if (flag === "--repo") options.repo = value;
     else if (flag === "--tree") options.tree = value;
@@ -623,14 +721,38 @@ function main(argv) {
     else if (flag === "--max-candidates") options.maxCandidates = Number(value);
     else throw new Error(`Unknown option: ${flag}`);
   }
+  return options;
+}
 
+/**
+ * @param {EvidenceResult} result
+ * @param {string} tree
+ */
+function formatEvidenceReport(result, tree) {
+  if (result.skippedLookup) {
+    return `Caller already checked evidence for tree ${tree}; skipping duplicate lookup.\n`;
+  }
+  if (result.reuse) {
+    const detail =
+      result.matchedBy === "tree"
+        ? `identical tree ${tree}`
+        : `tree differs from ${tree} only in documentation`;
+    return `Reusing full-tier evidence from ${result.workflow} run ${result.runId} (commit ${result.headSha}, ${detail}).\n`;
+  }
+  return `No passing full-tier run found for tree ${tree}; full verification is required.\n`;
+}
+
+/**
+ * @param {readonly string[]} argv
+ */
+function main(argv) {
+  const options = parseEvidenceCliArgs(argv);
   let localKey = "";
   if (!options.tree) {
     const local = computeLocalTreeEvidenceKeys(root, "HEAD");
     options.tree = local.tree;
     localKey = local.key;
   }
-
   if (!/^[\w.-]+\/[\w.-]+$/u.test(options.repo)) {
     throw new Error("--repo OWNER/REPO is required");
   }
@@ -649,23 +771,7 @@ function main(argv) {
     );
   }
 
-  if (result.skippedLookup) {
-    process.stdout.write(
-      `Caller already checked evidence for tree ${options.tree}; skipping duplicate lookup.\n`,
-    );
-  } else if (result.reuse) {
-    const detail =
-      result.matchedBy === "tree"
-        ? `identical tree ${options.tree}`
-        : `tree differs from ${options.tree} only in documentation`;
-    process.stdout.write(
-      `Reusing full-tier evidence from ${result.workflow} run ${result.runId} (commit ${result.headSha}, ${detail}).\n`,
-    );
-  } else {
-    process.stdout.write(
-      `No passing full-tier run found for tree ${options.tree}; full verification is required.\n`,
-    );
-  }
+  process.stdout.write(formatEvidenceReport(result, options.tree));
 
   if (process.env.GITHUB_OUTPUT) {
     const lines = [

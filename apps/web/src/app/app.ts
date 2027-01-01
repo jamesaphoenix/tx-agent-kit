@@ -7,21 +7,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toaster, ToastProvider } from "@/components/ui/sonner";
-import { AuthPage } from "@/features/auth/auth-page";
-import { DevicePage } from "@/features/auth/device-page";
-import { OAuthConsentPage } from "@/features/auth/oauth-consent-page";
-import { PasswordRecoveryPage } from "@/features/auth/password-recovery-page";
 import { ModulesQuery, SessionQuery } from "@/features/auth/queries";
-import { UnsubscribePage } from "@/features/email/unsubscribe-page";
-import { EmailFeedbackPage } from "@/features/feedback/email-feedback-page";
-import { FeedbackPage } from "@/features/feedback/feedback-page";
-import { BlogArticlePage, BlogPage } from "@/features/marketing/blog-page";
-import { ChangelogPage } from "@/features/marketing/changelog-page";
-import { LandingPage } from "@/features/marketing/landing-page";
-import { LegalPage } from "@/features/marketing/legal-page";
-import { NotFoundPage } from "@/features/marketing/not-found-page";
-import { PricingPage } from "@/features/marketing/pricing-page";
-import { InvitePage } from "@/features/organization/invite-page";
 import { setActiveTenantId } from "@/lib/app-client";
 import { formatFailure } from "@/lib/errors";
 import { Icon } from "@/lib/icon";
@@ -32,8 +18,9 @@ import {
 } from "@/lib/product-analytics";
 import { AppNavigation, AppRoute, isPublicRoute } from "@/lib/routes";
 import { syncWebSentryUser } from "@/lib/sentry";
-import { buildOAuthQuery, extractRawSearch } from "./app-url";
+import { extractRawSearch } from "./app-url";
 import { crashes, CrashNotice } from "./crashes";
+import { PublicRouteView } from "./public-view";
 import { AuthenticatedApp } from "./workbench";
 
 const AppMessage = UiSchema.TaggedEnum({
@@ -189,160 +176,83 @@ export const App = Html.component({
     const route = model.route;
 
     const renderBody = () => {
-      switch (route._tag) {
-        case "Home":
-          return LandingPage(h, {});
-        case "SignIn":
-          return AuthPage(h, {
-            props: { mode: "sign-in", returnTo: route.search.returnTo },
-          });
-        case "SignUp":
-          return AuthPage(h, {
-            props: { mode: "sign-up", returnTo: route.search.returnTo },
-          });
-        case "ForgotPassword":
-          return PasswordRecoveryPage(h, { props: { mode: "forgot" } });
-        case "ResetPassword":
-          return PasswordRecoveryPage(h, {
-            props: { mode: "reset", token: route.search.token },
-          });
-        case "PublicFeedback":
-          return FeedbackPage(h, {
-            props: { roadmap: false, embedded: false },
-          });
-        case "Roadmap":
-          return FeedbackPage(h, {
-            // Its own key, so a page or search in the feedback does not carry over.
-            key: "roadmap",
-            props: { roadmap: true, embedded: false },
-          });
-        case "Blog":
-          return BlogPage(h, {});
-        case "BlogArticle":
-          return BlogArticlePage(h, {});
-        case "Pricing":
-          return PricingPage(h, {});
-        case "Changelog":
-          return ChangelogPage(h, {});
-        case "Terms":
-          return LegalPage(h, { props: { privacy: false } });
-        case "Privacy":
-          return LegalPage(h, { props: { privacy: true } });
-        case "Unsubscribe":
-          return UnsubscribePage(h, {
-            props: {
-              token: route.search.token ?? "",
-              orgId: route.search.org ?? "",
-            },
-          });
-        case "EmailFeedback":
-          return EmailFeedbackPage(h, {
-            props: {
-              token: route.search.token,
-              initialReason: route.search.reason,
-            },
-          });
-        case "Device":
-          return DevicePage(h, {
-            props: { initialCode: route.search.user_code },
-          });
-        case "OAuthConsent": {
-          const rawBrowserSearch =
-            typeof window !== "undefined" &&
-            window.location?.pathname === "/authorize" &&
-            window.location.search.length > 1
-              ? window.location.search.slice(1)
-              : "";
-          const oauthQuery =
-            model.rawSearch.length > 0
-              ? model.rawSearch
-              : rawBrowserSearch.length > 0
-                ? rawBrowserSearch
-                : buildOAuthQuery(route.search);
-          return OAuthConsentPage(h, {
-            props: {
-              scope: route.search.scope,
-              oauthQuery,
-            },
-          });
-        }
-        case "Invite":
-          return InvitePage(h, {
-            props: { invitationId: route.params.id },
-          });
-        case "NotFound":
-          return NotFoundPage(h, {});
-        default: {
-          const sessionResult = h.queries.session;
-          if (!sessionResult || sessionResult._tag === "Initial") {
-            return h.div
-              .class("mx-auto max-w-4xl space-y-4 p-8")
-              .attr("aria-busy", "true")
-              .children(
-                Skeleton(h, { class: "h-10 w-64" }),
-                Skeleton(h, { class: "h-48 w-full rounded-xl" }),
-              );
-          }
-          // A failed refetch keeps its previous success, so a signed-in user
-          // stays on their page through a transient session error.
-          const knownSession = AsyncResult.value(sessionResult);
-          if (Option.isNone(knownSession)) {
-            return h.main.class("mx-auto max-w-lg p-8").children(
-              Alert(h, { variant: "destructive" }).children(
-                Icon(h, AlertCircleIcon),
-                AlertTitle(h).children("Unable to check your session"),
-                AlertDescription(h).children(
-                  AsyncResult.isFailure(sessionResult)
-                    ? formatFailure(sessionResult.cause)
-                    : undefined,
-                ),
-                AlertAction(h).children(
-                  Button(h, {
-                    variant: "outline",
-                    size: "xs",
-                    onPress: AppMessage.RetriedSession(),
-                  }).children(Icon(h, RefreshCcwIcon, { class: "size-3" }), "Retry"),
-                ),
-              ),
-            );
-          }
-          const session = knownSession.value;
-          if (session === null) {
-            const returnTo = AppRoute.print(route);
-            return h.main
-              .class("mx-auto max-w-md space-y-4 px-6 py-16 text-center")
-              .children(
-                h.p
-                  .class("text-sm text-muted-foreground")
-                  .children("Sign in required to access this workspace."),
-                h.a
-                  .class("text-sm font-medium underline underline-offset-4")
-                  .attr("href", AppRoute.SignIn.href({ search: { returnTo } }))
-                  .children("Continue to sign in"),
-              );
-          }
-          const modules =
-            h.queries.modules && h.queries.modules._tag === "Success"
-              ? [...h.queries.modules.value]
-              : [];
-          return AuthenticatedApp(h, {
-            props: {
-              route,
-              userId: session.user.id,
-              userName: session.user.name,
-              userEmail: session.user.email,
-              sessionId: session.session.id,
-              activeOrganizationId: session.session.activeOrganizationId,
-              modules,
-              theme: model.theme,
-            },
-            onEmit: {
-              ToggledTheme: () => AppMessage.ToggledTheme(),
-              SignedOut: () => AppMessage.SignedOut(),
-            },
-          });
-        }
+      if (isPublicRoute(route)) {
+        return PublicRouteView(h, {
+          props: { route, rawSearch: model.rawSearch },
+        });
       }
+
+      const sessionResult = h.queries.session;
+      if (!sessionResult || sessionResult._tag === "Initial") {
+        return h.div
+          .class("mx-auto max-w-4xl space-y-4 p-8")
+          .attr("aria-busy", "true")
+          .children(
+            Skeleton(h, { class: "h-10 w-64" }),
+            Skeleton(h, { class: "h-48 w-full rounded-xl" }),
+          );
+      }
+      // A failed refetch keeps its previous success, so a signed-in user
+      // stays on their page through a transient session error.
+      const knownSession = AsyncResult.value(sessionResult);
+      if (Option.isNone(knownSession)) {
+        return h.main.class("mx-auto max-w-lg p-8").children(
+          Alert(h, { variant: "destructive" }).children(
+            Icon(h, AlertCircleIcon),
+            AlertTitle(h).children("Unable to check your session"),
+            AlertDescription(h).children(
+              AsyncResult.isFailure(sessionResult)
+                ? formatFailure(sessionResult.cause)
+                : undefined,
+            ),
+            AlertAction(h).children(
+              Button(h, {
+                variant: "outline",
+                size: "xs",
+                onPress: AppMessage.RetriedSession(),
+              }).children(
+                Icon(h, RefreshCcwIcon, { class: "size-3" }),
+                "Retry",
+              ),
+            ),
+          ),
+        );
+      }
+      const session = knownSession.value;
+      if (session === null) {
+        const returnTo = AppRoute.print(route);
+        return h.main
+          .class("mx-auto max-w-md space-y-4 px-6 py-16 text-center")
+          .children(
+            h.p
+              .class("text-sm text-muted-foreground")
+              .children("Sign in required to access this workspace."),
+            h.a
+              .class("text-sm font-medium underline underline-offset-4")
+              .attr("href", AppRoute.SignIn.href({ search: { returnTo } }))
+              .children("Continue to sign in"),
+          );
+      }
+      const modules =
+        h.queries.modules && h.queries.modules._tag === "Success"
+          ? [...h.queries.modules.value]
+          : [];
+      return AuthenticatedApp(h, {
+        props: {
+          route,
+          userId: session.user.id,
+          userName: session.user.name,
+          userEmail: session.user.email,
+          sessionId: session.session.id,
+          activeOrganizationId: session.session.activeOrganizationId,
+          modules,
+          theme: model.theme,
+        },
+        onEmit: {
+          ToggledTheme: () => AppMessage.ToggledTheme(),
+          SignedOut: () => AppMessage.SignedOut(),
+        },
+      });
     };
 
     return h.div.class("contents").children(

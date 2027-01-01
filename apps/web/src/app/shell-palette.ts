@@ -9,14 +9,84 @@ import {
   CommandList,
   CommandRoot,
   CommandShortcut,
+  type CommandParts,
 } from "@/components/ui/command";
-import { Dialog } from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/overlays/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import { Icon } from "@/lib/icon";
 import { HomeIcon } from "@/lib/icons";
-import { filterNavItems } from "./navigation";
+import { filterNavItems, type NavItem } from "./navigation";
 import { PageShellMessage, type PageShellProps } from "./shell-events";
 import { shellNavItems } from "./shell-nav";
+
+function renderPaletteFooter(h: Html.H<PageShellMessage>) {
+  return h.div
+    .class(
+      "flex items-center justify-between border-t border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground",
+    )
+    .children(
+      h.div.class("flex items-center gap-3").children(
+        h.span
+          .class("inline-flex items-center gap-1")
+          .children(Kbd(h).children("↑↓"), "Navigate"),
+        h.span
+          .class("inline-flex items-center gap-1")
+          .children(Kbd(h).children("↵"), "Open"),
+      ),
+      h.span
+        .class("inline-flex items-center gap-1")
+        .children(Kbd(h).children("Esc"), "Close"),
+    );
+}
+
+function renderPaletteResults(
+  h: Html.H<PageShellMessage>,
+  command: CommandParts,
+  pages: ReadonlyArray<NavItem>,
+  workspaces: PageShellProps["workspaces"],
+) {
+  return CommandList(h, command).children(
+    CommandEmpty(h, command).children(
+      "No pages or workspaces match your search.",
+    ),
+    pages.length > 0
+      ? CommandGroup(h, command, {
+          group: "pages",
+          heading: "Pages",
+        }).children(
+          pages.map((item) =>
+            CommandItem(h, command, { value: item.id })
+              .key(item.id)
+              .children(
+                Icon(h, item.icon, { class: "size-4" }),
+                h.span.children(item.title),
+                CommandShortcut(h, {
+                  class: "capitalize tracking-normal",
+                }).children(item.group),
+              ),
+          ),
+        )
+      : undefined,
+    workspaces.length > 0
+      ? CommandGroup(h, command, {
+          group: "workspaces",
+          heading: "Workspaces",
+        }).children(
+          workspaces.map((ws) =>
+            CommandItem(h, command, { value: `workspace:${ws.id}` })
+              .key(`workspace:${ws.id}`)
+              .children(
+                Icon(h, HomeIcon, { class: "size-4" }),
+                h.span.children(ws.name),
+                CommandShortcut(h, {
+                  class: "tracking-normal",
+                }).children("Switch"),
+              ),
+          ),
+        )
+      : undefined,
+  );
+}
 
 /** Cmd+K search over pages and workspaces. */
 export function shellPalette(
@@ -24,8 +94,7 @@ export function shellPalette(
   props: PageShellProps,
   state: { readonly open: boolean; readonly query: string },
 ) {
-  const allNav = shellNavItems(props);
-  const filteredPaletteNav = filterNavItems(allNav, state.query);
+  const filteredPaletteNav = filterNavItems(shellNavItems(props), state.query);
   const paletteNeedle = state.query.trim().toLowerCase();
   const filteredWorkspaces =
     paletteNeedle.length === 0
@@ -72,17 +141,13 @@ export function shellPalette(
             items: paletteItems,
           },
           onEmit: (event) => {
-            if (event._tag === "Updated") {
-              if (event.reason === "item-press") {
-                return PageShellMessage.SelectedPaletteValue({
-                  value: event.value,
-                });
-              }
-              return PageShellMessage.UpdatedPaletteQuery({
+            if (event._tag !== "Updated") return undefined;
+            if (event.reason === "item-press") {
+              return PageShellMessage.SelectedPaletteValue({
                 value: event.value,
               });
             }
-            return undefined;
+            return PageShellMessage.UpdatedPaletteQuery({ value: event.value });
           },
           view: (command) =>
             CommandRoot(h, command).children(
@@ -90,71 +155,13 @@ export function shellPalette(
                 "aria-label": "Search pages and workspaces",
                 placeholder: "Search pages, Native jobs, Data, settings...",
               }),
-              CommandList(h, command).children(
-                CommandEmpty(h, command).children(
-                  "No pages or workspaces match your search.",
-                ),
-                filteredPaletteNav.length > 0
-                  ? CommandGroup(h, command, {
-                      group: "pages",
-                      heading: "Pages",
-                    }).children(
-                      filteredPaletteNav.map((item) =>
-                        CommandItem(h, command, {
-                          value: item.id,
-                        })
-                          .key(item.id)
-                          .children(
-                            Icon(h, item.icon, { class: "size-4" }),
-                            h.span.children(item.title),
-                            CommandShortcut(h, {
-                              class: "capitalize tracking-normal",
-                            }).children(item.group),
-                          ),
-                      ),
-                    )
-                  : undefined,
-                filteredWorkspaces.length > 0
-                  ? CommandGroup(h, command, {
-                      group: "workspaces",
-                      heading: "Workspaces",
-                    }).children(
-                      filteredWorkspaces.map((ws) =>
-                        CommandItem(h, command, {
-                          value: `workspace:${ws.id}`,
-                        })
-                          .key(`workspace:${ws.id}`)
-                          .children(
-                            Icon(h, HomeIcon, { class: "size-4" }),
-                            h.span.children(ws.name),
-                            CommandShortcut(h, {
-                              class: "tracking-normal",
-                            }).children("Switch"),
-                          ),
-                      ),
-                    )
-                  : undefined,
+              renderPaletteResults(
+                h,
+                command,
+                filteredPaletteNav,
+                filteredWorkspaces,
               ),
-              h.div
-                .class(
-                  "flex items-center justify-between border-t border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground",
-                )
-                .children(
-                  h.div.class("flex items-center gap-3").children(
-                    h.span.class("inline-flex items-center gap-1").children(
-                      Kbd(h).children("↑↓"),
-                      "Navigate",
-                    ),
-                    h.span.class("inline-flex items-center gap-1").children(
-                      Kbd(h).children("↵"),
-                      "Open",
-                    ),
-                  ),
-                  h.span.class("inline-flex items-center gap-1").children(
-                    Kbd(h).children("Esc"),
-                    "Close",
-                  ),
-                ),
+              renderPaletteFooter(h),
             ),
         }),
       ),

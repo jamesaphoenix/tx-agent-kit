@@ -7,6 +7,14 @@ export interface DomainField {
 
 export type DomainScope = "organization" | "workspace";
 
+export interface DomainTemplateSpec {
+  readonly name: string;
+  readonly id: string;
+  readonly typeName: string;
+  readonly scope: DomainScope;
+  readonly fields: readonly DomainField[];
+}
+
 export function domainPackageJson(name: string): string {
   return JSON.stringify(
     {
@@ -80,13 +88,8 @@ ${columns.join("\n")}
 export const tenantTables = { ${id} };`;
 }
 
-export function domainApiSource(
-  name: string,
-  id: string,
-  typeName: string,
-  scope: DomainScope,
-  fields: readonly DomainField[],
-): string {
+export function domainApiSource(spec: DomainTemplateSpec): string {
+  const { id, typeName, scope, fields } = spec;
   const publicColumns = [
     "id",
     "tenantId",
@@ -138,8 +141,7 @@ ${filterDefs}
 });`;
 }
 
-export function domainServiceSource(
-  name: string,
+function domainServiceMethods(
   id: string,
   typeName: string,
   scope: DomainScope,
@@ -147,43 +149,17 @@ export function domainServiceSource(
   const workspace = scope === "workspace";
   const scopeArg = workspace ? "workspaceId: string, " : "";
   const scopeValues = workspace ? "\n              workspaceId," : "";
-  const whereClause = workspace
-    ? `, eq(${id}.workspaceId, workspaceId)`
-    : "";
+  const whereClause = workspace ? `, eq(${id}.workspaceId, workspaceId)` : "";
+  const notFound = JSON.stringify(`${typeName} not found.`);
+  const notCreated = JSON.stringify(`${typeName} was not created.`);
 
-  return `import { Context, Effect, Layer, Schema } from "effect";
-import { and, eq } from "drizzle-orm";
-import {
-  Database,
-  attempt,
-  failure,
-  required,
-  runListQuery,
-} from "@tx-agent-kit/runtime";
-import type { ListQueryInput } from "@tx-agent-kit/query";
-import { ${id} } from "./schema";
-import {
-  ${typeName}ListQuery,
-  Update${typeName},
-  type Create${typeName},
-} from "./api";
-
-export class ${typeName}Service extends Context.Service<${typeName}Service>()(
-  ${JSON.stringify(`@domains/${name}/service/${typeName}Service`)},
-  {
-    make: Effect.gen(function* () {
-      const { tenantId, tenantClient: db } = yield* Database;
-      return {
-        list: (
+  return `        list: (
           ${scopeArg}input: ListQueryInput<typeof ${typeName}ListQuery> = {},
         ) =>
-          runListQuery(
-            db,
-            ${id},
-            ${typeName}ListQuery,
-            input,
-            and(eq(${id}.tenantId, tenantId)${whereClause}),
-          ),
+          runListQuery(db, ${typeName}ListQuery, input, {
+            table: ${id},
+            where: and(eq(${id}.tenantId, tenantId)${whereClause}),
+          }),
         get: (${scopeArg}resourceId: string) =>
           attempt(() =>
             db
@@ -197,9 +173,7 @@ export class ${typeName}Service extends Context.Service<${typeName}Service>()(
               )
               .limit(1),
           ).pipe(
-            Effect.flatMap((rows) =>
-              required(rows[0], ${JSON.stringify(`${typeName} not found.`)}),
-            ),
+            Effect.flatMap((rows) => required(rows[0], ${notFound})),
           ),
         create: (${scopeArg}input: typeof Create${typeName}.Type) =>
           attempt(() =>
@@ -213,12 +187,7 @@ export class ${typeName}Service extends Context.Service<${typeName}Service>()(
               })
               .returning(),
           ).pipe(
-            Effect.flatMap((rows) =>
-              required(
-                rows[0],
-                ${JSON.stringify(`${typeName} was not created.`)},
-              ),
-            ),
+            Effect.flatMap((rows) => required(rows[0], ${notCreated})),
           ),
         update: (
           ${scopeArg}resourceId: string,
@@ -242,10 +211,7 @@ export class ${typeName}Service extends Context.Service<${typeName}Service>()(
                 )
                 .returning(),
             );
-            return yield* required(
-              row,
-              ${JSON.stringify(`${typeName} not found.`)},
-            );
+            return yield* required(row, ${notFound});
           }),
         remove: (${scopeArg}resourceId: string) =>
           attempt(() =>
@@ -259,10 +225,40 @@ export class ${typeName}Service extends Context.Service<${typeName}Service>()(
               )
               .returning(),
           ).pipe(
-            Effect.flatMap((rows) =>
-              required(rows[0], ${JSON.stringify(`${typeName} not found.`)}),
-            ),
-          ),
+            Effect.flatMap((rows) => required(rows[0], ${notFound})),
+          ),`;
+}
+
+export function domainServiceSource(
+  name: string,
+  id: string,
+  typeName: string,
+  scope: DomainScope,
+): string {
+  return `import { Context, Effect, Layer, Schema } from "effect";
+import { and, eq } from "drizzle-orm";
+import {
+  Database,
+  attempt,
+  failure,
+  required,
+  runListQuery,
+} from "@tx-agent-kit/runtime";
+import type { ListQueryInput } from "@tx-agent-kit/query";
+import { ${id} } from "./schema";
+import {
+  ${typeName}ListQuery,
+  Update${typeName},
+  type Create${typeName},
+} from "./api";
+
+export class ${typeName}Service extends Context.Service<${typeName}Service>()(
+  ${JSON.stringify(`@domains/${name}/service/${typeName}Service`)},
+  {
+    make: Effect.gen(function* () {
+      const { tenantId, tenantClient: db } = yield* Database;
+      return {
+${domainServiceMethods(id, typeName, scope)}
       };
     }),
   },
@@ -294,17 +290,55 @@ export const testFactories = {
 };`;
 }
 
-export function domainExtensions(
-  name: string,
-  id: string,
-  typeName: string,
-  scope: DomainScope,
-  fields: readonly DomainField[],
-) {
-  const api = domainApiSource(name, id, typeName, scope, fields);
-  const service = domainServiceSource(name, id, typeName, scope);
-  const factory = domainTestingSource(id, typeName, scope);
+export function domainExtensions(spec: DomainTemplateSpec) {
+  const api = domainApiSource(spec);
+  const service = domainServiceSource(
+    spec.name,
+    spec.id,
+    spec.typeName,
+    spec.scope,
+  );
+  const factory = domainTestingSource(spec.id, spec.typeName, spec.scope);
   return { api, service, factory };
+}
+
+function registrationEditForDeclaration(
+  file: ts.SourceFile,
+  declaration: ts.VariableDeclaration,
+  id: string,
+  name: string,
+): { readonly offset: number; readonly text: string } | undefined {
+  if (
+    !ts.isIdentifier(declaration.name) ||
+    !declaration.initializer ||
+    !ts.isObjectLiteralExpression(declaration.initializer)
+  ) {
+    return undefined;
+  }
+  const key = declaration.name.text;
+  if (key !== "tenantSchema" && key !== "tenantOwnership") return undefined;
+  const entry =
+    key === "tenantSchema" ? `...${id}` : `${JSON.stringify(name)}:${id}`;
+  return {
+    offset: declaration.initializer.getStart(file) + 1,
+    text: `\n  ${entry},`,
+  };
+}
+
+function collectTableRegistrationEdits(
+  file: ts.SourceFile,
+  id: string,
+  name: string,
+): Array<{ readonly offset: number; readonly text: string }> {
+  const edits: Array<{ readonly offset: number; readonly text: string }> = [];
+  for (const statement of file.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      const edit = registrationEditForDeclaration(file, declaration, id, name);
+      if (edit) edits.push(edit);
+    }
+  }
+  return edits;
 }
 
 /** Register tables structurally, independent of formatting or comments. */
@@ -319,28 +353,12 @@ export function registerDomainTables(
     ts.ScriptTarget.Latest,
     true,
   );
-  const edits: { offset: number; text: string }[] = [];
-  for (const statement of file.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      if (
-        !ts.isIdentifier(declaration.name) ||
-        !declaration.initializer ||
-        !ts.isObjectLiteralExpression(declaration.initializer)
-      )
-        continue;
-      const key = declaration.name.text;
-      if (!["tenantSchema", "tenantOwnership"].includes(key)) continue;
-      edits.push({
-        offset: declaration.initializer.getStart(file) + 1,
-        text: `\n  ${key === "tenantSchema" ? `...${id}` : `${JSON.stringify(name)}:${id}`},`,
-      });
-    }
-  }
-  if (edits.length !== 2)
+  const edits = collectTableRegistrationEdits(file, id, name);
+  if (edits.length !== 2) {
     throw new Error(
       "Expected tenantSchema and tenantOwnership object registrations",
     );
+  }
   return edits
     .sort((a, b) => b.offset - a.offset)
     .reduce(
@@ -353,14 +371,31 @@ export function registerDomainTables(
 const domainRoute = (name: string, scope: DomainScope) =>
   `/api/organizations/:tenantId/${scope === "workspace" ? "workspaces/:workspaceId/" : ""}${name}`;
 
+function formatContractDefinition(options: {
+  readonly id: string;
+  readonly name: string;
+  readonly action: string;
+  readonly path: string;
+  readonly access: string;
+  readonly effects: string;
+  readonly rest: readonly string[];
+}): string {
+  return [
+    `id: "${options.id}_${options.action}"`,
+    `group: "${options.id}"`,
+    `command: "${options.name} ${options.action}"`,
+    `path: "${options.path}"`,
+    `access: "${options.access}"`,
+    `effects: ${options.effects}`,
+    ...options.rest,
+  ]
+    .map((line) => `  ${line},`)
+    .join("\n");
+}
+
 /** The feature's contract: every endpoint, catalogue entry and MCP tool derives from it. */
-export function domainContractSource(
-  name: string,
-  id: string,
-  typeName: string,
-  scope: DomainScope,
-  fields: readonly DomainField[],
-): string {
+export function domainContractSource(spec: DomainTemplateSpec): string {
+  const { name, id, typeName, scope, fields } = spec;
   const route = domainRoute(name, scope);
   const workspace = scope === "workspace";
   const collection = workspace ? "workspaceParams" : "tenantParams";
@@ -377,24 +412,21 @@ export function domainContractSource(
     ...(workspace ? ["workspaceParams"] : ["tenantParams"]),
     "WRITE",
   ];
-  const definition = (
+  const def = (
     action: string,
     path: string,
     access: string,
-    effects: string,
-    rest: readonly string[],
+    extra: { readonly effects: string; readonly rest: readonly string[] },
   ) =>
-    [
-      `id: "${id}_${action}"`,
-      `group: "${id}"`,
-      `command: "${name} ${action}"`,
-      `path: "${path}"`,
-      `access: "${access}"`,
-      `effects: ${effects}`,
-      ...rest,
-    ]
-      .map((line) => `  ${line},`)
-      .join("\n");
+    formatContractDefinition({
+      id,
+      name,
+      action,
+      path,
+      access,
+      effects: extra.effects,
+      rest: extra.rest,
+    });
 
   return `import {
   Create${typeName},
@@ -407,23 +439,23 @@ ${platform.map((line) => `  ${line},`).join("\n")}
 } from "../../platform/contract";
 
 export const list = listContract({
-${definition("list", route, "member", "READ", [`params: ${collection}`, `query: ${typeName}ListQuery`, `item: ${typeName}Schema`])}
+${def("list", route, "member", { effects: "READ", rest: [`params: ${collection}`, `query: ${typeName}ListQuery`, `item: ${typeName}Schema`] })}
 });
 
 export const get = contract("GET", {
-${definition("get", `${route}/:id`, "member", "READ", [`params: ${item}`, `output: ${typeName}Schema`])}
+${def("get", `${route}/:id`, "member", { effects: "READ", rest: [`params: ${item}`, `output: ${typeName}Schema`] })}
 });
 
 export const create = bodyContract("POST", {
-${definition("create", route, "admin", "WRITE", [`params: ${collection}`, `body: Create${typeName}`, `output: ${typeName}Schema`])}
+${def("create", route, "admin", { effects: "WRITE", rest: [`params: ${collection}`, `body: Create${typeName}`, `output: ${typeName}Schema`] })}
 });
 
 export const update = bodyContract("PATCH", {
-${definition("update", `${route}/:id`, "admin", "WRITE", [`params: ${item}`, `body: Update${typeName}`, `output: ${typeName}Schema`])}
+${def("update", `${route}/:id`, "admin", { effects: "WRITE", rest: [`params: ${item}`, `body: Update${typeName}`, `output: ${typeName}Schema`] })}
 });
 
 export const remove = contract("DELETE", {
-${definition("remove", `${route}/:id`, "admin", "DELETE", [`params: ${item}`, `output: ${typeName}Schema`])}
+${def("remove", `${route}/:id`, "admin", { effects: "DELETE", rest: [`params: ${item}`, `output: ${typeName}Schema`] })}
 });
 
 export const ${id}Contracts = [list, get, create, update, remove] as const;
@@ -445,17 +477,13 @@ export const ${id}Resource = {
 } as const;`;
 }
 
-export function domainOperationsSource(
-  name: string,
-  id: string,
-  typeName: string,
-  scope: DomainScope,
-  fields: readonly DomainField[],
-): string {
+export function domainOperationsSource(spec: DomainTemplateSpec): string {
+  const { name, id, typeName, scope, fields } = spec;
   const scoped = (...args: readonly string[]) =>
     [...(scope === "workspace" ? ["i.workspaceId"] : []), ...args].join(", ");
   const createPayload = `{ ${fields.map((f) => `${f.key}: i.${f.key}`).join(", ")} }`;
-  const changedField = (key: string) => `i.${key} !== undefined ? { ${key}: i.${key} } : {}`;
+  const changedField = (key: string) =>
+    `i.${key} !== undefined ? { ${key}: i.${key} } : {}`;
   // A lone field needs no wrapping object; lint rejects the redundant spread.
   const updatePayload =
     fields.length === 1
@@ -505,7 +533,9 @@ export function wireDomainIntoApi(
       throw new Error(`Missing ${marker} in packages/application/src/api.ts`);
   // Folders have the domain's name, but groups can differ: features/outbox serves the jobs group.
   if (new RegExp(`\\b${id}Contracts\\b`).test(source))
-    throw new Error(`The API already has a group called ${id}; choose another domain name`);
+    throw new Error(
+      `The API already has a group called ${id}; choose another domain name`,
+    );
   return source
     .replace(
       "// scaffold:api-imports",
@@ -516,7 +546,10 @@ export function wireDomainIntoApi(
       `export { ${typeName}ListQuery, ${typeName}Schema } from "@domains/${name}/api";\n// scaffold:api-exports`,
     )
     .replace("// scaffold:api-groups", `${id}Group,\n    // scaffold:api-groups`)
-    .replace("// scaffold:api-contracts", `...${id}Contracts,\n  // scaffold:api-contracts`);
+    .replace(
+      "// scaffold:api-contracts",
+      `...${id}Contracts,\n  // scaffold:api-contracts`,
+    );
 }
 
 /** The API file that connects a new domain's endpoints to its operations. */
@@ -584,7 +617,9 @@ export function domainApiTest(
   const example = { text: "example", integer: 1, boolean: true };
   const other = { text: "other", integer: 2, boolean: false };
   const each = <Value>(value: (type: DomainField["type"]) => Value) =>
-    JSON.stringify(Object.fromEntries(fields.map(({ key, type }) => [key, value(type)])));
+    JSON.stringify(
+      Object.fromEntries(fields.map(({ key, type }) => [key, value(type)])),
+    );
   const workspace = scope === "workspace" ? ", workspaceId" : "";
 
   return `import { run } from "@tx-agent-kit/runtime";

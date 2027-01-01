@@ -31,8 +31,13 @@ export interface Choices {
   readonly telemetry: (typeof ObservabilityFile.Type)["environments"];
 }
 
+const temporalDecisionLabel = (temporal: boolean | null): string => {
+  if (temporal === null) return "undecided";
+  return temporal ? "enabled" : "disabled";
+};
+
 const executionNotes = ({ temporal }: Choices) => [
-  `Temporal decision: ${temporal === null ? "undecided" : temporal ? "enabled" : "disabled"}.`,
+  `Temporal decision: ${temporalDecisionLabel(temporal)}.`,
   "Worker types when enabled: rendering, agent-runtime. Temporal service is externally provisioned.",
 ];
 const observabilityNotes = ({ telemetry }: Choices) => [

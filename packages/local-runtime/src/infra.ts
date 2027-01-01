@@ -36,6 +36,43 @@ import { ProcessSupervisor, withFileLock } from "./process.ts";
 
 const decodeRegisteredContext = Schema.decodeUnknownOption(WorktreeContextSchema);
 
+const collectUsedPorts = (contexts: readonly WorktreeContext[]) =>
+  new Set(contexts.flatMap(({ ports }) => Object.values(ports)));
+
+const allocatePort = (used: Set<number>, preferred: number) =>
+  Effect.gen(function* () {
+    let candidate = preferred;
+    while (used.has(candidate)) candidate += 1;
+    let port = yield* availablePort(candidate);
+    while (used.has(port)) {
+      port = yield* availablePort(0);
+    }
+    used.add(port);
+    return port;
+  });
+
+const createWorktreeContext = (
+  identity: RepositoryIdentity,
+  used: Set<number>,
+) =>
+  Effect.gen(function* () {
+    const id = randomBytes(12).toString("hex");
+    return {
+      version: 1 as const,
+      id,
+      project: identity.project,
+      root: identity.root,
+      primary: identity.primary,
+      schema: `wt_${id}`,
+      token: randomBytes(32).toString("hex"),
+      ports: {
+        api: yield* allocatePort(used, DEFAULT_API_PORT),
+        web: yield* allocatePort(used, DEFAULT_WEB_PORT),
+        devtoolsMcp: yield* allocatePort(used, DEFAULT_DEVTOOLS_MCP_PORT),
+      },
+    };
+  });
+
 export interface LocalInfraService {
   readonly withSharedLock: <A, E, R>(
     root: string,
@@ -128,61 +165,44 @@ export class LocalInfra extends Context.Service<
           return verified;
         });
 
+      const registerWorktree = (
+        identity: RepositoryIdentity,
+        context: WorktreeContext,
+      ) =>
+        atomicWriteJson(
+          fs,
+          {
+            directory: path.join(identity.shared, "worktrees"),
+            name: `${context.id}.json`,
+          },
+          WorktreeContextSchema,
+          context,
+        );
+
+      const ensureLockedWorktreeContext = (
+        root: string,
+        identity: RepositoryIdentity,
+      ) =>
+        Effect.gen(function* () {
+          yield* state.assertWorktreeAvailable(root);
+          const existing = yield* state.readWorktreeContext(root);
+          if (Option.isSome(existing)) {
+            yield* registerWorktree(identity, existing.value);
+            return existing.value;
+          }
+
+          const used = collectUsedPorts(yield* registeredContexts(root));
+          const value = yield* createWorktreeContext(identity, used);
+          yield* state.writeWorktreeContext(identity.root, value);
+          yield* registerWorktree(identity, value);
+          return value;
+        });
+
       const ensureWorktreeContext = (root: string) =>
         Effect.gen(function* () {
           yield* state.assertWorktreeAvailable(root);
           return yield* withSharedLock(root, "registry", (identity) =>
-            Effect.gen(function* () {
-              yield* state.assertWorktreeAvailable(root);
-              const register = (context: WorktreeContext) =>
-                atomicWriteJson(
-                  fs,
-                  path.join(identity.shared, "worktrees"),
-                  `${context.id}.json`,
-                  WorktreeContextSchema,
-                  context,
-                );
-              const existing = yield* state.readWorktreeContext(root);
-              if (Option.isSome(existing)) {
-                yield* register(existing.value);
-                return existing.value;
-              }
-
-              const used = new Set(
-                (yield* registeredContexts(root)).flatMap(({ ports }) =>
-                  Object.values(ports),
-                ),
-              );
-              const allocate = (preferred: number) =>
-                Effect.gen(function* () {
-                  let candidate = preferred;
-                  while (used.has(candidate)) candidate += 1;
-                  let port = yield* availablePort(candidate);
-                  while (used.has(port)) {
-                    port = yield* availablePort(0);
-                  }
-                  used.add(port);
-                  return port;
-                });
-              const id = randomBytes(12).toString("hex");
-              const value: WorktreeContext = {
-                version: 1,
-                id,
-                project: identity.project,
-                root: identity.root,
-                primary: identity.primary,
-                schema: `wt_${id}`,
-                token: randomBytes(32).toString("hex"),
-                ports: {
-                  api: yield* allocate(DEFAULT_API_PORT),
-                  web: yield* allocate(DEFAULT_WEB_PORT),
-                  devtoolsMcp: yield* allocate(DEFAULT_DEVTOOLS_MCP_PORT),
-                },
-              };
-              yield* state.writeWorktreeContext(identity.root, value);
-              yield* register(value);
-              return value;
-            }),
+            ensureLockedWorktreeContext(root, identity),
           );
         });
 

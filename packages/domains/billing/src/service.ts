@@ -79,15 +79,92 @@ export class Billing extends Context.Service<Billing>()(
             ),
           ),
         );
+      const findSubscription = (tenantId: string) =>
+        attempt(() =>
+          db
+            .select()
+            .from(subscriptions)
+            .where(eq(subscriptions.tenantId, tenantId)),
+        ).pipe(Effect.map((rows) => rows[0]));
+
+      const ensureBillingCustomer = (
+        tenantId: string,
+        existing: typeof subscriptions.$inferSelect | undefined,
+      ) =>
+        Effect.gen(function* () {
+          if (existing) return existing;
+          const customer = yield* payments.createCustomer(
+            { metadata: { tenantId } },
+            `customer:${tenantId}`,
+          );
+          yield* attempt(() =>
+            db
+              .insert(subscriptions)
+              .values({
+                tenantId,
+                stripeCustomerId: customer.id,
+                updatedAt: 0,
+              })
+              .onConflictDoNothing(),
+          );
+          return yield* required(
+            yield* findSubscription(tenantId),
+            "Subscription record was not created.",
+          );
+        });
+
+      const startCheckoutSession = (input: {
+        readonly mode: "checkout" | "topup";
+        readonly tenantId: string;
+        readonly customerId: string;
+        readonly price: string | undefined;
+        readonly root: string;
+      }) =>
+        Effect.gen(function* () {
+          const credits = Number(config.STRIPE_TOPUP_CREDITS);
+          if (
+            input.mode === "topup" &&
+            (!Number.isSafeInteger(credits) || credits <= 0)
+          )
+            return yield* failure(
+              "unavailable",
+              "Configure a positive credit quantity for the top-up price.",
+            );
+          const resolvedPrice = yield* required(
+            input.price,
+            "Billing price is not configured.",
+          );
+          const modeFields =
+            input.mode === "topup"
+              ? {
+                  mode: "payment" as const,
+                  metadata: topupMetadata(input.tenantId, credits),
+                  payment_intent_data: {
+                    metadata: topupMetadata(input.tenantId, credits),
+                    setup_future_usage: "off_session" as const,
+                  },
+                }
+              : {
+                  mode: "subscription" as const,
+                  subscription_data: { metadata: { tenantId: input.tenantId } },
+                };
+          const session = yield* payments.createCheckoutSession({
+            ...modeFields,
+            customer: input.customerId,
+            line_items: [{ price: resolvedPrice, quantity: 1 }],
+            client_reference_id: input.tenantId,
+            success_url: `${input.root}&checkout=success`,
+            cancel_url: input.root,
+          });
+          if (!session.url)
+            return yield* failure("unavailable", "Checkout did not return a URL.");
+          return { url: session.url };
+        });
+
       return {
         capabilities: (tenantId: string) =>
           Effect.gen(function* () {
-            const [sub] = yield* attempt(() =>
-              db
-                .select()
-                .from(subscriptions)
-                .where(eq(subscriptions.tenantId, tenantId)),
-            );
+            const sub = yield* findSubscription(tenantId);
             const available = billingCapabilities(
               {
                 ...(config.STRIPE_SECRET_KEY !== undefined
@@ -121,56 +198,26 @@ export class Billing extends Context.Service<Billing>()(
                 : config.STRIPE_PRICE_ID;
             if (!config.STRIPE_SECRET_KEY || (mode !== "portal" && !price))
               return yield* failure(
-                  "unavailable",
-                  "Billing is not configured. Add the Stripe key and price IDs. On your own machine, also set LOCAL_EXTERNAL_EFFECTS=true.",
-                );
+                "unavailable",
+                "Billing is not configured. Add the Stripe key and price IDs. On your own machine, also set LOCAL_EXTERNAL_EFFECTS=true.",
+              );
             if (mode === "topup" && (yield* hasOpenDispute(tenantId)))
               return yield* failure(
                 "conflict",
                 "A payment is disputed, so new credits could not be used. Please contact support.",
               );
-            let [sub] = yield* attempt(() =>
-              db
-                .select()
-                .from(subscriptions)
-                .where(eq(subscriptions.tenantId, tenantId)),
-            );
+            const sub = yield* findSubscription(tenantId);
             if (mode === "portal" && !sub)
               return yield* failure(
-                  "conflict",
-                  "No billing customer exists yet. Choose a plan first.",
-                );
+                "conflict",
+                "No billing customer exists yet. Choose a plan first.",
+              );
             if (mode === "checkout" && isRunning(sub))
               return yield* failure(
-                  "conflict",
-                  "This organization already has a subscription. Change it under Manage subscription.",
-                );
-            if (!sub) {
-              const customer = yield* payments.createCustomer(
-                { metadata: { tenantId } },
-                `customer:${tenantId}`,
+                "conflict",
+                "This organization already has a subscription. Change it under Manage subscription.",
               );
-              yield* attempt(() =>
-                db
-                  .insert(subscriptions)
-                  .values({
-                    tenantId,
-                    stripeCustomerId: customer.id,
-                    updatedAt: 0,
-                  })
-                  .onConflictDoNothing(),
-              );
-              [sub] = yield* attempt(() =>
-                db
-                  .select()
-                  .from(subscriptions)
-                  .where(eq(subscriptions.tenantId, tenantId)),
-              );
-            }
-            const activeSub = yield* required(
-              sub,
-              "Subscription record was not created.",
-            );
+            const activeSub = yield* ensureBillingCustomer(tenantId, sub);
             const root = `${config.APP_URL}/billing?org=${encodeURIComponent(tenantId)}`;
             if (mode === "portal") {
               const portal = yield* payments.createPortalSession({
@@ -179,37 +226,13 @@ export class Billing extends Context.Service<Billing>()(
               });
               return { url: portal.url };
             }
-            const credits = Number(config.STRIPE_TOPUP_CREDITS);
-            if (
-              mode === "topup" &&
-              (!Number.isSafeInteger(credits) || credits <= 0)
-            )
-              return yield* failure(
-                  "unavailable",
-                  "Configure a positive credit quantity for the top-up price.",
-                );
-            const session = yield* payments.createCheckoutSession({
-              mode: mode === "topup" ? "payment" : "subscription",
-              customer: activeSub.stripeCustomerId,
-              line_items: [{ price: yield* required(price, "Billing price is not configured."), quantity: 1 }],
-              client_reference_id: tenantId,
-              ...(mode === "topup"
-                ? {
-                    metadata: topupMetadata(tenantId, credits),
-                    payment_intent_data: {
-                      metadata: topupMetadata(tenantId, credits),
-                      setup_future_usage: "off_session",
-                    },
-                  }
-                : {
-                    subscription_data: { metadata: { tenantId } },
-                  }),
-              success_url: `${root}&checkout=success`,
-              cancel_url: root,
+            return yield* startCheckoutSession({
+              mode,
+              tenantId,
+              customerId: activeSub.stripeCustomerId,
+              price,
+              root,
             });
-            if (!session.url)
-              return yield* failure("unavailable", "Checkout did not return a URL.");
-            return { url: session.url };
           }),
         recharge: (tenantId: string) =>
           Effect.gen(function* () {

@@ -146,6 +146,12 @@ export const StripeMountEvent = UiSchema.TaggedEnum({
 });
 export type StripeMountEvent = typeof StripeMountEvent.Type;
 
+const releaseMountedCard = (handle: MountedStripeElement) =>
+  Effect.sync(() => {
+    handle.unmount();
+    handle.destroy();
+  });
+
 /**
  * Effect UI Mount encapsulating Stripe Elements inside the element's Effect Scope.
  * Guarantees deterministic unmount and destroy when the host node leaves the DOM.
@@ -158,11 +164,7 @@ export const StripeMount = Mount.make(
       const stripe = yield* StripeService;
       const mounted = yield* Effect.acquireRelease(
         stripe.mountCard({ publishableKey, node }),
-        (handle) =>
-          Effect.sync(() => {
-            handle.unmount();
-            handle.destroy();
-          }),
+        releaseMountedCard,
       );
       return StripeMountEvent.Ready({ cardElementId: mounted.elementId });
     }).pipe(

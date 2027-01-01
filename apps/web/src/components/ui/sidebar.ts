@@ -197,6 +197,7 @@ export const Sidebar = <Msg>(
       .attr("data-slot", "sidebar")
   }
   if (sidebar.isMobile) {
+    const closedTranslate = side === "left" ? "-translate-x-full" : "translate-x-full"
     return h.div.attr("data-slot", "sidebar-mobile").forward((content) =>
       h.div.children(
         sidebar.openMobile
@@ -208,7 +209,7 @@ export const Sidebar = <Msg>(
               cn(
                 "bg-sidebar text-sidebar-foreground fixed inset-y-0 z-50 flex h-full w-(--sidebar-width) flex-col p-0 shadow-lg transition-transform duration-200 ease-in-out",
                 side === "left" ? "left-0 border-r" : "right-0 border-l",
-                sidebar.openMobile ? "translate-x-0" : side === "left" ? "-translate-x-full" : "translate-x-full",
+                sidebar.openMobile ? "translate-x-0" : closedTranslate,
                 !sidebar.openMobile && "invisible"
               )
             )

@@ -30,6 +30,86 @@ const OrgSettingsMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 });
 
+type OrgSettingsMessage = typeof OrgSettingsMessage.Type;
+
+function renderDangerZoneCard(
+  h: Html.H<OrgSettingsMessage>,
+  model: { readonly newOwnerId: string; readonly busy: boolean },
+  eligibleOwners: ReadonlyArray<{ readonly id: string; readonly name: string }>,
+) {
+  return SectionCard(
+    h,
+    {
+      title: "Ownership & danger zone",
+      description:
+        "Transfer ownership to another member or permanently remove organization access.",
+    },
+    h.div.class("space-y-5").children(
+      h.div.class("flex flex-wrap items-center gap-3").children(
+        NativeSelect(h, {
+          value: model.newOwnerId,
+          class: "min-w-[220px]",
+          onChange: ({ value }) =>
+            OrgSettingsMessage.PickedNewOwner({ memberId: value }),
+        })
+          .attr("aria-label", "New organization owner")
+          .children([
+            NativeSelectOption(h)
+              .key("empty")
+              .attr("value", "")
+              .children("Choose a new owner"),
+            ...eligibleOwners.map((m) =>
+              NativeSelectOption(h)
+                .key(m.id)
+                .attr("value", m.id)
+                .children(m.name),
+            ),
+          ]),
+        ConfirmAction(h, {
+          key: "transfer-owner",
+          props: {
+            label: "Transfer ownership",
+            disabled: !model.newOwnerId || model.busy,
+            description:
+              "The selected member will become the owner. You will become an administrator.",
+          },
+          onEmit: {
+            Confirmed: () => OrgSettingsMessage.ConfirmedTransfer(),
+          },
+        }),
+      ),
+      h.div
+        .class(
+          "flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5",
+        )
+        .children(
+          h.div.class("space-y-0.5").children(
+            h.p
+              .class("text-sm font-medium")
+              .children("Delete this organization"),
+            h.p
+              .class("text-xs text-muted-foreground")
+              .children(
+                "Members and workspaces will lose access. Financial history is retained.",
+              ),
+          ),
+          ConfirmAction(h, {
+            key: "delete-org",
+            props: {
+              label: "Delete organization",
+              disabled: model.busy,
+              description:
+                "Members and workspaces will lose access. Financial history is retained. Cancel an active subscription first.",
+            },
+            onEmit: {
+              Confirmed: () => OrgSettingsMessage.ConfirmedDelete(),
+            },
+          }),
+        ),
+    ),
+  );
+}
+
 export const SettingsOrganizationPage = Html.component({
   name: "SettingsOrganizationPage",
   props: Schema.Struct({
@@ -201,77 +281,7 @@ export const SettingsOrganizationPage = Html.component({
           ),
         ),
         h.props.owner
-          ? SectionCard(
-              h,
-              {
-                title: "Ownership & danger zone",
-                description:
-                  "Transfer ownership to another member or permanently remove organization access.",
-              },
-              h.div.class("space-y-5").children(
-                h.div.class("flex flex-wrap items-center gap-3").children(
-                  NativeSelect(h, {
-                    value: model.newOwnerId,
-                    class: "min-w-[220px]",
-                    onChange: ({ value }) =>
-                      OrgSettingsMessage.PickedNewOwner({ memberId: value }),
-                  })
-                    .attr("aria-label", "New organization owner")
-                    .children([
-                      NativeSelectOption(h)
-                        .key("empty")
-                        .attr("value", "")
-                        .children("Choose a new owner"),
-                      ...eligibleOwners.map((m) =>
-                        NativeSelectOption(h)
-                          .key(m.id)
-                          .attr("value", m.id)
-                          .children(m.name),
-                      ),
-                    ]),
-                  ConfirmAction(h, {
-                    key: "transfer-owner",
-                    props: {
-                      label: "Transfer ownership",
-                      disabled: !model.newOwnerId || model.busy,
-                      description:
-                        "The selected member will become the owner. You will become an administrator.",
-                    },
-                    onEmit: {
-                      Confirmed: () => OrgSettingsMessage.ConfirmedTransfer(),
-                    },
-                  }),
-                ),
-                h.div
-                  .class(
-                    "flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5",
-                  )
-                  .children(
-                    h.div.class("space-y-0.5").children(
-                      h.p
-                        .class("text-sm font-medium")
-                        .children("Delete this organization"),
-                      h.p
-                        .class("text-xs text-muted-foreground")
-                        .children(
-                          "Members and workspaces will lose access. Financial history is retained.",
-                        ),
-                    ),
-                    ConfirmAction(h, {
-                      key: "delete-org",
-                      props: {
-                        label: "Delete organization",
-                        disabled: model.busy,
-                        description:
-                          "Members and workspaces will lose access. Financial history is retained. Cancel an active subscription first.",
-                      },
-                      onEmit: {
-                        Confirmed: () => OrgSettingsMessage.ConfirmedDelete(),
-                      },
-                    }),
-                  ),
-              ),
-            )
+          ? renderDangerZoneCard(h, model, eligibleOwners)
           : undefined,
       ),
     );

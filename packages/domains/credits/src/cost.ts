@@ -5,6 +5,14 @@ export type PricingPolicy = {
   creditsPerUsd: string;
   markupBasisPoints: number;
 };
+const isWithinDecimalPrecision = (value: BigDecimal.BigDecimal) =>
+  Math.abs(value.scale) <= 18 && value.value.toString().length <= 64;
+
+const isValidPricingPolicy = (policy: PricingPolicy) =>
+  Boolean(policy.id) &&
+  Number.isSafeInteger(policy.markupBasisPoints) &&
+  policy.markupBasisPoints >= 10000;
+
 export const priceUsage = (providerCostUsd: string, policy: PricingPolicy) =>
   Effect.gen(function* () {
     if (providerCostUsd.length > 128 || policy.creditsPerUsd.length > 128)
@@ -14,15 +22,11 @@ export const priceUsage = (providerCostUsd: string, policy: PricingPolicy) =>
     if (
       Option.isNone(cost) ||
       Option.isNone(rate) ||
-      Math.abs(cost.value.scale) > 18 ||
-      Math.abs(rate.value.scale) > 18 ||
-      cost.value.value.toString().length > 64 ||
-      rate.value.value.toString().length > 64 ||
+      !isWithinDecimalPrecision(cost.value) ||
+      !isWithinDecimalPrecision(rate.value) ||
       BigDecimal.isNegative(cost.value) ||
       !BigDecimal.isPositive(rate.value) ||
-      !Number.isSafeInteger(policy.markupBasisPoints) ||
-      policy.markupBasisPoints < 10000 ||
-      !policy.id
+      !isValidPricingPolicy(policy)
     )
       return yield* failure("invalid", "Invalid cost or pricing policy");
     const markup = BigDecimal.make(BigInt(policy.markupBasisPoints), 4);

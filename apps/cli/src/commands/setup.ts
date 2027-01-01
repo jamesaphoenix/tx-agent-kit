@@ -107,6 +107,12 @@ const setupDoctorCommand = Command.make(
     }),
 ).pipe(Command.withDescription("Check that an environment is ready. Only reads"));
 
+const formatSetupSteps = ({ steps }: { readonly steps: readonly string[] }) =>
+  [
+    "Saved. What is left to do:",
+    ...steps.map((step, index) => `${index + 1}. ${step}`),
+  ].join("\n");
+
 export const setupCommand = Command.make(
   "setup",
   {
@@ -199,11 +205,7 @@ export const setupCommand = Command.make(
         "setup",
         { ...decision, steps: nextSteps(environment, decision) },
         { ...shared, human: shared.human || asks },
-        ({ steps }) =>
-          [
-            "Saved. What is left to do:",
-            ...steps.map((step, index) => `${index + 1}. ${step}`),
-          ].join("\n"),
+        { formatHuman: formatSetupSteps },
       );
     }),
 ).pipe(

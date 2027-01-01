@@ -26,6 +26,90 @@ const ResourceExplorerMessage = UiSchema.TaggedEnum({
   SelectedOperation: { id: Schema.String },
 });
 
+type ResourceExplorerMessage = typeof ResourceExplorerMessage.Type;
+
+function renderOperationRow(
+  h: Html.H<ResourceExplorerMessage>,
+  entry: OperationCatalogEntry,
+  isSelected: boolean,
+) {
+  return TableRow(h, { class: "cursor-pointer" })
+    .key(entry.id)
+    .attr("data-state", isSelected ? "selected" : undefined)
+    .on("click", ResourceExplorerMessage.SelectedOperation({ id: entry.id }))
+    .children(
+      TableCell(h, { class: "font-mono text-xs font-medium" }).children(
+        entry.id,
+      ),
+      TableCell(h).children(
+        Badge(h, {
+          variant: entry.method === "DELETE" ? "destructive" : "outline",
+          class:
+            entry.method === "GET"
+              ? "bg-background font-mono text-[11px]"
+              : "font-mono text-[11px]",
+        }).children(entry.method),
+      ),
+      TableCell(h, { class: "font-mono text-xs" }).children(entry.command),
+      TableCell(h).children(
+        Badge(h, { variant: "outline", class: "bg-background" }).children(
+          entry.access,
+        ),
+      ),
+      TableCell(h).children(
+        h.div.class("flex flex-wrap gap-1").children(
+          entry.effects.readOnly
+            ? Badge(h, {
+                variant: "outline",
+                class: "bg-background",
+              }).children("Read-only")
+            : undefined,
+          entry.effects.billable
+            ? Badge(h, { variant: "default" }).children("Billable")
+            : undefined,
+          entry.effects.destructive
+            ? Badge(h, { variant: "destructive" }).children("Destructive")
+            : undefined,
+          entry.effects.idempotent
+            ? Badge(h, {
+                variant: "outline",
+                class: "bg-background",
+              }).children("Idempotent")
+            : undefined,
+        ),
+      ),
+    );
+}
+
+function renderOperationDetailCard(
+  h: Html.H<ResourceExplorerMessage>,
+  selected: OperationCatalogEntry,
+) {
+  return SectionCard(
+    h,
+    {
+      title: `Operation detail: ${selected.id}`,
+      description: `${selected.method} ${selected.path}`,
+    },
+    h.dl.class("grid gap-4 sm:grid-cols-3 text-sm").children(
+      h.div.children(
+        h.dt.class("text-xs text-muted-foreground").children("CLI command"),
+        h.dd
+          .class("mt-1 font-mono text-xs")
+          .children(`pnpm cli ${selected.command}`),
+      ),
+      h.div.children(
+        h.dt.class("text-xs text-muted-foreground").children("Access level"),
+        h.dd.class("mt-1 font-medium").children(selected.access),
+      ),
+      h.div.children(
+        h.dt.class("text-xs text-muted-foreground").children("Domain group"),
+        h.dd.class("mt-1 font-medium").children(selected.group),
+      ),
+    ),
+  );
+}
+
 const GROUPS = [
   "all",
   ...Array.from(new Set(operationCatalog.map((op) => op.group))).sort(),
@@ -142,94 +226,13 @@ export const ResourceExplorer = Html.component({
             ),
             TableBody(h).children(
               filtered.map((entry) =>
-                TableRow(h, { class: "cursor-pointer" })
-                  .key(entry.id)
-                  .attr(
-                    "data-state",
-                    selected?.id === entry.id ? "selected" : undefined,
-                  )
-                  .on(
-                    "click",
-                    ResourceExplorerMessage.SelectedOperation({ id: entry.id }),
-                  )
-                  .children(
-                    TableCell(h, { class: "font-mono text-xs font-medium" }).children(
-                      entry.id,
-                    ),
-                    TableCell(h).children(
-                      Badge(h, {
-                        variant:
-                          entry.method === "DELETE"
-                            ? "destructive"
-                            : "outline",
-                        class:
-                          entry.method === "GET"
-                            ? "bg-background font-mono text-[11px]"
-                            : "font-mono text-[11px]",
-                      }).children(entry.method),
-                    ),
-                    TableCell(h, { class: "font-mono text-xs" }).children(
-                      entry.command,
-                    ),
-                    TableCell(h).children(
-                      Badge(h, {
-                        variant: "outline",
-                        class: "bg-background",
-                      }).children(entry.access),
-                    ),
-                    TableCell(h).children(
-                      h.div.class("flex flex-wrap gap-1").children(
-                        entry.effects.readOnly
-                          ? Badge(h, {
-                              variant: "outline",
-                              class: "bg-background",
-                            }).children("Read-only")
-                          : undefined,
-                        entry.effects.billable
-                          ? Badge(h, { variant: "default" }).children("Billable")
-                          : undefined,
-                        entry.effects.destructive
-                          ? Badge(h, { variant: "destructive" }).children(
-                              "Destructive",
-                            )
-                          : undefined,
-                        entry.effects.idempotent
-                          ? Badge(h, {
-                              variant: "outline",
-                              class: "bg-background",
-                            }).children("Idempotent")
-                          : undefined,
-                      ),
-                    ),
-                  ),
+                renderOperationRow(h, entry, selected?.id === entry.id),
               ),
             ),
           ),
         ),
       ),
-      selected !== undefined
-        ? SectionCard(
-            h,
-            {
-              title: `Operation detail: ${selected.id}`,
-              description: `${selected.method} ${selected.path}`,
-            },
-            h.dl.class("grid gap-4 sm:grid-cols-3 text-sm").children(
-              h.div.children(
-                h.dt.class("text-xs text-muted-foreground").children("CLI command"),
-                h.dd.class("mt-1 font-mono text-xs").children(`pnpm cli ${selected.command}`),
-              ),
-              h.div.children(
-                h.dt.class("text-xs text-muted-foreground").children("Access level"),
-                h.dd.class("mt-1 font-medium").children(selected.access),
-              ),
-              h.div.children(
-                h.dt.class("text-xs text-muted-foreground").children("Domain group"),
-                h.dd.class("mt-1 font-medium").children(selected.group),
-              ),
-            ),
-          )
-        : undefined,
+      selected !== undefined ? renderOperationDetailCard(h, selected) : undefined,
       SectionCard(
         h,
         {

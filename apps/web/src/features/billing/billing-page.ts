@@ -55,6 +55,115 @@ const BillingMessage = UiSchema.TaggedEnum({
   RechargeFailed: { message: Schema.String },
 });
 
+type BillingMessage = typeof BillingMessage.Type;
+
+const redirectHandlers = {
+  onSuccess: ({ url }: { readonly url: string }) =>
+    BillingMessage.RedirectReady({ url }),
+  onFailure: (err: Parameters<typeof formatErrorMessage>[0]) =>
+    BillingMessage.ActionFailed({ message: formatErrorMessage(err) }),
+};
+
+interface RechargeDefaults {
+  readonly enabled: boolean;
+  readonly threshold: number;
+  readonly monthlyLimitCents: number;
+}
+
+function parseRechargePayload(
+  draft: {
+    readonly enabledDraft: boolean | null;
+    readonly thresholdDraft: string | null;
+    readonly limitDraft: string | null;
+  },
+  current: RechargeDefaults | undefined,
+):
+  | { readonly ok: true; readonly payload: RechargeDefaults }
+  | { readonly ok: false; readonly error: string } {
+  const enabled = draft.enabledDraft ?? current?.enabled ?? false;
+  const threshold = Number(
+    draft.thresholdDraft ?? String(current?.threshold ?? 100),
+  );
+  const defaultLimitDollars = (current?.monthlyLimitCents ?? 10000) / 100;
+  const monthlyLimitCents = Math.round(
+    Number(draft.limitDraft ?? String(defaultLimitDollars)) * 100,
+  );
+  const valid =
+    Number.isInteger(threshold) &&
+    threshold > 0 &&
+    Number.isInteger(monthlyLimitCents) &&
+    monthlyLimitCents > 0;
+  if (!valid) {
+    return {
+      ok: false,
+      error: "Enter positive values for threshold and monthly limit.",
+    };
+  }
+  return { ok: true, payload: { enabled, threshold, monthlyLimitCents } };
+}
+
+interface BillingQueries {
+  readonly capabilities: { readonly _tag: string; readonly value?: { readonly message: string | null; readonly checkoutAvailable: boolean; readonly portalAvailable: boolean; readonly topupAvailable: boolean } };
+  readonly subscription: { readonly _tag: string; readonly value?: ReadonlyArray<{ readonly status: string }> };
+  readonly credits: { readonly _tag: string; readonly value?: { readonly balance: number } };
+  readonly stripeKey: { readonly _tag: string; readonly value?: { readonly key: string | null } };
+  readonly recharge?: { readonly _tag: string; readonly value?: { readonly status: string; readonly clientSecret: string | null } } | undefined;
+}
+
+function queryValueOrUndefined<T>(
+  query: { readonly _tag: string; readonly value?: T } | undefined,
+): T | undefined {
+  return query?._tag === "Success" ? query.value : undefined;
+}
+
+function deriveBillingSummary(
+  queries: BillingQueries,
+  confirmedPayment: string | null,
+) {
+  const caps = queryValueOrUndefined(queries.capabilities);
+  const subs = queryValueOrUndefined(queries.subscription);
+  const credits = queryValueOrUndefined(queries.credits);
+  const stripeKeyVal = queryValueOrUndefined(queries.stripeKey);
+  const rechargeVal = queryValueOrUndefined(queries.recharge);
+
+  const subStatus =
+    subs !== undefined ? (subs[0]?.status ?? "Free") : "Loading...";
+  const balance =
+    credits !== undefined ? credits.balance.toLocaleString() : "...";
+  const stripeKey = stripeKeyVal?.key ?? null;
+  const pendingClientSecret =
+    rechargeVal?.status === "requires_action" &&
+    rechargeVal.clientSecret !== confirmedPayment
+      ? rechargeVal.clientSecret
+      : null;
+
+  return { caps, subStatus, balance, stripeKey, pendingClientSecret };
+}
+
+function renderBillingAlerts(
+  h: Html.H<BillingMessage>,
+  paid: boolean,
+  capabilityMessage: string | null | undefined,
+) {
+  return [
+    paid
+      ? Alert(h).children(
+          Icon(h, CircleCheckIcon),
+          AlertTitle(h).children("Payment received"),
+          AlertDescription(h).children(
+            "Your plan and credits update here within a minute.",
+          ),
+        )
+      : undefined,
+    capabilityMessage
+      ? Alert(h).children(
+          Icon(h, InfoIcon),
+          AlertDescription(h).children(capabilityMessage),
+        )
+      : undefined,
+  ];
+}
+
 export const BillingPage = Html.component({
   name: "BillingPage",
   props: Schema.Struct({
@@ -128,37 +237,19 @@ export const BillingPage = Html.component({
         $.evolve({ busyAction: true }).run(
           BillingCheckoutCommand.make({
             params: { tenantId: $.props.tenantId },
-          }).pipe(
-            Command.match({
-              onSuccess: ({ url }) => BillingMessage.RedirectReady({ url }),
-              onFailure: (err) =>
-                BillingMessage.ActionFailed({ message: formatErrorMessage(err) }),
-            }),
-          ),
+          }).pipe(Command.match(redirectHandlers)),
         ),
       ClickedPortal: () =>
         $.evolve({ busyAction: true }).run(
           BillingPortalCommand.make({
             params: { tenantId: $.props.tenantId },
-          }).pipe(
-            Command.match({
-              onSuccess: ({ url }) => BillingMessage.RedirectReady({ url }),
-              onFailure: (err) =>
-                BillingMessage.ActionFailed({ message: formatErrorMessage(err) }),
-            }),
-          ),
+          }).pipe(Command.match(redirectHandlers)),
         ),
       ClickedTopup: () =>
         $.evolve({ busyAction: true }).run(
           BillingTopupCommand.make({
             params: { tenantId: $.props.tenantId },
-          }).pipe(
-            Command.match({
-              onSuccess: ({ url }) => BillingMessage.RedirectReady({ url }),
-              onFailure: (err) =>
-                BillingMessage.ActionFailed({ message: formatErrorMessage(err) }),
-            }),
-          ),
+          }).pipe(Command.match(redirectHandlers)),
         ),
       RedirectReady: ({ url }) =>
         $.evolve({ busyAction: false }).run(
@@ -176,31 +267,14 @@ export const BillingPage = Html.component({
           $.queries.recharge._tag === "Success"
             ? $.queries.recharge.value
             : undefined;
-        const enabled = $.model.enabledDraft ?? current?.enabled ?? false;
-        const threshold = Number(
-          $.model.thresholdDraft ?? String(current?.threshold ?? 100),
-        );
-        const monthlyLimitCents = Math.round(
-          Number(
-            $.model.limitDraft ??
-              String((current?.monthlyLimitCents ?? 10000) / 100),
-          ) * 100,
-        );
-        if (
-          !Number.isInteger(threshold) ||
-          threshold <= 0 ||
-          !Number.isInteger(monthlyLimitCents) ||
-          monthlyLimitCents <= 0
-        ) {
-          return $.evolve({
-            rechargeError:
-              "Enter positive values for threshold and monthly limit.",
-          });
+        const parsed = parseRechargePayload($.model, current);
+        if (!parsed.ok) {
+          return $.evolve({ rechargeError: parsed.error });
         }
         return $.evolve({ busyAction: true, rechargeError: "" }).run(
           UpdateRechargeCommand.make({
             params: { tenantId: $.props.tenantId },
-            payload: { enabled, threshold, monthlyLimitCents },
+            payload: parsed.payload,
           }).pipe(
             Command.match({
               onSuccess: () => BillingMessage.SavedRecharge(),
@@ -272,37 +346,34 @@ export const BillingPage = Html.component({
         $.evolve({ busyAction: false, rechargeError }),
     }),
   view: (h, model) => {
-    const caps =
-      h.queries.capabilities._tag === "Success"
-        ? h.queries.capabilities.value
+    const { caps, subStatus, balance, stripeKey, pendingClientSecret } =
+      deriveBillingSummary(h.queries, model.confirmedPayment);
+
+    const confirmPaymentSlot =
+      stripeKey && pendingClientSecret
+        ? ConfirmPayment(h, {
+            payment: {
+              publishableKey: stripeKey,
+              clientSecret: pendingClientSecret,
+            },
+            cardFormOpen: model.cardFormOpen,
+            cardElementId: model.cardElementId,
+            busy: model.busyAction,
+            error: model.confirmError,
+            onConfirm: (payment) =>
+              BillingMessage.ClickedConfirmPayment({ payment }),
+            onToggleCardForm: BillingMessage.ToggledCardForm(),
+            onMountEvent: (event) =>
+              BillingMessage.StripeMountUpdated({ event }),
+          })
         : undefined;
-    const subStatus =
-      h.queries.subscription._tag === "Success"
-        ? (h.queries.subscription.value[0]?.status ?? "Free")
-        : "Loading...";
-    const balance =
-      h.queries.credits._tag === "Success"
-        ? h.queries.credits.value.balance.toLocaleString()
-        : "...";
-    const stripeKey =
-      h.queries.stripeKey._tag === "Success"
-        ? h.queries.stripeKey.value.key
-        : null;
-    const rechargeValue =
-      h.queries.recharge !== undefined && h.queries.recharge._tag === "Success"
-        ? h.queries.recharge.value
-        : undefined;
-    const waitingPayment =
-      rechargeValue?.status === "requires_action" &&
-      rechargeValue.clientSecret !== model.confirmedPayment
-        ? rechargeValue.clientSecret
-        : null;
 
     return h.section.class("space-y-6 px-5 pb-8 md:px-7").children(
       PageHeader(h, {
         eyebrow: "Subscription & payments",
         title: "Billing",
-        description: "Manage your plan, credit purchases, recharge rules, and invoices.",
+        description:
+          "Manage your plan, credit purchases, recharge rules, and invoices.",
       }),
       h.div.class("grid gap-4 sm:grid-cols-2").children(
         StatCard(h, {
@@ -318,21 +389,7 @@ export const BillingPage = Html.component({
           icon: PieChartIcon,
         }),
       ),
-      h.props.paid
-        ? Alert(h).children(
-            Icon(h, CircleCheckIcon),
-            AlertTitle(h).children("Payment received"),
-            AlertDescription(h).children(
-              "Your plan and credits update here within a minute.",
-            ),
-          )
-        : undefined,
-      caps?.message
-        ? Alert(h).children(
-            Icon(h, InfoIcon),
-            AlertDescription(h).children(caps.message),
-          )
-        : undefined,
+      ...renderBillingAlerts(h, h.props.paid, caps?.message),
       AdminGate(
         h,
         {
@@ -367,23 +424,7 @@ export const BillingPage = Html.component({
                 onMonthlyLimit: (value) =>
                   BillingMessage.UpdatedMonthlyLimit({ value }),
               },
-              stripeKey && waitingPayment
-                ? ConfirmPayment(h, {
-                    payment: {
-                      publishableKey: stripeKey,
-                      clientSecret: waitingPayment,
-                    },
-                    cardFormOpen: model.cardFormOpen,
-                    cardElementId: model.cardElementId,
-                    busy: model.busyAction,
-                    error: model.confirmError,
-                    onConfirm: (payment) =>
-                      BillingMessage.ClickedConfirmPayment({ payment }),
-                    onToggleCardForm: BillingMessage.ToggledCardForm(),
-                    onMountEvent: (event) =>
-                      BillingMessage.StripeMountUpdated({ event }),
-                  })
-                : undefined,
+              confirmPaymentSlot,
             )
           : undefined,
         h.queries.invoices !== undefined

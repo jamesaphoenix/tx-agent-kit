@@ -42,3 +42,22 @@ it("rejects hidden any in every production file", () => {
     "**/*.js",
   ]);
 });
+
+it("enforces structural code-quality and thin-route guardrails", () => {
+  expect(config.rules).toMatchObject({
+    "agent-kit/max-lines-per-function": "error",
+    "agent-kit/cognitive-complexity": "error",
+    "agent-kit/max-statements": "error",
+    "agent-kit/max-mutable-bindings": "error",
+    "agent-kit/max-imports": "error",
+    "eslint/max-depth": ["error", 4],
+    "eslint/max-nested-callbacks": ["error", 3],
+    "eslint/max-params": ["error", 4],
+    "eslint/complexity": ["error", 15],
+    "eslint/no-nested-ternary": "error",
+    "eslint/no-param-reassign": ["error", { props: true }],
+  });
+  expect(overridesOf(["eslint/no-restricted-imports"]).flatMap(({ files }) => files)).toContain(
+    "apps/api/src/routes/**",
+  );
+});

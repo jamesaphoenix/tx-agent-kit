@@ -40,6 +40,168 @@ const CampaignsMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 });
 
+type CampaignsMessage = typeof CampaignsMessage.Type;
+
+function campaignActionHandlers(
+  text: string,
+  options: {
+    readonly resetForm?: boolean;
+    readonly enrolledCampaignId?: string;
+    readonly formError?: boolean;
+  } = {},
+) {
+  return {
+    onSuccess: () =>
+      CampaignsMessage.Succeeded({
+        text,
+        resetForm: options.resetForm ?? false,
+        ...(options.enrolledCampaignId !== undefined
+          ? { enrolledCampaignId: options.enrolledCampaignId }
+          : {}),
+      }),
+    onFailure: (err: Parameters<typeof formatErrorMessage>[0]) =>
+      options.formError
+        ? CampaignsMessage.FormFailed({ message: formatErrorMessage(err) })
+        : CampaignsMessage.Failed({ message: formatErrorMessage(err) }),
+  };
+}
+
+function renderCreateCampaignCard(
+  h: Html.H<CampaignsMessage>,
+  model: {
+    readonly name: string;
+    readonly trigger: string;
+    readonly subject: string;
+    readonly body: string;
+    readonly submitting: boolean;
+    readonly formError: string;
+  },
+) {
+  return SectionCard(
+    h,
+    {
+      title: "Create campaign",
+      description: "Define a campaign trigger and its initial email step.",
+    },
+    CommandFormView(
+      h,
+      {
+        submitting: model.submitting,
+        submitLabel: "Create campaign",
+        submittingLabel: "Creating...",
+        error: model.formError,
+        onSubmit: CampaignsMessage.SubmittedCreate(),
+      },
+      h.div.class("grid gap-4 sm:grid-cols-2").children(
+        Field(h).children(
+          FieldLabel(h).attr("for", "campaign-name").children("Campaign name"),
+          Input(h, {
+            props: { value: model.name, disabled: model.submitting },
+            onUpdate: ({ value }) => CampaignsMessage.UpdatedName({ value }),
+          }).attrs({ id: "campaign-name", placeholder: "Welcome sequence" }),
+        ),
+        Field(h).children(
+          FieldLabel(h).attr("for", "campaign-trigger").children("Trigger key"),
+          Input(h, {
+            props: { value: model.trigger, disabled: model.submitting },
+            onUpdate: ({ value }) => CampaignsMessage.UpdatedTrigger({ value }),
+          }).attrs({ id: "campaign-trigger", placeholder: "user.signed_up" }),
+        ),
+      ),
+      Field(h).children(
+        FieldLabel(h).attr("for", "campaign-subject").children("Email subject"),
+        Input(h, {
+          props: { value: model.subject, disabled: model.submitting },
+          onUpdate: ({ value }) => CampaignsMessage.UpdatedSubject({ value }),
+        }).attrs({
+          id: "campaign-subject",
+          placeholder: "Welcome to the workspace",
+        }),
+      ),
+      Field(h).children(
+        FieldLabel(h).attr("for", "campaign-body").children("Email body"),
+        Textarea(h, {
+          props: { value: model.body, disabled: model.submitting },
+          onUpdate: ({ value }) => CampaignsMessage.UpdatedBody({ value }),
+        }).attrs({ id: "campaign-body", placeholder: "Hi there..." }),
+      ),
+    ),
+  );
+}
+
+function renderCampaignCard(
+  h: Html.H<CampaignsMessage>,
+  camp: {
+    readonly id: string;
+    readonly name: string;
+    readonly trigger: string;
+    readonly steps: ReadonlyArray<object>;
+    readonly cancelledAt: number | string | null;
+  },
+  enrollEmail: string,
+  submitting: boolean,
+) {
+  return Card(h, { class: "gap-3 p-4" })
+    .key(camp.id)
+    .children(
+      h.div
+        .class("flex flex-wrap items-center justify-between gap-2")
+        .children(
+          h.div.children(
+            h.h3.class("text-sm font-semibold").children(camp.name),
+            h.p
+              .class("text-xs text-muted-foreground")
+              .children(
+                `Trigger: ${camp.trigger} (${camp.steps.length} step${camp.steps.length === 1 ? "" : "s"})`,
+              ),
+          ),
+          camp.cancelledAt === null
+            ? Badge(h, { variant: "outline" }).children(camp.trigger)
+            : Badge(h, { variant: "secondary" }).children("Cancelled"),
+        ),
+      camp.cancelledAt === null
+        ? h.form
+            .class("flex flex-wrap items-center gap-2")
+            .on(
+              "submit",
+              CampaignsMessage.SubmittedEnroll({ campaignId: camp.id }),
+            )
+            .children(
+              Input(h, {
+                props: { value: enrollEmail, disabled: submitting },
+                onUpdate: ({ value }) =>
+                  CampaignsMessage.UpdatedEnrollEmail({
+                    campaignId: camp.id,
+                    value,
+                  }),
+                class: "max-w-xs",
+              }).attrs({
+                type: "email",
+                required: "",
+                "aria-label": `Recipient email for ${camp.name}`,
+                placeholder: "recipient@example.com",
+              }),
+              Button(h, {
+                size: "sm",
+                props: { disabled: submitting, type: "submit" },
+              }).children("Enroll"),
+              ConfirmAction(h, {
+                key: `cancel-camp-${camp.id}`,
+                props: {
+                  label: "Cancel campaign",
+                  description:
+                    "Pending steps stop and nobody new is enrolled. This cannot be undone.",
+                },
+                onEmit: {
+                  Confirmed: () =>
+                    CampaignsMessage.ConfirmedCancel({ campaignId: camp.id }),
+                },
+              }),
+            )
+        : undefined,
+    );
+}
+
 export const CampaignsPage = Html.component({
   name: "CampaignsPage",
   props: Schema.Struct({
@@ -118,17 +280,12 @@ export const CampaignsPage = Html.component({
               ],
             },
           }).pipe(
-            Command.match({
-              onSuccess: () =>
-                CampaignsMessage.Succeeded({
-                  text: "Campaign created.",
-                  resetForm: true,
-                }),
-              onFailure: (err) =>
-                CampaignsMessage.FormFailed({
-                  message: formatErrorMessage(err),
-                }),
-            }),
+            Command.match(
+              campaignActionHandlers("Campaign created.", {
+                resetForm: true,
+                formError: true,
+              }),
+            ),
           ),
         );
       },
@@ -139,16 +296,11 @@ export const CampaignsPage = Html.component({
             params: { tenantId: $.props.tenantId, id: campaignId },
             payload: { email },
           }).pipe(
-            Command.match({
-              onSuccess: () =>
-                CampaignsMessage.Succeeded({
-                  text: "Recipient enrolled.",
-                  resetForm: false,
-                  enrolledCampaignId: campaignId,
-                }),
-              onFailure: (err) =>
-                CampaignsMessage.Failed({ message: formatErrorMessage(err) }),
-            }),
+            Command.match(
+              campaignActionHandlers("Recipient enrolled.", {
+                enrolledCampaignId: campaignId,
+              }),
+            ),
           ),
         );
       },
@@ -157,15 +309,9 @@ export const CampaignsPage = Html.component({
           CancelCampaignCommand.make({
             params: { tenantId: $.props.tenantId, id: campaignId },
           }).pipe(
-            Command.match({
-              onSuccess: () =>
-                CampaignsMessage.Succeeded({
-                  text: "Campaign enrollments cancelled.",
-                  resetForm: false,
-                }),
-              onFailure: (err) =>
-                CampaignsMessage.Failed({ message: formatErrorMessage(err) }),
-            }),
+            Command.match(
+              campaignActionHandlers("Campaign enrollments cancelled."),
+            ),
           ),
         ),
       Succeeded: ({ text, resetForm, enrolledCampaignId }) => {
@@ -207,80 +353,13 @@ export const CampaignsPage = Html.component({
       PageHeader(h, {
         eyebrow: "Lifecycle messaging",
         title: "Email campaigns",
-        description: "Create triggered email sequences and manage recipient enrollments.",
+        description:
+          "Create triggered email sequences and manage recipient enrollments.",
       }),
       AdminGate(
         h,
         { allowed: h.props.admin },
-        !moduleDisabled
-          ? SectionCard(
-              h,
-              {
-                title: "Create campaign",
-                description: "Define a campaign trigger and its initial email step.",
-              },
-              CommandFormView(
-                h,
-                {
-                  submitting: model.submitting,
-                  submitLabel: "Create campaign",
-                  submittingLabel: "Creating...",
-                  error: model.formError,
-                  onSubmit: CampaignsMessage.SubmittedCreate(),
-                },
-                h.div.class("grid gap-4 sm:grid-cols-2").children(
-                  Field(h).children(
-                    FieldLabel(h)
-                      .attr("for", "campaign-name")
-                      .children("Campaign name"),
-                    Input(h, {
-                      props: { value: model.name, disabled: model.submitting },
-                      onUpdate: ({ value }) =>
-                        CampaignsMessage.UpdatedName({ value }),
-                    }).attrs({
-                      id: "campaign-name",
-                      placeholder: "Welcome sequence",
-                    }),
-                  ),
-                  Field(h).children(
-                    FieldLabel(h)
-                      .attr("for", "campaign-trigger")
-                      .children("Trigger key"),
-                    Input(h, {
-                      props: { value: model.trigger, disabled: model.submitting },
-                      onUpdate: ({ value }) =>
-                        CampaignsMessage.UpdatedTrigger({ value }),
-                    }).attrs({
-                      id: "campaign-trigger",
-                      placeholder: "user.signed_up",
-                    }),
-                  ),
-                ),
-                Field(h).children(
-                  FieldLabel(h)
-                    .attr("for", "campaign-subject")
-                    .children("Email subject"),
-                  Input(h, {
-                    props: { value: model.subject, disabled: model.submitting },
-                    onUpdate: ({ value }) =>
-                      CampaignsMessage.UpdatedSubject({ value }),
-                  }).attrs({
-                    id: "campaign-subject",
-                    placeholder: "Welcome to the workspace",
-                  }),
-                ),
-                Field(h).children(
-                  FieldLabel(h)
-                    .attr("for", "campaign-body")
-                    .children("Email body"),
-                  Textarea(h, {
-                    props: { value: model.body, disabled: model.submitting },
-                    onUpdate: ({ value }) => CampaignsMessage.UpdatedBody({ value }),
-                  }).attrs({ id: "campaign-body", placeholder: "Hi there..." }),
-                ),
-              ),
-            )
-          : undefined,
+        !moduleDisabled ? renderCreateCampaignCard(h, model) : undefined,
         h.queries.campaigns !== undefined
           ? SectionCard(
               h,
@@ -295,86 +374,18 @@ export const CampaignsPage = Html.component({
                 emptyDescription: "Create your first campaign above.",
                 onPage: (cursor) => CampaignsMessage.ChangedPage({ cursor }),
                 render: (rows) =>
-                  h.div.class("space-y-3").children(
-                    rows.map((camp) =>
-                      Card(h, { class: "gap-3 p-4" })
-                        .key(camp.id)
-                        .children(
-                          h.div
-                            .class("flex flex-wrap items-center justify-between gap-2")
-                            .children(
-                              h.div.children(
-                                h.h3
-                                  .class("text-sm font-semibold")
-                                  .children(camp.name),
-                                h.p
-                                  .class("text-xs text-muted-foreground")
-                                  .children(
-                                    `Trigger: ${camp.trigger} (${camp.steps.length} step${camp.steps.length === 1 ? "" : "s"})`,
-                                  ),
-                              ),
-                              camp.cancelledAt === null
-                                ? Badge(h, { variant: "outline" }).children(
-                                    camp.trigger,
-                                  )
-                                : Badge(h, { variant: "secondary" }).children(
-                                    "Cancelled",
-                                  ),
-                            ),
-                          camp.cancelledAt === null
-                            ? h.form
-                              .class("flex flex-wrap items-center gap-2")
-                              .on(
-                                "submit",
-                                CampaignsMessage.SubmittedEnroll({
-                                  campaignId: camp.id,
-                                }),
-                              )
-                              .children(
-                                Input(h, {
-                                  props: {
-                                    value:
-                                      model.enrollEmailByCampaign[camp.id] ?? "",
-                                    disabled: model.submitting,
-                                  },
-                                  onUpdate: ({ value }) =>
-                                    CampaignsMessage.UpdatedEnrollEmail({
-                                      campaignId: camp.id,
-                                      value,
-                                    }),
-                                  class: "max-w-xs",
-                                }).attrs({
-                                  type: "email",
-                                  required: "",
-                                  "aria-label": `Recipient email for ${camp.name}`,
-                                  placeholder: "recipient@example.com",
-                                }),
-                                Button(h, {
-                                  size: "sm",
-                                  props: {
-                                    disabled: model.submitting,
-                                    type: "submit",
-                                  },
-                                }).children("Enroll"),
-                                ConfirmAction(h, {
-                                  key: `cancel-camp-${camp.id}`,
-                                  props: {
-                                    label: "Cancel campaign",
-                                    description:
-                                      "Pending steps stop and nobody new is enrolled. This cannot be undone.",
-                                  },
-                                  onEmit: {
-                                    Confirmed: () =>
-                                      CampaignsMessage.ConfirmedCancel({
-                                        campaignId: camp.id,
-                                      }),
-                                  },
-                                }),
-                              )
-                            : undefined,
+                  h.div
+                    .class("space-y-3")
+                    .children(
+                      rows.map((camp) =>
+                        renderCampaignCard(
+                          h,
+                          camp,
+                          model.enrollEmailByCampaign[camp.id] ?? "",
+                          model.submitting,
                         ),
+                      ),
                     ),
-                  ),
               }),
             )
           : undefined,

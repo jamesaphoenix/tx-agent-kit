@@ -52,7 +52,11 @@ export const resolveAuthorizationSnapshot = (
         membership.role.split(",").map((role) => role.trim()),
       );
       if (workspaceId) {
-        yield* authorizeWorkspace(env, actor, tenantId, workspaceId, membership);
+        yield* authorizeWorkspace(env, actor, {
+          tenantId,
+          workspaceId,
+          existingMembership: membership,
+        });
         workspaceAuthorized = true;
       }
     }

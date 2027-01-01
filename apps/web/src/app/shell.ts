@@ -8,7 +8,7 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
-} from "@/components/ui/sheet";
+} from "@/components/ui/overlays/sheet";
 import { Icon } from "@/lib/icon";
 import { ChevronLeftIcon } from "@/lib/icons";
 import { AppNavigation, AppRoute } from "@/lib/routes";

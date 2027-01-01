@@ -110,7 +110,8 @@ const put = async (path: string, content: string) => {
   await writeFile(path, content.trim() + "\n");
 };
 
-const generated = domainExtensions(name, id, typeName, scope, fields);
+const spec = { name, id, typeName, scope, fields };
+const generated = domainExtensions(spec);
 
 await put(`${directory}/package.json`, domainPackageJson(name));
 await put(`${directory}/src/schema.ts`, domainSchemaSource(id, scope, fields));
@@ -125,11 +126,8 @@ export * from "./service";`,
 await put(`${directory}/src/testing.ts`, generated.factory);
 
 const feature = `packages/application/src/features/${name}`;
-await put(`${feature}/contract.ts`, domainContractSource(name, id, typeName, scope, fields));
-await put(
-  `${feature}/operations.ts`,
-  domainOperationsSource(name, id, typeName, scope, fields),
-);
+await put(`${feature}/contract.ts`, domainContractSource(spec));
+await put(`${feature}/operations.ts`, domainOperationsSource(spec));
 
 const resourceRegistry = "packages/application/src/resources.ts";
 await writeFile(

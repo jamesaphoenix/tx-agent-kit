@@ -261,3 +261,50 @@ it("enforces tiered agent-kit/max-file-lines with SOLID/DRY/KISS and subagent gu
     await rm(fixture, { recursive: true, force: true });
   }
 });
+
+it("enforces structural guardrails (thin routes, cognitive complexity, mutable bindings) in real Oxlint", async () => {
+  const root = resolve(import.meta.dirname, "../../..");
+  const fixture = await mkdtemp(join(tmpdir(), "agent-kit-guardrails-"));
+  try {
+    await symlink(join(root, "node_modules"), join(fixture, "node_modules"));
+    await mkdir(join(fixture, "apps/api/src/routes"), { recursive: true });
+    await writeFile(
+      join(fixture, "pnpm-workspace.yaml"),
+      "packages:\n  - apps/*\n",
+    );
+    await writeFile(
+      join(fixture, "apps/api/package.json"),
+      JSON.stringify({ name: "api", dependencies: { stripe: "*" } }),
+    );
+    await writeFile(join(fixture, ".oxlintrc.json"), await fixtureOxlintConfig(root));
+    await writeFile(
+      join(fixture, "apps/api/src/routes/bad.ts"),
+      [
+        'import Stripe from "stripe";',
+        "export const stripeRef = Stripe;",
+        "export function soup() { let a = 1; let b = 2; let c = 3; let d = 4; let e = 5; return a + b + c + d + e; }",
+      ].join("\n") + "\n",
+    );
+
+    const require = createRequire(import.meta.url);
+    const binary = resolve(
+      dirname(require.resolve("oxlint/package.json")),
+      "bin/oxlint",
+    );
+    const result = spawnSync(
+      process.execPath,
+      [binary, "apps", "--format", "json", "--quiet", "--threads", "1"],
+      { cwd: fixture, encoding: "utf8", timeout: 20_000 },
+    );
+    expect(result.status, result.stderr || result.stdout).toBe(1);
+    const output = decodeOxlintReport(result.stdout);
+    expect(
+      output.diagnostics.some((d) => d.code.includes("no-restricted-imports")),
+    ).toBe(true);
+    expect(
+      output.diagnostics.some((d) => d.code.includes("max-mutable-bindings")),
+    ).toBe(true);
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
