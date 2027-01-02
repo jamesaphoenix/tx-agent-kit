@@ -225,7 +225,9 @@ Lint enforces most of these. When a check fails, fix the code.
   - Decode and validate inputs once at the boundary (Effect Schema) so inner domain functions operate on narrow, trusted types with minimal branching.
   - Keep HTTP routes and `.handle` callbacks thin: parse, authorize, delegate to `@tx-agent-kit/application`, and format the response without touching DB drivers or external provider SDKs.
   - Group related function arguments into a single readonly options object rather than passing 5+ positional parameters.
-- Run `pnpm audit:quality` on demand to inspect 90-day git churn x cognitive complexity hotspots, temporal co-change pairs, and structural rule counts.
+- Server and domain modules (`apps/api`, `apps/worker`, `packages/domains`, `packages/application`) forbid top-level mutable `let`/`var` state and unvalidated dynamic `fetch(target)` targets (use a static URL literal, fixed-origin template, validated URL helper, or `Request`), and tenant-scoped domain services must explicitly filter `tenantTable` queries by `tenantId` in `.where(...)` or `runListQuery`.
+- Keep tests clean and honest: no `.only`, `.skip`, commented-out tests, duplicate test titles, conditional `expect(...)`, or assertion-free Vitest tests. Keep workspace `package.json` `dependencies` free of unused packages and avoid em dashes (`\u2014`) across source and docs.
+- Run `pnpm audit:quality` on demand to inspect 90-day git churn x cognitive complexity hotspots, temporal co-change pairs, repeated code blocks (>= 8 lines), and structural rule counts.
 - If a new capability has no obvious home, have 2-3 subagents propose competing layouts and build the simplest.
 
 **Web**

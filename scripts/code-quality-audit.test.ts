@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   analyzeFileMetrics,
   computeChurnAndCoChanges,
+  detectDuplicateBlocks,
   parseGitCommitFiles,
 } from "./code-quality-audit.mjs";
 
@@ -65,5 +66,31 @@ export function process(x: boolean, y: boolean) {
     expect(metrics.maxMutable).toBe(2);
     expect(metrics.maxCognitive).toBe(4); // if (1) + nested if (2) + ternary (1)
     expect(metrics.codeLines).toBeGreaterThan(10);
+  });
+
+  it("detects repeated normalized code blocks of >= 8 substantive lines across files", () => {
+    const block = [
+      "export function computeScore(input: number): number {",
+      "  const doubled = input * 2;",
+      "  const shifted = doubled + 10;",
+      "  const clamped = Math.min(100, shifted);",
+      "  const rounded = Math.round(clamped);",
+      "  const adjusted = rounded - 1;",
+      "  const positive = Math.max(0, adjusted);",
+      "  return positive;",
+      "}",
+    ].join("\n");
+
+    const duplicates = detectDuplicateBlocks([
+      { path: "packages/a/src/one.ts", content: `// comment\n${block}\n` },
+      { path: "packages/b/src/two.ts", content: `\n\n${block}\n` },
+      { path: "packages/c/src/unique.ts", content: "export const ok = true;\n" },
+    ]);
+
+    expect(duplicates.length).toBeGreaterThanOrEqual(1);
+    expect(duplicates[0]?.occurrences.map((o) => o.path)).toEqual([
+      "packages/a/src/one.ts",
+      "packages/b/src/two.ts",
+    ]);
   });
 });

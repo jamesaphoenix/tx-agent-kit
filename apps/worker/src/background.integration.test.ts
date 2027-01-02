@@ -173,12 +173,14 @@ it.effect("keeps telling how far the outbox is behind while the delivery hangs",
       }),
     );
     const progress: number[] = [];
-    const collector = createServer(async (request, response) => {
-      const sent = (await text(request)).matchAll(
-        /"name":"application\.outbox\.delivered_until_seconds".*?"asDouble":(\d+)/g,
-      );
-      progress.push(...[...sent].map((match) => Number(match[1])));
-      response.end("{}");
+    const collector = createServer((request, response) => {
+      void text(request).then((body) => {
+        const sent = body.matchAll(
+          /"name":"application\.outbox\.delivered_until_seconds".*?"asDouble":(\d+)/g,
+        );
+        progress.push(...[...sent].map((match) => Number(match[1])));
+        response.end("{}");
+      });
     });
     yield* Effect.acquireRelease(
       Effect.callback<void>((resume) => {

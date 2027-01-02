@@ -97,10 +97,10 @@ it("enforces only diagnostics supported by the installed plugin for Effect 4", a
       .filter((match) => match[2].endsWith("<td>✓</td>"))
       .map((match) => match[1]),
   );
-  for (const [name, severity] of Object.entries(diagnosticSeverity)) {
-    if (severity !== "off")
-      expect(supported.has(name), `${name} must support v4`).toBe(true);
-  }
+  const unsupported = Object.entries(diagnosticSeverity)
+    .filter(([name, severity]) => severity !== "off" && !supported.has(name))
+    .map(([name]) => name);
+  expect(unsupported, "all active diagnostics must support v4").toEqual([]);
   for (const name of [
     "floatingEffect",
     "anyUnknownInErrorContext",

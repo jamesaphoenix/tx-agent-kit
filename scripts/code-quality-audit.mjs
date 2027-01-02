@@ -17,6 +17,8 @@ const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".mjs"]);
 const TEST_PATTERN = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const MAX_COCHANGE_COMMIT_FILES = 30;
 const CHURN_WINDOW_DAYS = 90;
+const MIN_DUPLICATE_LINES = 8;
+const TRIVIAL_LINE_PATTERN = /^[\s{}()[\];,]+$/;
 
 /** @param {string} text */
 function countCodeLines(text) {
@@ -354,13 +356,158 @@ function readGitCommits(root) {
   }
 }
 
+/**
+ * Classify one raw source line during block-comment and import-block filtering.
+ * @param {string} trimmed
+ * @param {{ inBlock: boolean; inImport: boolean }} state
+ */
+function classifyNormalizedLine(trimmed, state) {
+  if (state.inBlock) {
+    return { inBlock: !trimmed.includes("*/"), inImport: state.inImport, keep: false };
+  }
+  if (state.inImport) {
+    const done = trimmed.includes(" from ") || trimmed.endsWith(";");
+    return { inBlock: false, inImport: !done, keep: false };
+  }
+  if (trimmed.length === 0 || trimmed.startsWith("//")) {
+    return { inBlock: false, inImport: false, keep: false };
+  }
+  if (trimmed.startsWith("/*")) {
+    return { inBlock: !trimmed.includes("*/"), inImport: false, keep: false };
+  }
+  if (trimmed.startsWith("import ") || trimmed.startsWith("export {")) {
+    const done = trimmed.includes(" from ") || trimmed.endsWith(";");
+    return { inBlock: false, inImport: !done, keep: false };
+  }
+  return { inBlock: false, inImport: false, keep: true };
+}
+
+/**
+ * Normalize substantive non-import lines of a file for duplicate-block detection.
+ * @param {string} content
+ */
+function normalizeSubstantiveLines(content) {
+  /** @type {{ readonly line: number; readonly text: string }[]} */
+  const normalized = [];
+  let state = { inBlock: false, inImport: false };
+  const rawLines = content.split(/\r?\n/);
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const trimmed = (rawLines[i] ?? "").trim();
+    const step = classifyNormalizedLine(trimmed, state);
+    state = { inBlock: step.inBlock, inImport: step.inImport };
+    if (step.keep) {
+      normalized.push({ line: i + 1, text: trimmed.replace(/\s+/g, " ") });
+    }
+  }
+
+  return normalized;
+}
+
+/**
+ * True when at least half of a normalized window consists of meaningful code tokens.
+ * @param {readonly { readonly text: string }[]} windowLines
+ */
+function isMeaningfulBlock(windowLines) {
+  const nonTrivial = windowLines.filter(
+    (entry) => !TRIVIAL_LINE_PATTERN.test(entry.text),
+  ).length;
+  return nonTrivial >= Math.ceil(windowLines.length / 2);
+}
+
+/**
+ * Index sliding windows of normalized lines across all files.
+ * @param {readonly { readonly path: string; readonly content: string }[]} files
+ * @param {number} minLines
+ */
+function indexNormalizedWindows(files, minLines) {
+  /** @type {Map<string, { readonly path: string; readonly startLine: number; readonly endLine: number; readonly index: number }[]>} */
+  const buckets = new Map();
+
+  for (const file of files) {
+    const lines = normalizeSubstantiveLines(file.content);
+    for (let i = 0; i <= lines.length - minLines; i++) {
+      const slice = lines.slice(i, i + minLines);
+      if (!isMeaningfulBlock(slice)) continue;
+      const fingerprint = slice.map((item) => item.text).join("\n");
+      const startLine = slice[0]?.line ?? 1;
+      const endLine = slice[slice.length - 1]?.line ?? startLine;
+      const list = buckets.get(fingerprint) ?? [];
+      list.push({ path: file.path, startLine, endLine, index: i });
+      buckets.set(fingerprint, list);
+    }
+  }
+
+  return buckets;
+}
+
+/**
+ * Deduplicate overlapping window occurrences within the same file.
+ * @param {readonly { readonly path: string; readonly startLine: number; readonly endLine: number; readonly index: number }[]} occurrences
+ * @param {number} minLines
+ */
+function nonOverlappingOccurrences(occurrences, minLines) {
+  return occurrences.filter(
+    (occ, idx) =>
+      occurrences.findIndex(
+        (other) => other.path === occ.path && Math.abs(other.index - occ.index) < minLines,
+      ) === idx,
+  );
+}
+
+/**
+ * Detect repeated normalized code blocks (>= minLines substantive lines appearing in 2+ places).
+ * @param {readonly { readonly path: string; readonly content: string }[]} files
+ * @param {number} [minLines]
+ */
+export function detectDuplicateBlocks(files, minLines = MIN_DUPLICATE_LINES) {
+  const buckets = indexNormalizedWindows(files, minLines);
+  /** @type {Set<string>} */
+  const seenSpanKeys = new Set();
+  /** @type {{ readonly lines: number; readonly occurrences: readonly { readonly path: string; readonly startLine: number; readonly endLine: number }[]; readonly preview: string }[]} */
+  const groups = [];
+
+  for (const [fingerprint, rawOccurrences] of buckets.entries()) {
+    if (rawOccurrences.length < 2) continue;
+    const distinct = nonOverlappingOccurrences(rawOccurrences, minLines);
+    if (distinct.length < 2) continue;
+    const spanKey = distinct
+      .map((o) => `${o.path}:${Math.floor(o.startLine / minLines)}`)
+      .sort()
+      .join("|");
+    if (seenSpanKeys.has(spanKey)) continue;
+    seenSpanKeys.add(spanKey);
+    const preview = fingerprint.split("\n")[0]?.slice(0, 72) ?? "";
+    groups.push({
+      lines: minLines,
+      occurrences: distinct.map(({ path, startLine, endLine }) => ({
+        path,
+        startLine,
+        endLine,
+      })),
+      preview,
+    });
+  }
+
+  return groups.sort(
+    (a, b) =>
+      b.occurrences.length - a.occurrences.length ||
+      a.preview.localeCompare(b.preview),
+  );
+}
+
 /** @param {string} root */
 export function runQualityAudit(root) {
   const files = collectSourceFiles(root);
   const trackedSet = new Set(files);
-  const metrics = files.map((rel) =>
-    analyzeFileMetrics(rel, readFileSync(join(root, rel), "utf8")),
+  const loadedFiles = files.map((rel) => ({
+    path: rel,
+    content: readFileSync(join(root, rel), "utf8"),
+  }));
+  const metrics = loadedFiles.map((file) =>
+    analyzeFileMetrics(file.path, file.content),
   );
+  const duplicateBlocks = detectDuplicateBlocks(loadedFiles);
 
   /** @type {Map<string, number>} */
   const dirCounts = new Map();
@@ -407,6 +554,7 @@ export function runQualityAudit(root) {
     filesOver4Mutable: metrics.filter((m) => m.maxMutable > 4).length,
     filesOver25Imports: metrics.filter((m) => m.imports > 25).length,
     dirsOver25Files: [...dirCounts.values()].filter((count) => count > 25).length,
+    duplicateBlockGroups: duplicateBlocks.length,
   };
 
   return {
@@ -414,6 +562,7 @@ export function runQualityAudit(root) {
     hotspots,
     coChangePairs: coChangePairs.slice(0, 15),
     largestDirs,
+    duplicateBlocks: duplicateBlocks.slice(0, 15),
   };
 }
 
@@ -457,6 +606,22 @@ function printHumanReport(report) {
   console.log("\nLargest directories (non-test .ts/.tsx):");
   for (const entry of largestDirs.slice(0, 5)) {
     console.log(`  ${String(entry.fileCount).padStart(2)}  ${entry.directory}`);
+  }
+
+  console.log(
+    `\nRepeated normalized code blocks (>= ${MIN_DUPLICATE_LINES} substantive lines, ${summary.duplicateBlockGroups} groups):`,
+  );
+  if (report.duplicateBlocks.length === 0) {
+    console.log("  (no repeated blocks detected)");
+  }
+  for (const group of report.duplicateBlocks) {
+    const locs = group.occurrences
+      .map((o) => `${o.path}:${o.startLine}-${o.endLine}`)
+      .join(", ");
+    console.log(
+      `  count=${String(group.occurrences.length).padStart(2)}  lines=${group.lines}  ${locs}`,
+    );
+    console.log(`           "${group.preview}"`);
   }
 }
 

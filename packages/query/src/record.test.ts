@@ -37,20 +37,21 @@ describe("publicRecord", () => {
   });
 
   it("does not compile until every column is public or private", () => {
-    publicRecord(
+    const missing = publicRecord(
       row,
       // @ts-expect-error nobody decided about passwordHash
       { public: ["id", "plan", "score"], private: [] },
     );
-    publicRecord(row, {
+    const both = publicRecord(row, {
       public: ["id", "plan", "score", "passwordHash"],
       // @ts-expect-error passwordHash cannot be both
       private: ["passwordHash"],
     });
-    publicRecord(row, {
+    const unknownCol = publicRecord(row, {
       public: ["id", "plan", "score"],
       // @ts-expect-error the table has no such column
       private: ["passwordHash", "password"],
     });
+    expect([missing, both, unknownCol]).toHaveLength(3);
   });
 });

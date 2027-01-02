@@ -138,10 +138,18 @@ describe("a shard as one organization sees it", () => {
       Array.from({ length: 200 }, async (_, i) => {
         const { tenantId, tenant } = organizations[i % organizations.length];
         const query = tenant.prepare("SELECT tenant_id FROM audit_log");
-        if (i % 5 === 0)
-          await expect(tenant.prepare("SELECT 1 / 0").all()).rejects.toThrow("division by zero");
+        let divisionRejected = true;
+        if (i % 5 === 0) {
+          divisionRejected = await tenant
+            .prepare("SELECT 1 / 0")
+            .all()
+            .then(
+              () => false,
+              (error: Error) => error.message.includes("division by zero"),
+            );
+        }
         const [{ results }] = i % 2 === 0 ? [await query.all()] : await tenant.batch([query]);
-        return results.length === 1 && results[0].tenant_id === tenantId;
+        return divisionRejected && results.length === 1 && results[0].tenant_id === tenantId;
       }),
     );
     expect(new Set(seen)).toEqual(new Set([true]));

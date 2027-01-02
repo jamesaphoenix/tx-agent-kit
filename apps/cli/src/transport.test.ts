@@ -193,26 +193,19 @@ describe("CLI remote Effect HttpClient transport", () => {
       ),
     );
 
-    const apiFailure = await Effect.runPromiseExit(
+    const apiError = await Effect.runPromise(
       executeRemoteOperation(
         "https://api.example.test",
         "credential",
         operation,
         { tenantId: "org", name: "Prototype" },
-      ).pipe(Effect.provide(layer)),
+      ).pipe(Effect.flip, Effect.provide(layer)),
     );
-    expect(Exit.isFailure(apiFailure)).toBe(true);
-    if (Exit.isFailure(apiFailure)) {
-      const err = apiFailure.cause.reasons[0];
-      expect(err?._tag).toBe("Fail");
-      if (err?._tag === "Fail") {
-        expect(err.error).toMatchObject({
-          code: "forbidden",
-          status: 403,
-          message: "Administrator access required",
-        });
-      }
-    }
+    expect(apiError).toMatchObject({
+      code: "forbidden",
+      status: 403,
+      message: "Administrator access required",
+    });
 
     const validationFailure = await Effect.runPromiseExit(
       executeRemoteOperation(
@@ -276,22 +269,15 @@ describe("CLI remote Effect HttpClient transport", () => {
       ...operation,
       surfaces: { cli: "Browser management interface only" },
     };
-    const blocked = await Effect.runPromiseExit(
+    const blockedError = await Effect.runPromise(
       executeRemoteOperation(
         "https://api.example.test",
         "credential",
         excluded,
         { tenantId: "org", name: "Prototype" },
-      ).pipe(Effect.provide(layer)),
+      ).pipe(Effect.flip, Effect.provide(layer)),
     );
-    expect(Exit.isFailure(blocked)).toBe(true);
-    if (Exit.isFailure(blocked)) {
-      const err = blocked.cause.reasons[0];
-      expect(err?._tag).toBe("Fail");
-      if (err?._tag === "Fail") {
-        expect(err.error.code).toBe("CLI_EXCLUDED");
-      }
-    }
+    expect(blockedError.code).toBe("CLI_EXCLUDED");
     expect(spy).toHaveBeenCalledOnce();
   });
 });
