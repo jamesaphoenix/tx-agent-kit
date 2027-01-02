@@ -66,69 +66,66 @@ it("offers a key only what it may do, in the organization it belongs to", async 
 
   const call = (
     method: string,
-    params?: JsonObject,
-    token?: string,
-    origin?: string,
-    query = "",
+    options: {
+      readonly params?: JsonObject;
+      readonly token?: string;
+      readonly origin?: string;
+      readonly query?: string;
+    } = {},
   ) =>
-    post(query, {
+    post(options.query ?? "", {
       headers: {
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
-        ...(token ? { authorization: "Bearer " + token } : {}),
-        ...(origin ? { origin } : {}),
+        ...(options.token ? { authorization: "Bearer " + options.token } : {}),
+        ...(options.origin ? { origin: options.origin } : {}),
       },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: options.params }),
     });
 
   expect((await call("tools/list")).status).toBe(401);
   expect(
-    (await call("tools/list", {}, key.key, "https://foreign.example")).status,
+    (await call("tools/list", { params: {}, token: key.key, origin: "https://foreign.example" }))
+      .status,
   ).toBe(403);
-  const listed = await call("tools/list", {}, key.key);
+  const listed = await call("tools/list", { params: {}, token: key.key });
   expect(listed.status).toBe(200);
   const body = await readRpc(listed);
   expect(body.result?.tools?.map((t) => t.name)).toEqual([
     "credits_getCreditAccount",
   ]);
-  const balance = await call(
-    "tools/call",
-    { name: "credits_getCreditAccount", arguments: { tenantId: org.id } },
-    key.key,
-  );
+  const balance = await call("tools/call", {
+    params: { name: "credits_getCreditAccount", arguments: { tenantId: org.id } },
+    token: key.key,
+  });
   const value = await readRpc(balance);
   expect(value.result?.isError).toBe(false);
   expect(JSON.parse(value.result?.content?.[0]?.text ?? "{}").tenantId).toBe(org.id);
-  const denied = await call(
-    "tools/call",
-    { name: "credits_getCreditAccount", arguments: { tenantId: "foreign" } },
-    key.key,
-  );
+  const denied = await call("tools/call", {
+    params: { name: "credits_getCreditAccount", arguments: { tenantId: "foreign" } },
+    token: key.key,
+  });
   expect((await readRpc(denied)).result?.isError).toBe(true);
-  const selected = await call(
-    "tools/call",
-    { name: "credits_getCreditAccount", arguments: { tenantId: "foreign" } },
-    key.key,
-    undefined,
-    `?tenantId=${org.id}`,
-  );
+  const selected = await call("tools/call", {
+    params: { name: "credits_getCreditAccount", arguments: { tenantId: "foreign" } },
+    token: key.key,
+    query: `?tenantId=${org.id}`,
+  });
   expect((await readRpc(selected)).result?.isError).toBe(true);
   expect(
-    (await call("tools/list", {}, key.key, undefined, "?tenantId=foreign"))
-      .status,
+    (await call("tools/list", { params: {}, token: key.key, query: "?tenantId=foreign" })).status,
   ).toBe(403);
   const operation = operations.find((op) => op.id === "getCreditAccount");
   assert(operation);
   const original = operation.surfaces;
   try {
     operation.surfaces = { mcp: "CLI and HTTP interface only" };
-    const hidden = await call("tools/list", {}, key.key);
+    const hidden = await call("tools/list", { params: {}, token: key.key });
     expect((await readRpc(hidden)).result?.tools).toEqual([]);
-    const bypass = await call(
-      "tools/call",
-      { name: "credits_getCreditAccount", arguments: { tenantId: org.id } },
-      key.key,
-    );
+    const bypass = await call("tools/call", {
+      params: { name: "credits_getCreditAccount", arguments: { tenantId: org.id } },
+      token: key.key,
+    });
     expect((await readRpc(bypass)).error).toBeTruthy();
   } finally {
     if (original === undefined) delete operation.surfaces;
@@ -137,7 +134,7 @@ it("offers a key only what it may do, in the organization it belongs to", async 
   await run(
     app.execute("revokeApiKey", { tenantId: org.id, id: key.id }, actor),
   );
-  expect((await call("tools/list", {}, key.key)).status).toBe(401);
+  expect((await call("tools/list", { params: {}, token: key.key })).status).toBe(401);
 });
 
 it("returns a page from a list tool, and the next page for its cursor", async () => {

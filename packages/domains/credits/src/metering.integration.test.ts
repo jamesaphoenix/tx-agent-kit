@@ -28,8 +28,8 @@ it("requires a funded, revision-checked approval and isolates tenant budgets",as
  const tenant=crypto.randomUUID(),job=crypto.randomUUID();await execute(tenant,Credits.use(s=>s.grant("seed",100)));
  await execute(tenant,Metering.use(s=>s.open(job,10,policy,Date.now()+60000)));
  const request=await execute(tenant,Metering.use(s=>s.requestIncrease(job,30)));
- await execute(tenant,Metering.use(s=>s.approve(job,request.id,0,30,"admin")));
- await execute(tenant,Metering.use(s=>s.approve(job,request.id,0,30,"admin")));
+ await execute(tenant,Metering.use(s=>s.approve({jobId:job,id:request.id,expectedRevision:0,newBudgetCredits:30,actorId:"admin"})));
+ await execute(tenant,Metering.use(s=>s.approve({jobId:job,id:request.id,expectedRevision:0,newBudgetCredits:30,actorId:"admin"})));
  expect((await execute(tenant,Metering.use(s=>s.get(job)))).limitCredits).toBe(30);
  expect((await execute(tenant,Credits.use(s=>s.account()))).balance).toBe(70);
  await expect(execute(crypto.randomUUID(),Metering.use(s=>s.get(job)))).rejects.toThrow();
@@ -42,7 +42,7 @@ it("holds uncertain provider calls for reconciliation instead of refunding or re
  await expect(execute(tenant,Metering.use(s=>s.claim(job,"paid")))).rejects.toThrow();
  expect((await execute(tenant,Metering.use(s=>s.close(job)))).status).toBe("reconciliation");
  expect((await execute(tenant,Credits.use(s=>s.account()))).balance).toBe(80);
- await execute(tenant,Metering.use(s=>s.reconcile(job,"paid",5,"provider-invoice-verified","admin")));
+ await execute(tenant,Metering.use(s=>s.reconcile({jobId:job,actionId:"paid",actualCredits:5,evidence:"provider-invoice-verified",actorId:"admin"})));
  await execute(tenant,Metering.use(s=>s.close(job)));
  expect((await execute(tenant,Credits.use(s=>s.account()))).balance).toBe(95);
 });
@@ -131,7 +131,15 @@ it.each(interruptions)("approves an increase again that was interrupted $name", 
   await execute(tenant, Credits.use((s) => s.grant("seed", 100)));
   await execute(tenant, Metering.use((s) => s.open(job, 10, policy, Date.now() + 60000)));
   const { id } = await execute(tenant, Metering.use((s) => s.requestIncrease(job, 40)));
-  const approve = Metering.use((s) => s.approve(job, id, 0, 40, "admin"));
+  const approve = Metering.use((s) =>
+    s.approve({
+      jobId: job,
+      id,
+      expectedRevision: 0,
+      newBudgetCredits: 40,
+      actorId: "admin",
+    }),
+  );
 
   await expect(execute(tenant, approve, interrupted(tenant, isSaved))).rejects.toMatchObject({
     cause: { message: "Connection lost" },

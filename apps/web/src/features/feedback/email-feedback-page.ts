@@ -180,6 +180,84 @@ export const EmailFeedbackPage = Html.component({
     }),
   view: (h, model) => {
     const token = h.props.token?.trim() ?? "";
+
+    const renderBody = () => {
+      if (token.length === 0) {
+        return Alert(h, { variant: "destructive" }).children(
+          AlertTitle(h).children("Invalid feedback link"),
+          AlertDescription(h).children(
+            "This link is missing its verification token. Please use the link from your email.",
+          ),
+        );
+      }
+      if (h.queries.session === undefined) return undefined;
+      return QueryView(h, h.queries.session, {
+        render: (session) =>
+          SectionCard(
+            h,
+            {
+              title: "What best describes your experience?",
+              description:
+                "Click any option below to record or update your answer.",
+            },
+            h.div.class("space-y-5").children(
+              model.recorded
+                ? Alert(h).children(
+                    AlertTitle(h).children("Thanks for your feedback"),
+                    AlertDescription(h).children(
+                      "Your response has been saved. You can add optional details below.",
+                    ),
+                  )
+                : undefined,
+              h.div.class("grid gap-2 sm:grid-cols-2").children(
+                session.reasons.map((opt) => {
+                  const active = model.selectedReason === opt.reason;
+                  return Button(h, {
+                    variant: active ? "default" : "outline",
+                    size: "sm",
+                    class: "justify-start text-left",
+                    props: { disabled: model.submitting },
+                    onPress: EmailFeedbackMessage.SelectedReason({
+                      reason: opt.reason,
+                    }),
+                  })
+                    .key(opt.reason)
+                    .children(opt.label);
+                }),
+              ),
+              CommandFormView(
+                h,
+                {
+                  submitting: model.submitting,
+                  submitLabel: "Save details",
+                  submittingLabel: "Saving...",
+                  error: model.error,
+                  onSubmit: EmailFeedbackMessage.SubmittedDetails(),
+                },
+                Field(h).children(
+                  FieldLabel(h)
+                    .attr("for", "email-feedback-details")
+                    .children("Anything else we should know? (optional)"),
+                  Textarea(h, {
+                    props: {
+                      value: model.details,
+                      disabled: model.submitting,
+                    },
+                    onUpdate: ({ value }) =>
+                      EmailFeedbackMessage.UpdatedDetails({ value }),
+                  }).attrs({
+                    id: "email-feedback-details",
+                    "aria-label": "Additional feedback details",
+                    placeholder:
+                      "Share any details that would help us improve...",
+                  }),
+                ),
+              ),
+            ),
+          ),
+      });
+    };
+
     return SimpleAppFrame(
       h,
       { backHref: AppRoute.Home.href(), backLabel: "Back home" },
@@ -190,80 +268,7 @@ export const EmailFeedbackPage = Html.component({
           description:
             "One click tells us what mattered most. Optional notes are welcome too.",
         }),
-        token.length === 0
-          ? Alert(h, { variant: "destructive" }).children(
-              AlertTitle(h).children("Invalid feedback link"),
-              AlertDescription(h).children(
-                "This link is missing its verification token. Please use the link from your email.",
-              ),
-            )
-          : h.queries.session !== undefined
-            ? QueryView(h, h.queries.session, {
-                render: (session) =>
-                  SectionCard(
-                    h,
-                    {
-                      title: "What best describes your experience?",
-                      description:
-                        "Click any option below to record or update your answer.",
-                    },
-                    h.div.class("space-y-5").children(
-                      model.recorded
-                        ? Alert(h).children(
-                            AlertTitle(h).children("Thanks for your feedback"),
-                            AlertDescription(h).children(
-                              "Your response has been saved. You can add optional details below.",
-                            ),
-                          )
-                        : undefined,
-                      h.div.class("grid gap-2 sm:grid-cols-2").children(
-                        session.reasons.map((opt) => {
-                          const active = model.selectedReason === opt.reason;
-                          return Button(h, {
-                            variant: active ? "default" : "outline",
-                            size: "sm",
-                            class: "justify-start text-left",
-                            props: { disabled: model.submitting },
-                            onPress: EmailFeedbackMessage.SelectedReason({
-                              reason: opt.reason,
-                            }),
-                          })
-                            .key(opt.reason)
-                            .children(opt.label);
-                        }),
-                      ),
-                      CommandFormView(
-                        h,
-                        {
-                          submitting: model.submitting,
-                          submitLabel: "Save details",
-                          submittingLabel: "Saving...",
-                          error: model.error,
-                          onSubmit: EmailFeedbackMessage.SubmittedDetails(),
-                        },
-                        Field(h).children(
-                          FieldLabel(h)
-                            .attr("for", "email-feedback-details")
-                            .children("Anything else we should know? (optional)"),
-                          Textarea(h, {
-                            props: {
-                              value: model.details,
-                              disabled: model.submitting,
-                            },
-                            onUpdate: ({ value }) =>
-                              EmailFeedbackMessage.UpdatedDetails({ value }),
-                          }).attrs({
-                            id: "email-feedback-details",
-                            "aria-label": "Additional feedback details",
-                            placeholder:
-                              "Share any details that would help us improve...",
-                          }),
-                        ),
-                      ),
-                    ),
-                  ),
-              })
-            : undefined,
+        renderBody(),
       ),
     );
   },

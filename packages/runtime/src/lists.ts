@@ -142,6 +142,47 @@ const matches = (column: AnyColumn, filter: FilterOperations) =>
     given(filter.isNull, (empty) => (empty ? isNull(column) : isNotNull(column))),
   );
 
+const decodeListCursor = (
+  cursor: string | undefined,
+  sealOf: (place: typeof Place.Type) => number,
+) =>
+  cursor === undefined
+    ? Effect.undefined
+    : Schema.decodeEffect(Cursor)(cursor).pipe(
+        Effect.filterOrFail(({ seal, ...place }) => seal === sealOf(place)),
+        Effect.mapError((error) =>
+          failure(
+            "invalid",
+            "Cursor belongs to another list, sort order or filter. Ask for the first page again.",
+            error,
+          ),
+        ),
+      );
+
+// Rows without a value come last, and ids decide between rows with the same value.
+const orderedColumn = (by: AnyColumn, falling: boolean, backward: boolean) => {
+  const direction = falling ? desc(by) : asc(by);
+  if (by.notNull) return direction;
+  return backward ? sql`${direction} nulls first` : sql`${direction} nulls last`;
+};
+
+const beyondCursor = (
+  idColumn: AnyColumn,
+  column: AnyColumn,
+  place: typeof Place.Type,
+  direction: { readonly falling: boolean; readonly backward: boolean },
+) => {
+  const [past, upTo] = direction.falling ? [lt, lte] : [gt, gte];
+  const laterId = (place.including ? upTo : past)(idColumn, place.id);
+  if (place.value === null) {
+    return direction.backward
+      ? or(isNotNull(column), laterId)
+      : and(isNull(column), laterId);
+  }
+  const later = and(upTo(column, place.value), or(past(column, place.value), laterId));
+  return direction.backward || column.notNull ? later : or(later, isNull(column));
+};
+
 /**
  * One page of a list, from a select that joins tables or chooses columns. `where` says which rows
  * this caller may see; the caller's own filters come on top of it.
@@ -181,37 +222,9 @@ export const runListQueryFrom = <
     const scope = where?.toQuery({ escapeName: String, escapeParam: String, escapeString: String });
     const sealOf = (place: typeof Place.Type) =>
       Hash.hash([getTableName(getColumnTable(columns.id)), scope, sortBy, sortOrder, filters, place]);
-    const start =
-      input.cursor === undefined
-        ? undefined
-        : yield* Schema.decodeEffect(Cursor)(input.cursor).pipe(
-            Effect.filterOrFail(({ seal, ...place }) => seal === sealOf(place)),
-            Effect.mapError((error) =>
-              failure(
-                "invalid",
-                "Cursor belongs to another list, sort order or filter. Ask for the first page again.",
-                error,
-              ),
-            ),
-          );
+    const start = yield* decodeListCursor(input.cursor, sealOf);
     const backward = start?.backward ?? false;
     const falling = (sortOrder === "desc") !== backward;
-
-    // Rows without a value come last, and ids decide between rows with the same value.
-    const ordered = (by: AnyColumn) => {
-      const direction = falling ? desc(by) : asc(by);
-      if (by.notNull) return direction;
-      return backward ? sql`${direction} nulls first` : sql`${direction} nulls last`;
-    };
-    const beyond = ({ value, id, including }: typeof Place.Type) => {
-      const [past, upTo] = falling ? [lt, lte] : [gt, gte];
-      const laterId = (including ? upTo : past)(columns.id, id);
-      if (value === null) {
-        return backward ? or(isNotNull(column), laterId) : and(isNull(column), laterId);
-      }
-      const later = and(upTo(column, value), or(past(column, value), laterId));
-      return backward || column.notNull ? later : or(later, isNull(column));
-    };
 
     const matching = and(
       where,
@@ -223,8 +236,18 @@ export const runListQueryFrom = <
       {
         rows: attempt(() =>
           from()
-            .where(and(matching, given(start, beyond)))
-            .orderBy(ordered(column), ordered(columns.id))
+            .where(
+              and(
+                matching,
+                given(start, (place) =>
+                  beyondCursor(columns.id, column, place, { falling, backward }),
+                ),
+              ),
+            )
+            .orderBy(
+              orderedColumn(column, falling, backward),
+              orderedColumn(columns.id, falling, backward),
+            )
             .limit(limit + 1),
         ),
         total: input.includeTotal
@@ -246,10 +269,12 @@ export const runListQueryFrom = <
       const place = { value: at.value, id: at.id, backward: towardsStart, including };
       return Schema.encodeSync(Cursor)({ ...place, seal: sealOf(place) });
     };
+    const hasPrev = backward ? more : start !== undefined;
+    const hasNext = backward || more;
     return {
       items,
-      prevCursor: (backward ? more : start !== undefined) ? cursorAt(items[0], true) : null,
-      nextCursor: backward || more ? cursorAt(items.at(-1), false) : null,
+      prevCursor: hasPrev ? cursorAt(items[0], true) : null,
+      nextCursor: hasNext ? cursorAt(items.at(-1), false) : null,
       ...(total === undefined ? {} : { total }),
     };
   });
@@ -265,13 +290,15 @@ export const runListQuery = <
   TTable extends Table,
 >(
   db: ListDatabase<NoInfer<TTable>, NoInfer<Row>>,
-  table: TTable & { readonly $inferSelect: Row },
   query: ListQueryDefinition<SortKey, Filters>,
   input: ListInput<NoInfer<SortKey>>,
-  where: SQL | undefined,
+  options: {
+    readonly table: TTable & { readonly $inferSelect: Row };
+    readonly where: SQL | undefined;
+  },
 ): Effect.Effect<ListPage<Row>, DomainError> =>
   runListQueryFrom(db, query, input, {
-    columns: getTableColumns(table),
-    from: () => db.select().from(table),
-    where,
+    columns: getTableColumns(options.table),
+    from: () => db.select().from(options.table),
+    where: options.where,
   });

@@ -51,6 +51,299 @@ const MembersMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 });
 
+type MembersMessage = typeof MembersMessage.Type;
+
+function memberActionHandlers(
+  text: string,
+  options: { readonly resetInvite?: boolean; readonly formError?: boolean } = {},
+) {
+  return {
+    onSuccess: () =>
+      MembersMessage.Succeeded({
+        text,
+        resetInvite: options.resetInvite ?? false,
+      }),
+    onFailure: (err: Parameters<typeof formatErrorMessage>[0]) =>
+      options.formError
+        ? MembersMessage.FormFailed({ message: formatErrorMessage(err) })
+        : MembersMessage.Failed({ message: formatErrorMessage(err) }),
+  };
+}
+
+interface MemberRow {
+  readonly id: string;
+  readonly userId: string;
+  readonly name: string;
+  readonly email: string;
+  readonly role: string;
+}
+
+interface WorkspaceOption {
+  readonly id: string;
+  readonly name: string;
+}
+
+interface InvitationRow {
+  readonly id: string;
+  readonly email: string;
+  readonly role: string | null;
+  readonly status: string;
+}
+
+interface EmailDeliveryInfo {
+  readonly mode?: string | undefined;
+  readonly message?: string | undefined;
+}
+
+function memberActionLabel(member: MemberRow, currentUserId: string): string {
+  if (member.role === "owner") return "Owner";
+  if (member.userId === currentUserId) return "You";
+  return "-";
+}
+
+function renderWorkspaceAccessCell(
+  h: Html.H<MembersMessage>,
+  member: MemberRow,
+  workspaces: ReadonlyArray<WorkspaceOption>,
+  admin: boolean,
+) {
+  if (admin && member.role === "member") {
+    return NativeSelect(h, {
+      size: "sm",
+      class: "min-w-[172px]",
+      value: "",
+      onChange: ({ value }) =>
+        MembersMessage.AssignedWorkspace({
+          workspaceId: value,
+          userId: member.userId,
+        }),
+    })
+      .attr("aria-label", `Assign workspace for ${member.email}`)
+      .children([
+        NativeSelectOption(h)
+          .key("placeholder")
+          .attr("value", "")
+          .children("Assign workspace"),
+        ...workspaces.map((ws) =>
+          NativeSelectOption(h)
+            .key(ws.id)
+            .attr("value", ws.id)
+            .children(ws.name),
+        ),
+      ]);
+  }
+  return member.role === "member" ? "Assigned workspaces" : "All workspaces";
+}
+
+function renderMemberRow(
+  h: Html.H<MembersMessage>,
+  member: MemberRow,
+  options: {
+    readonly admin: boolean;
+    readonly currentUserId: string;
+    readonly workspaces: ReadonlyArray<WorkspaceOption>;
+  },
+) {
+  const canRemove =
+    options.admin &&
+    member.role !== "owner" &&
+    member.userId !== options.currentUserId;
+
+  return TableRow(h)
+    .key(member.id)
+    .children(
+      TableCell(h).children(
+        h.p.class("font-medium").children(member.name),
+        h.p.class("text-xs text-muted-foreground").children(member.email),
+      ),
+      TableCell(h).children(
+        options.admin && member.role !== "owner"
+          ? NativeSelect(h, {
+              size: "sm",
+              class: "min-w-[116px]",
+              value: member.role,
+              onChange: ({ value }) =>
+                MembersMessage.ChangedRole({
+                  id: member.id,
+                  role: value === "admin" ? "admin" : "member",
+                }),
+            })
+              .attr("aria-label", `Role for ${member.email}`)
+              .children(
+                NativeSelectOption(h).attr("value", "member").children("Member"),
+                NativeSelectOption(h).attr("value", "admin").children("Admin"),
+              )
+          : Badge(h, { variant: "secondary", class: "capitalize" }).children(
+              member.role,
+            ),
+      ),
+      TableCell(h).children(
+        renderWorkspaceAccessCell(h, member, options.workspaces, options.admin),
+      ),
+      TableCell(h).children(
+        canRemove
+          ? ConfirmAction(h, {
+              key: `remove-mem-${member.id}`,
+              props: {
+                label: "Remove member",
+                size: "xs",
+                description: "This person will lose organization access.",
+              },
+              onEmit: {
+                Confirmed: () =>
+                  MembersMessage.ConfirmedRemoveMember({ id: member.id }),
+              },
+            })
+          : h.span
+              .class("text-xs text-muted-foreground")
+              .children(memberActionLabel(member, options.currentUserId)),
+      ),
+    );
+}
+
+function renderInviteMemberCard(
+  h: Html.H<MembersMessage>,
+  model: {
+    readonly inviteEmail: string;
+    readonly inviteRole: "member" | "admin";
+    readonly inviteWorkspaceId: string;
+    readonly busy: boolean;
+    readonly error: string;
+  },
+  workspaces: ReadonlyArray<WorkspaceOption>,
+  delivery: EmailDeliveryInfo | undefined,
+) {
+  return SectionCard(
+    h,
+    {
+      title: "Invite a member",
+      description:
+        delivery?.message ?? "Send an invitation to join this organization.",
+    },
+    CommandFormView(
+      h,
+      {
+        submitting: model.busy,
+        submitLabel: "Invite member",
+        submittingLabel: "Creating invitation...",
+        error: model.error,
+        onSubmit: MembersMessage.SubmittedInvite(),
+      },
+      h.div.class("grid gap-4 sm:grid-cols-3").children(
+        Field(h).children(
+          FieldLabel(h).attr("for", "invite-email").children("Email address"),
+          Input(h, {
+            props: { value: model.inviteEmail, disabled: model.busy },
+            onUpdate: ({ value }) =>
+              MembersMessage.UpdatedInviteEmail({ value }),
+          }).attrs({
+            id: "invite-email",
+            type: "email",
+            placeholder: "teammate@example.com",
+          }),
+        ),
+        Field(h).children(
+          FieldLabel(h).attr("for", "invite-role").children("Role"),
+          NativeSelect(h, {
+            value: model.inviteRole,
+            class: "w-full",
+            onChange: ({ value }) =>
+              MembersMessage.UpdatedInviteRole({
+                value: value === "admin" ? "admin" : "member",
+              }),
+          })
+            .attrs({ id: "invite-role", "aria-label": "Invitation role" })
+            .children(
+              NativeSelectOption(h).attr("value", "member").children("Member"),
+              NativeSelectOption(h).attr("value", "admin").children("Admin"),
+            ),
+        ),
+        Field(h).children(
+          FieldLabel(h).attr("for", "invite-workspace").children("Workspace"),
+          NativeSelect(h, {
+            value: model.inviteWorkspaceId,
+            class: "w-full",
+            onChange: ({ value }) =>
+              MembersMessage.UpdatedInviteWorkspace({ value }),
+          })
+            .attrs({
+              id: "invite-workspace",
+              "aria-label": "Invitation workspace",
+            })
+            .children([
+              NativeSelectOption(h)
+                .key("none")
+                .attr("value", "")
+                .children("No workspace assignment"),
+              ...workspaces.map((ws) =>
+                NativeSelectOption(h)
+                  .key(ws.id)
+                  .attr("value", ws.id)
+                  .children(ws.name),
+              ),
+            ]),
+        ),
+      ),
+    ),
+  );
+}
+
+function renderInvitationList(
+  h: Html.H<MembersMessage>,
+  rows: ReadonlyArray<InvitationRow>,
+  busy: boolean,
+  delivery: EmailDeliveryInfo | undefined,
+) {
+  return h.ul.class("divide-y divide-border").children(
+    rows.map((inv) =>
+      h.li
+        .key(inv.id)
+        .class("flex flex-wrap items-center justify-between gap-3 py-3")
+        .children(
+          h.div.children(
+            h.span.class("text-sm font-medium").children(inv.email),
+            h.span
+              .class("ml-2 text-xs text-muted-foreground")
+              .children(
+                inv.status === "pending" ? "Pending acceptance" : inv.status,
+              ),
+          ),
+          inv.status === "pending"
+            ? h.div.class("flex items-center gap-2").children(
+                Button(h, {
+                  size: "xs",
+                  variant: "secondary",
+                  props: {
+                    disabled: busy || delivery?.mode === "unconfigured",
+                  },
+                  onPress: MembersMessage.ClickedResendInvite({
+                    email: inv.email,
+                    role: inv.role === "admin" ? "admin" : "member",
+                  }),
+                }).children(
+                  delivery?.mode === "preview"
+                    ? "Refresh invitation"
+                    : "Resend",
+                ),
+                ConfirmAction(h, {
+                  key: `revoke-inv-${inv.id}`,
+                  props: {
+                    label: "Revoke invitation",
+                    size: "xs",
+                    description: "This invitation will no longer grant access.",
+                  },
+                  onEmit: {
+                    Confirmed: () =>
+                      MembersMessage.ConfirmedRevokeInvite({ id: inv.id }),
+                  },
+                }),
+              )
+            : undefined,
+        ),
+    ),
+  );
+}
+
 export const SettingsMembersPage = Html.component({
   name: "SettingsMembersPage",
   props: Schema.Struct({
@@ -124,15 +417,12 @@ export const SettingsMembersPage = Html.component({
                 : {}),
             },
           }).pipe(
-            Command.match({
-              onSuccess: () =>
-                MembersMessage.Succeeded({
-                  text: "Invitation created.",
-                  resetInvite: true,
-                }),
-              onFailure: (err) =>
-                MembersMessage.FormFailed({ message: formatErrorMessage(err) }),
-            }),
+            Command.match(
+              memberActionHandlers("Invitation created.", {
+                resetInvite: true,
+                formError: true,
+              }),
+            ),
           ),
         );
       },
@@ -141,17 +431,7 @@ export const SettingsMembersPage = Html.component({
           UpdateMemberRoleCommand.make({
             params: { tenantId: $.props.tenantId, id },
             payload: { role },
-          }).pipe(
-            Command.match({
-              onSuccess: () =>
-                MembersMessage.Succeeded({
-                  text: "Member role updated.",
-                  resetInvite: false,
-                }),
-              onFailure: (err) =>
-                MembersMessage.Failed({ message: formatErrorMessage(err) }),
-            }),
-          ),
+          }).pipe(Command.match(memberActionHandlers("Member role updated."))),
         ),
       AssignedWorkspace: ({ workspaceId, userId }) => {
         if (!workspaceId) return $.model;
@@ -160,15 +440,7 @@ export const SettingsMembersPage = Html.component({
             params: { tenantId: $.props.tenantId, id: workspaceId },
             payload: { userId },
           }).pipe(
-            Command.match({
-              onSuccess: () =>
-                MembersMessage.Succeeded({
-                  text: "Workspace access granted.",
-                  resetInvite: false,
-                }),
-              onFailure: (err) =>
-                MembersMessage.Failed({ message: formatErrorMessage(err) }),
-            }),
+            Command.match(memberActionHandlers("Workspace access granted.")),
           ),
         );
       },
@@ -176,50 +448,20 @@ export const SettingsMembersPage = Html.component({
         $.evolve({ busy: true }).run(
           RemoveMemberCommand.make({
             params: { tenantId: $.props.tenantId, id },
-          }).pipe(
-            Command.match({
-              onSuccess: () =>
-                MembersMessage.Succeeded({
-                  text: "Member removed.",
-                  resetInvite: false,
-                }),
-              onFailure: (err) =>
-                MembersMessage.Failed({ message: formatErrorMessage(err) }),
-            }),
-          ),
+          }).pipe(Command.match(memberActionHandlers("Member removed."))),
         ),
       ConfirmedRevokeInvite: ({ id }) =>
         $.evolve({ busy: true }).run(
           RevokeInvitationCommand.make({
             params: { tenantId: $.props.tenantId, id },
-          }).pipe(
-            Command.match({
-              onSuccess: () =>
-                MembersMessage.Succeeded({
-                  text: "Invitation revoked.",
-                  resetInvite: false,
-                }),
-              onFailure: (err) =>
-                MembersMessage.Failed({ message: formatErrorMessage(err) }),
-            }),
-          ),
+          }).pipe(Command.match(memberActionHandlers("Invitation revoked."))),
         ),
       ClickedResendInvite: ({ email, role }) =>
         $.evolve({ busy: true }).run(
           CreateInvitationCommand.make({
             params: { tenantId: $.props.tenantId },
             payload: { email, role, resend: true },
-          }).pipe(
-            Command.match({
-              onSuccess: () =>
-                MembersMessage.Succeeded({
-                  text: "Invitation updated.",
-                  resetInvite: false,
-                }),
-              onFailure: (err) =>
-                MembersMessage.Failed({ message: formatErrorMessage(err) }),
-            }),
-          ),
+          }).pipe(Command.match(memberActionHandlers("Invitation updated."))),
         ),
       Succeeded: ({ text, resetInvite }) =>
         $.send(
@@ -245,8 +487,7 @@ export const SettingsMembersPage = Html.component({
     const workspaces =
       h.queries.workspaces._tag === "Success" ? h.queries.workspaces.value : [];
     const delivery =
-      h.queries.emailDelivery !== undefined &&
-      h.queries.emailDelivery._tag === "Success"
+      h.queries.emailDelivery?._tag === "Success"
         ? h.queries.emailDelivery.value
         : undefined;
 
@@ -276,189 +517,19 @@ export const SettingsMembersPage = Html.component({
                 ),
               ),
               TableBody(h).children(
-                rows.map((m) =>
-                  TableRow(h)
-                    .key(m.id)
-                    .children(
-                      TableCell(h).children(
-                        h.p.class("font-medium").children(m.name),
-                        h.p
-                          .class("text-xs text-muted-foreground")
-                          .children(m.email),
-                      ),
-                      TableCell(h).children(
-                        h.props.admin && m.role !== "owner"
-                          ? NativeSelect(h, {
-                              size: "sm",
-                              class: "min-w-[116px]",
-                              value: m.role,
-                              onChange: ({ value }) =>
-                                MembersMessage.ChangedRole({
-                                  id: m.id,
-                                  role: value === "admin" ? "admin" : "member",
-                                }),
-                            })
-                              .attr("aria-label", `Role for ${m.email}`)
-                              .children(
-                                NativeSelectOption(h)
-                                  .attr("value", "member")
-                                  .children("Member"),
-                                NativeSelectOption(h)
-                                  .attr("value", "admin")
-                                  .children("Admin"),
-                              )
-                          : Badge(h, {
-                              variant: "secondary",
-                              class: "capitalize",
-                            }).children(m.role),
-                      ),
-                      TableCell(h).children(
-                        h.props.admin && m.role === "member"
-                          ? NativeSelect(h, {
-                              size: "sm",
-                              class: "min-w-[172px]",
-                              value: "",
-                              onChange: ({ value }) =>
-                                MembersMessage.AssignedWorkspace({
-                                  workspaceId: value,
-                                  userId: m.userId,
-                                }),
-                            })
-                              .attr("aria-label", `Assign workspace for ${m.email}`)
-                              .children([
-                                NativeSelectOption(h)
-                                  .key("placeholder")
-                                  .attr("value", "")
-                                  .children("Assign workspace"),
-                                ...workspaces.map((ws) =>
-                                  NativeSelectOption(h)
-                                    .key(ws.id)
-                                    .attr("value", ws.id)
-                                    .children(ws.name),
-                                ),
-                              ])
-                          : m.role === "member"
-                            ? "Assigned workspaces"
-                            : "All workspaces",
-                      ),
-                      TableCell(h).children(
-                        h.props.admin &&
-                          m.role !== "owner" &&
-                          m.userId !== h.props.currentUserId
-                          ? ConfirmAction(h, {
-                              key: `remove-mem-${m.id}`,
-                              props: {
-                                label: "Remove member",
-                                size: "xs",
-                                description:
-                                  "This person will lose organization access.",
-                              },
-                              onEmit: {
-                                Confirmed: () =>
-                                  MembersMessage.ConfirmedRemoveMember({
-                                    id: m.id,
-                                  }),
-                              },
-                            })
-                          : h.span
-                              .class("text-xs text-muted-foreground")
-                              .children(
-                                m.role === "owner"
-                                  ? "Owner"
-                                  : m.userId === h.props.currentUserId
-                                    ? "You"
-                                    : "-",
-                              ),
-                      ),
-                    ),
+                rows.map((member) =>
+                  renderMemberRow(h, member, {
+                    admin: h.props.admin,
+                    currentUserId: h.props.currentUserId,
+                    workspaces,
+                  }),
                 ),
               ),
             ),
         }),
       ),
       h.props.admin
-        ? SectionCard(
-            h,
-            {
-              title: "Invite a member",
-              description:
-                delivery?.message ??
-                "Send an invitation to join this organization.",
-            },
-            CommandFormView(
-              h,
-              {
-                submitting: model.busy,
-                submitLabel: "Invite member",
-                submittingLabel: "Creating invitation...",
-                error: model.error,
-                onSubmit: MembersMessage.SubmittedInvite(),
-              },
-              h.div.class("grid gap-4 sm:grid-cols-3").children(
-                Field(h).children(
-                  FieldLabel(h)
-                    .attr("for", "invite-email")
-                    .children("Email address"),
-                  Input(h, {
-                    props: { value: model.inviteEmail, disabled: model.busy },
-                    onUpdate: ({ value }) =>
-                      MembersMessage.UpdatedInviteEmail({ value }),
-                  }).attrs({
-                    id: "invite-email",
-                    type: "email",
-                    placeholder: "teammate@example.com",
-                  }),
-                ),
-                Field(h).children(
-                  FieldLabel(h).attr("for", "invite-role").children("Role"),
-                  NativeSelect(h, {
-                    value: model.inviteRole,
-                    class: "w-full",
-                    onChange: ({ value }) =>
-                      MembersMessage.UpdatedInviteRole({
-                        value: value === "admin" ? "admin" : "member",
-                      }),
-                  })
-                    .attrs({ id: "invite-role", "aria-label": "Invitation role" })
-                    .children(
-                      NativeSelectOption(h)
-                        .attr("value", "member")
-                        .children("Member"),
-                      NativeSelectOption(h)
-                        .attr("value", "admin")
-                        .children("Admin"),
-                    ),
-                ),
-                Field(h).children(
-                  FieldLabel(h)
-                    .attr("for", "invite-workspace")
-                    .children("Workspace"),
-                  NativeSelect(h, {
-                    value: model.inviteWorkspaceId,
-                    class: "w-full",
-                    onChange: ({ value }) =>
-                      MembersMessage.UpdatedInviteWorkspace({ value }),
-                  })
-                    .attrs({
-                      id: "invite-workspace",
-                      "aria-label": "Invitation workspace",
-                    })
-                    .children([
-                      NativeSelectOption(h)
-                        .key("none")
-                        .attr("value", "")
-                        .children("No workspace assignment"),
-                      ...workspaces.map((ws) =>
-                        NativeSelectOption(h)
-                          .key(ws.id)
-                          .attr("value", ws.id)
-                          .children(ws.name),
-                      ),
-                    ]),
-                ),
-              ),
-            ),
-          )
+        ? renderInviteMemberCard(h, model, workspaces, delivery)
         : undefined,
       h.props.admin && h.queries.invitations !== undefined
         ? SectionCard(
@@ -468,64 +539,7 @@ export const SettingsMembersPage = Html.component({
               isEmpty: (rows) => rows.length === 0,
               emptyTitle: "No pending invitations",
               render: (rows) =>
-                h.ul.class("divide-y divide-border").children(
-                  rows.map((inv) =>
-                    h.li
-                      .key(inv.id)
-                      .class(
-                        "flex flex-wrap items-center justify-between gap-3 py-3",
-                      )
-                      .children(
-                        h.div.children(
-                          h.span.class("text-sm font-medium").children(inv.email),
-                          h.span
-                            .class("ml-2 text-xs text-muted-foreground")
-                            .children(
-                              inv.status === "pending"
-                                ? "Pending acceptance"
-                                : inv.status,
-                            ),
-                        ),
-                        inv.status === "pending"
-                          ? h.div.class("flex items-center gap-2").children(
-                              Button(h, {
-                                size: "xs",
-                                variant: "secondary",
-                                props: {
-                                  disabled:
-                                    model.busy ||
-                                    delivery?.mode === "unconfigured",
-                                },
-                                onPress: MembersMessage.ClickedResendInvite({
-                                  email: inv.email,
-                                  role:
-                                    inv.role === "admin" ? "admin" : "member",
-                                }),
-                              }).children(
-                                delivery?.mode === "preview"
-                                  ? "Refresh invitation"
-                                  : "Resend",
-                              ),
-                              ConfirmAction(h, {
-                                key: `revoke-inv-${inv.id}`,
-                                props: {
-                                  label: "Revoke invitation",
-                                  size: "xs",
-                                  description:
-                                    "This invitation will no longer grant access.",
-                                },
-                                onEmit: {
-                                  Confirmed: () =>
-                                    MembersMessage.ConfirmedRevokeInvite({
-                                      id: inv.id,
-                                    }),
-                                },
-                              }),
-                            )
-                          : undefined,
-                      ),
-                  ),
-                ),
+                renderInvitationList(h, rows, model.busy, delivery),
             }),
           )
         : undefined,

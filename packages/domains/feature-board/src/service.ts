@@ -26,7 +26,10 @@ export class FeatureBoard extends Context.Service<FeatureBoard>()(
         listPage: (
           input: ListQueryInput<typeof FeatureListQuery> = {},
         ) =>
-          runListQuery(db, features, FeatureListQuery, input, eq(features.tenantId, tenantId)),
+          runListQuery(db, FeatureListQuery, input, {
+            table: features,
+            where: eq(features.tenantId, tenantId),
+          }),
         /** Every voter, without a limit, so nobody misses news about the feature. */
         voters: (featureId: string) =>
           attempt(() =>

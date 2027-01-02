@@ -72,6 +72,26 @@ const checkDatabase = (name: string, url: string) =>
     }),
   );
 
+const checkDatabases = (variables: Variables, connect: boolean) =>
+  Effect.gen(function* () {
+    const urls = attempt(() => readDatabaseUrls(variables));
+    if (Result.isFailure(urls)) return [fail("database", urls.failure)];
+    if (!connect) {
+      return [
+        warn(
+          "database",
+          "The database addresses are set, but nothing has connected to them.",
+          "Add --connect to run SELECT 1 on each.",
+        ),
+      ];
+    }
+    return yield* Effect.forEach(
+      Object.entries(urls.success),
+      ([name, url]) => checkDatabase(name, url),
+      { concurrency: "unbounded" },
+    );
+  });
+
 /** Only reads, and connects to the databases only when asked to. */
 export const checkDeployment = (
   environment: DeployedEnvironment,
@@ -79,22 +99,7 @@ export const checkDeployment = (
 ): Effect.Effect<CheckReport & { readonly environment: DeployedEnvironment }> =>
   Effect.gen(function* () {
     const variables = options.variables ?? process.env;
-    const urls = attempt(() => readDatabaseUrls(variables));
-    const databases = Result.isFailure(urls)
-      ? [fail("database", urls.failure)]
-      : options.connect
-        ? yield* Effect.forEach(
-            Object.entries(urls.success),
-            ([name, url]) => checkDatabase(name, url),
-            { concurrency: "unbounded" },
-          )
-        : [
-            warn(
-              "database",
-              "The database addresses are set, but nothing has connected to them.",
-              "Add --connect to run SELECT 1 on each.",
-            ),
-          ];
+    const databases = yield* checkDatabases(variables, options.connect);
     return {
       environment,
       ...report([

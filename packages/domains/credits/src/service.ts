@@ -93,6 +93,95 @@ export class Credits extends Context.Service<Credits>()(
         ).pipe(
           Effect.flatMap((rows) => required(rows[0], "Reservation not found")),
         );
+      const assertExternallyManageable = (
+        id: string,
+        operation: string,
+        internal: boolean,
+      ) =>
+        Effect.gen(function* () {
+          if (internal) return;
+          if (operation.toLowerCase().startsWith("native:")) {
+            return yield* failure(
+              "forbidden",
+              "Native job credit reservations are managed by the system",
+            );
+          }
+          const [funding] = yield* attempt(() =>
+            db
+              .select({ reservationId: budgetFundings.reservationId })
+              .from(budgetFundings)
+              .where(
+                and(
+                  eq(budgetFundings.tenantId, tenantId),
+                  eq(budgetFundings.reservationId, id),
+                ),
+              )
+              .limit(1),
+          );
+          if (funding) {
+            return yield* failure(
+              "forbidden",
+              "Native job credit reservations are managed by the system",
+            );
+          }
+        });
+
+      const verifyRecordedUsage = (id: string, cost: number | null) =>
+        Effect.gen(function* () {
+          if (cost === null) return;
+          const [usage] = yield* attempt(() =>
+            db
+              .select()
+              .from(usageRecords)
+              .where(
+                and(
+                  eq(usageRecords.tenantId, tenantId),
+                  eq(usageRecords.reservationId, id),
+                ),
+              ),
+          );
+          if (usage?.amount !== cost)
+            return yield* failure("conflict", "Usage retry changed its amount");
+        });
+
+      const settleStatements = (id: string, cost: number | null, now: number) => {
+        const kind = cost === null ? "release" : "settle";
+        const statements = [
+          tenant
+            .prepare(
+              `INSERT INTO credit_ledger (id, tenant_id, reference, amount, kind, created_at)
+        SELECT ?, tenant_id, ?, amount - ?, ?, ? FROM credit_reservations WHERE id = ? AND tenant_id = ? AND state = 'held'`,
+            )
+            .bind(
+              `${tenantId}:${kind}:${id}`,
+              `${kind}:${id}`,
+              cost ?? 0,
+              kind,
+              now,
+              id,
+              tenantId,
+            ),
+        ];
+        if (cost !== null) {
+          statements.push(
+            tenant
+              .prepare(
+                `INSERT INTO usage_records (id, tenant_id, reservation_id, operation, amount, created_at)
+        SELECT ?, tenant_id, id, operation, ?, ? FROM credit_reservations WHERE id = ? AND tenant_id = ? AND state = 'held'`,
+              )
+              .bind(`${tenantId}:${id}`, cost, now, id, tenantId),
+          );
+        }
+        statements.push(
+          tenant
+            .prepare(
+              `UPDATE credit_reservations SET state = ? WHERE id = ? AND tenant_id = ? AND state = 'held'`,
+            )
+            .bind(cost === null ? "released" : "committed", id, tenantId),
+        );
+        return statements;
+      };
+
       const settle = (
         id: string,
         cost: number | null,
@@ -100,95 +189,27 @@ export class Credits extends Context.Service<Credits>()(
       ) =>
         Effect.gen(function* () {
           const current = yield* getReservation(id);
-          if (!options?.internal) {
-            if (current.operation.toLowerCase().startsWith("native:")) {
-              return yield* failure(
-                "forbidden",
-                "Native job credit reservations are managed by the system",
-              );
-            }
-            const [funding] = yield* attempt(() =>
-              db
-                .select({ reservationId: budgetFundings.reservationId })
-                .from(budgetFundings)
-                .where(
-                  and(
-                    eq(budgetFundings.tenantId, tenantId),
-                    eq(budgetFundings.reservationId, id),
-                  ),
-                )
-                .limit(1),
-            );
-            if (funding) {
-              return yield* failure(
-                "forbidden",
-                "Native job credit reservations are managed by the system",
-              );
-            }
-          }
+          yield* assertExternallyManageable(
+            id,
+            current.operation,
+            options?.internal ?? false,
+          );
           if (cost !== null && (!Number.isSafeInteger(cost) || cost < 0))
             return yield* failure(
-                "invalid",
-                "Usage cost must be a non-negative safe integer",
-              );
+              "invalid",
+              "Usage cost must be a non-negative safe integer",
+            );
+          const expectedState = cost === null ? "released" : "committed";
           if (current.state !== "held") {
-            const expected = cost === null ? "released" : "committed";
-            if (current.state !== expected)
+            if (current.state !== expectedState)
               return yield* failure(
-                  "conflict",
-                  "Reservation is already finalized differently",
-                );
-            if (cost !== null) {
-              const [usage] = yield* attempt(() =>
-                db
-                  .select()
-                  .from(usageRecords)
-                  .where(
-                    and(
-                      eq(usageRecords.tenantId, tenantId),
-                      eq(usageRecords.reservationId, id),
-                    ),
-                  ),
+                "conflict",
+                "Reservation is already finalized differently",
               );
-              if (usage?.amount !== cost)
-                return yield* failure("conflict", "Usage retry changed its amount");
-            }
+            yield* verifyRecordedUsage(id, cost);
             return yield* account();
           }
-          const now = Date.now();
-          const kind = cost === null ? "release" : "settle";
-          const statements = [
-            tenant
-              .prepare(
-                `INSERT INTO credit_ledger (id, tenant_id, reference, amount, kind, created_at)
-        SELECT ?, tenant_id, ?, amount - ?, ?, ? FROM credit_reservations WHERE id = ? AND tenant_id = ? AND state = 'held'`,
-              )
-              .bind(
-                `${tenantId}:${kind}:${id}`,
-                `${kind}:${id}`,
-                cost ?? 0,
-                kind,
-                now,
-                id,
-                tenantId,
-              ),
-          ];
-          if (cost !== null)
-            statements.push(
-              tenant
-                .prepare(
-                  `INSERT INTO usage_records (id, tenant_id, reservation_id, operation, amount, created_at)
-        SELECT ?, tenant_id, id, operation, ?, ? FROM credit_reservations WHERE id = ? AND tenant_id = ? AND state = 'held'`,
-                )
-                .bind(`${tenantId}:${id}`, cost, now, id, tenantId),
-            );
-          statements.push(
-            tenant
-              .prepare(
-                `UPDATE credit_reservations SET state = ? WHERE id = ? AND tenant_id = ? AND state = 'held'`,
-              )
-              .bind(cost === null ? "released" : "committed", id, tenantId),
-          );
+          const statements = settleStatements(id, cost, Date.now());
           yield* attempt(() => tenant.batch(statements)).pipe(
             Effect.mapError(
               batchFailure("Credit settlement violates balance, cap or state"),
@@ -196,73 +217,99 @@ export class Credits extends Context.Service<Credits>()(
           );
           // Read back the final state to reject a racing incompatible finalization.
           const final = yield* getReservation(id);
-          if (final.state !== (cost === null ? "released" : "committed"))
+          if (final.state !== expectedState)
             return yield* failure("conflict", "Reservation finalized concurrently");
-          if (cost !== null) {
-            const [usage] = yield* attempt(() =>
-              db
-                .select()
-                .from(usageRecords)
-                .where(
-                  and(
-                    eq(usageRecords.tenantId, tenantId),
-                    eq(usageRecords.reservationId, id),
-                  ),
-                ),
-            );
-            if (usage?.amount !== cost)
-              return yield* failure("conflict", "Usage retry changed its amount");
-          }
+          yield* verifyRecordedUsage(id, cost);
           return yield* account();
         });
-      const reserveWithOptions = (
-        id: string,
-        amount: number,
-        operation: string,
-        ttlMs = 300000,
-        options?: { readonly internal?: boolean },
-      ) =>
+
+      const validateReservationRequest = (input: {
+        readonly id: string;
+        readonly amount: number;
+        readonly operation: string;
+        readonly ttlMs: number;
+        readonly internal: boolean;
+      }) =>
         Effect.gen(function* () {
           if (
-            !options?.internal &&
-            operation.toLowerCase().startsWith("native:")
+            !input.internal &&
+            input.operation.toLowerCase().startsWith("native:")
           ) {
             return yield* failure(
               "forbidden",
               "Native job credit reservations are managed by the system",
             );
           }
-          yield* validate(amount);
-          if (
-            !id ||
-            !operation ||
-            !Number.isSafeInteger(ttlMs) ||
-            ttlMs <= 0 ||
-            ttlMs > 86400000
-          )
+          yield* validate(input.amount);
+          const validTtl =
+            Number.isSafeInteger(input.ttlMs) &&
+            input.ttlMs > 0 &&
+            input.ttlMs <= 86400000;
+          if (!input.id || !input.operation || !validTtl)
             return yield* failure("invalid", "Invalid reservation arguments");
+        });
+
+      const verifyReservationExpiry = (
+        row: typeof creditReservations.$inferSelect,
+        input: {
+          readonly ttlMs: number;
+          readonly internal: boolean;
+          readonly now: number;
+          readonly desiredExpiresAt: number;
+        },
+      ) => {
+        if (input.internal) {
+          return row.expiresAt < input.desiredExpiresAt
+            ? failure(
+                "conflict",
+                "Reservation expiry could not satisfy requested TTL",
+              )
+            : Effect.void;
+        }
+        return row.expiresAt <= input.now ||
+          row.expiresAt - row.createdAt < input.ttlMs
+          ? failure("conflict", "Reservation expiry is shorter than requested TTL")
+          : Effect.void;
+      };
+
+      const reserveWithOptions = (input: {
+        readonly id: string;
+        readonly amount: number;
+        readonly operation: string;
+        readonly ttlMs: number;
+        readonly internal: boolean;
+      }) =>
+        Effect.gen(function* () {
+          yield* validateReservationRequest(input);
           yield* account();
           const now = Date.now();
-          const desiredExpiresAt = now + ttlMs;
+          const desiredExpiresAt = now + input.ttlMs;
           const statements = [
             tenant
               .prepare(
                 `INSERT INTO credit_ledger (id, tenant_id, reference, amount, kind, created_at) VALUES (?, ?, ?, ?, 'reserve', ?) ON CONFLICT DO NOTHING`,
               )
               .bind(
-                `${tenantId}:reserve:${id}`,
+                `${tenantId}:reserve:${input.id}`,
                 tenantId,
-                `reserve:${id}`,
-                -amount,
+                `reserve:${input.id}`,
+                -input.amount,
                 now,
               ),
             tenant
               .prepare(
                 `INSERT INTO credit_reservations (id, tenant_id, amount, operation, state, expires_at, created_at) VALUES (?, ?, ?, ?, 'held', ?, ?) ON CONFLICT DO NOTHING`,
               )
-              .bind(id, tenantId, amount, operation, desiredExpiresAt, now),
+              .bind(
+                input.id,
+                tenantId,
+                input.amount,
+                input.operation,
+                desiredExpiresAt,
+                now,
+              ),
           ];
-          if (options?.internal) {
+          if (input.internal) {
             statements.push(
               tenant
                 .prepare(
@@ -270,10 +317,10 @@ export class Credits extends Context.Service<Credits>()(
                 )
                 .bind(
                   desiredExpiresAt,
-                  id,
+                  input.id,
                   tenantId,
-                  amount,
-                  operation,
+                  input.amount,
+                  input.operation,
                   desiredExpiresAt,
                 ),
             );
@@ -283,31 +330,22 @@ export class Credits extends Context.Service<Credits>()(
               batchFailure("Insufficient credits, frozen account or spend cap"),
             ),
           );
-          const row = yield* getReservation(id);
+          const row = yield* getReservation(input.id);
           if (
-            row.amount !== amount ||
-            row.operation !== operation ||
+            row.amount !== input.amount ||
+            row.operation !== input.operation ||
             row.state !== "held"
           )
             return yield* failure(
               "conflict",
               "Reservation retry changed arguments or state",
             );
-          if (options?.internal) {
-            if (row.expiresAt < desiredExpiresAt)
-              return yield* failure(
-                "conflict",
-                "Reservation expiry could not satisfy requested TTL",
-              );
-          } else if (
-            row.expiresAt <= now ||
-            row.expiresAt - row.createdAt < ttlMs
-          ) {
-            return yield* failure(
-              "conflict",
-              "Reservation expiry is shorter than requested TTL",
-            );
-          }
+          yield* verifyReservationExpiry(row, {
+            ttlMs: input.ttlMs,
+            internal: input.internal,
+            now,
+            desiredExpiresAt,
+          });
           return row;
         });
       return {
@@ -412,14 +450,13 @@ export class Credits extends Context.Service<Credits>()(
           amount: number,
           operation: string,
           ttlMs = 300000,
-        ) => reserveWithOptions(id, amount, operation, ttlMs),
+        ) => reserveWithOptions({ id, amount, operation, ttlMs, internal: false }),
         reserveInternal: (
           id: string,
           amount: number,
           operation: string,
           ttlMs = 300000,
-        ) =>
-          reserveWithOptions(id, amount, operation, ttlMs, { internal: true }),
+        ) => reserveWithOptions({ id, amount, operation, ttlMs, internal: true }),
         commit: (id: string, cost: number) => settle(id, cost),
         release: (id: string) => settle(id, null),
         commitInternal: (id: string, cost: number) =>
@@ -470,23 +507,17 @@ export class Credits extends Context.Service<Credits>()(
         ledgerPage: (
           input: ListQueryInput<typeof CreditLedgerListQuery> = {},
         ) =>
-          runListQuery(
-            db,
-            creditLedger,
-            CreditLedgerListQuery,
-            input,
-            eq(creditLedger.tenantId, tenantId),
-          ),
+          runListQuery(db, CreditLedgerListQuery, input, {
+            table: creditLedger,
+            where: eq(creditLedger.tenantId, tenantId),
+          }),
         usagePage: (
           input: ListQueryInput<typeof UsageRecordListQuery> = {},
         ) =>
-          runListQuery(
-            db,
-            usageRecords,
-            UsageRecordListQuery,
-            input,
-            eq(usageRecords.tenantId, tenantId),
-          ),
+          runListQuery(db, UsageRecordListQuery, input, {
+            table: usageRecords,
+            where: eq(usageRecords.tenantId, tenantId),
+          }),
         /** All credits this organization ever used. */
         usedCredits: () =>
           attempt(() =>

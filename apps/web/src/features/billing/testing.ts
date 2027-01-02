@@ -112,59 +112,88 @@ export function createBillingTestState(
   };
 }
 
-/** Answers billing and credits requests, or undefined when the request belongs to another feature. */
-export function respondToBilling(
-  state: BillingTestState,
-  request: {
-    readonly method: string;
-    readonly pathname: string;
-    readonly searchParams: URLSearchParams;
-    readonly body: string | null;
-  },
-): Response | undefined {
-  const { method, pathname: p, body } = request;
-  if (method === "POST" && /^\/api\/organizations\/[^/]+\/bootstrap$/.test(p)) {
-    return jsonResponse(state.creditAccount);
-  }
-  if (method === "GET" && /^\/api\/organizations\/[^/]+\/credits$/.test(p)) {
-    return jsonResponse(state.creditAccount);
-  }
-  if (method === "GET" && /^\/api\/organizations\/[^/]+\/credits\/ledger$/.test(p)) {
-    return pageResponse(state.creditLedger, request.searchParams);
-  }
-  if (method === "PATCH" && /^\/api\/organizations\/[^/]+\/credits\/cap$/.test(p)) {
-    const data = parseBody(Schema.Struct({ amount: Schema.NullOr(Schema.Number) }), body);
-    state.creditAccount = { ...state.creditAccount, spendCap: data.amount };
-    return jsonResponse(state.creditAccount);
-  }
-  if (method === "GET" && /^\/api\/organizations\/[^/]+\/subscription$/.test(p)) {
-    return jsonResponse(state.subscription);
-  }
-  if (method === "GET" && /^\/api\/organizations\/[^/]+\/billing\/capabilities$/.test(p)) {
-    return jsonResponse(state.billingCapabilities);
-  }
-  if (method === "GET" && /^\/api\/organizations\/[^/]+\/billing\/recharge$/.test(p)) {
-    return jsonResponse(state.recharge);
-  }
-  if (method === "PATCH" && /^\/api\/organizations\/[^/]+\/billing\/recharge$/.test(p)) {
-    const data = parseBody(
-      Schema.Struct({ enabled: Schema.Boolean, threshold: Schema.Number, monthlyLimitCents: Schema.Number }),
-      body,
-    );
-    state.recharge = { ...state.recharge, ...data };
-    return jsonResponse({ ok: true });
-  }
-  if (method === "GET" && /^\/api\/organizations\/[^/]+\/billing\/public-key$/.test(p)) {
-    return jsonResponse(state.stripePublicKey);
-  }
-  if (method === "GET" && /^\/api\/organizations\/[^/]+\/billing\/history$/.test(p)) {
-    return jsonResponse(state.invoices);
-  }
-  if (
-    method === "POST" &&
-    /^\/api\/organizations\/[^/]+\/billing\/(checkout|portal|topup)$/.test(p)
-  ) {
-    return jsonResponse({ url: "https://billing.stripe.test/session" });
-  }
-  return undefined;
+interface BillingMockRequest {
+  readonly method: string;
+  readonly pathname: string;
+  readonly searchParams: URLSearchParams;
+  readonly body: string | null;
+}
+
+const SpendCapPayload = Schema.Struct({
+  amount: Schema.NullOr(Schema.Number),
+});
+
+const RechargePayload = Schema.Struct({
+  enabled: Schema.Boolean,
+  threshold: Schema.Number,
+  monthlyLimitCents: Schema.Number,
+});
+
+/** Creates a stateful fake responder for billing and credits endpoints. */
+export function createBillingMock(
+  overrides: Partial<BillingTestState> = {},
+): {
+  readonly state: BillingTestState;
+  readonly respond: (request: BillingMockRequest) => Response | undefined;
+} {
+  const state = createBillingTestState(overrides);
+
+  const matchCreditsRoute = (
+    request: BillingMockRequest,
+  ): Response | undefined => {
+    const { method, pathname: p, body } = request;
+    if (method === "POST" && /^\/api\/organizations\/[^/]+\/bootstrap$/.test(p)) {
+      return jsonResponse(state.creditAccount);
+    }
+    if (method === "GET" && /^\/api\/organizations\/[^/]+\/credits$/.test(p)) {
+      return jsonResponse(state.creditAccount);
+    }
+    if (method === "GET" && /^\/api\/organizations\/[^/]+\/credits\/ledger$/.test(p)) {
+      return pageResponse(state.creditLedger, request.searchParams);
+    }
+    if (method === "PATCH" && /^\/api\/organizations\/[^/]+\/credits\/cap$/.test(p)) {
+      const data = parseBody(SpendCapPayload, body);
+      state.creditAccount = { ...state.creditAccount, spendCap: data.amount };
+      return jsonResponse(state.creditAccount);
+    }
+    return undefined;
+  };
+
+  const matchBillingRoute = (
+    request: BillingMockRequest,
+  ): Response | undefined => {
+    const { method, pathname: p, body } = request;
+    if (method === "GET" && /^\/api\/organizations\/[^/]+\/subscription$/.test(p)) {
+      return jsonResponse(state.subscription);
+    }
+    if (method === "GET" && /^\/api\/organizations\/[^/]+\/billing\/capabilities$/.test(p)) {
+      return jsonResponse(state.billingCapabilities);
+    }
+    if (method === "GET" && /^\/api\/organizations\/[^/]+\/billing\/recharge$/.test(p)) {
+      return jsonResponse(state.recharge);
+    }
+    if (method === "PATCH" && /^\/api\/organizations\/[^/]+\/billing\/recharge$/.test(p)) {
+      const data = parseBody(RechargePayload, body);
+      state.recharge = { ...state.recharge, ...data };
+      return jsonResponse({ ok: true });
+    }
+    if (method === "GET" && /^\/api\/organizations\/[^/]+\/billing\/public-key$/.test(p)) {
+      return jsonResponse(state.stripePublicKey);
+    }
+    if (method === "GET" && /^\/api\/organizations\/[^/]+\/billing\/history$/.test(p)) {
+      return jsonResponse(state.invoices);
+    }
+    if (
+      method === "POST" &&
+      /^\/api\/organizations\/[^/]+\/billing\/(checkout|portal|topup)$/.test(p)
+    ) {
+      return jsonResponse({ url: "https://billing.stripe.test/session" });
+    }
+    return undefined;
+  };
+
+  const respond = (request: BillingMockRequest): Response | undefined =>
+    matchCreditsRoute(request) ?? matchBillingRoute(request);
+
+  return { state, respond };
 }

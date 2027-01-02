@@ -273,21 +273,23 @@ export const AuthenticatedApp = Html.component({
         );
         const selected = $.evolve({ selectedOrgId: orgId });
         const route = $.props.route;
-        return route._tag === "Dashboard"
-          ? selected.run(
-              remember,
-              AppNavigation.Dashboard.replace({ search: { org: orgId } }).pipe(
-                Command.asNoop,
-              ),
-            )
-          : route._tag === "Billing"
-            ? selected.run(
-                remember,
-                AppNavigation.Billing.replace({ search: { org: orgId } }).pipe(
-                  Command.asNoop,
-                ),
-              )
-            : selected.run(remember);
+        if (route._tag === "Dashboard") {
+          return selected.run(
+            remember,
+            AppNavigation.Dashboard.replace({ search: { org: orgId } }).pipe(
+              Command.asNoop,
+            ),
+          );
+        }
+        if (route._tag === "Billing") {
+          return selected.run(
+            remember,
+            AppNavigation.Billing.replace({ search: { org: orgId } }).pipe(
+              Command.asNoop,
+            ),
+          );
+        }
+        return selected.run(remember);
       },
       RememberFailed: ({ message: description }) =>
         $.send(

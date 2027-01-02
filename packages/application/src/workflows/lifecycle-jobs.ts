@@ -33,16 +33,20 @@ export const captureDomainEvent = (
     groups: { organization: tenantId },
   });
 
+export interface LifecycleStepTarget {
+  readonly tenantId: string;
+  readonly recipient: string;
+  readonly campaign: LifecycleCampaign;
+  readonly stepIndex: number;
+}
+
 /**
  * Render a due step from current data. Returns null when the enrollment must end:
  * lifecycle email is off, or the recipient no longer owns the organization.
  */
 export const renderLifecycleStep = (
   env: AppEnv,
-  tenantId: string,
-  recipient: string,
-  campaign: LifecycleCampaign,
-  stepIndex: number,
+  { tenantId, recipient, campaign, stepIndex }: LifecycleStepTarget,
 ) =>
   Effect.gen(function* () {
     const step = campaign.steps[stepIndex];

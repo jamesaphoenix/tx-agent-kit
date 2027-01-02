@@ -126,6 +126,21 @@ function readFileAtRef(repoRoot, ref, filePath) {
 }
 
 /**
+ * @param {readonly string[]} names
+ * @param {ReadonlyMap<string, ImageWorkspacePackage>} byName
+ * @param {Set<string>} visited
+ * @param {string[]} queue
+ */
+function enqueueWorkspaceNames(names, byName, visited, queue) {
+  for (const name of names) {
+    if (byName.has(name) && !visited.has(name)) {
+      visited.add(name);
+      queue.push(name);
+    }
+  }
+}
+
+/**
  * Expand root target package names to all transitive workspace dependencies.
  * @param {readonly ImageWorkspacePackage[]} packages
  * @param {"api" | "worker" | "all"} target
@@ -143,22 +158,13 @@ export function resolveTransitivePackages(packages, target) {
   const visited = new Set();
   /** @type {string[]} */
   const queue = [];
-  for (const name of roots) {
-    if (byName.has(name) && !visited.has(name)) {
-      visited.add(name);
-      queue.push(name);
-    }
-  }
+  enqueueWorkspaceNames(roots, byName, visited, queue);
+
   while (queue.length > 0) {
     const currentName = queue.shift();
-    if (!currentName) continue;
-    const current = byName.get(currentName);
-    if (!current) continue;
-    for (const dep of current.dependencies) {
-      if (byName.has(dep) && !visited.has(dep)) {
-        visited.add(dep);
-        queue.push(dep);
-      }
+    const current = currentName ? byName.get(currentName) : undefined;
+    if (current) {
+      enqueueWorkspaceNames(current.dependencies, byName, visited, queue);
     }
   }
   return [...visited]

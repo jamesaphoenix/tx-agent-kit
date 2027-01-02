@@ -203,9 +203,12 @@ export const lastLifecycleSendAt = (
 export const queueEnrollmentStep = (
   database: DatabaseBinding,
   row: EnrollmentKey,
-  email: { readonly subject: string; readonly body: string },
+  email: {
+    readonly subject: string;
+    readonly body: string;
+    readonly nextDelayMs: number | undefined;
+  },
   now: number,
-  nextDelayMs: number | undefined,
 ) => {
   const db = connect(database);
   return attempt(() =>
@@ -230,8 +233,8 @@ export const queueEnrollmentStep = (
         .update(enrollments)
         .set({
           step: row.step + 1,
-          nextStepAt: now + (nextDelayMs ?? 0),
-          completedAt: nextDelayMs === undefined ? now : null,
+          nextStepAt: now + (email.nextDelayMs ?? 0),
+          completedAt: email.nextDelayMs === undefined ? now : null,
         })
         .where(openAtStep(row)),
     ]),

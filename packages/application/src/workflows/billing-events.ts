@@ -38,12 +38,16 @@ const reference = (
     | null,
 ) => (typeof value === "string" ? value : value?.id);
 
+interface OutboxNotice {
+  readonly tenantId: string;
+  readonly id: string;
+  readonly type: string;
+  readonly payload?: JsonObject;
+}
+
 const notify = (
   env: AppEnv,
-  tenantId: string,
-  id: string,
-  type: string,
-  payload: JsonObject = {},
+  { tenantId, id, type, payload = {} }: OutboxNotice,
 ) =>
   Effect.gen(function* () {
     const row = yield* eventRow(tenantId, type, payload, id);
@@ -54,6 +58,253 @@ const notify = (
       Outbox.Live,
     );
   });
+
+const resolveCanceledAt = (
+  sub: Stripe.Subscription,
+  eventCreated: number,
+): number | null => {
+  if (sub.canceled_at) return sub.canceled_at * 1000;
+  if (sub.status === "canceled") return eventCreated * 1000;
+  return null;
+};
+
+const hasCancellationSignal = (sub: Stripe.Subscription): boolean => {
+  const details = sub.cancellation_details;
+  const hasDetails = Boolean(
+    details &&
+      (details.reason !== null ||
+        details.feedback !== null ||
+        details.comment !== null),
+  );
+  return hasDetails || sub.status === "canceled" || sub.cancel_at_period_end;
+};
+
+const recordCancellationFeedbackIfNeeded = (
+  tenantId: string,
+  sub: Stripe.Subscription,
+  eventCreated: number,
+) =>
+  Effect.gen(function* () {
+    if (!hasCancellationSignal(sub)) return;
+    const details = sub.cancellation_details;
+    const feedbackHub = yield* FeedbackHubService;
+    yield* feedbackHub.recordCancellationFeedback({
+      stripeSubscriptionId: sub.id,
+      organizationId: tenantId,
+      userId: sub.metadata.userId ?? null,
+      reason: details?.reason ?? null,
+      feedback: details?.feedback ?? null,
+      comment: details?.comment ?? null,
+      canceledAt: resolveCanceledAt(sub, eventCreated),
+    });
+  });
+
+const notifySubscriptionLifecycle = (
+  env: AppEnv,
+  tenantId: string,
+  sub: Stripe.Subscription,
+  eventCreated: number,
+) =>
+  Effect.gen(function* () {
+    // Keyed by subscription, so status flaps and renewals never repeat it.
+    // The age limit keeps long-standing subscribers from being thanked on their next webhook.
+    if (
+      (sub.status === "active" || sub.status === "trialing") &&
+      eventCreated - sub.created < NEW_SUBSCRIPTION_SECONDS
+    ) {
+      yield* notify(env, {
+        tenantId,
+        id: `${sub.id}:started`,
+        type: "billing.subscription_started",
+      });
+    }
+    if (sub.status === "canceled") {
+      yield* notify(env, {
+        tenantId,
+        id: `${sub.id}:cancelled`,
+        type: "billing.subscription_cancelled",
+      });
+    }
+  });
+
+const handleSubscriptionEvent = (
+  env: AppEnv,
+  sub: Stripe.Subscription,
+  eventCreated: number,
+) =>
+  Effect.gen(function* () {
+    const billing = yield* Billing;
+    const tenantId = sub.metadata.tenantId;
+    if (!tenantId)
+      return yield* failure("invalid", "Subscription organization metadata missing");
+    yield* billing.upsertSubscription({
+      tenantId,
+      stripeCustomerId:
+        typeof sub.customer === "string" ? sub.customer : sub.customer.id,
+      stripeSubscriptionId: sub.id,
+      status: sub.status,
+      priceId: sub.items.data[0]?.price.id ?? null,
+      updatedAt: eventCreated * 1000,
+    });
+    // Stripe repeats an event whose first try stopped halfway, so ask what is saved, not what changed.
+    const [saved] = yield* billing.subscription(tenantId);
+    const isCurrent =
+      saved?.stripeSubscriptionId === sub.id && saved.status === sub.status;
+    yield* recordCancellationFeedbackIfNeeded(tenantId, sub, eventCreated);
+    if (isCurrent) {
+      yield* notifySubscriptionLifecycle(env, tenantId, sub, eventCreated);
+    }
+  });
+
+const handleCheckoutCompleted = (
+  env: AppEnv,
+  session: Stripe.Checkout.Session,
+) =>
+  Effect.gen(function* () {
+    if (
+      session.mode === "payment" &&
+      session.payment_status === "paid" &&
+      isTopup(session.metadata)
+    ) {
+      yield* recordTopup(env, {
+        id: reference(session.payment_intent),
+        amount_received: session.amount_total,
+        metadata: {
+          ...session.metadata,
+          tenantId: session.client_reference_id,
+        },
+      });
+    }
+  });
+
+const handleChargeRefunded = (
+  env: AppEnv,
+  charge: Stripe.Charge,
+  eventId: string,
+) =>
+  Effect.gen(function* () {
+    const billing = yield* Billing;
+    const purchase = yield* findPurchase(charge.payment_intent);
+    if (!purchase) return;
+    if (
+      !Number.isSafeInteger(charge.amount_refunded) ||
+      charge.amount_refunded < 0 ||
+      charge.amount_refunded > purchase.amountCents
+    )
+      return yield* failure("invalid", "Invalid refund amount");
+    const target = Number(
+      (BigInt(purchase.credits) * BigInt(charge.amount_refunded)) /
+        BigInt(purchase.amountCents),
+    );
+    yield* inTenant(
+      env,
+      purchase.tenantId,
+      Credits.use((service) =>
+        service.refund(
+          `refund:${charge.id}:${charge.amount_refunded}`,
+          purchase.paymentIntentId,
+          target,
+        ),
+      ),
+      Credits.Live,
+    );
+    yield* billing.recordPurchaseRefund(purchase.id, charge.amount_refunded);
+    yield* notify(env, {
+      tenantId: purchase.tenantId,
+      id: eventId,
+      type: "billing.credits_refunded",
+      payload: { credits: target },
+    });
+  });
+
+const handleDisputeEvent = (
+  env: AppEnv,
+  dispute: Stripe.Dispute,
+  event: { readonly id: string; readonly type: string },
+) =>
+  Effect.gen(function* () {
+    const billing = yield* Billing;
+    const purchase = yield* findPurchase(dispute.payment_intent);
+    if (!purchase) return;
+    yield* billing.recordDispute({
+      id: dispute.id,
+      tenantId: purchase.tenantId,
+      status: dispute.status,
+    });
+    yield* settleDebt(env, purchase.tenantId);
+    yield* notify(env, {
+      tenantId: purchase.tenantId,
+      id: event.id,
+      type:
+        event.type === "charge.dispute.created"
+          ? "billing.dispute_created"
+          : "billing.dispute_resolved",
+    });
+  });
+
+const handleInvoicePaymentFailed = (
+  env: AppEnv,
+  invoice: Stripe.Invoice,
+  eventId: string,
+) =>
+  Effect.gen(function* () {
+    const billing = yield* Billing;
+    const sub = yield* billing.findSubscriptionByCustomer(
+      reference(invoice.customer) ?? "",
+    );
+    if (sub) {
+      yield* notify(env, {
+        tenantId: sub.tenantId,
+        id: eventId,
+        type: "billing.payment_failed",
+      });
+    }
+  });
+
+const handlePaymentIntentFailed = (
+  env: AppEnv,
+  intent: Stripe.PaymentIntent,
+) =>
+  Effect.gen(function* () {
+    const { id, metadata } = intent;
+    if (!isTopup(metadata) || !metadata.tenantId) return;
+    const billing = yield* Billing;
+    const stripe = yield* StripePayments;
+    const recharge = yield* billing.recharge(metadata.tenantId);
+    // Events can arrive late, so act on what Stripe says now.
+    if (recharge.pendingPaymentIntentId === id) {
+      yield* settleRecharge(env, metadata.tenantId, yield* stripe.intent(id));
+    }
+  });
+
+const dispatchStripeEvent = (env: AppEnv, event: Stripe.Event) => {
+  if (
+    event.type.startsWith("customer.subscription.") &&
+    event.data.object.object === "subscription"
+  ) {
+    return handleSubscriptionEvent(env, event.data.object, event.created);
+  }
+  switch (event.type) {
+    case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded":
+      return handleCheckoutCompleted(env, event.data.object);
+    case "charge.refunded":
+      return handleChargeRefunded(env, event.data.object, event.id);
+    case "charge.dispute.created":
+    case "charge.dispute.closed":
+      return handleDisputeEvent(env, event.data.object, event);
+    case "invoice.payment_failed":
+      return handleInvoicePaymentFailed(env, event.data.object, event.id);
+    case "payment_intent.succeeded":
+      return isTopup(event.data.object.metadata)
+        ? recordTopup(env, event.data.object)
+        : Effect.void;
+    case "payment_intent.payment_failed":
+      return handlePaymentIntentFailed(env, event.data.object);
+    default:
+      return Effect.void;
+  }
+};
 
 export const applyStripeEvent = (
   env: AppEnv,
@@ -66,175 +317,8 @@ export const applyStripeEvent = (
     env,
     Effect.gen(function* () {
       const billing = yield* Billing;
-      const stripe = yield* StripePayments;
       if (yield* billing.hasWebhookEvent(event.id)) return;
-      if (
-        event.type.startsWith("customer.subscription.") &&
-        event.data.object.object === "subscription"
-      ) {
-        const sub = event.data.object,
-          tenantId = sub.metadata.tenantId;
-        if (!tenantId)
-          return yield* failure("invalid", "Subscription organization metadata missing");
-        yield* billing.upsertSubscription({
-          tenantId,
-          stripeCustomerId: typeof sub.customer === "string" ? sub.customer : sub.customer.id,
-          stripeSubscriptionId: sub.id,
-          status: sub.status,
-          priceId: sub.items.data[0]?.price.id ?? null,
-          updatedAt: event.created * 1000,
-        });
-        // Stripe repeats an event whose first try stopped halfway, so ask what is saved, not what changed.
-        const [saved] = yield* billing.subscription(tenantId);
-        const isCurrent =
-          saved?.stripeSubscriptionId === sub.id && saved.status === sub.status;
-        const details = sub.cancellation_details;
-        const hasCancellationDetails = Boolean(
-          details &&
-            (details.reason !== null ||
-              details.feedback !== null ||
-              details.comment !== null),
-        );
-        if (
-          hasCancellationDetails ||
-          sub.status === "canceled" ||
-          sub.cancel_at_period_end
-        ) {
-          const feedbackHub = yield* FeedbackHubService;
-          yield* feedbackHub.recordCancellationFeedback({
-            stripeSubscriptionId: sub.id,
-            organizationId: tenantId,
-            userId: sub.metadata.userId ?? null,
-            reason: details?.reason ?? null,
-            feedback: details?.feedback ?? null,
-            comment: details?.comment ?? null,
-            canceledAt: sub.canceled_at
-              ? sub.canceled_at * 1000
-              : sub.status === "canceled"
-                ? event.created * 1000
-                : null,
-          });
-        }
-        // Keyed by subscription, so status flaps and renewals never repeat it.
-        // The age limit keeps long-standing subscribers from being thanked on their next webhook.
-        if (
-          isCurrent &&
-          (sub.status === "active" || sub.status === "trialing") &&
-          event.created - sub.created < NEW_SUBSCRIPTION_SECONDS
-        )
-          yield* notify(
-            env,
-            tenantId,
-            `${sub.id}:started`,
-            "billing.subscription_started",
-          );
-        if (isCurrent && sub.status === "canceled")
-          yield* notify(
-            env,
-            tenantId,
-            `${sub.id}:cancelled`,
-            "billing.subscription_cancelled",
-          );
-      } else if (
-        event.type === "checkout.session.completed" ||
-        event.type === "checkout.session.async_payment_succeeded"
-      ) {
-        const session = event.data.object;
-        if (
-          session.mode === "payment" &&
-          session.payment_status === "paid" &&
-          isTopup(session.metadata)
-        )
-          yield* recordTopup(env, {
-            id: reference(session.payment_intent),
-            amount_received: session.amount_total,
-            metadata: {
-              ...session.metadata,
-              tenantId: session.client_reference_id,
-            },
-          });
-      } else if (event.type === "charge.refunded") {
-        const charge = event.data.object;
-        const purchase = yield* findPurchase(charge.payment_intent);
-        if (!purchase)
-          return yield* billing.recordWebhookEvent(event.id, event.type);
-        if (
-          !Number.isSafeInteger(charge.amount_refunded) ||
-          charge.amount_refunded < 0 ||
-          charge.amount_refunded > purchase.amountCents
-        )
-          return yield* failure("invalid", "Invalid refund amount");
-        const target = Number(
-          (BigInt(purchase.credits) * BigInt(charge.amount_refunded)) /
-            BigInt(purchase.amountCents),
-        );
-        yield* inTenant(
-          env,
-          purchase.tenantId,
-          Credits.use((service) =>
-            service.refund(
-              `refund:${charge.id}:${charge.amount_refunded}`,
-              purchase.paymentIntentId,
-              target,
-            ),
-          ),
-          Credits.Live,
-        );
-        yield* billing.recordPurchaseRefund(purchase.id, charge.amount_refunded);
-        yield* notify(
-          env,
-          purchase.tenantId,
-          event.id,
-          "billing.credits_refunded",
-          {
-            credits: target,
-          },
-        );
-      } else if (
-        event.type === "charge.dispute.created" ||
-        event.type === "charge.dispute.closed"
-      ) {
-        const dispute = event.data.object;
-        const purchase = yield* findPurchase(dispute.payment_intent);
-        if (!purchase)
-          return yield* billing.recordWebhookEvent(event.id, event.type);
-        yield* billing.recordDispute({
-          id: dispute.id,
-          tenantId: purchase.tenantId,
-          status: dispute.status,
-        });
-        yield* settleDebt(env, purchase.tenantId);
-        yield* notify(
-          env,
-          purchase.tenantId,
-          event.id,
-          event.type === "charge.dispute.created"
-            ? "billing.dispute_created"
-            : "billing.dispute_resolved",
-        );
-      } else if (event.type === "invoice.payment_failed") {
-        const invoice = event.data.object;
-        const sub = yield* billing.findSubscriptionByCustomer(
-          reference(invoice.customer) ?? "",
-        );
-        if (sub)
-          yield* notify(env, sub.tenantId, event.id, "billing.payment_failed");
-      } else if (event.type === "payment_intent.succeeded") {
-        const intent = event.data.object;
-        if (isTopup(intent.metadata)) yield* recordTopup(env, intent);
-      } else if (event.type === "payment_intent.payment_failed") {
-        const { id, metadata } = event.data.object;
-        if (isTopup(metadata) && metadata.tenantId) {
-          const recharge = yield* billing.recharge(metadata.tenantId);
-          // Events can arrive late, so act on what Stripe says now.
-          if (recharge.pendingPaymentIntentId === id)
-            yield* settleRecharge(
-              env,
-              metadata.tenantId,
-              yield* stripe.intent(id),
-            );
-        }
-      }
+      yield* dispatchStripeEvent(env, event);
       yield* billing.recordWebhookEvent(event.id, event.type);
     }),
     Layer.mergeAll(
@@ -332,12 +416,11 @@ const settleRecharge = (
         intent.last_payment_error?.code === "authentication_required");
     if (intent.status === "succeeded") yield* recordTopup(env, intent);
     else if (needsCustomer) {
-      yield* notify(
-        env,
+      yield* notify(env, {
         tenantId,
-        `recharge-confirm:${intent.id}`,
-        "billing.recharge_requires_action",
-      );
+        id: `recharge-confirm:${intent.id}`,
+        type: "billing.recharge_requires_action",
+      });
       yield* billing.settleRecharge(
         tenantId,
         intent.id,
@@ -345,12 +428,11 @@ const settleRecharge = (
         intent.client_secret,
       );
     } else if (intent.status === "requires_payment_method") {
-      yield* notify(
-        env,
+      yield* notify(env, {
         tenantId,
-        `recharge-failed:${intent.id}`,
-        "billing.payment_failed",
-      );
+        id: `recharge-failed:${intent.id}`,
+        type: "billing.payment_failed",
+      });
       yield* billing.settleRecharge(tenantId, intent.id, "failed");
     } else if (intent.status === "requires_confirmation") {
       // Stripe never got to charge it. Cancel it so it cannot go through late.
@@ -379,17 +461,201 @@ const savedPaymentMethod = (tenantId: string) =>
     return yield* failure("invalid", "There is no saved payment method");
   });
 
+interface RechargeSweepContext {
+  readonly database: DatabaseBinding;
+  readonly env: AppEnv;
+  readonly unitAmount: number;
+  readonly currency: string;
+  readonly credits: number;
+}
+
+type RechargePreference = Effect.Success<
+  ReturnType<typeof Billing.Service.listEnabledRechargePreferences>
+>[number];
+
+const monthStartMs = (): number => {
+  const month = new Date();
+  month.setUTCDate(1);
+  month.setUTCHours(0, 0, 0, 0);
+  return month.getTime();
+};
+
+const findTenantAccount = (
+  env: AppEnv,
+  database: DatabaseBinding,
+  tenantId: string,
+) =>
+  inTenantDatabase(
+    { env, database, tenantId },
+    Credits.use((s) => s.findAccount()),
+    Credits.Live,
+  );
+
+const createRechargeIntent = (
+  context: RechargeSweepContext,
+  tenantId: string,
+  now: number,
+) =>
+  Effect.gen(function* () {
+    const stripe = yield* StripePayments;
+    const saved = yield* savedPaymentMethod(tenantId);
+    return yield* stripe.createIntent(
+      {
+        ...saved,
+        amount: context.unitAmount,
+        currency: context.currency,
+        metadata: topupMetadata(tenantId, context.credits),
+      },
+      `recharge:${tenantId}:${now}`,
+    );
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.gen(function* () {
+        const billing = yield* Billing;
+        // Stripe said no, or there is no card: trying again would change nothing.
+        // Any other error can pass, so the next sweep tries again.
+        const stop = error.code === "invalid" || error.code === "not_found";
+        if (stop) {
+          yield* notify(context.env, {
+            tenantId,
+            id: `recharge-failed:${tenantId}:${now}`,
+            type: "billing.payment_failed",
+          });
+        }
+        yield* billing.settleRecharge(tenantId, null, stop ? "failed" : "idle");
+        return yield* error;
+      }),
+    ),
+  );
+
+const confirmRechargeIntent = (intentId: string) =>
+  Effect.gen(function* () {
+    const stripe = yield* StripePayments;
+    return yield* stripe.confirmIntent(intentId).pipe(
+      // A declined card and a lost answer both fail here. Stripe knows which it was.
+      Effect.catch((error) =>
+        Effect.map(
+          stripe.intent(intentId),
+          (latest): BillingPaymentIntent =>
+            // Stripe would not even try this card, which is as good as declined.
+            error.code === "invalid" && latest.status === "requires_confirmation"
+              ? { ...latest, status: "requires_payment_method" }
+              : latest,
+        ),
+      ),
+    );
+  });
+
+const checkRechargeEligibility = (
+  context: RechargeSweepContext,
+  pref: RechargePreference,
+  now: number,
+  monthStart: number,
+) =>
+  Effect.gen(function* () {
+    const billing = yield* Billing;
+    const stripe = yield* StripePayments;
+    const resolved = yield* resolveTenant(context.env, pref.tenantId).pipe(
+      Effect.catchTag("DomainError", () => Effect.succeed(null)),
+    );
+    if (resolved?.database !== context.database) return false;
+
+    const account = yield* findTenantAccount(
+      context.env,
+      context.database,
+      pref.tenantId,
+    );
+    if (!account) return false;
+    const recent = pref.lastAttemptAt >= now - RECHARGE_COOLDOWN_MS;
+    // Another sweep may be charging this organization right now.
+    if (pref.status === "processing" && recent) return false;
+    if (pref.pendingPaymentIntentId) {
+      yield* settleRecharge(
+        context.env,
+        pref.tenantId,
+        yield* stripe.intent(pref.pendingPaymentIntentId),
+      );
+      return false;
+    }
+    if (
+      account.frozen ||
+      account.balance >= pref.threshold ||
+      pref.status === "failed" ||
+      recent
+    )
+      return false;
+    const spent = yield* billing.monthlySpendCents(pref.tenantId, monthStart);
+    return spent + context.unitAmount <= pref.monthlyLimitCents;
+  });
+
+const attemptTenantRecharge = (
+  context: RechargeSweepContext,
+  pref: RechargePreference,
+) =>
+  Effect.gen(function* () {
+    const billing = yield* Billing;
+    const now = Date.now();
+    const monthStart = monthStartMs();
+    const eligible = yield* checkRechargeEligibility(
+      context,
+      pref,
+      now,
+      monthStart,
+    );
+    if (!eligible) return false;
+    const claimed = yield* billing.claimRechargeAttempt(pref.tenantId, now);
+    if (!claimed) return false;
+
+    // Re-check balance, freeze state, and monthly spend cap after winning the claim.
+    const freshAccount = yield* findTenantAccount(
+      context.env,
+      context.database,
+      pref.tenantId,
+    );
+    const freshSpent = yield* billing.monthlySpendCents(pref.tenantId, monthStart);
+    if (
+      !freshAccount ||
+      freshAccount.frozen ||
+      freshAccount.balance >= pref.threshold ||
+      freshSpent + context.unitAmount > pref.monthlyLimitCents
+    ) {
+      yield* billing.settleRecharge(pref.tenantId, null, "idle");
+      return false;
+    }
+
+    const intent = yield* createRechargeIntent(context, pref.tenantId, now);
+    // Save the payment before charging it. Whatever happens next, a later sweep asks
+    // Stripe about this same payment and never makes a second one.
+    const saved = yield* billing.saveRechargeIntent(pref.tenantId, now, intent.id);
+    if (!saved) return false;
+    const charged = yield* confirmRechargeIntent(intent.id);
+    yield* settleRecharge(context.env, pref.tenantId, charged);
+    return true;
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Recharging an organization failed", error).pipe(
+        Effect.annotateLogs({ tenantId: pref.tenantId }),
+        Effect.as(false),
+      ),
+    ),
+  );
+
 const rechargeSweep = (database: DatabaseBinding, env: AppEnv) =>
   Effect.gen(function* () {
     if (!env.STRIPE_SECRET_KEY || !env.STRIPE_TOPUP_PRICE_ID) return { attempted: 0 };
     const credits = Number(env.STRIPE_TOPUP_CREDITS);
     const stripe = yield* StripePayments;
     if (!Number.isSafeInteger(credits) || credits <= 0) return { attempted: 0 };
-    const priceId = env.STRIPE_TOPUP_PRICE_ID;
-    const price = yield* stripe.price(priceId);
+    const price = yield* stripe.price(env.STRIPE_TOPUP_PRICE_ID);
     if (!price.unit_amount || !price.active || price.recurring)
       return { attempted: 0 };
-    const unitAmount = price.unit_amount;
+    const context: RechargeSweepContext = {
+      database,
+      env,
+      unitAmount: price.unit_amount,
+      currency: price.currency,
+      credits,
+    };
     const stripeLayer = Layer.succeed(StripePayments, stripe);
 
     return yield* inControl(
@@ -399,142 +665,7 @@ const rechargeSweep = (database: DatabaseBinding, env: AppEnv) =>
         const prefs = yield* billing.listEnabledRechargePreferences();
         let attempted = 0;
         for (const pref of prefs) {
-          const didAttempt = yield* Effect.gen(function* () {
-            const resolved = yield* resolveTenant(env, pref.tenantId).pipe(
-              Effect.catchTag("DomainError", () => Effect.succeed(null)),
-            );
-            if (resolved?.database !== database) return false;
-
-            const account = yield* inTenantDatabase(
-              env,
-              database,
-              pref.tenantId,
-              Credits.use((s) => s.findAccount()),
-              Credits.Live,
-            );
-            if (!account) return false;
-            const now = Date.now(),
-              recent = pref.lastAttemptAt >= now - RECHARGE_COOLDOWN_MS;
-            // Another sweep may be charging this organization right now.
-            if (pref.status === "processing" && recent) return false;
-            if (pref.pendingPaymentIntentId) {
-              yield* settleRecharge(
-                env,
-                pref.tenantId,
-                yield* stripe.intent(pref.pendingPaymentIntentId),
-              );
-              return false;
-            }
-            if (
-              account.frozen ||
-              account.balance >= pref.threshold ||
-              pref.status === "failed" ||
-              recent
-            )
-              return false;
-            const month = new Date();
-            month.setUTCDate(1);
-            month.setUTCHours(0, 0, 0, 0);
-            const spent = yield* billing.monthlySpendCents(
-              pref.tenantId,
-              month.getTime(),
-            );
-            if (spent + unitAmount > pref.monthlyLimitCents) return false;
-            const claimed = yield* billing.claimRechargeAttempt(
-              pref.tenantId,
-              now,
-            );
-            if (!claimed) return false;
-
-            // Re-check balance, freeze state, and monthly spend cap after winning the claim.
-            const freshAccount = yield* inTenantDatabase(
-              env,
-              database,
-              pref.tenantId,
-              Credits.use((s) => s.findAccount()),
-              Credits.Live,
-            );
-            const freshSpent = yield* billing.monthlySpendCents(
-              pref.tenantId,
-              month.getTime(),
-            );
-            if (
-              !freshAccount ||
-              freshAccount.frozen ||
-              freshAccount.balance >= pref.threshold ||
-              freshSpent + unitAmount > pref.monthlyLimitCents
-            ) {
-              yield* billing.settleRecharge(pref.tenantId, null, "idle");
-              return false;
-            }
-
-            const intent = yield* Effect.gen(function* () {
-              const saved = yield* savedPaymentMethod(pref.tenantId);
-              return yield* stripe.createIntent(
-                {
-                  ...saved,
-                  amount: unitAmount,
-                  currency: price.currency,
-                  metadata: topupMetadata(pref.tenantId, credits),
-                },
-                `recharge:${pref.tenantId}:${now}`,
-              );
-            }).pipe(
-              Effect.catch((error) =>
-                Effect.gen(function* () {
-                  // Stripe said no, or there is no card: trying again would change nothing.
-                  // Any other error can pass, so the next sweep tries again.
-                  const stop =
-                    error.code === "invalid" || error.code === "not_found";
-                  if (stop)
-                    yield* notify(
-                      env,
-                      pref.tenantId,
-                      `recharge-failed:${pref.tenantId}:${now}`,
-                      "billing.payment_failed",
-                    );
-                  yield* billing.settleRecharge(
-                    pref.tenantId,
-                    null,
-                    stop ? "failed" : "idle",
-                  );
-                  return yield* error;
-                }),
-              ),
-            );
-            // Save the payment before charging it. Whatever happens next, a later sweep asks
-            // Stripe about this same payment and never makes a second one.
-            const saved = yield* billing.saveRechargeIntent(
-              pref.tenantId,
-              now,
-              intent.id,
-            );
-            if (!saved) return false;
-            const charged = yield* stripe.confirmIntent(intent.id).pipe(
-              // A declined card and a lost answer both fail here. Stripe knows which it was.
-              Effect.catch((error) =>
-                Effect.map(
-                  stripe.intent(intent.id),
-                  (latest): BillingPaymentIntent =>
-                    // Stripe would not even try this card, which is as good as declined.
-                    error.code === "invalid" &&
-                    latest.status === "requires_confirmation"
-                      ? { ...latest, status: "requires_payment_method" }
-                      : latest,
-                ),
-              ),
-            );
-            yield* settleRecharge(env, pref.tenantId, charged);
-            return true;
-          }).pipe(
-            Effect.catch((error) =>
-              Effect.logWarning("Recharging an organization failed", error).pipe(
-                Effect.annotateLogs({ tenantId: pref.tenantId }),
-                Effect.as(false),
-              ),
-            ),
-          );
-          if (didAttempt) attempted++;
+          if (yield* attemptTenantRecharge(context, pref)) attempted++;
         }
         return { attempted };
       }),

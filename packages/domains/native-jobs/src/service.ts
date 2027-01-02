@@ -22,6 +22,42 @@ import { nativeJobs } from "./schema";
 
 const terminal = (status: NativeJobRow["status"]) =>
   !["requested", "ready", "awaiting_approval"].includes(status);
+
+const normalizeNativeJobRequest = (raw: typeof RequestNativeJob.Type) => ({
+  id: raw.id,
+  target: raw.target,
+  kind: raw.kind,
+  input: raw.input,
+  deadlineAt: raw.deadlineAt,
+  credits: raw.billing?.budgetCredits ?? raw.credits ?? 0,
+  billingMode: raw.billing ? ("metered" as const) : ("fixed" as const),
+  pricingPolicyId: raw.billing?.pricingPolicyId ?? null,
+});
+
+type NormalizedNativeJobRequest = ReturnType<typeof normalizeNativeJobRequest>;
+
+const isValidNativeJobRequest = (input: NormalizedNativeJobRequest) =>
+  Boolean(input.id) &&
+  input.id.length <= 128 &&
+  ["rendering", "agent-runtime"].includes(input.target) &&
+  Boolean(input.kind) &&
+  input.kind.length <= 128 &&
+  Number.isSafeInteger(input.credits) &&
+  input.credits >= 1 &&
+  Number.isSafeInteger(input.deadlineAt) &&
+  JSON.stringify(input.input).length <= 16384;
+
+const matchesNativeJobRequest = (
+  row: NativeJobRow,
+  input: NormalizedNativeJobRequest,
+) =>
+  row.target === input.target &&
+  row.kind === input.kind &&
+  row.credits === input.credits &&
+  row.billingMode === input.billingMode &&
+  row.pricingPolicyId === input.pricingPolicyId &&
+  row.deadlineAt === input.deadlineAt &&
+  canonicalJson(row.input) === canonicalJson(input.input);
 export class NativeJobs extends Context.Service<NativeJobs>()(
   "@domains/native-jobs/service/NativeJobs",
   {
@@ -137,32 +173,18 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
         listPage: (
           input: ListQueryInput<typeof NativeJobListQuery> = {},
         ) =>
-          runListQuery(
-            db,
-            nativeJobs,
-            NativeJobListQuery,
-            input,
-            eq(nativeJobs.tenantId, tenantId),
-          ),
+          runListQuery(db, NativeJobListQuery, input, {
+            table: nativeJobs,
+            where: eq(nativeJobs.tenantId, tenantId),
+          }),
         request: (raw: typeof RequestNativeJob.Type) =>
           Effect.gen(function* () {
             if ((raw.credits !== undefined) === (raw.billing !== undefined))
               return yield* failure(
-                  "invalid",
-                  "Choose fixed credits or a metered billing budget",
-                );
-            const input = {
-              id: raw.id,
-              target: raw.target,
-              kind: raw.kind,
-              input: raw.input,
-              deadlineAt: raw.deadlineAt,
-              credits: raw.billing?.budgetCredits ?? raw.credits ?? 0,
-              billingMode: raw.billing
-                ? ("metered" as const)
-                : ("fixed" as const),
-              pricingPolicyId: raw.billing?.pricingPolicyId ?? null,
-            };
+                "invalid",
+                "Choose fixed credits or a metered billing budget",
+              );
+            const input = normalizeNativeJobRequest(raw);
             const now = Date.now();
             yield* Schema.decodeUnknownEffect(Schema.JsonObject)(
               input.input,
@@ -171,21 +193,11 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
                 failure("invalid", "Native input must be a JSON object", error),
               ),
             );
-            if (
-              !input.id ||
-              input.id.length > 128 ||
-              !["rendering", "agent-runtime"].includes(input.target) ||
-              !input.kind ||
-              input.kind.length > 128 ||
-              !Number.isSafeInteger(input.credits) ||
-              input.credits < 1 ||
-              !Number.isSafeInteger(input.deadlineAt) ||
-              JSON.stringify(input.input).length > 16384
-            )
+            if (!isValidNativeJobRequest(input))
               return yield* failure(
-                  "invalid",
-                  "Native job needs a valid target, bounded input, positive credits and a deadline within 23 hours",
-                );
+                "invalid",
+                "Native job needs a valid target, bounded input, positive credits and a deadline within 23 hours",
+              );
             const [existing] = yield* attempt(() =>
               db
                 .select()
@@ -203,9 +215,9 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
               (input.deadlineAt <= now || input.deadlineAt > now + 23 * 3600000)
             )
               return yield* failure(
-                  "invalid",
-                  "New native jobs need a deadline within 23 hours",
-                );
+                "invalid",
+                "New native jobs need a deadline within 23 hours",
+              );
             const event = yield* eventRow(
               tenantId,
               "native.job.created",
@@ -248,15 +260,7 @@ export class NativeJobs extends Context.Service<NativeJobs>()(
               ]),
             );
             const row = yield* get(input.id);
-            if (
-              row.target !== input.target ||
-              row.kind !== input.kind ||
-              row.credits !== input.credits ||
-              row.billingMode !== input.billingMode ||
-              row.pricingPolicyId !== input.pricingPolicyId ||
-              row.deadlineAt !== input.deadlineAt ||
-              canonicalJson(row.input) !== canonicalJson(input.input)
-            )
+            if (!matchesNativeJobRequest(row, input))
               return yield* failure("conflict", "Native request retry changed arguments");
             return row;
           }),

@@ -8,6 +8,70 @@ export type TableDeclaration = {
   path: string;
 };
 
+const SCHEMA_MODULES = new Set([
+  "drizzle-orm/sqlite-core",
+  "drizzle-orm/pg-core",
+  "@tx-agent-kit/runtime/schema",
+]);
+
+function recordSchemaNamedBindings(
+  bindings: ts.NamedImportBindings | undefined,
+  factories: Set<string>,
+  namespaces: Set<string>,
+): void {
+  if (!bindings) return;
+  if (ts.isNamespaceImport(bindings)) {
+    namespaces.add(bindings.name.text);
+    return;
+  }
+  for (const binding of bindings.elements) {
+    if (TABLE_FACTORIES.includes((binding.propertyName ?? binding.name).text)) {
+      factories.add(binding.name.text);
+    }
+  }
+}
+
+function collectSchemaFactoryImports(source: ts.SourceFile) {
+  const factories = new Set<string>();
+  const namespaces = new Set<string>();
+  for (const node of source.statements) {
+    if (
+      !ts.isImportDeclaration(node) ||
+      !ts.isStringLiteral(node.moduleSpecifier) ||
+      !SCHEMA_MODULES.has(node.moduleSpecifier.text)
+    )
+      continue;
+    recordSchemaNamedBindings(
+      node.importClause?.namedBindings,
+      factories,
+      namespaces,
+    );
+  }
+  return { factories, namespaces };
+}
+
+function isSchemaTableFactoryCall(
+  expr: ts.Expression,
+  factories: ReadonlySet<string>,
+  namespaces: ReadonlySet<string>,
+): boolean {
+  if (ts.isIdentifier(expr)) return factories.has(expr.text);
+  if (
+    ts.isPropertyAccessExpression(expr) &&
+    ts.isIdentifier(expr.expression) &&
+    namespaces.has(expr.expression.text)
+  ) {
+    return TABLE_FACTORIES.includes(expr.name.text);
+  }
+  return (
+    ts.isElementAccessExpression(expr) &&
+    ts.isIdentifier(expr.expression) &&
+    namespaces.has(expr.expression.text) &&
+    ts.isStringLiteral(expr.argumentExpression) &&
+    TABLE_FACTORIES.includes(expr.argumentExpression.text)
+  );
+}
+
 /** Read only domain schemas for the project-wide ownership comparison. */
 export const schemaTables = (
   path: string,
@@ -20,41 +84,17 @@ export const schemaTables = (
     true,
   );
   const owner = /^packages\/domains\/([^/]+)\//.exec(path)?.[1];
-  const factories = new Set<string>(),
-    namespaces = new Set<string>();
-  for (const node of source.statements) {
-    if (
-      !ts.isImportDeclaration(node) ||
-      !ts.isStringLiteral(node.moduleSpecifier) ||
-      !["drizzle-orm/sqlite-core", "drizzle-orm/pg-core", "@tx-agent-kit/runtime/schema"].includes(node.moduleSpecifier.text)
-    )
-      continue;
-    const bindings = node.importClause?.namedBindings;
-    if (bindings && ts.isNamespaceImport(bindings))
-      namespaces.add(bindings.name.text);
-    if (bindings && ts.isNamedImports(bindings))
-      for (const binding of bindings.elements)
-        if (TABLE_FACTORIES.includes((binding.propertyName ?? binding.name).text))
-          factories.add(binding.name.text);
-  }
+  const { factories, namespaces } = collectSchemaFactoryImports(source);
   const tables: TableDeclaration[] = [];
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node)) {
-      const factory =
-        (ts.isIdentifier(node.expression) &&
-          factories.has(node.expression.text)) ||
-        (ts.isPropertyAccessExpression(node.expression) &&
-          ts.isIdentifier(node.expression.expression) &&
-          namespaces.has(node.expression.expression.text) &&
-          TABLE_FACTORIES.includes(node.expression.name.text)) ||
-        (ts.isElementAccessExpression(node.expression) &&
-          ts.isIdentifier(node.expression.expression) &&
-          namespaces.has(node.expression.expression.text) &&
-          ts.isStringLiteral(node.expression.argumentExpression) &&
-          TABLE_FACTORIES.includes(node.expression.argumentExpression.text));
+    if (
+      ts.isCallExpression(node) &&
+      isSchemaTableFactoryCall(node.expression, factories, namespaces)
+    ) {
       const name = node.arguments[0];
-      if (factory && name && ts.isStringLiteral(name))
+      if (name && ts.isStringLiteral(name)) {
         tables.push({ name: name.text, owner, path });
+      }
     }
     ts.forEachChild(node, visit);
   };

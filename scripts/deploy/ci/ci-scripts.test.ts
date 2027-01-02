@@ -189,11 +189,17 @@ describe("choose-verification-tier", () => {
       },
     };
     expect(
-      trustedPromotion(promotionPayload, REPO, SHA_A, SHA_A, () => true),
+      trustedPromotion({
+        eventPayload: promotionPayload,
+        repo: REPO,
+        sha: SHA_A,
+        checkoutSha: SHA_A,
+        isAncestor: () => true,
+      }),
     ).toBe(true);
     expect(
-      trustedPromotion(
-        {
+      trustedPromotion({
+        eventPayload: {
           ...promotionPayload,
           pull_request: {
             ...promotionPayload.pull_request,
@@ -204,11 +210,11 @@ describe("choose-verification-tier", () => {
             },
           },
         },
-        REPO,
-        SHA_A,
-        SHA_A,
-        () => true,
-      ),
+        repo: REPO,
+        sha: SHA_A,
+        checkoutSha: SHA_A,
+        isAncestor: () => true,
+      }),
     ).toBe(false);
   });
 

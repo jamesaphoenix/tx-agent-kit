@@ -103,35 +103,41 @@ const ownHome = (app: Application) => (owner: Actor) =>
     return { tenantId, workspaceId };
   });
 
+const joinOwnerOrganization = (
+  app: Application,
+  owner: { readonly actor: Actor; readonly login: Place },
+  persona: Exclude<LocalPersona, "owner">,
+) =>
+  ({ userId }: Actor) =>
+    Effect.gen(function* () {
+      const { tenantId, workspaceId } = owner.login;
+      const { items } = yield* app.execute(
+        "listMembers",
+        { tenantId, filters: { userId: { eq: userId } } },
+        owner.actor,
+      );
+      if (items.length === 0)
+        yield* callAuth(() =>
+          app.auth.api.addMember({
+            body: { organizationId: tenantId, userId, role: persona },
+          }),
+        );
+      yield* callAuth(() =>
+        app.auth.api.addTeamMember({
+          headers: owner.actor.headers,
+          body: { organizationId: tenantId, teamId: workspaceId, userId },
+        }),
+      );
+      return { tenantId, workspaceId };
+    });
+
 /** Signs a persona in. An admin and a member belong to the organization that the owner uses. */
 export const signInPersona = (app: Application, root: string, persona: LocalPersona) =>
   Effect.gen(function* () {
     const owner = yield* signIn(app, root, "owner", ownHome(app));
     if (persona === "owner") return owner;
 
-    const { tenantId, workspaceId } = owner.login;
-    return yield* signIn(app, root, persona, ({ userId }) =>
-      Effect.gen(function* () {
-        const { items } = yield* app.execute(
-          "listMembers",
-          { tenantId, filters: { userId: { eq: userId } } },
-          owner.actor,
-        );
-        if (items.length === 0)
-          yield* callAuth(() =>
-            app.auth.api.addMember({
-              body: { organizationId: tenantId, userId, role: persona },
-            }),
-          );
-        yield* callAuth(() =>
-          app.auth.api.addTeamMember({
-            headers: owner.actor.headers,
-            body: { organizationId: tenantId, teamId: workspaceId, userId },
-          }),
-        );
-        return { tenantId, workspaceId };
-      }),
-    );
+    return yield* signIn(app, root, persona, joinOwnerOrganization(app, owner, persona));
   });
 
 export const seedLocalPersonas = (root: string, personas: readonly LocalPersona[]) =>

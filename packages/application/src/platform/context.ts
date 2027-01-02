@@ -63,15 +63,22 @@ export const placeTenant = (
   );
 
 export const inTenantDatabase = <A, R>(
-  env: DatabaseEnv,
-  database: DatabaseBinding,
-  tenantId: string,
+  target: {
+    readonly env: DatabaseEnv;
+    readonly database: DatabaseBinding;
+    readonly tenantId: string;
+  },
   program: Effect.Effect<A, DomainError, R>,
   services: Layer.Layer<R, never, Database>,
 ) =>
   provideScoped(
     program,
-    makeApplicationLayer(services, env.CONTROL_DB, database, tenantId),
+    makeApplicationLayer(
+      services,
+      target.env.CONTROL_DB,
+      target.database,
+      target.tenantId,
+    ),
   );
 
 export const withTenantLayer = <A, R>(
@@ -86,9 +93,7 @@ export const withTenantLayer = <A, R>(
   Effect.gen(function* () {
     const { placement, database } = yield* resolveTenant(env, tenantId);
     return yield* inTenantDatabase(
-      env,
-      database,
-      tenantId,
+      { env, database, tenantId },
       program(placement, database),
       services,
     );
@@ -126,11 +131,14 @@ export interface SignedInContext extends ApplicationContext {
 export const authorizeWorkspace = (
   env: AppEnv,
   actor: Actor | undefined,
-  tenantId: string,
-  workspaceId: string,
-  existingMembership?: { readonly role: string },
+  scope: {
+    readonly tenantId: string;
+    readonly workspaceId: string;
+    readonly existingMembership?: { readonly role: string };
+  },
 ) =>
   Effect.gen(function* () {
+    const { tenantId, workspaceId, existingMembership } = scope;
     const membership =
       existingMembership ?? (yield* authorize(env, actor, tenantId));
     if (!actor)

@@ -173,11 +173,8 @@ export function runGeneratedChecks({ root, files, runner }) {
   return { checks, failures };
 }
 
-/**
- * @param {readonly string[]} argv
- */
-function main(argv) {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+/** @param {readonly string[]} argv */
+function parseGeneratedCliArgs(argv) {
   let base = process.env.VERIFY_BASE_REF ?? "origin/main";
   let json = false;
   let dryRun = false;
@@ -193,65 +190,92 @@ function main(argv) {
     } else if (arg === "--base" && argv[index + 1]) {
       base = argv[++index];
     } else if (arg === "--files") {
-      for (let cursor = index + 1; cursor < argv.length; cursor += 1) {
-        if (argv[cursor].startsWith("--")) break;
-        explicitFiles.push(argv[cursor]);
-        index = cursor;
+      while (index + 1 < argv.length && !argv[index + 1].startsWith("--")) {
+        explicitFiles.push(argv[++index]);
       }
     } else {
       process.stderr.write(`Unknown option: ${arg}\n`);
       process.exit(1);
     }
   }
+  return { base, json, dryRun, explicitFiles };
+}
 
+/**
+ * @param {readonly string[]} files
+ * @param {readonly GeneratedCheck[]} checks
+ * @param {boolean} json
+ */
+function reportDryRun(files, checks, json) {
+  if (json) {
+    process.stdout.write(`${JSON.stringify({ files, checks }, null, 2)}\n`);
+    return;
+  }
+  if (checks.length === 0) {
+    process.stdout.write("No generated-artefact checks triggered.\n");
+    return;
+  }
+  for (const check of checks) {
+    process.stdout.write(
+      `[would run] ${check.label}: ${check.command.join(" ")} (repair: ${check.repairCommand})\n`,
+    );
+  }
+}
+
+/**
+ * @param {ReturnType<typeof runGeneratedChecks>} result
+ * @param {boolean} json
+ */
+function reportGeneratedResult(result, json) {
+  if (json) {
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    return;
+  }
+  if (result.checks.length === 0) {
+    process.stdout.write(
+      "Generated artefact gate: no relevant inputs changed, skipping.\n",
+    );
+    return;
+  }
+  if (result.failures.length === 0) {
+    process.stdout.write(
+      `Generated artefact gate passed (${result.checks.map((c) => c.id).join(", ")}).\n`,
+    );
+    return;
+  }
+  process.stderr.write("Generated artefact drift detected:\n");
+  for (const failure of result.failures) {
+    process.stderr.write(`\n  - ${failure.check.label} (${failure.check.id})\n`);
+    process.stderr.write(
+      `    Triggered by: ${failure.check.matchedFiles.join(", ")}\n`,
+    );
+    if (failure.output) {
+      process.stderr.write(
+        `    Output: ${failure.output.split("\n").slice(0, 8).join("\n            ")}\n`,
+      );
+    }
+    process.stderr.write(
+      `    Repair command: ${failure.check.repairCommand}\n`,
+    );
+  }
+}
+
+/**
+ * @param {readonly string[]} argv
+ */
+function main(argv) {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+  const { base, json, dryRun, explicitFiles } = parseGeneratedCliArgs(argv);
   const files =
     explicitFiles.length > 0 ? explicitFiles : changedFiles(root, base).files;
 
   if (dryRun) {
-    const checks = selectGeneratedChecks(files);
-    if (json) {
-      process.stdout.write(`${JSON.stringify({ files, checks }, null, 2)}\n`);
-    } else if (checks.length === 0) {
-      process.stdout.write("No generated-artefact checks triggered.\n");
-    } else {
-      for (const check of checks) {
-        process.stdout.write(
-          `[would run] ${check.label}: ${check.command.join(" ")} (repair: ${check.repairCommand})\n`,
-        );
-      }
-    }
+    reportDryRun(files, selectGeneratedChecks(files), json);
     process.exit(0);
   }
 
   const result = runGeneratedChecks({ root, files });
-  if (json) {
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  } else if (result.checks.length === 0) {
-    process.stdout.write(
-      "Generated artefact gate: no relevant inputs changed, skipping.\n",
-    );
-  } else if (result.failures.length === 0) {
-    process.stdout.write(
-      `Generated artefact gate passed (${result.checks.map((c) => c.id).join(", ")}).\n`,
-    );
-  } else {
-    process.stderr.write("Generated artefact drift detected:\n");
-    for (const failure of result.failures) {
-      process.stderr.write(`\n  - ${failure.check.label} (${failure.check.id})\n`);
-      process.stderr.write(
-        `    Triggered by: ${failure.check.matchedFiles.join(", ")}\n`,
-      );
-      if (failure.output) {
-        process.stderr.write(
-          `    Output: ${failure.output.split("\n").slice(0, 8).join("\n            ")}\n`,
-        );
-      }
-      process.stderr.write(
-        `    Repair command: ${failure.check.repairCommand}\n`,
-      );
-    }
-  }
-
+  reportGeneratedResult(result, json);
   process.exit(result.failures.length > 0 ? 1 : 0);
 }
 

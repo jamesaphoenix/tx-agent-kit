@@ -148,7 +148,10 @@ export class Organizations extends Context.Service<Organizations>()(
         allOrganizationsPage: (
           input: ListQueryInput<typeof AllOrganizationsListQuery> = {},
         ) =>
-          runListQuery(db, organization, AllOrganizationsListQuery, input, undefined),
+          runListQuery(db, AllOrganizationsListQuery, input, {
+            table: organization,
+            where: undefined,
+          }),
         listMembers: (tenantId: string) =>
           attempt(() =>
             db.select().from(member).where(eq(member.organizationId, tenantId)),

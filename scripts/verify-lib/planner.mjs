@@ -99,6 +99,21 @@ const parseNullDelimitedPaths = (output) =>
     .map(normalizePath);
 
 /**
+ * @param {string} rawLine
+ * @returns {string | null}
+ */
+function parseYamlListItem(rawLine) {
+  const itemMatch = /^\s*-\s*(.+)$/u.exec(rawLine);
+  if (!itemMatch) return null;
+  const raw = itemMatch[1].trim();
+  const quotedMatch = /^(['"])(.*)\1(?:\s+#.*)?$/u.exec(raw);
+  const value = quotedMatch
+    ? quotedMatch[2]
+    : raw.replace(/\s+#.*$/u, "").trim();
+  return value.length > 0 ? value : null;
+}
+
+/**
  * Parse the `packages:` list from pnpm-workspace.yaml without external YAML deps.
  * @param {string} yamlText
  * @returns {string[]}
@@ -111,24 +126,12 @@ export function parseWorkspacePatterns(yamlText) {
     const trimmed = rawLine.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
     if (!/^\s/u.test(rawLine)) {
-      if (/^packages\s*:/u.test(trimmed)) {
-        inPackages = true;
-        continue;
-      }
       if (inPackages) break;
+      inPackages = /^packages\s*:/u.test(trimmed);
       continue;
     }
-    if (!inPackages) continue;
-    const itemMatch = /^\s*-\s*(.+)$/u.exec(rawLine);
-    if (!itemMatch) continue;
-    let value = itemMatch[1].trim();
-    const quotedMatch = /^(['"])(.*)\1(?:\s+#.*)?$/u.exec(value);
-    if (quotedMatch) {
-      value = quotedMatch[2];
-    } else {
-      value = value.replace(/\s+#.*$/u, "").trim();
-    }
-    if (value.length > 0) patterns.push(value);
+    const value = inPackages ? parseYamlListItem(rawLine) : null;
+    if (value) patterns.push(value);
   }
   return patterns;
 }
@@ -394,6 +397,154 @@ export function changedFiles(root, base = "origin/main") {
 }
 
 /**
+ * @param {readonly WorkspacePackage[]} owners
+ * @param {string} file
+ */
+function findOwningPackage(owners, file) {
+  return owners.find(
+    (pkg) => file === pkg.path || file.startsWith(`${pkg.path}/`),
+  );
+}
+
+/**
+ * @param {string} file
+ * @param {readonly string[]} patterns
+ */
+function isExcludedByWorkspacePatterns(file, patterns) {
+  return patterns
+    .filter((pattern) => pattern.startsWith("!"))
+    .some((pattern) => {
+      const directory = normalizePath(pattern.slice(1).replace(/\/\*\*$/u, ""));
+      return file === directory || file.startsWith(`${directory}/`);
+    });
+}
+
+/**
+ * @param {readonly WorkspacePackage[]} packages
+ * @param {ReadonlySet<string>} propagatingPackages
+ * @param {(name: string, reason: string) => void} addReason
+ */
+function expandTransitiveDependents(packages, propagatingPackages, addReason) {
+  const active = new Set(propagatingPackages);
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const pkg of packages) {
+      if (active.has(pkg.name)) continue;
+      const changedDep = pkg.dependencies.find((dep) => active.has(dep));
+      if (!changedDep) continue;
+      active.add(pkg.name);
+      addReason(pkg.name, `Depends on changed package ${changedDep}`);
+      expanded = true;
+    }
+  }
+}
+
+/**
+ * @param {string} file
+ * @param {readonly WorkspacePackage[]} owners
+ * @param {readonly string[]} patterns
+ * @returns {
+ *   | { readonly kind: "ignored"; readonly reason: string }
+ *   | { readonly kind: "global"; readonly owner: WorkspacePackage | undefined }
+ *   | { readonly kind: "package"; readonly owner: WorkspacePackage; readonly propagates: boolean }
+ *   | { readonly kind: "root-test" }
+ *   | { readonly kind: "unknown" }
+ * }
+ */
+function classifySingleFile(file, owners, patterns) {
+  if (isLocalToolState(file)) {
+    return { kind: "ignored", reason: "Local tool state" };
+  }
+  if (documentationOnly(file)) {
+    return { kind: "ignored", reason: "Documentation only" };
+  }
+  const owner = findOwningPackage(owners, file);
+  if (isGlobalInput(file)) return { kind: "global", owner };
+  if (owner) {
+    return { kind: "package", owner, propagates: !isTestFile(file) };
+  }
+  if (file.startsWith("scripts/") && isUnitTestFile(file)) {
+    return { kind: "root-test" };
+  }
+  if (isExcludedByWorkspacePatterns(file, patterns)) {
+    return { kind: "ignored", reason: "Excluded workspace path" };
+  }
+  return { kind: "unknown" };
+}
+
+/**
+ * @param {{
+ *   readonly rawFiles: readonly string[];
+ *   readonly owners: readonly WorkspacePackage[];
+ *   readonly patterns: readonly string[];
+ *   readonly initialFallback: string | null;
+ * }} params
+ */
+function classifyChangedFiles({ rawFiles, owners, patterns, initialFallback }) {
+  /** @type {Map<string, string[]>} */
+  const reasons = new Map();
+  /** @type {Set<string>} */
+  const directPackages = new Set();
+  /** @type {Set<string>} */
+  const propagatingPackages = new Set();
+  /** @type {Set<string>} */
+  const rootTestFiles = new Set();
+  /** @type {string[]} */
+  const fallbackReasons = initialFallback ? [initialFallback] : [];
+  /** @type {Array<{ readonly file: string; readonly reason: string }>} */
+  const ignored = [];
+
+  /**
+   * @param {string} name
+   * @param {string} reason
+   */
+  const addReason = (name, reason) => {
+    reasons.set(name, sorted([...(reasons.get(name) ?? []), reason]));
+  };
+
+  for (const rawFile of rawFiles) {
+    const file = normalizePath(rawFile);
+    const classification = classifySingleFile(file, owners, patterns);
+    switch (classification.kind) {
+      case "ignored":
+        ignored.push({ file, reason: classification.reason });
+        break;
+      case "global":
+        fallbackReasons.push(`Shared global input changed: ${file}`);
+        if (classification.owner) {
+          directPackages.add(classification.owner.name);
+          addReason(classification.owner.name, `Changed ${file}`);
+        }
+        break;
+      case "package":
+        directPackages.add(classification.owner.name);
+        addReason(classification.owner.name, `Changed ${file}`);
+        if (classification.propagates) {
+          propagatingPackages.add(classification.owner.name);
+        }
+        break;
+      case "root-test":
+        rootTestFiles.add(file);
+        break;
+      case "unknown":
+        fallbackReasons.push(`Unknown check ownership: ${file}`);
+        break;
+    }
+  }
+
+  return {
+    reasons,
+    addReason,
+    directPackages,
+    propagatingPackages,
+    rootTestFiles,
+    fallbackReasons,
+    ignored,
+  };
+}
+
+/**
  * Pure affected-package selection function.
  * - Docs-only files are ignored.
  * - Global inputs and unknown-ownership files fail closed to `selection: "full"`.
@@ -407,87 +558,23 @@ export function changedFiles(root, base = "origin/main") {
  * @returns {VerificationPlan}
  */
 export function selectChecks({ packages, changes, patterns = [] }) {
-  /** @type {Map<string, string[]>} */
-  const reasons = new Map();
-  /** @type {Set<string>} */
-  const directPackages = new Set();
-  /** @type {Set<string>} */
-  const propagatingPackages = new Set();
-  /** @type {Set<string>} */
-  const rootTestFiles = new Set();
-
-  /**
-   * @param {string} name
-   * @param {string} reason
-   */
-  const addReason = (name, reason) => {
-    reasons.set(name, sorted([...(reasons.get(name) ?? []), reason]));
-  };
-
   const owners = [...packages].sort(
     (left, right) => right.path.length - left.path.length,
   );
-  /** @type {string[]} */
-  const fallbackReasons = changes.fallback ? [changes.fallback] : [];
-  /** @type {Array<{ readonly file: string; readonly reason: string }>} */
-  const ignored = [];
-
-  for (const rawFile of changes.files) {
-    const file = normalizePath(rawFile);
-
-    if (isLocalToolState(file)) {
-      ignored.push({ file, reason: "Local tool state" });
-      continue;
-    }
-
-    if (documentationOnly(file)) {
-      ignored.push({ file, reason: "Documentation only" });
-      continue;
-    }
-
-    if (isGlobalInput(file)) {
-      fallbackReasons.push(`Shared global input changed: ${file}`);
-      const owner = owners.find(
-        (pkg) => file === pkg.path || file.startsWith(`${pkg.path}/`),
-      );
-      if (owner) {
-        directPackages.add(owner.name);
-        addReason(owner.name, `Changed ${file}`);
-      }
-      continue;
-    }
-
-    const owner = owners.find(
-      (pkg) => file === pkg.path || file.startsWith(`${pkg.path}/`),
-    );
-    if (owner) {
-      directPackages.add(owner.name);
-      addReason(owner.name, `Changed ${file}`);
-      if (!isTestFile(file)) {
-        propagatingPackages.add(owner.name);
-      }
-      continue;
-    }
-
-    if (file.startsWith("scripts/") && isUnitTestFile(file)) {
-      rootTestFiles.add(file);
-      continue;
-    }
-
-    const excluded = patterns
-      .filter((pattern) => pattern.startsWith("!"))
-      .some((pattern) => {
-        const directory = normalizePath(pattern.slice(1).replace(/\/\*\*$/u, ""));
-        return file === directory || file.startsWith(`${directory}/`);
-      });
-
-    if (excluded) {
-      ignored.push({ file, reason: "Excluded workspace path" });
-      continue;
-    }
-
-    fallbackReasons.push(`Unknown check ownership: ${file}`);
-  }
+  const {
+    reasons,
+    addReason,
+    directPackages,
+    propagatingPackages,
+    rootTestFiles,
+    fallbackReasons,
+    ignored,
+  } = classifyChangedFiles({
+    rawFiles: changes.files,
+    owners,
+    patterns,
+    initialFallback: changes.fallback,
+  });
 
   const full = fallbackReasons.length > 0;
   if (full) {
@@ -495,21 +582,7 @@ export function selectChecks({ packages, changes, patterns = [] }) {
       addReason(pkg.name, "Full suite fallback");
     }
   } else {
-    // Expand transitively ONLY from packages with non-test changes.
-    const active = new Set(propagatingPackages);
-    let expanded = true;
-    while (expanded) {
-      expanded = false;
-      for (const pkg of packages) {
-        for (const dependency of pkg.dependencies) {
-          if (active.has(dependency) && !active.has(pkg.name)) {
-            active.add(pkg.name);
-            addReason(pkg.name, `Depends on changed package ${dependency}`);
-            expanded = true;
-          }
-        }
-      }
-    }
+    expandTransitiveDependents(packages, propagatingPackages, addReason);
   }
 
   const selectedPackages = packages
@@ -562,11 +635,9 @@ export function selectChecks({ packages, changes, patterns = [] }) {
       full ||
       selectedPackages.some((pkg) => pkg.path === "packages/tooling/lint"),
     hasNativeChanges:
-      full ||
-      selectedPackages.some((pkg) => pkg.nativeFiles.length > 0),
+      full || selectedPackages.some((pkg) => pkg.nativeFiles.length > 0),
     hasHermeticChanges:
-      full ||
-      selectedPackages.some((pkg) => pkg.hermeticFiles.length > 0),
+      full || selectedPackages.some((pkg) => pkg.hermeticFiles.length > 0),
   };
 }
 

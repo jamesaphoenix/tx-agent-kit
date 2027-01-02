@@ -189,6 +189,21 @@ const createSchema = (schema: string, database: string) => [
   `ALTER ROLE "${schema}" IN DATABASE ${database} SET search_path TO "${schema}"`,
 ];
 
+const worktreeDatabaseUrl = (
+  server: SharedServer,
+  schema: string,
+  password: string,
+  binding: Binding,
+) => {
+  const url = new URL(databaseUrl(server, databaseOf(binding)));
+  url.username = schema;
+  url.password = password;
+  return url.toString();
+};
+
+const warnDatabaseNotStopped = ({ message }: LocalRuntimeFailure) =>
+  Effect.as(Effect.logWarning(`No database was stopped. ${message}`), "");
+
 export interface LocalDatabaseService {
   readonly readWorktreeDatabase: (
     root: string,
@@ -249,7 +264,12 @@ export class LocalDatabase extends Context.Service<
         });
 
       const writeServer = (identity: RepositoryIdentity, server: SharedServer) =>
-        atomicWriteJson(fs, identity.shared, "postgres.json", SharedServerSchema, server);
+        atomicWriteJson(
+          fs,
+          { directory: identity.shared, name: "postgres.json" },
+          SharedServerSchema,
+          server,
+        );
 
       /** False when there is no container yet. Fails when its label names another owner. */
       const hasContainer = (identity: RepositoryIdentity) =>
@@ -367,58 +387,68 @@ export class LocalDatabase extends Context.Service<
               );
         });
 
+      const provisionWorktreeDatabase = (
+        root: string,
+        context: WorktreeContext,
+        identity: RepositoryIdentity,
+      ) =>
+        Effect.gen(function* () {
+          const { schema } = context;
+          // Read first, so nothing starts for a worktree whose descriptor is wrong.
+          const previous = yield* readWorktreeDatabase(root);
+          const server = yield* startServer(identity);
+          // The same each time, so a lost descriptor can be written again.
+          const password = Option.isSome(previous)
+            ? new URL(previous.value.urls.CONTROL_DB).password
+            : createHmac("sha256", createSecretKey(context.token, "hex"))
+                .update(`postgres:${context.project}:${context.id}`)
+                .digest("hex");
+          const admin = databaseUrl(server, "postgres");
+          yield* createOnce(
+            admin,
+            `CREATE ROLE "${schema}" LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`,
+          );
+          // The migrations would make this one, but this login may not create roles.
+          yield* createOnce(admin, `CREATE ROLE "${schema}_tenant"`);
+          yield* runSql(admin, [`GRANT "${schema}_tenant" TO "${schema}"`]);
+          for (const database of BINDINGS.map(databaseOf))
+            yield* runSql(databaseUrl(server, database), createSchema(schema, database));
+          const value: WorktreeDatabase = {
+            container: server.container,
+            root: context.root,
+            role: schema,
+            schema,
+            urls: {
+              CONTROL_DB: worktreeDatabaseUrl(server, schema, password, "CONTROL_DB"),
+              SHARD_0: worktreeDatabaseUrl(server, schema, password, "SHARD_0"),
+              SHARD_1: worktreeDatabaseUrl(server, schema, password, "SHARD_1"),
+            },
+          };
+          yield* atomicWriteJson(
+            fs,
+            { directory: path.join(root, "state"), name: "worktree-postgres.json" },
+            WorktreeDatabaseSchema,
+            value,
+          );
+          return value;
+        });
+
       const ensureWorktreeDatabase = (root: string) =>
         Effect.gen(function* () {
           const context = yield* infra.ensureWorktreeContext(root);
-          const { schema } = context;
           return yield* infra.withSharedLock(root, "postgres", (identity) =>
-            Effect.gen(function* () {
-              // Read first, so nothing starts for a worktree whose descriptor is wrong.
-              const previous = yield* readWorktreeDatabase(root);
-              const server = yield* startServer(identity);
-              // The same each time, so a lost descriptor can be written again.
-              const password = Option.isSome(previous)
-                ? new URL(previous.value.urls.CONTROL_DB).password
-                : createHmac("sha256", createSecretKey(context.token, "hex"))
-                    .update(`postgres:${context.project}:${context.id}`)
-                    .digest("hex");
-              const admin = databaseUrl(server, "postgres");
-              yield* createOnce(
-                admin,
-                `CREATE ROLE "${schema}" LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`,
-              );
-              // The migrations would make this one, but this login may not create roles.
-              yield* createOnce(admin, `CREATE ROLE "${schema}_tenant"`);
-              yield* runSql(admin, [`GRANT "${schema}_tenant" TO "${schema}"`]);
-              for (const database of BINDINGS.map(databaseOf))
-                yield* runSql(databaseUrl(server, database), createSchema(schema, database));
-              const ownUrl = (binding: Binding) => {
-                const url = new URL(databaseUrl(server, databaseOf(binding)));
-                url.username = schema;
-                url.password = password;
-                return url.toString();
-              };
-              const value: WorktreeDatabase = {
-                container: server.container,
-                root: context.root,
-                role: schema,
-                schema,
-                urls: {
-                  CONTROL_DB: ownUrl("CONTROL_DB"),
-                  SHARD_0: ownUrl("SHARD_0"),
-                  SHARD_1: ownUrl("SHARD_1"),
-                },
-              };
-              yield* atomicWriteJson(
-                fs,
-                path.join(root, "state"),
-                "worktree-postgres.json",
-                WorktreeDatabaseSchema,
-                value,
-              );
-              return value;
-            }),
+            provisionWorktreeDatabase(root, context, identity),
           );
+        });
+
+      const runOnStartedServer = <E>(
+        identity: RepositoryIdentity,
+        schema: string,
+        action: (server: SharedServer, schema: string) => Effect.Effect<void, E>,
+      ) =>
+        Effect.gen(function* () {
+          const server = yield* startServer(identity);
+          yield* action(server, schema);
         });
 
       /** Runs an action on this worktree's own schemas, if it has them. Starts the server first. */
@@ -430,9 +460,7 @@ export class LocalDatabase extends Context.Service<
           const owned = yield* readWorktreeDatabase(root);
           if (Option.isSome(owned))
             yield* infra.withSharedLock(root, "postgres", (identity) =>
-              startServer(identity).pipe(
-                Effect.flatMap((server) => action(server, owned.value.schema)),
-              ),
+              runOnStartedServer(identity, owned.value.schema, action),
             );
         });
 
@@ -457,9 +485,7 @@ export class LocalDatabase extends Context.Service<
             // Found by its label, so that it also stops when the descriptor is gone.
             const label = `${LABEL}=${ownerLabel(identity)}`;
             const running = yield* docker("ps", "--quiet", "--filter", `label=${label}`).pipe(
-              Effect.catch(({ message }) =>
-                Effect.as(Effect.logWarning(`No database was stopped. ${message}`), ""),
-              ),
+              Effect.catch(warnDatabaseNotStopped),
             );
             if (running !== "") yield* docker("stop", ...running.split("\n"));
           }),

@@ -63,6 +63,17 @@ export const BillingInvoiceSchema = Schema.Struct({
 });
 export type BillingInvoice = typeof BillingInvoiceSchema.Type;
 
+const billingCapabilityMessage = (config: {
+  secret?: string;
+  priceId?: string;
+}): string | null => {
+  if (!config.secret)
+    return "Billing is not configured for this environment. You can continue using your workspace.";
+  if (!config.priceId)
+    return "Plan checkout is not configured. Contact support to choose a plan.";
+  return null;
+};
+
 export const billingCapabilities = (
   config: {
     secret?: string;
@@ -80,9 +91,5 @@ export const billingCapabilities = (
       Number(config.topupCredits) > 0,
   ),
   portalAvailable: Boolean(config.secret && customerId),
-  message: !config.secret
-    ? "Billing is not configured for this environment. You can continue using your workspace."
-    : !config.priceId
-      ? "Plan checkout is not configured. Contact support to choose a plan."
-      : null,
+  message: billingCapabilityMessage(config),
 });

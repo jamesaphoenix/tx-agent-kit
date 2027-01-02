@@ -24,20 +24,22 @@ import { pricingPolicy } from "./pricing";
 const tenantId = `native-credits-${crypto.randomUUID()}`;
 type Statement = ReturnType<DatabaseBinding["prepare"]>;
 
-/** Fails the next `batch` once `armed.fail` is set, as a dropped connection would. */
-const flakyBatch = (database: DatabaseBinding, armed: { fail: boolean }) =>
-  new Proxy(database, {
+/** Fails the next `batch` once, as a dropped connection would. */
+const flakyBatch = (database: DatabaseBinding) => {
+  let armed = true;
+  return new Proxy(database, {
     get(target, property) {
       if (property === "batch")
         return (...statements: Parameters<DatabaseBinding["batch"]>) => {
-          if (!armed.fail) return target.batch(...statements);
-          armed.fail = false;
+          if (!armed) return target.batch(...statements);
+          armed = false;
           return Promise.reject(new Error("Network connection lost."));
         };
       const value = Reflect.get(target, property, target);
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
+};
 
 /** Runs `hook` just before any matching statement executes, to land a racing write in between. */
 const beforeRun = (
@@ -109,12 +111,11 @@ const grant = (amount: number) =>
 describe("credit reservations", () => {
   it("reports a dropped connection as unavailable, not as a conflict", async () => {
     await grant(100);
-    const armed = { fail: true };
     const result = await run(
       Credits.use((credits) =>
         credits.reserveInternal(uniqueId("job"), 10, "native:rendering:x"),
       ),
-      (database) => flakyBatch(database, armed),
+      (database) => flakyBatch(database),
     );
     expect(errorCode(result)).toBe("unavailable");
   });

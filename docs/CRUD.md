@@ -42,7 +42,7 @@ Every list returns one page: `{ items, nextCursor, prevCursor }`, and `total` wh
 To declare a list:
 
 - Define its query once, in the domain's `api.ts`: `defineListQuery({ defaultSort, sortable, filters })`.
-- Run it in the service with `runListQuery(db, notes, NoteListQuery, input, where)` from `@tx-agent-kit/runtime`. `where` says which rows the caller may see, so it cannot be left out. The caller's own filters come on top of it.
+- Run it in the service with `runListQuery(db, NoteListQuery, input, { table: notes, where })` from `@tx-agent-kit/runtime`. `where` says which rows the caller may see, so it cannot be left out. The caller's own filters come on top of it.
 - For a join or chosen columns, use `runListQueryFrom(db, NoteListQuery, input, { columns, from, where })`, where `from` is the select.
 - Declare the operation with `listContract({ ..., query: NoteListQuery, item: NoteSchema })`. Its input, query string and page all come from those two, so every client knows each sort and filter. `lists.integration.test.ts` calls every list and fails when a handler drops the caller's input.
 - Sort and filter names are the table's columns. Any other name, such as a joined column, does not compile until `columns` says which column it is.

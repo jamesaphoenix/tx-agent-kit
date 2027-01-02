@@ -21,6 +21,29 @@ export interface DevRuntimeService {
   ) => Effect.Effect<void, LocalRuntimeFailure>;
 }
 
+const labelledExit = <E>({
+  label,
+  waitExit,
+}: {
+  readonly label: string;
+  readonly waitExit: Effect.Effect<number, E>;
+}) => waitExit.pipe(Effect.map((code) => ({ label, code })));
+
+const failOnEarlyExit = ({
+  label,
+  code,
+}: {
+  readonly label: string;
+  readonly code: number;
+}) =>
+  Effect.fail(
+    new ProcessFailedError({
+      program: label,
+      exitCode: code,
+      message: `${label} exited before development runtime became ready (exit code ${code})`,
+    }),
+  );
+
 export class DevRuntime extends Context.Service<
   DevRuntime,
   DevRuntimeService
@@ -122,23 +145,11 @@ export class DevRuntime extends Context.Service<
                 webEnv,
               ),
             ];
-            const exits = supervised.map(({ label, waitExit }) =>
-              waitExit.pipe(Effect.map((code) => ({ label, code }))),
-            );
+            const exits = supervised.map(labelledExit);
 
             yield* Effect.raceAllFirst([
               infra.waitForLocalEndpoint(apiUrl, context.id),
-              ...exits.map(
-                Effect.flatMap(({ label, code }) =>
-                  Effect.fail(
-                    new ProcessFailedError({
-                      program: label,
-                      exitCode: code,
-                      message: `${label} exited before development runtime became ready (exit code ${code})`,
-                    }),
-                  ),
-                ),
-              ),
+              ...exits.map(Effect.flatMap(failOnEarlyExit)),
             ]);
 
             yield* Effect.acquireRelease(

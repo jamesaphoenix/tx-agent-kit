@@ -83,7 +83,8 @@ export const nativeOperations = {
           },
           placement,
         );
-        return yield* Outbox.use((s) => s.replay(i.id));
+        const outbox = yield* Outbox;
+        return yield* outbox.replay(i.id);
       }),
     ),
   ),

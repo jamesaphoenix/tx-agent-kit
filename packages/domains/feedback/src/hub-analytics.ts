@@ -104,6 +104,109 @@ export interface FeedbackRatingRowInput {
   readonly updatedAt: number;
 }
 
+interface RatingDistribution {
+  readonly "1": number;
+  readonly "2": number;
+  readonly "3": number;
+  readonly "4": number;
+  readonly "5": number;
+}
+
+interface RatingBucket {
+  readonly key: string;
+  readonly label: string;
+  readonly votes: number;
+  readonly sum: number;
+  readonly positive: number;
+  readonly distribution: RatingDistribution;
+  readonly reasonTags: Readonly<Record<string, number>>;
+  readonly recentVotes7d: number;
+  readonly recentSum7d: number;
+}
+
+const createRatingBucket = (
+  key: string,
+  row: FeedbackRatingRowInput,
+): RatingBucket => ({
+  key,
+  label: `${row.surface} / ${row.targetKey}`,
+  votes: 0,
+  sum: 0,
+  positive: 0,
+  distribution: { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 },
+  reasonTags: {},
+  recentVotes7d: 0,
+  recentSum7d: 0,
+});
+
+const incrementRatingDistribution = (
+  distribution: RatingDistribution,
+  rating: number,
+): RatingDistribution => {
+  switch (rating) {
+    case 1:
+      return { ...distribution, "1": distribution["1"] + 1 };
+    case 2:
+      return { ...distribution, "2": distribution["2"] + 1 };
+    case 3:
+      return { ...distribution, "3": distribution["3"] + 1 };
+    case 4:
+      return { ...distribution, "4": distribution["4"] + 1 };
+    case 5:
+      return { ...distribution, "5": distribution["5"] + 1 };
+    default:
+      return distribution;
+  }
+};
+
+const addRatingToBucket = (
+  bucket: RatingBucket,
+  row: FeedbackRatingRowInput,
+  sevenDaysAgo: number,
+): RatingBucket => {
+  const tag = row.reasonTag?.trim();
+  const reasonTags = tag
+    ? { ...bucket.reasonTags, [tag]: (bucket.reasonTags[tag] ?? 0) + 1 }
+    : bucket.reasonTags;
+  const isRecent = row.updatedAt >= sevenDaysAgo;
+
+  return {
+    ...bucket,
+    votes: bucket.votes + 1,
+    sum: bucket.sum + row.rating,
+    positive: bucket.positive + (row.rating >= 4 ? 1 : 0),
+    distribution: incrementRatingDistribution(bucket.distribution, row.rating),
+    reasonTags,
+    recentVotes7d: bucket.recentVotes7d + (isRecent ? 1 : 0),
+    recentSum7d: bucket.recentSum7d + (isRecent ? row.rating : 0),
+  };
+};
+
+const toRankingItem = (bucket: RatingBucket): FeedbackRatingRankingItem => ({
+  key: bucket.key,
+  label: bucket.label,
+  votes: bucket.votes,
+  averageRating: round2(bucket.sum / bucket.votes),
+  positiveRatePercent: round1((bucket.positive / bucket.votes) * 100),
+  distribution: { ...bucket.distribution },
+  reasonTags: { ...bucket.reasonTags },
+  recentVotes7d: bucket.recentVotes7d,
+  recentAverage7d:
+    bucket.recentVotes7d > 0
+      ? round2(bucket.recentSum7d / bucket.recentVotes7d)
+      : null,
+});
+
+const compareRankingItems = (
+  a: FeedbackRatingRankingItem,
+  b: FeedbackRatingRankingItem,
+): number => {
+  if (b.votes !== a.votes) return b.votes - a.votes;
+  if (b.averageRating !== a.averageRating)
+    return b.averageRating - a.averageRating;
+  return a.key.localeCompare(b.key);
+};
+
 /** Pure rankings aggregation from `feedback_ratings` rows. */
 export function computeFeedbackRankings(
   rows: ReadonlyArray<FeedbackRatingRowInput>,
@@ -122,86 +225,16 @@ export function computeFeedbackRankings(
       ? rows
       : rows.filter((row) => row.updatedAt >= threshold);
 
-  interface Bucket {
-    readonly key: string;
-    readonly label: string;
-    votes: number;
-    sum: number;
-    positive: number;
-    readonly distribution: {
-      "1": number;
-      "2": number;
-      "3": number;
-      "4": number;
-      "5": number;
-    };
-    readonly reasonTags: Record<string, number>;
-    recentVotes7d: number;
-    recentSum7d: number;
-  }
-
-  const buckets = new Map<string, Bucket>();
-
+  const buckets = new Map<string, RatingBucket>();
   for (const row of filtered) {
     const key = `${row.surface}:${row.targetKey}`;
-    let bucket = buckets.get(key);
-    if (!bucket) {
-      bucket = {
-        key,
-        label: `${row.surface} / ${row.targetKey}`,
-        votes: 0,
-        sum: 0,
-        positive: 0,
-        distribution: { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 },
-        reasonTags: {},
-        recentVotes7d: 0,
-        recentSum7d: 0,
-      };
-      buckets.set(key, bucket);
-    }
-
-    bucket.votes += 1;
-    bucket.sum += row.rating;
-    if (row.rating >= 4) bucket.positive += 1;
-
-    if (row.rating === 1) bucket.distribution["1"] += 1;
-    else if (row.rating === 2) bucket.distribution["2"] += 1;
-    else if (row.rating === 3) bucket.distribution["3"] += 1;
-    else if (row.rating === 4) bucket.distribution["4"] += 1;
-    else if (row.rating === 5) bucket.distribution["5"] += 1;
-
-    const tag = row.reasonTag?.trim();
-    if (tag) {
-      bucket.reasonTags[tag] = (bucket.reasonTags[tag] ?? 0) + 1;
-    }
-
-    if (row.updatedAt >= sevenDaysAgo) {
-      bucket.recentVotes7d += 1;
-      bucket.recentSum7d += row.rating;
-    }
+    const existing = buckets.get(key) ?? createRatingBucket(key, row);
+    buckets.set(key, addRatingToBucket(existing, row, sevenDaysAgo));
   }
 
-  const items: FeedbackRatingRankingItem[] = [...buckets.values()]
-    .map((bucket) => ({
-      key: bucket.key,
-      label: bucket.label,
-      votes: bucket.votes,
-      averageRating: round2(bucket.sum / bucket.votes),
-      positiveRatePercent: round1((bucket.positive / bucket.votes) * 100),
-      distribution: bucket.distribution,
-      reasonTags: bucket.reasonTags,
-      recentVotes7d: bucket.recentVotes7d,
-      recentAverage7d:
-        bucket.recentVotes7d > 0
-          ? round2(bucket.recentSum7d / bucket.recentVotes7d)
-          : null,
-    }))
-    .sort((a, b) => {
-      if (b.votes !== a.votes) return b.votes - a.votes;
-      if (b.averageRating !== a.averageRating)
-        return b.averageRating - a.averageRating;
-      return a.key.localeCompare(b.key);
-    });
+  const items = [...buckets.values()]
+    .map(toRankingItem)
+    .sort(compareRankingItems);
 
   return {
     app: options.app,

@@ -28,8 +28,36 @@
     "agent-kit/effect-ui": "error",
     "agent-kit/effect-platform-io": "error",
     "agent-kit/max-file-lines": "error",
+    "agent-kit/max-lines-per-function": "error",
+    "agent-kit/cognitive-complexity": "error",
+    "agent-kit/max-statements": "error",
+    "agent-kit/max-mutable-bindings": "error",
+    "agent-kit/max-imports": "error",
     "agent-kit/no-swallowed-errors": "error",
     "eslint/preserve-caught-error": "error",
+    "eslint/max-depth": [
+      "error",
+      4
+    ],
+    "eslint/max-nested-callbacks": [
+      "error",
+      3
+    ],
+    "eslint/max-params": [
+      "error",
+      4
+    ],
+    "eslint/complexity": [
+      "error",
+      15
+    ],
+    "eslint/no-nested-ternary": "error",
+    "eslint/no-param-reassign": [
+      "error",
+      {
+        "props": true
+      }
+    ],
     "typescript/consistent-type-assertions": [
       "error",
       {
@@ -55,6 +83,61 @@
   "overrides": [
     {
       "files": [
+        "apps/api/src/routes/**",
+        "apps/api/src/api/**"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@tx-agent-kit/db",
+                "message": "Keep HTTP routes thin: delegate database work to @tx-agent-kit/application."
+              },
+              {
+                "name": "drizzle-orm",
+                "message": "Keep HTTP routes thin: delegate database queries to @tx-agent-kit/application."
+              },
+              {
+                "name": "pg",
+                "message": "Keep HTTP routes thin: delegate database connections to @tx-agent-kit/application."
+              },
+              {
+                "name": "stripe",
+                "message": "Keep HTTP routes thin: wrap provider SDK calls inside @tx-agent-kit/application or the owning domain."
+              },
+              {
+                "name": "resend",
+                "message": "Keep HTTP routes thin: wrap provider SDK calls inside @tx-agent-kit/application or the owning domain."
+              },
+              {
+                "name": "posthog-node",
+                "message": "Keep HTTP routes thin: wrap provider SDK calls inside @tx-agent-kit/application or runtime telemetry."
+              },
+              {
+                "name": "openai",
+                "message": "Keep HTTP routes thin: wrap provider SDK calls inside @tx-agent-kit/application or the owning domain."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "drizzle-orm/*",
+                  "@temporalio/*",
+                  "@anthropic-ai/*",
+                  "@aws-sdk/*",
+                  "@google/*"
+                ],
+                "message": "Keep HTTP routes thin: delegate database and external provider SDK calls to @tx-agent-kit/application."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
         "**/*.test.ts",
         "**/*.mjs",
         "**/*.cjs",
@@ -74,7 +157,9 @@
       ],
       "rules": {
         "typescript/no-floating-promises": "off",
-        "typescript/await-thenable": "off"
+        "typescript/await-thenable": "off",
+        "eslint/max-nested-callbacks": "off",
+        "eslint/no-restricted-imports": "off"
       }
     }
   ]

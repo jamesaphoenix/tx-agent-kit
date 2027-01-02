@@ -10,7 +10,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@/components/ui/overlays/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ToastProvider, toast } from "@/components/ui/sonner";
@@ -33,6 +33,26 @@ interface WindowWithPostHog extends Window {
   };
 }
 
+function captureViewport(): string | undefined {
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return undefined;
+  if (width <= 0 || height <= 0) return undefined;
+  return `${width}x${height}`;
+}
+
+function captureReplayUrl(): string | undefined {
+  const { posthog: ph }: WindowWithPostHog = window;
+  const rawReplay =
+    getSessionReplayUrl() ??
+    (typeof ph?.get_session_replay_url === "function"
+      ? ph.get_session_replay_url()
+      : undefined);
+  if (typeof rawReplay !== "string") return undefined;
+  const trimmed = rawReplay.trim();
+  return trimmed.length > 0 ? trimmed.slice(0, 1000) : undefined;
+}
+
 function captureClientContext(): {
   readonly route?: string;
   readonly viewport?: string;
@@ -42,22 +62,8 @@ function captureClientContext(): {
   const pathname = window.location?.pathname ?? "";
   const search = window.location?.search ?? "";
   const route = pathname ? `${pathname}${search}`.slice(0, 500) : undefined;
-  const width = window.innerWidth;
-  const height = window.innerHeight;
-  const viewport =
-    Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
-      ? `${width}x${height}`
-      : undefined;
-  const { posthog: ph }: WindowWithPostHog = window;
-  const rawReplay =
-    getSessionReplayUrl() ??
-    (typeof ph?.get_session_replay_url === "function"
-      ? ph.get_session_replay_url()
-      : undefined);
-  const posthogReplayUrl =
-    typeof rawReplay === "string" && rawReplay.trim().length > 0
-      ? rawReplay.trim().slice(0, 1000)
-      : undefined;
+  const viewport = captureViewport();
+  const posthogReplayUrl = captureReplayUrl();
   return {
     ...(route !== undefined ? { route } : {}),
     ...(viewport !== undefined ? { viewport } : {}),

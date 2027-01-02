@@ -73,6 +73,15 @@ const runWorker = (worker: Worker): Effect.Effect<never, DomainError> =>
     );
   });
 
+const createDispatcher =
+  (client: Client, prefix: TemporalConfig["prefix"]): Dispatch =>
+  (message, dispatch) =>
+    attempt(() =>
+      nativeSpan("native.dispatch", dispatch.event.traceContext, () =>
+        dispatchNative(client, { prefix }, message, dispatch),
+      ),
+    );
+
 /** Completes `ready` once events can go to Temporal, and then runs until it is interrupted. */
 export const runTemporal = (
   env: AppEnv,
@@ -103,13 +112,7 @@ export const runTemporal = (
       namespace,
       interceptors: { workflow: [telemetry.clientInterceptor] },
     });
-    yield* Deferred.succeed(ready, (message, dispatch) =>
-      attempt(() =>
-        nativeSpan("native.dispatch", dispatch.event.traceContext, () =>
-          dispatchNative(client, { prefix }, message, dispatch),
-        ),
-      ),
-    );
+    yield* Deferred.succeed(ready, createDispatcher(client, prefix));
 
     const workerConnection = yield* connect(
       () => NativeConnection.connect(connection),

@@ -117,6 +117,41 @@ const presentFields = (fields: RequestFields): Schema.JsonObject =>
     ),
   );
 
+const filterCliCapabilities = (items: readonly Capability[]) =>
+  items.filter((item) => item.surfaces.includes("cli"));
+
+const runLocalOperation = (
+  operation: Operation,
+  rawInput: RequestFields,
+  dryRun: boolean,
+  local: Parameters<Parameters<typeof withLocal>[2]>[0],
+) =>
+  Effect.gen(function* () {
+    const { execute, login, env } = local;
+    const { tenantId = login.tenantId, workspaceId = login.workspaceId } = rawInput;
+    const { fields } = operation.input;
+    const input: RequestFields = {
+      ...rawInput,
+      ...("tenantId" in fields ? { tenantId } : {}),
+      ...("workspaceId" in fields ? { workspaceId } : {}),
+    };
+    if (dryRun) {
+      // The real call checks its input in the same way.
+      yield* operation.decode(input);
+      const preview: JsonValue = {
+        mode: "local",
+        operation: operation.id,
+        input: presentFields(input),
+      };
+      return preview;
+    }
+    const result =
+      env && operation.id === "drainJobs"
+        ? yield* drainLocalJobs(execute, env, input)
+        : yield* execute(operation.id, input);
+    return yield* toJsonOutput(operation.id, result);
+  });
+
 export class CliExecution extends Context.Service<
   CliExecution,
   CliExecutionService
@@ -156,11 +191,7 @@ export class CliExecution extends Context.Service<
                   tenantId: options.tenantId ?? local.login.tenantId,
                   workspaceId: options.workspaceId ?? local.login.workspaceId,
                 })
-                .pipe(
-                  Effect.map((items) =>
-                    items.filter((item) => item.surfaces.includes("cli")),
-                  ),
-                ),
+                .pipe(Effect.map(filterCliCapabilities)),
             ).pipe(Effect.provide(services));
           });
 
@@ -203,31 +234,8 @@ export class CliExecution extends Context.Service<
           }
 
           const root = yield* state.repositoryRoot();
-          return yield* withLocal(root, options.persona, ({ execute, login, env }) =>
-            Effect.gen(function* () {
-              const { tenantId = login.tenantId, workspaceId = login.workspaceId } = rawInput;
-              const { fields } = operation.input;
-              const input: RequestFields = {
-                ...rawInput,
-                ...("tenantId" in fields ? { tenantId } : {}),
-                ...("workspaceId" in fields ? { workspaceId } : {}),
-              };
-              if (options.dryRun) {
-                // The real call checks its input in the same way.
-                yield* operation.decode(input);
-                const preview: JsonValue = {
-                  mode: "local",
-                  operation: operation.id,
-                  input: presentFields(input),
-                };
-                return preview;
-              }
-              const result =
-                env && operation.id === "drainJobs"
-                  ? yield* drainLocalJobs(execute, env, input)
-                  : yield* execute(operation.id, input);
-              return yield* toJsonOutput(operation.id, result);
-            }),
+          return yield* withLocal(root, options.persona, (local) =>
+            runLocalOperation(operation, rawInput, options.dryRun, local),
           ).pipe(Effect.provide(services));
         });
 

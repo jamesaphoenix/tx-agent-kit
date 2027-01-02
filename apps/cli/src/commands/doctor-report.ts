@@ -16,7 +16,10 @@ const formatDoctorHuman = (report: CheckReport): string => {
 /** Print a doctor report, then fail the command if any check failed. */
 export const reportDoctor = (label: string, report: CheckReport, shared: SharedCliOptions) =>
   Effect.gen(function* () {
-    yield* emitCommandOutput(label, report, shared, formatDoctorHuman, report.ok);
+    yield* emitCommandOutput(label, report, shared, {
+      formatHuman: formatDoctorHuman,
+      ok: report.ok,
+    });
     if (!report.ok) {
       return yield* new CliCommandError({
         code: "DOCTOR_FAILED",

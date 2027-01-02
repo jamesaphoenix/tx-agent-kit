@@ -8,8 +8,7 @@ import {
 import { TestHost } from "effect/ui/testing";
 import type { StripeServiceShape } from "@/features/billing/stripe-mount";
 import {
-  createBillingTestState,
-  respondToBilling,
+  createBillingMock,
   StripeServiceTest,
   type BillingTestState,
 } from "@/features/billing/testing";
@@ -55,14 +54,13 @@ export interface WebTestEnvOptions {
  */
 export function makeWebTestEnv(options: WebTestEnvOptions = {}) {
   const history = Router.memoryHistory(options.url ?? "/dashboard");
-  const billing = createBillingTestState(options.billing);
+  const billingMock = createBillingMock(options.billing);
+  const billing = billingMock.state;
   // 418 means "not mine": the test's own responder first, then each feature, then the shared fake API.
   const api = AppClientTest(options.api, async (request) => {
     const custom = await options.customResponder?.(request);
     if (custom !== undefined && custom.status !== 418) return custom;
-    return (
-      respondToBilling(billing, request) ?? new Response(null, { status: 418 })
-    );
+    return billingMock.respond(request) ?? new Response(null, { status: 418 });
   });
   const authLayer = AuthClientTest(options.auth);
   const stripeLayer = StripeServiceTest(options.stripe);

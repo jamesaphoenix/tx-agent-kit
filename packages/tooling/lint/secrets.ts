@@ -61,6 +61,47 @@ function isWranglerConfig(path: string): boolean {
   return /(?:^|\/)wrangler[^/]*\.(?:jsonc?|toml)$/.test(path);
 }
 
+function findLineSecretFailures(
+  path: string,
+  line: string,
+  lineNumber: number,
+): string[] {
+  const failures: string[] = [];
+  for (const { label, pattern } of LIVE_SECRET_PATTERNS) {
+    if (pattern.test(line)) {
+      failures.push(
+        `${path}:${lineNumber}: hardcoded ${label} is forbidden (use op:// references or environment variables)`,
+      );
+    }
+  }
+  return failures;
+}
+
+function findLineAccountIdFailures(
+  path: string,
+  lines: readonly string[],
+  index: number,
+  isScriptsOrWrangler: boolean,
+): string[] {
+  const line = lines[index] ?? "";
+  const failures: string[] = [];
+  HEX_32_LITERAL.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = HEX_32_LITERAL.exec(line)) !== null) {
+    const literal = match[2];
+    if (!literal || isPlaceholderHex32(literal)) continue;
+    const nearby = lines
+      .slice(Math.max(0, index - 5), Math.min(lines.length, index + 2))
+      .join("\n");
+    if (isScriptsOrWrangler || ACCOUNT_ID_CONTEXT.test(nearby)) {
+      failures.push(
+        `${path}:${index + 1}: hardcoded Cloudflare account_id literal "${literal}" is forbidden (read CLOUDFLARE_ACCOUNT_ID from env or environment config)`,
+      );
+    }
+  }
+  return failures;
+}
+
 /**
  * Inspect a single source/config file for hardcoded Cloudflare 32-char hex
  * `account_id` literals or live provider secret tokens.
@@ -76,30 +117,10 @@ export function checkFileForHardcodedSecrets(
 
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index] ?? "";
-    const lineNumber = index + 1;
-
-    for (const { label, pattern } of LIVE_SECRET_PATTERNS) {
-      if (pattern.test(line)) {
-        failures.push(
-          `${path}:${lineNumber}: hardcoded ${label} is forbidden (use op:// references or environment variables)`,
-        );
-      }
-    }
-
-    HEX_32_LITERAL.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = HEX_32_LITERAL.exec(line)) !== null) {
-      const literal = match[2];
-      if (!literal || isPlaceholderHex32(literal)) continue;
-      const windowStart = Math.max(0, index - 5);
-      const windowEnd = Math.min(lines.length, index + 2);
-      const nearby = lines.slice(windowStart, windowEnd).join("\n");
-      if (isScriptsOrWrangler || ACCOUNT_ID_CONTEXT.test(nearby)) {
-        failures.push(
-          `${path}:${lineNumber}: hardcoded Cloudflare account_id literal "${literal}" is forbidden (read CLOUDFLARE_ACCOUNT_ID from env or environment config)`,
-        );
-      }
-    }
+    failures.push(...findLineSecretFailures(path, line, index + 1));
+    failures.push(
+      ...findLineAccountIdFailures(path, lines, index, isScriptsOrWrangler),
+    );
   }
 
   return failures;

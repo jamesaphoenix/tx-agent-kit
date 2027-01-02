@@ -34,22 +34,12 @@ const implementations: {
   readonly [Id in OperationId]: Implementation<never, OperationById[Id]["output"]["Type"]>;
 } = operationsById;
 
-export const createApplication = (
-  env: AppEnv,
-  infrastructure: { email?: Layer.Layer<EmailDelivery> } = {},
-) => {
-  const email =
-    infrastructure.email ??
-    emailDeliveryLayer({
-      local: env.ENVIRONMENT === "local",
-      ...(env.RESEND_API_KEY !== undefined ? { apiKey: env.RESEND_API_KEY } : {}),
-      ...(env.EMAIL_FROM !== undefined ? { from: env.EMAIL_FROM } : {}),
-    });
+const buildApplicationAuth = (env: AppEnv, email: Layer.Layer<EmailDelivery>) => {
   const cookiePrefix =
     env.ENVIRONMENT === "local" && env.WORKTREE_ID
       ? `tx-${env.WORKTREE_ID}`
       : undefined;
-  const auth = createAuth({
+  return createAuth({
     log: (entry) => void writeLog(env, entry),
     isLocal: env.ENVIRONMENT === "local",
     control: env.CONTROL_DB,
@@ -77,6 +67,48 @@ export const createApplication = (
         }
       : {}),
   });
+};
+
+/** Better Auth only knows sessions, so an API key or OAuth token gets one for the length of its call. */
+const withCredentialSession = <A>(
+  auth: ReturnType<typeof createAuth>,
+  actor: Actor,
+  use: (scopedActor: Actor) => Effect.Effect<A, DomainError>,
+): Effect.Effect<A, DomainError> =>
+  Effect.gen(function* () {
+    const { internalAdapter } = yield* attempt(() => auth.$context);
+    return yield* Effect.acquireUseRelease(
+      attempt(() =>
+        internalAdapter.createSession(actor.userId, true, {
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      ),
+      ({ token }) =>
+        use({
+          ...actor,
+          headers: new Headers({ authorization: `Bearer ${token}` }),
+        }),
+      // Nobody else has this token and it expires in a minute, so failing here fails nothing.
+      ({ token }) =>
+        Effect.ignore(attempt(() => internalAdapter.deleteSession(token)), {
+          log: "Warn",
+          message: "The session of an API call was not deleted",
+        }),
+    );
+  });
+
+export const createApplication = (
+  env: AppEnv,
+  infrastructure: { email?: Layer.Layer<EmailDelivery> } = {},
+) => {
+  const email =
+    infrastructure.email ??
+    emailDeliveryLayer({
+      local: env.ENVIRONMENT === "local",
+      ...(env.RESEND_API_KEY !== undefined ? { apiKey: env.RESEND_API_KEY } : {}),
+      ...(env.EMAIL_FROM !== undefined ? { from: env.EMAIL_FROM } : {}),
+    });
+  const auth = buildApplicationAuth(env, email);
   const authLayer = authenticationLayer(auth, env);
   const authenticate = (headers: Headers) =>
     provideScoped(
@@ -112,36 +144,13 @@ export const createApplication = (
     ...(actor ? { actor } : {}),
   });
 
-  /** Better Auth only knows sessions, so an API key or OAuth token gets one for the length of its call. */
   const withContext = <A>(
     actor: Actor | undefined,
     use: (context: ApplicationContext) => Effect.Effect<A, DomainError>,
-  ): Effect.Effect<A, DomainError> => {
-    if (!actor?.credential) return use(contextFor(actor));
-    return Effect.gen(function* () {
-      const { internalAdapter } = yield* attempt(() => auth.$context);
-      return yield* Effect.acquireUseRelease(
-        attempt(() =>
-          internalAdapter.createSession(actor.userId, true, {
-            expiresAt: new Date(Date.now() + 60_000),
-          }),
-        ),
-        ({ token }) =>
-          use(
-            contextFor({
-              ...actor,
-              headers: new Headers({ authorization: `Bearer ${token}` }),
-            }),
-          ),
-        // Nobody else has this token and it expires in a minute, so failing here fails nothing.
-        ({ token }) =>
-          Effect.ignore(attempt(() => internalAdapter.deleteSession(token)), {
-            log: "Warn",
-            message: "The session of an API call was not deleted",
-          }),
-      );
-    });
-  };
+  ): Effect.Effect<A, DomainError> =>
+    actor?.credential
+      ? withCredentialSession(auth, actor, (scoped) => use(contextFor(scoped)))
+      : use(contextFor(actor));
 
   const perform = <A>(
     operation: OperationContract,

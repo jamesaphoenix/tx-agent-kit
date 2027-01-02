@@ -112,8 +112,7 @@ export class LocalSeed extends Context.Service<LocalSeed, LocalSeedService>()(
       ) =>
         atomicWriteJson(
           fs,
-          localStateDir(root),
-          `${persona}-context.json`,
+          { directory: localStateDir(root), name: `${persona}-context.json` },
           LocalPersonaContextSchema,
           context,
         );

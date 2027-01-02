@@ -18,6 +18,7 @@
     "lint:oxlint": "oxlint apps packages scripts --deny-warnings",
     "lint:project": "tsx packages/tooling/lint/check-project.ts",
     "lint:effect": "node --max-old-space-size=4096 ./node_modules/@effect/language-service/cli.js diagnostics --project tsconfig.json --format text --severity error,warning --strict",
+    "audit:quality": "node scripts/code-quality-audit.mjs",
     "factories:sync": "tsx packages/tooling/lint/sync-factories.ts --fix",
     "test": "vitest run --project unit --project lint --project web",
     "test:unit": "vitest run --project unit",

@@ -55,15 +55,14 @@ export const atomicWriteText = (
 /** Writes `directory/name` in one step. Indented, because people open these files too. */
 export const atomicWriteJson = <S extends Schema.Top>(
   fs: FileSystem.FileSystem,
-  directory: string,
-  name: string,
+  target: { readonly directory: string; readonly name: string },
   schema: S,
   value: S["Type"],
 ) =>
   Effect.gen(function* () {
-    yield* makePrivateDirectory(fs, directory);
+    yield* makePrivateDirectory(fs, target.directory);
     const text = yield* Effect.orDie(
       Schema.encodeEffect(Schema.fromJsonString(schema, { space: 2 }))(value),
     );
-    yield* atomicWriteText(fs, `${directory}/${name}`, `${text}\n`);
+    yield* atomicWriteText(fs, `${target.directory}/${target.name}`, `${text}\n`);
   });

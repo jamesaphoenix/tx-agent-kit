@@ -33,6 +33,19 @@ export const isToolAllowed = (tool: McpToolDefinition, pinned: PinnedContext): b
   return !(pinned.workspaceId && tool.name === "workspace_createWorkspace");
 };
 
+const pinField = (
+  fields: Readonly<Record<string, Schema.Json | undefined>>,
+  field: string,
+  selected: string,
+  accepted: boolean,
+): Record<string, Schema.Json | undefined> | undefined => {
+  const current = fields[field];
+  if (current === undefined) {
+    return accepted ? { ...fields, [field]: selected } : { ...fields };
+  }
+  return current === selected ? { ...fields } : undefined;
+};
+
 /**
  * Hold a tool call to the pinned organization and workspace: fill them in where the tool takes
  * them, and return undefined when the call names a different one.
@@ -42,27 +55,24 @@ export const applySelection = (
   { body: rawBody, ...rawArgs }: typeof ToolArguments.Type,
   pinned: PinnedContext,
 ): ToolInput | undefined => {
-  const args: Record<string, Schema.Json | undefined> = rawArgs;
-  const body: Record<string, Schema.Json | undefined> = { ...rawBody };
-  const pin = (
-    fields: Record<string, Schema.Json | undefined>,
-    field: string,
-    selected: string,
-    accepted: boolean,
-  ): boolean => {
-    if (fields[field] === undefined && accepted) fields[field] = selected;
-    return fields[field] === undefined || fields[field] === selected;
-  };
+  let args: Record<string, Schema.Json | undefined> = rawArgs;
+  let body: Record<string, Schema.Json | undefined> = { ...rawBody };
 
   for (const field of ["tenantId", "workspaceId"] as const) {
     const selected = pinned[field];
     if (!selected) continue;
-    if (!pin(args, field, selected, accepts(tool, field))) return undefined;
-    if (!pin(body, field, selected, bodyAccepts(tool, field))) return undefined;
+    const nextArgs = pinField(args, field, selected, accepts(tool, field));
+    if (!nextArgs) return undefined;
+    const nextBody = pinField(body, field, selected, bodyAccepts(tool, field));
+    if (!nextBody) return undefined;
+    args = nextArgs;
+    body = nextBody;
   }
   const namesWorkspace = /\/workspaces\/\{id\}(?:\/|$)/.test(tool.path);
-  if (pinned.workspaceId && namesWorkspace && !pin(args, "id", pinned.workspaceId, true)) {
-    return undefined;
+  if (pinned.workspaceId && namesWorkspace) {
+    const nextArgs = pinField(args, "id", pinned.workspaceId, true);
+    if (!nextArgs) return undefined;
+    args = nextArgs;
   }
   return { args, body };
 };

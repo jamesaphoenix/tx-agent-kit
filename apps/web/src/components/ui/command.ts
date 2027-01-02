@@ -4,7 +4,7 @@ import { Autocomplete } from "effect/ui/kit"
 import { Icon } from "@/lib/icon"
 import { CheckIcon, SearchIcon } from "@/lib/icons"
 import { cn } from "@/lib/utils"
-import { type DialogParts, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { type DialogParts, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/overlays/dialog"
 
 /**
  * A command menu: an input that filters a list of commands as you type, with

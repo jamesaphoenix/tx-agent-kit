@@ -63,6 +63,45 @@ export const DevicePage = Html.component({
     const deviceReturnTo = trimmedCode
       ? `/device?user_code=${encodeURIComponent(trimmedCode)}`
       : "/device";
+
+    const renderContent = () => {
+      if (!authed) {
+        return h.a
+          .class(buttonVariants())
+          .attr(
+            "href",
+            AppRoute.SignIn.href({ search: { returnTo: deviceReturnTo } }),
+          )
+          .children("Sign in first");
+      }
+      if (model.done) {
+        return Alert(h).children(
+          AlertDescription(h).children(
+            "CLI authorized. Return to your terminal.",
+          ),
+        );
+      }
+      return CommandFormView(
+        h,
+        {
+          submitting: model.busy,
+          submitLabel: "Authorize CLI",
+          submittingLabel: "Authorizing...",
+          error: model.error,
+          onSubmit: DeviceMessage.Submitted(),
+        },
+        Field(h).children(
+          FieldLabel(h)
+            .attr("for", "device-code")
+            .children("Code shown in your terminal"),
+          Input(h, {
+            props: { value: model.code, disabled: model.busy },
+            onUpdate: ({ value }) => DeviceMessage.UpdatedCode({ value }),
+          }).attrs({ id: "device-code", name: "code" }),
+        ),
+      );
+    };
+
     return SimpleAppFrame(
       h,
       { backHref: AppRoute.Dashboard.href(), backLabel: "Back to app" },
@@ -70,42 +109,7 @@ export const DevicePage = Html.component({
         title: "Authorize your CLI",
         description: "Approve only a code shown in a terminal you control.",
       }),
-      h.div.class("mt-6 max-w-lg").children(
-        !authed
-          ? h.a
-              .class(buttonVariants())
-              .attr(
-                "href",
-                AppRoute.SignIn.href({ search: { returnTo: deviceReturnTo } }),
-              )
-              .children("Sign in first")
-          : model.done
-            ? Alert(h).children(
-                AlertDescription(h).children(
-                  "CLI authorized. Return to your terminal.",
-                ),
-              )
-            : CommandFormView(
-                h,
-                {
-                  submitting: model.busy,
-                  submitLabel: "Authorize CLI",
-                  submittingLabel: "Authorizing...",
-                  error: model.error,
-                  onSubmit: DeviceMessage.Submitted(),
-                },
-                Field(h).children(
-                  FieldLabel(h)
-                    .attr("for", "device-code")
-                    .children("Code shown in your terminal"),
-                  Input(h, {
-                    props: { value: model.code, disabled: model.busy },
-                    onUpdate: ({ value }) =>
-                      DeviceMessage.UpdatedCode({ value }),
-                  }).attrs({ id: "device-code", name: "code" }),
-                ),
-              ),
-      ),
+      h.div.class("mt-6 max-w-lg").children(renderContent()),
     );
   },
 });

@@ -40,40 +40,39 @@ const ALL_SQL = [...APPEND_ONLY_SQL, ...RETAINED_STATE_SQL];
 
 const QUALIFIER = `(?:["'\`]?[a-zA-Z_][a-zA-Z0-9_]*["'\`]?\\.)?["'\`]?`;
 
-const DELETE_ANY_RE = new RegExp(
-  `\\bDELETE\\s+FROM\\s+(?:ONLY\\s+)?${QUALIFIER}(?:${ALL_SQL.join("|")})\\b`,
-  "i",
-);
+const RETENTION_SQL_PATTERNS = [
+  new RegExp(
+    `\\bDELETE\\s+FROM\\s+(?:ONLY\\s+)?${QUALIFIER}(?:${ALL_SQL.join("|")})\\b`,
+    "i",
+  ),
+  new RegExp(
+    `\\bTRUNCATE\\s+(?:TABLE\\s+)?(?:ONLY\\s+)?${QUALIFIER}(?:${ALL_SQL.join("|")})\\b`,
+    "i",
+  ),
+  new RegExp(
+    `\\bUPDATE\\s+(?:ONLY\\s+)?${QUALIFIER}(?:${APPEND_ONLY_SQL.join("|")})\\b`,
+    "i",
+  ),
+  new RegExp(
+    `\\b(?:INSERT\\s+OR\\s+)?REPLACE\\s+INTO\\s+${QUALIFIER}(?:${APPEND_ONLY_SQL.join("|")})\\b`,
+    "i",
+  ),
+  new RegExp(
+    `\\bMERGE\\s+INTO\\s+(?:ONLY\\s+)?${QUALIFIER}(?:${APPEND_ONLY_SQL.join("|")})\\b`,
+    "i",
+  ),
+];
 
-const TRUNCATE_ANY_RE = new RegExp(
-  `\\bTRUNCATE\\s+(?:TABLE\\s+)?(?:ONLY\\s+)?${QUALIFIER}(?:${ALL_SQL.join("|")})\\b`,
-  "i",
-);
-
-const UPDATE_APPEND_ONLY_RE = new RegExp(
-  `\\bUPDATE\\s+(?:ONLY\\s+)?${QUALIFIER}(?:${APPEND_ONLY_SQL.join("|")})\\b`,
-  "i",
-);
-
-const REPLACE_APPEND_ONLY_RE = new RegExp(
-  `\\b(?:INSERT\\s+OR\\s+)?REPLACE\\s+INTO\\s+${QUALIFIER}(?:${APPEND_ONLY_SQL.join("|")})\\b`,
-  "i",
-);
-
-const MERGE_APPEND_ONLY_RE = new RegExp(
-  `\\bMERGE\\s+INTO\\s+(?:ONLY\\s+)?${QUALIFIER}(?:${APPEND_ONLY_SQL.join("|")})\\b`,
-  "i",
-);
-
-const UPDATE_STATE_RE = new RegExp(
-  `\\bUPDATE\\s+(?:ONLY\\s+)?${QUALIFIER}(?:${RETAINED_STATE_SQL.join("|")})\\b`,
-  "i",
-);
-
-const WRITE_ANY_RE = new RegExp(
-  `\\b(?:INSERT\\s+(?:OR\\s+(?:ABORT|FAIL|IGNORE|REPLACE|ROLLBACK)\\s+)?INTO|REPLACE\\s+INTO|MERGE\\s+INTO(?:\\s+ONLY)?)\\s+${QUALIFIER}(?:${ALL_SQL.join("|")})\\b`,
-  "i",
-);
+const WRITER_SQL_PATTERNS = [
+  new RegExp(
+    `\\bUPDATE\\s+(?:ONLY\\s+)?${QUALIFIER}(?:${RETAINED_STATE_SQL.join("|")})\\b`,
+    "i",
+  ),
+  new RegExp(
+    `\\b(?:INSERT\\s+(?:OR\\s+(?:ABORT|FAIL|IGNORE|REPLACE|ROLLBACK)\\s+)?INTO|REPLACE\\s+INTO|MERGE\\s+INTO(?:\\s+ONLY)?)\\s+${QUALIFIER}(?:${ALL_SQL.join("|")})\\b`,
+    "i",
+  ),
+];
 
 const CREDIT_IMPORT_SOURCES = new Set([
   "@domains/credits",
@@ -85,6 +84,102 @@ const CREDIT_IMPORT_SOURCES = new Set([
   "./schema.internal",
   "./schema.internal.ts",
 ]);
+
+/**
+ * @param {import("../types.ts").AstNode} specifier
+ * @param {{ importedSymbols: Map<string, string>; namespaces: Set<string> }} imports
+ */
+function recordCreditSpecifier(specifier, imports) {
+  if (specifier.type === "ImportNamespaceSpecifier") {
+    imports.namespaces.add(specifier.local.name);
+    return;
+  }
+  if (specifier.type !== "ImportSpecifier") return;
+  const imported =
+    specifier.imported.type === "Identifier"
+      ? specifier.imported.name
+      : specifier.imported.value;
+  if (ALL_SYMBOLS.has(imported)) {
+    imports.importedSymbols.set(specifier.local.name, imported);
+  }
+}
+
+/**
+ * @param {readonly import("../types.ts").AstNode[]} body
+ * @param {boolean} localInCredits
+ */
+function collectCreditImports(body, localInCredits) {
+  const imports = {
+    importedSymbols: /** @type {Map<string, string>} */ (new Map()),
+    namespaces: /** @type {Set<string>} */ (new Set()),
+  };
+  for (const node of body) {
+    if (node.type !== "ImportDeclaration") continue;
+    const source = staticString(node.source);
+    if (!source || !CREDIT_IMPORT_SOURCES.has(source)) continue;
+    if (source.startsWith("./") && !localInCredits) continue;
+    for (const specifier of node.specifiers) {
+      recordCreditSpecifier(specifier, imports);
+    }
+  }
+  return imports;
+}
+
+/**
+ * Resolve an AST expression to its canonical Drizzle symbol name if it
+ * refers to one of the 9 financial/audit tables.
+ * @param {import("../types.ts").AstNode | null | undefined} expr
+ * @param {{ importedSymbols: Map<string, string>; namespaces: Set<string> }} imports
+ */
+function resolveCanonicalSymbol(expr, imports) {
+  if (!expr) return undefined;
+  if (expr.type === "Identifier") {
+    return (
+      imports.importedSymbols.get(expr.name) ??
+      (ALL_SYMBOLS.has(expr.name) ? expr.name : undefined)
+    );
+  }
+  if (expr.type === "MemberExpression") {
+    const prop = memberName(expr);
+    if (!prop || !ALL_SYMBOLS.has(prop)) return undefined;
+    if (
+      expr.object.type === "Identifier" &&
+      (imports.namespaces.has(expr.object.name) || ALL_SYMBOLS.has(prop))
+    ) {
+      return prop;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * @param {string} value
+ * @param {boolean} owned
+ * @returns {"retention" | "writer" | undefined}
+ */
+function classifySqlViolation(value, owned) {
+  if (RETENTION_SQL_PATTERNS.some((pattern) => pattern.test(value))) {
+    return "retention";
+  }
+  if (!owned && WRITER_SQL_PATTERNS.some((pattern) => pattern.test(value))) {
+    return "writer";
+  }
+  return undefined;
+}
+
+/**
+ * @param {string} method
+ * @param {string} canonical
+ * @param {boolean} owned
+ * @returns {"retention" | "writer" | undefined}
+ */
+function classifyMutationViolation(method, canonical, owned) {
+  if (method === "delete") return "retention";
+  if (method === "update" && APPEND_ONLY_SYMBOLS.has(canonical)) {
+    return "retention";
+  }
+  return owned ? undefined : "writer";
+}
 
 /** @type {import('../types.ts').Rule} */
 export default {
@@ -109,79 +204,20 @@ export default {
       path,
     );
     const localInCredits = path.startsWith("packages/domains/credits/src/");
-
-    /** @type {Map<string, string>} localName -> canonical Drizzle symbol */
-    const importedSymbols = new Map();
-    /** @type {Set<string>} */
-    const namespaces = new Set();
-
-    for (const node of context.sourceCode.ast.body) {
-      if (node.type !== "ImportDeclaration") continue;
-      const source = staticString(node.source);
-      if (!source) continue;
-      const isCreditSource =
-        CREDIT_IMPORT_SOURCES.has(source) &&
-        (!source.startsWith("./") || localInCredits);
-      if (!isCreditSource) continue;
-      for (const specifier of node.specifiers) {
-        if (specifier.type === "ImportNamespaceSpecifier") {
-          namespaces.add(specifier.local.name);
-        } else if (specifier.type === "ImportSpecifier") {
-          const imported =
-            specifier.imported.type === "Identifier"
-              ? specifier.imported.name
-              : specifier.imported.value;
-          if (ALL_SYMBOLS.has(imported)) {
-            importedSymbols.set(specifier.local.name, imported);
-          }
-        }
-      }
-    }
-
-    /**
-     * Resolve an AST expression to its canonical Drizzle symbol name if it
-     * refers to one of the 9 financial/audit tables.
-     * @param {import("../types.ts").AstNode | null | undefined} expr
-     */
-    const resolveCanonicalSymbol = (expr) => {
-      if (!expr) return undefined;
-      if (expr.type === "Identifier") {
-        const mapped = importedSymbols.get(expr.name);
-        if (mapped) return mapped;
-        if (ALL_SYMBOLS.has(expr.name)) return expr.name;
-        return undefined;
-      }
-      if (expr.type === "MemberExpression") {
-        const prop = memberName(expr);
-        if (!prop || !ALL_SYMBOLS.has(prop)) return undefined;
-        if (
-          expr.object.type === "Identifier" &&
-          (namespaces.has(expr.object.name) || ALL_SYMBOLS.has(prop))
-        ) {
-          return prop;
-        }
-      }
-      return undefined;
-    };
+    const imports = collectCreditImports(
+      context.sourceCode.ast.body,
+      localInCredits,
+    );
 
     /** @param {import("../types.ts").AstNode} node */
     const checkSql = (node) => {
       const value = sqlText(node, (expr) => {
-        const canonical = resolveCanonicalSymbol(expr);
+        const canonical = resolveCanonicalSymbol(expr, imports);
         return canonical ? ALL_SYMBOLS.get(canonical) : undefined;
       });
       if (!value) return;
-      if (
-        DELETE_ANY_RE.test(value) ||
-        TRUNCATE_ANY_RE.test(value) ||
-        UPDATE_APPEND_ONLY_RE.test(value) ||
-        REPLACE_APPEND_ONLY_RE.test(value) ||
-        MERGE_APPEND_ONLY_RE.test(value)
-      ) {
-        context.report({ node, messageId: "retention" });
-      } else if (!owned && (WRITE_ANY_RE.test(value) || UPDATE_STATE_RE.test(value))) {
-        context.report({ node, messageId: "writer" });
-      }
+      const messageId = classifySqlViolation(value, owned);
+      if (messageId) context.report({ node, messageId });
     };
 
     return {
@@ -191,19 +227,10 @@ export default {
         const method = memberName(node.callee);
         if (method !== "insert" && method !== "update" && method !== "delete")
           return;
-        const canonical = resolveCanonicalSymbol(node.arguments[0]);
+        const canonical = resolveCanonicalSymbol(node.arguments[0], imports);
         if (!canonical) return;
-        if (method === "delete") {
-          context.report({ node, messageId: "retention" });
-        } else if (method === "update") {
-          if (APPEND_ONLY_SYMBOLS.has(canonical)) {
-            context.report({ node, messageId: "retention" });
-          } else if (!owned) {
-            context.report({ node, messageId: "writer" });
-          }
-        } else if (!owned) {
-          context.report({ node, messageId: "writer" });
-        }
+        const messageId = classifyMutationViolation(method, canonical, owned);
+        if (messageId) context.report({ node, messageId });
       },
     };
   },

@@ -18,6 +18,7 @@ import {
   WorktreeState,
   worktreeUrls,
   type DevelopmentRuntime,
+  type WorktreeContext,
 } from "./state.ts";
 
 /** What `dev status` prints about a checkout, whether it runs or not. */
@@ -46,6 +47,26 @@ const withoutPassword = (address: string) => {
   const url = new URL(address);
   url.password = "***";
   return url.toString();
+};
+
+const worktreeStatusFields = (worktree: WorktreeContext | undefined) => {
+  if (!worktree) {
+    return {
+      worktreeId: null,
+      postgresSchema: null,
+      apiUrl: null,
+      webUrl: null,
+      devtoolsMcpUrl: null,
+    };
+  }
+  const { apiUrl, webUrl, devtoolsMcpUrl } = worktreeUrls(worktree.ports);
+  return {
+    worktreeId: worktree.id,
+    postgresSchema: worktree.schema,
+    apiUrl,
+    webUrl,
+    devtoolsMcpUrl,
+  };
 };
 
 export interface LocalDoctorService {
@@ -90,20 +111,18 @@ export class LocalDoctor extends Context.Service<
               Effect.catchTag("WorktreeOwnershipError", () => Effect.succeed(Option.none())),
             ),
           );
-          const urls = worktree && worktreeUrls(worktree.ports);
+          const organization = login?.tenantId ?? null;
           return {
             root,
-            worktreeId: worktree?.id ?? null,
-            postgresSchema: worktree?.schema ?? null,
-            postgresUrls: databases ? EffectRecord.map(databases.urls, withoutPassword) : null,
-            apiUrl: urls?.apiUrl ?? null,
-            webUrl: urls?.webUrl ?? null,
-            devtoolsMcpUrl: urls?.devtoolsMcpUrl ?? null,
+            ...worktreeStatusFields(worktree),
+            postgresUrls: databases
+              ? EffectRecord.map(databases.urls, withoutPassword)
+              : null,
             runtime: Option.getOrNull(runtime),
             persona,
-            organization: login?.tenantId ?? null,
+            organization,
             workspace: login?.workspaceId ?? null,
-            seeded: login?.tenantId !== undefined,
+            seeded: organization !== null,
             temporal,
           };
         });

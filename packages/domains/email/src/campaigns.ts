@@ -81,7 +81,10 @@ export class Campaigns extends Context.Service<Campaigns>()(
         listPage: (
           input: ListQueryInput<typeof CampaignListQuery> = {},
         ) =>
-          runListQuery(db, campaigns, CampaignListQuery, input, eq(campaigns.tenantId, tenantId)),
+          runListQuery(db, CampaignListQuery, input, {
+            table: campaigns,
+            where: eq(campaigns.tenantId, tenantId),
+          }),
         create: (input: {
           name: string;
           trigger: string;

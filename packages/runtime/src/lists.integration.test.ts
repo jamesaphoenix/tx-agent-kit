@@ -31,7 +31,12 @@ type NoteInput = ListQueryInput<typeof NoteListQuery>;
 
 const db = connect(env.CONTROL_DB);
 const list = (input: NoteInput, owner = "me") =>
-  run(runListQuery(db, notes, NoteListQuery, input, eq(notes.owner, owner)));
+  run(
+    runListQuery(db, NoteListQuery, input, {
+      table: notes,
+      where: eq(notes.owner, owner),
+    }),
+  );
 type Page = Awaited<ReturnType<typeof list>>;
 
 /** Longer than some databases take in a LIKE pattern, with a capital that not all of them know. */
@@ -195,11 +200,11 @@ describe("a list", () => {
     const misspeltSort = defineListQuery({ ...sort, sortable: ["id", "scoer"], filters: {} });
     expect([
       // @ts-expect-error the table has no such column
-      () => runListQuery(db, notes, misspeltFilter, {}, undefined),
+      () => runListQuery(db, misspeltFilter, {}, { table: notes, where: undefined }),
       // @ts-expect-error the table has no such column
-      () => runListQuery(db, notes, misspeltSort, {}, undefined),
+      () => runListQuery(db, misspeltSort, {}, { table: notes, where: undefined }),
       // @ts-expect-error which rows may this caller see?
-      () => runListQuery(db, notes, NoteListQuery, {}),
+      () => runListQuery(db, NoteListQuery, {}, { table: notes }),
     ]).toHaveLength(3);
   });
 

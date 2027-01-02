@@ -17,7 +17,7 @@ new RuleTester({ cwd: root }).run("enforce-drizzle-list-query", rule, {
   valid: [
     {
       filename: domainService,
-      code: "const page = runListQuery(db, notes, NotesListQuery, input, eq(notes.tenantId, tenantId));",
+      code: "const page = runListQuery(db, NotesListQuery, input, { table: notes, where: eq(notes.tenantId, tenantId) });",
     },
     {
       filename: domainService,

@@ -23,16 +23,25 @@ const formatResult = (cursorFlag: string) => (result: JsonValue) => {
     : text;
 };
 
-/** Run one operation: `--input` first, then single-field flags, then `--org` and `--workspace`. */
-export const runOperation = (
-  label: string,
-  operation: Operation,
-  shared: SharedCliOptions,
-  input: Option.Option<string>,
-  fields: ReadonlyArray<readonly [name: string, value: string]>,
+export interface RunOperationRequest {
+  readonly label: string;
+  readonly operation: Operation;
+  readonly shared: SharedCliOptions;
+  readonly input: Option.Option<string>;
+  readonly fields: ReadonlyArray<readonly [name: string, value: string]>;
   /** How this command takes a cursor, up to the value itself. */
-  cursorFlag: string,
-) =>
+  readonly cursorFlag: string;
+}
+
+/** Run one operation: `--input` first, then single-field flags, then `--org` and `--workspace`. */
+export const runOperation = ({
+  label,
+  operation,
+  shared,
+  input,
+  fields,
+  cursorFlag,
+}: RunOperationRequest) =>
   Effect.gen(function* () {
     const payload = {
       ...(yield* parseInputPayload(input)),
@@ -49,5 +58,7 @@ export const runOperation = (
       yes: shared.yes,
       dryRun: shared.dryRun,
     });
-    yield* emitCommandOutput(label, result, shared, formatResult(cursorFlag));
+    yield* emitCommandOutput(label, result, shared, {
+      formatHuman: formatResult(cursorFlag),
+    });
   });

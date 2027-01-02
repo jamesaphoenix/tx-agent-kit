@@ -25,7 +25,13 @@ const tenantWithHistory = async () => {
         Date.now() + 60_000,
       );
       const request = yield* metering.requestIncrease(job, 20);
-      yield* metering.approve(job, request.id, 0, 20, "admin");
+      yield* metering.approve({
+        jobId: job,
+        id: request.id,
+        expectedRevision: 0,
+        newBudgetCredits: 20,
+        actorId: "admin",
+      });
       yield* metering.allocate(job, "call", "model", 5);
       const action = yield* metering.claim(job, "call");
       yield* metering.record(job, "call", action.claimToken, {
