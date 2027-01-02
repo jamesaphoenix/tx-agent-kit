@@ -43,8 +43,7 @@ declare global {
  * ```
  */
 
-const SIDEBAR_COOKIE_NAME = "sidebar_state"
-const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
+const SIDEBAR_STORAGE_KEY = "sidebar_state"
 const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3rem"
@@ -93,8 +92,8 @@ const WatchSidebar = Mount.makeStream("WatchSidebar", {}, (_node: HTMLElement) =
   ))
 
 const saveState = (open: boolean) => {
-  if (typeof document !== "undefined") {
-    document.cookie = `${SIDEBAR_COOKIE_NAME}=${open}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
+  if (typeof globalThis.localStorage !== "undefined") {
+    globalThis.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(open))
   }
 }
 

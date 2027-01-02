@@ -92,6 +92,8 @@ describe.each(["staging", "prod"])("docker-compose.deploy.yml for %s", (environm
 
   it.each(["gcp", "oss"])("gives the collector %s settings that it accepts", async (backend) => {
     const settings = `/etc/otel-collector/otel-collector.${backend}.yaml`;
-    await run("otel-collector", "validate", `--config=${settings}`);
+    await expect(
+      run("otel-collector", "validate", `--config=${settings}`),
+    ).resolves.toBeDefined();
   });
 });

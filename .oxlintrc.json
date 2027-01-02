@@ -3,6 +3,13 @@
   "options": {
     "typeAware": true
   },
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "oxc",
+    "import",
+    "vitest"
+  ],
   "jsPlugins": [
     "./packages/tooling/lint/plugin.mjs"
   ],
@@ -33,8 +40,26 @@
     "agent-kit/max-statements": "error",
     "agent-kit/max-mutable-bindings": "error",
     "agent-kit/max-imports": "error",
+    "agent-kit/no-module-mutable-state": "error",
+    "agent-kit/no-unvalidated-fetch": "error",
+    "agent-kit/tenant-query-scoping": "error",
     "agent-kit/no-swallowed-errors": "error",
     "eslint/preserve-caught-error": "error",
+    "eslint/eqeqeq": [
+      "error",
+      "always",
+      {
+        "null": "ignore"
+      }
+    ],
+    "eslint/prefer-const": "error",
+    "eslint/array-callback-return": "error",
+    "eslint/no-unreachable-loop": "error",
+    "eslint/no-self-compare": "error",
+    "eslint/no-var": "error",
+    "eslint/no-implied-eval": "error",
+    "eslint/no-new-func": "error",
+    "eslint/no-unmodified-loop-condition": "error",
     "eslint/max-depth": [
       "error",
       4
@@ -58,6 +83,14 @@
         "props": true
       }
     ],
+    "oxc/no-accumulating-spread": "error",
+    "oxc/branches-sharing-code": "error",
+    "oxc/misrefactored-assign-op": "error",
+    "import/no-self-import": "error",
+    "import/no-mutable-exports": "error",
+    "import/no-duplicates": "error",
+    "import/default": "off",
+    "unicorn/no-document-cookie": "error",
     "typescript/consistent-type-assertions": [
       "error",
       {
@@ -73,12 +106,27 @@
     "typescript/no-unsafe-call": "error",
     "typescript/no-unsafe-member-access": "error",
     "typescript/no-unsafe-return": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      {
+        "considerDefaultExhaustiveForUnions": true
+      }
+    ],
+    "typescript/return-await": [
+      "error",
+      "in-try-catch"
+    ],
     "typescript/no-base-to-string": "off",
     "typescript/no-duplicate-type-constituents": "off",
     "typescript/no-meaningless-void-operator": "off",
     "typescript/no-misused-spread": "off",
     "typescript/no-redundant-type-constituents": "off",
-    "typescript/unbound-method": "off"
+    "typescript/unbound-method": "off",
+    "vitest/no-standalone-expect": "off",
+    "vitest/require-to-throw-message": "off",
+    "vitest/require-mock-type-parameters": "off",
+    "vitest/valid-expect": "off"
   },
   "overrides": [
     {
@@ -153,13 +201,29 @@
     },
     {
       "files": [
-        "**/*.test.ts"
+        "**/*.test.ts",
+        "**/*.test.tsx"
       ],
       "rules": {
         "typescript/no-floating-promises": "off",
         "typescript/await-thenable": "off",
         "eslint/max-nested-callbacks": "off",
-        "eslint/no-restricted-imports": "off"
+        "eslint/no-restricted-imports": "off",
+        "vitest/no-focused-tests": "error",
+        "vitest/no-disabled-tests": "error",
+        "vitest/no-commented-out-tests": "error",
+        "vitest/no-identical-title": "error",
+        "vitest/no-conditional-expect": "error",
+        "vitest/expect-expect": "error"
+      }
+    },
+    {
+      "files": [
+        "**/*.browser.test.ts",
+        "**/*.build.test.ts"
+      ],
+      "rules": {
+        "vitest/expect-expect": "off"
       }
     }
   ]

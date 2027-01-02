@@ -1,5 +1,5 @@
 import { applyStripeEvent, deriveMcpTools, operations, protocolRoutes } from "@tx-agent-kit/application";
-import { createEmailFeedbackToken } from "@tx-agent-kit/application/testing";
+import { createEmailFeedbackToken, stripeEvent } from "@tx-agent-kit/application/testing";
 import {
   createMemoryKv,
   createMemoryObjectStore,
@@ -14,7 +14,6 @@ import {
   PrivateFeedbackRankingsResponseSchema,
   PrivateFeedbackSummaryResponseSchema,
 } from "@tx-agent-kit/application/api";
-import { stripeEvent } from "@tx-agent-kit/application/testing";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { createApiFetchHandler } from "../router";

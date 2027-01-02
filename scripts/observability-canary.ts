@@ -171,7 +171,7 @@ async function main() {
   const tracePath = `projects/${project}/traces/${traceId}`;
 
   let checks: CanaryChecks = { trace: false, logs: false, metrics: false };
-  let statuses: CanaryStatuses = {};
+  const statuses: CanaryStatuses = {};
   let attempts = 0;
   let problem: string | undefined;
 
@@ -181,7 +181,7 @@ async function main() {
     try {
       const poll = await pollCanaryOnce({ project, tracePath, started, headers });
       checks = poll.checks;
-      statuses = { ...statuses, ...poll.statuses };
+      Object.assign(statuses, poll.statuses);
       if (Object.values(checks).every(Boolean)) break;
     } catch (error) {
       problem = errorText(error);

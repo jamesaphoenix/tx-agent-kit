@@ -1,4 +1,4 @@
-import type { TraceCarrier, JsonObject } from "@tx-agent-kit/runtime";
+import type { JsonObject, NativeMessage, TraceCarrier } from "@tx-agent-kit/runtime";
 import {
   CancellationScope,
   defineSignal,
@@ -8,7 +8,6 @@ import {
   isCancellation,
   ApplicationFailure,
 } from "@temporalio/workflow";
-import type { NativeMessage } from "@tx-agent-kit/runtime";
 import type { NativeJobRow } from "@tx-agent-kit/application/api";
 import type { Activities } from "./activities";
 export const budgetApproved =

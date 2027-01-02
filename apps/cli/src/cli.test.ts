@@ -59,7 +59,7 @@ interface RecordedCalls {
 const makeTempGitRepo = async (): Promise<string> => {
   const dir = await mkdtemp(join(tmpdir(), "tx-cli-test-"));
   execFileSync("git", ["init", "-q"], { cwd: dir });
-  return await realpath(dir);
+  return realpath(dir);
 };
 
 const makeTestHarness = (

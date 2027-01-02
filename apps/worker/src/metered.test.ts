@@ -9,9 +9,10 @@ it("returns cached paid output without repeating the provider call",async()=>{
  expect(await paidActions(meter,()=>({}),vi.fn())({actionId:"action",operation:"model",maxCredits:10,execute})).toEqual({cached:true});expect(execute).not.toHaveBeenCalled();
 });
 it("persists its checkpoint before releasing the activity for budget approval",async()=>{
- const commands:string[]=[];const execute=vi.fn();
- const meter:Meter=async command=>{commands.push(command.action);if(command.action==="pause")expect(command.checkpoint).toEqual({next:2});return {type:"action",value:null};};
+ const commands:string[]=[];const execute=vi.fn();let pausedCheckpoint:object|undefined;
+ const meter:Meter=async command=>{commands.push(command.action);if(command.action==="pause")pausedCheckpoint=command.checkpoint;return {type:"action",value:null};};
  await expect(paidActions(meter,()=>({next:2}),vi.fn())({actionId:"action",operation:"model",maxCredits:10,execute})).rejects.toBeInstanceOf(BudgetPaused);
+ expect(pausedCheckpoint).toEqual({next:2});
  expect(commands).toEqual(["allocate","pause"]);expect(execute).not.toHaveBeenCalled();
 });
 it("never repeats a started call after losing its provider response",async()=>{

@@ -6,12 +6,14 @@
   "dependencies": {
     "@tx-agent-kit/runtime": "workspace:*",
     "effect": "catalog:",
-    "stripe": "catalog:",
     "@tx-agent-kit/application": "workspace:*",
     "@better-auth/oauth-provider": "1.7.32",
     "@tx-agent-kit/config": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@tx-agent-kit/mcp": "workspace:*"
+  },
+  "devDependencies": {
+    "stripe": "catalog:"
   },
   "scripts": {
     "cli": "pnpm -w cli"

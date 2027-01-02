@@ -105,7 +105,8 @@ it("joins real Temporal workflow and activity spans to Effect spans through the 
           }),
       );
       const stopAt = Date.now() + 5000;
-      while (attempts === 0) {
+      const attemptCount = () => attempts;
+      while (attemptCount() === 0) {
         if (Date.now() > stopAt) throw new Error("Activity did not start");
         await new Promise((resolve) => setTimeout(resolve, 10));
       }

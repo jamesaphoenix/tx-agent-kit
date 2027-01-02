@@ -16,15 +16,18 @@ import maxImports from "./max-imports.mjs";
 import maxLinesPerFunction from "./max-lines-per-function.mjs";
 import maxMutableBindings from "./max-mutable-bindings.mjs";
 import maxStatements from "./max-statements.mjs";
+import noModuleMutableState from "./no-module-mutable-state.mjs";
 import noPerRequestRouterBuild from "./no-per-request-router-build.mjs";
 import noRawDbOutsideDomains from "./no-raw-db-outside-domains.mjs";
 import noRawSql from "./no-raw-sql.mjs";
 import noSwallowedErrors from "./no-swallowed-errors.mjs";
 import noTypeEscapes from "./no-type-escapes.mjs";
 import noUnknown from "./no-unknown.mjs";
+import noUnvalidatedFetch from "./no-unvalidated-fetch.mjs";
 import observedCallback from "./observed-callback.mjs";
 import operationPolicy from "./operation-policy.mjs";
 import schemaDecoders from "./schema-decoders.mjs";
+import tenantQueryScoping from "./tenant-query-scoping.mjs";
 import workspaceEscape from "./workspace-escape.mjs";
 
 export const rules = {
@@ -45,14 +48,17 @@ export const rules = {
   "max-lines-per-function": maxLinesPerFunction,
   "max-mutable-bindings": maxMutableBindings,
   "max-statements": maxStatements,
+  "no-module-mutable-state": noModuleMutableState,
   "no-per-request-router-build": noPerRequestRouterBuild,
   "no-raw-db-outside-domains": noRawDbOutsideDomains,
   "no-raw-sql": noRawSql,
   "no-swallowed-errors": noSwallowedErrors,
   "no-type-escapes": noTypeEscapes,
   "no-unknown": noUnknown,
+  "no-unvalidated-fetch": noUnvalidatedFetch,
   "observed-callback": observedCallback,
   "operation-policy": operationPolicy,
   "schema-decoders": schemaDecoders,
+  "tenant-query-scoping": tenantQueryScoping,
   "workspace-escape": workspaceEscape,
 };

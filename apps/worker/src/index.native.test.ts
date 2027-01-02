@@ -168,9 +168,11 @@ it("finishes the paid calls of a running job when a deployment stops the worker"
 
 it("tells Sentry and ends with an error when it cannot run its Temporal workers", async () => {
   const reports: string[] = [];
-  const sentry = createServer(async (request, response) => {
-    reports.push(await text(request));
-    response.end("{}");
+  const sentry = createServer((request, response) => {
+    void text(request).then((body) => {
+      reports.push(body);
+      response.end("{}");
+    });
   }).listen(0, "127.0.0.1");
   await once(sentry, "listening");
   const address = sentry.address();

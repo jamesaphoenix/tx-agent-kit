@@ -282,6 +282,9 @@ it("enforces structural guardrails (thin routes, cognitive complexity, mutable b
       [
         'import Stripe from "stripe";',
         "export const stripeRef = Stripe;",
+        "let leakedRequestState = 0;",
+        "export const bump = () => ++leakedRequestState;",
+        "export const ssrf = (url: string) => fetch(url);",
         "export function soup() { let a = 1; let b = 2; let c = 3; let d = 4; let e = 5; return a + b + c + d + e; }",
       ].join("\n") + "\n",
     );
@@ -303,6 +306,12 @@ it("enforces structural guardrails (thin routes, cognitive complexity, mutable b
     ).toBe(true);
     expect(
       output.diagnostics.some((d) => d.code.includes("max-mutable-bindings")),
+    ).toBe(true);
+    expect(
+      output.diagnostics.some((d) => d.code.includes("no-module-mutable-state")),
+    ).toBe(true);
+    expect(
+      output.diagnostics.some((d) => d.code.includes("no-unvalidated-fetch")),
     ).toBe(true);
   } finally {
     await rm(fixture, { recursive: true, force: true });

@@ -156,6 +156,7 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
       stripe:
         specifier: 'catalog:'
         version: 22.6.2(@types/node@24.19.5)
@@ -234,9 +235,6 @@ importers:
       posthog-js:
         specifier: ^1.467.13
         version: 1.467.13
-      shadcn:
-        specifier: ^4.24.1
-        version: 4.24.1
       tailwind-merge:
         specifier: ^3.7.3
         version: 3.7.3
@@ -259,6 +257,9 @@ importers:
       playwright:
         specifier: 1.61.1
         version: 1.61.1
+      shadcn:
+        specifier: ^4.24.1
+        version: 4.24.1
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5

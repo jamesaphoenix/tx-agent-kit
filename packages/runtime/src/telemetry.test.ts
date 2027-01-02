@@ -63,12 +63,14 @@ async function captureSignals(
   run: (endpoint: string, received: Readonly<Record<string, readonly string[]>>) => Promise<void>,
 ) {
   const signals: Record<string, string[]> = {};
-  const server = createServer(async (request, response) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) chunks.push(chunk);
-    (signals[request.url ?? ""] ??= []).push(Buffer.concat(chunks).toString());
-    response.writeHead(200, { "content-type": "application/json" });
-    response.end("{}");
+  const server = createServer((request, response) => {
+    void (async () => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      (signals[request.url ?? ""] ??= []).push(Buffer.concat(chunks).toString());
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end("{}");
+    })();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {

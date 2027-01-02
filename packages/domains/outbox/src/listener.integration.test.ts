@@ -67,17 +67,21 @@ it("wakes the worker once a transaction with an event commits, and not when it i
 });
 
 it("connects again after it lost its connection, and wakes the worker for what it missed", async () => {
+  let wakeups = 0;
   await listening(({ woken, quiet }) =>
     Effect.gen(function* () {
       yield* cutOff;
       yield* quiet;
       yield* attempt(() => db.insert(domainEvents).values(newEvent()));
       yield* woken;
+      wakeups += 1;
 
       yield* attempt(() => db.insert(domainEvents).values(newEvent()));
       yield* woken;
+      wakeups += 1;
     }),
   );
+  expect(wakeups).toBe(2);
 });
 
 it("says why its connection did not close", async () => {

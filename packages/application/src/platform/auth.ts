@@ -1,4 +1,3 @@
-import type { DatabaseBinding } from "@tx-agent-kit/runtime";
 import { apiKey } from "@better-auth/api-key";
 import { drizzleAdapter, type DrizzleAdapterConfig } from "@better-auth/drizzle-adapter";
 import { getOAuthProviderApi, oauthProvider } from "@better-auth/oauth-provider";
@@ -11,6 +10,7 @@ import {
   failure,
   provideScoped,
   run,
+  type DatabaseBinding,
   type DomainError,
 } from "@tx-agent-kit/runtime";
 import { createAccessControl } from "better-auth/plugins/access";
