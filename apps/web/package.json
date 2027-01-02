@@ -20,7 +20,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "effect": "catalog:",
-    "posthog-js": "^1.467.13",
+    "posthog-js": "^1.467.17",
     "tailwind-merge": "^3.7.3",
     "tw-animate-css": "^1.5.0"
   },
