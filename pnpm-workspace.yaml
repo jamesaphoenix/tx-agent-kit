@@ -11,18 +11,18 @@ packages:
   - packages/tooling/*
 
 catalog:
-  effect: 4.2.1
-  "@effect/platform-node": 4.2.1
-  "@effect/vitest": 4.2.1
-  "@effect/ui-devtools": 4.2.1
+  effect: 4.2.2
+  "@effect/platform-node": 4.2.2
+  "@effect/vitest": 4.2.2
+  "@effect/ui-devtools": 4.2.2
   "@effect/language-service": 0.87.5
   drizzle-orm: 1.0.0-rc.4
   drizzle-kit: 1.0.0-rc.4
   vitest: ^5.1.1
-  oxlint: 1.86.0
+  oxlint: 1.100.0
   oxlint-tsgolint: 7.1.2000
   typescript: ^5.9.3
-  tsx: ^4.23.16
+  tsx: ^4.23.18
   pg: ^8.23.1
   "@types/pg": ^8.23.1
   stripe: ^22.0.0
